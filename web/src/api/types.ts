@@ -2543,6 +2543,42 @@ export interface ApiRoutes {
   'POST reindex': Route<StartReindexRequest, ReindexJob>;
   'GET reindex/{id}': Route<undefined, ReindexJob>;
   'GET reindex': Route<undefined, ReindexJobsResponse>;
+  /**
+   * Phase 1h. `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
+   * answer while face recognition is off; every write answers 409 `PROBLEM_MODULE_OFF` then.
+   */
+  'GET faces/sightings': Route<undefined, FaceSightingsPage>;
+  'GET faces/lists': Route<undefined, FaceListsResponse>;
+  /** Admin, audited. 201; 422 `PROBLEM_VALIDATION`. */
+  'POST faces/lists': Route<SaveFaceListRequest, FaceList>;
+  'PUT faces/lists/{id}': Route<SaveFaceListRequest, FaceList>;
+  'DELETE faces/lists/{id}': Route<undefined, undefined>;
+  'GET faces/lists/{id}/members': Route<undefined, FaceListMembersResponse>;
+  /** Admin, audited. 201. */
+  'POST faces/lists/{id}/members': Route<AddFaceListMemberRequest, FaceListMember>;
+  'DELETE faces/lists/{id}/members/{identityId}': Route<undefined, undefined>;
+  'GET faces/identities': Route<undefined, FaceIdentitiesResponse>;
+  /** Admin, audited (enrolment). 201; 422 `PROBLEM_VALIDATION`. */
+  'POST faces/identities': Route<CreateFaceIdentityRequest, FaceIdentity>;
+  'GET faces/identities/{id}': Route<undefined, FaceIdentity>;
+  'PUT faces/identities/{id}': Route<SaveFaceIdentityRequest, FaceIdentity>;
+  /**
+   * Admin, audited: deletes everything for one person (1h D11). Query `confirm`: the person's id
+   * again. 204.
+   */
+  'DELETE faces/identities/{id}': Route<undefined, undefined>;
+  /** Admin, audited. 201; 422 when the sighting has no face of at least `faces.min_size`. */
+  'POST faces/identities/{id}/samples': Route<AddFaceSampleRequest, FaceSample>;
+  'DELETE faces/identities/{id}/samples/{sampleId}': Route<undefined, undefined>;
+  'GET faces/unknown-groups': Route<undefined, UnknownFaceGroupsResponse>;
+  /** Admin, audited. 201 with the new person. */
+  'POST faces/unknown-groups/{id}/name': Route<NameFaceGroupRequest, FaceIdentity>;
+  /** Admin. 204. */
+  'POST faces/sightings/{id}/verdict': Route<FaceVerdictRequest, undefined>;
+  /** Admin. */
+  'GET faces/calibration': Route<undefined, FaceCalibration>;
+  /** Admin, audited: sets `faces.match_threshold` to the proposed value. 409 while none is proposed. */
+  'POST faces/calibration/accept': Route<undefined, FaceCalibration>;
 }
 
 // ---------- Phase 1d: zones, the review feed and intelligence ----------
@@ -3206,6 +3242,30 @@ export const PHASE_1F_ROUTES = [
   'GET reindex',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1h adds: face recognition (the face pictures are media routes, below). */
+export const PHASE_1H_ROUTES = [
+  'GET faces/sightings',
+  'GET faces/lists',
+  'POST faces/lists',
+  'PUT faces/lists/{id}',
+  'DELETE faces/lists/{id}',
+  'GET faces/lists/{id}/members',
+  'POST faces/lists/{id}/members',
+  'DELETE faces/lists/{id}/members/{identityId}',
+  'GET faces/identities',
+  'POST faces/identities',
+  'GET faces/identities/{id}',
+  'PUT faces/identities/{id}',
+  'DELETE faces/identities/{id}',
+  'POST faces/identities/{id}/samples',
+  'DELETE faces/identities/{id}/samples/{sampleId}',
+  'GET faces/unknown-groups',
+  'POST faces/unknown-groups/{id}/name',
+  'POST faces/sightings/{id}/verdict',
+  'GET faces/calibration',
+  'POST faces/calibration/accept',
+] as const satisfies readonly RouteKey[];
+
 // ---------- Filters (F5a) ----------
 // One entity for the feed, Search, the timeline and notifications. A private filter is its owner's (at most
 // FILTERS_PRIVATE_MAX); a public one is an admin's and belongs to the box. Subscriptions and rules are records on
@@ -3635,6 +3695,7 @@ export const ROUTES = [
   ...PHASE_1J_ROUTES,
   ...SYSTEM_ROUTES,
   ...PHASE_1F_ROUTES,
+  ...PHASE_1H_ROUTES,
   ...FILTERS_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
@@ -3685,6 +3746,11 @@ export const MEDIA_ROUTES = [
   // Phase 1f: a plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
   'GET plates/reads/{id}/crop',
   'GET plates/reads/{id}/context',
+  // Phase 1h: a face's aligned picture as JPEG: a sighting's, a person's sample's, an unknown group's best
+  // (ViewRecordings on the camera for a sighting; 404 when gone).
+  'GET faces/sightings/{id}/crop',
+  'GET faces/identities/{id}/samples/{sampleId}/crop',
+  'GET faces/unknown-groups/{id}/crop',
   // A UI text catalog, one namespace in one language as nested ICU JSON (no session; ETag; English
   // for a language the box lacks). Read by src/i18n/backend.ts, not the API client.
   'GET i18n/{locale}/{ns}.json',
@@ -3957,4 +4023,208 @@ export interface ReindexJob {
 
 export interface ReindexJobsResponse {
   items: ReindexJob[];
+}
+
+// ---------- Phase 1h: face recognition ----------
+
+/**
+ * How a face claim was made (1h D5): one face (`face`), or the middle tier, the face crops of one
+ * track combined and checked by body re-ID within it (`face_crops_body`). The screen words them.
+ */
+export type FaceMethod = 'face' | 'face_crops_body';
+export const FACE_METHODS: readonly FaceMethod[] = ['face', 'face_crops_body'];
+
+/**
+ * The confidence word of a match (1h D10), from the calibrated threshold: `high` at or above it
+ * plus 0.05, `likely` at or above it. Before calibration only `likely` (1h Q1).
+ */
+export type FaceConfidenceWord = 'high' | 'likely';
+export const FACE_CONFIDENCE_WORDS: readonly FaceConfidenceWord[] = ['high', 'likely'];
+
+/** A person a sighting names or a list holds: an identity of kind `person`, by name. */
+export interface FaceIdentityRef {
+  id: string;
+  name: string;
+}
+
+/** A face list a sighting's person is on, by name. */
+export interface FaceListRef {
+  id: string;
+  name: string;
+}
+
+/** A middle-tier suggestion (1h D5): shown on the review item only; it never alerts or fires a rule. */
+export interface FaceSuggestion {
+  identity: FaceIdentityRef;
+  confidence: number;
+}
+
+/**
+ * One face sighting (1h D6): a track's face result. `identity` is null for an unknown face, and then
+ * `confidence` and `word` are null too. Every claim carries its method and confidence. `cropUrl`
+ * is the aligned face (JPEG).
+ */
+export interface FaceSighting {
+  id: string;
+  objectId: string;
+  camera: string;
+  at: string;
+  identity: FaceIdentityRef | null;
+  lists: FaceListRef[];
+  method: FaceMethod;
+  confidence: number | null;
+  word: FaceConfidenceWord | null;
+  suggestion: FaceSuggestion | null;
+  cropUrl: string;
+}
+
+/** `GET faces/sightings`: newest first; only the cameras whose recordings the caller may see. */
+export interface FaceSightingsPage {
+  items: FaceSighting[];
+  next: string | null;
+}
+
+/** The query of `GET faces/sightings`; every field is optional. `unknown`: only faces nobody is named for. */
+export interface FaceSightingsQuery {
+  camera?: string;
+  from?: string;
+  to?: string;
+  identity?: string;
+  list?: string;
+  unknown?: boolean;
+  cursor?: string;
+}
+
+/** A face list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any (1h Q2). */
+export interface FaceList {
+  id: string;
+  name: string;
+  memberCount: number;
+  ruleId: string | null;
+}
+
+export interface SaveFaceListRequest {
+  name: string;
+}
+
+export interface FaceListsResponse {
+  items: FaceList[];
+}
+
+/** A member of a face list: a person, how many samples they have, and their best sample's picture. */
+export interface FaceListMember {
+  identityId: string;
+  name: string;
+  sampleCount: number;
+  cropUrl: string | null;
+}
+
+export interface FaceListMembersResponse {
+  items: FaceListMember[];
+}
+
+export interface AddFaceListMemberRequest {
+  identityId: string;
+}
+
+/** Where a gallery sample came from (1h D8): a sighting, or a photo an admin uploaded (1h Q6). */
+export type FaceSampleSource = 'sighting' | 'upload';
+export const FACE_SAMPLE_SOURCES: readonly FaceSampleSource[] = ['sighting', 'upload'];
+
+/** At most this many samples per person; the lowest quality is replaced (1h D8). */
+export const FACE_SAMPLES_MAX = 20;
+
+/** One gallery sample of a person. */
+export interface FaceSample {
+  id: string;
+  source: FaceSampleSource;
+  sightingId: string | null;
+  quality: number;
+  addedBy: string;
+  addedAt: string;
+  cropUrl: string;
+}
+
+/** A person as the list of people shows them. */
+export interface FaceIdentitySummary {
+  id: string;
+  name: string;
+  sampleCount: number;
+  lists: FaceListRef[];
+  cropUrl: string | null;
+}
+
+export interface FaceIdentitiesResponse {
+  items: FaceIdentitySummary[];
+}
+
+/** One person with their samples. */
+export interface FaceIdentity {
+  id: string;
+  name: string;
+  lists: FaceListRef[];
+  samples: FaceSample[];
+  createdAt: string;
+}
+
+/** Enrols a person: a name, and the sighting whose face is their first sample, if any. */
+export interface CreateFaceIdentityRequest {
+  name: string;
+  sightingId?: string;
+}
+
+export interface SaveFaceIdentityRequest {
+  name: string;
+}
+
+/** Adds a sighting's face as a sample. (An uploaded photo, 1h Q6, is a multipart body that comes with 1h Task 7.) */
+export interface AddFaceSampleRequest {
+  sightingId: string;
+}
+
+/**
+ * Unknown faces grouped by similarity (1h D9): a computed view, never stored as an identity. Its
+ * count, first and last time seen, the cameras, and its best face.
+ */
+export interface UnknownFaceGroup {
+  id: string;
+  count: number;
+  firstAt: string;
+  lastAt: string;
+  cameras: string[];
+  cropUrl: string;
+}
+
+export interface UnknownFaceGroupsResponse {
+  items: UnknownFaceGroup[];
+}
+
+/** Names a group once (1h D9): its best 5 faces become a new person's samples, on these lists. */
+export interface NameFaceGroupRequest {
+  name: string;
+  listIds: string[];
+}
+
+/** An admin's review of a face match (1h D10). */
+export type FaceVerdict = 'right' | 'wrong';
+export const FACE_VERDICTS: readonly FaceVerdict[] = ['right', 'wrong'];
+
+export interface FaceVerdictRequest {
+  verdict: FaceVerdict;
+}
+
+/** Calibration needs at least this many reviewed matches, this many of them wrong (1h D10). */
+export const FACE_CALIBRATION_REVIEWED_MIN = 30;
+export const FACE_CALIBRATION_WRONG_MIN = 5;
+
+/**
+ * `GET faces/calibration` (1h D10): the reviewed matches, the threshold proposed from them (null
+ * until there are enough), the current `faces.match_threshold`, and whether it is calibrated.
+ */
+export interface FaceCalibration {
+  reviewed: number;
+  wrong: number;
+  proposed: number | null;
+  current: number;
+  calibrated: boolean;
 }

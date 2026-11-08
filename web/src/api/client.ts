@@ -74,6 +74,16 @@ import {
   isTier2Backlog,
   isVehicle,
   isVehiclesResponse,
+  isFaceCalibration,
+  isFaceIdentitiesResponse,
+  isFaceIdentity,
+  isFaceList,
+  isFaceListMember,
+  isFaceListMembersResponse,
+  isFaceListsResponse,
+  isFaceSample,
+  isFaceSightingsPage,
+  isUnknownFaceGroupsResponse,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -164,6 +174,22 @@ import type {
   StartReindexRequest,
   Tier2Backlog,
   Vehicle,
+  AddFaceListMemberRequest,
+  AddFaceSampleRequest,
+  CreateFaceIdentityRequest,
+  FaceCalibration,
+  FaceIdentity,
+  FaceIdentitySummary,
+  FaceList,
+  FaceListMember,
+  FaceSample,
+  FaceSightingsPage,
+  FaceSightingsQuery,
+  FaceVerdict,
+  NameFaceGroupRequest,
+  SaveFaceIdentityRequest,
+  SaveFaceListRequest,
+  UnknownFaceGroup,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -667,6 +693,30 @@ export interface ApiClient {
   startReindex(request: StartReindexRequest): Promise<ReindexJob>;
   getReindex(jobId: string): Promise<ReindexJob>;
   listReindex(): Promise<ReindexJob[]>;
+
+  // ---------- Phase 1h: face recognition ----------
+
+  listFaceSightings(query?: FaceSightingsQuery): Promise<FaceSightingsPage>;
+  listFaceLists(): Promise<FaceList[]>;
+  createFaceList(request: SaveFaceListRequest): Promise<FaceList>;
+  saveFaceList(listId: string, request: SaveFaceListRequest): Promise<FaceList>;
+  deleteFaceList(listId: string): Promise<void>;
+  listFaceListMembers(listId: string): Promise<FaceListMember[]>;
+  addFaceListMember(listId: string, request: AddFaceListMemberRequest): Promise<FaceListMember>;
+  removeFaceListMember(listId: string, identityId: string): Promise<void>;
+  listFaceIdentities(): Promise<FaceIdentitySummary[]>;
+  createFaceIdentity(request: CreateFaceIdentityRequest): Promise<FaceIdentity>;
+  getFaceIdentity(identityId: string): Promise<FaceIdentity>;
+  saveFaceIdentity(identityId: string, request: SaveFaceIdentityRequest): Promise<FaceIdentity>;
+  /** Admin, audited: everything for one person goes (1h D11). */
+  deleteFaceIdentity(identityId: string): Promise<void>;
+  addFaceSample(identityId: string, request: AddFaceSampleRequest): Promise<FaceSample>;
+  removeFaceSample(identityId: string, sampleId: string): Promise<void>;
+  listUnknownFaceGroups(): Promise<UnknownFaceGroup[]>;
+  nameFaceGroup(groupId: string, request: NameFaceGroupRequest): Promise<FaceIdentity>;
+  setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
+  getFaceCalibration(): Promise<FaceCalibration>;
+  acceptFaceCalibration(): Promise<FaceCalibration>;
   // Filters (F5a).
   listFilters(): Promise<SavedFilterList>;
   createFilter(draft: SavedFilterDraft): Promise<SavedFilter>;
@@ -899,6 +949,26 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST reindex': isReindexJob,
   'GET reindex/{id}': isReindexJob,
   'GET reindex': isReindexJobsResponse,
+  'GET faces/sightings': isFaceSightingsPage,
+  'GET faces/lists': isFaceListsResponse,
+  'POST faces/lists': isFaceList,
+  'PUT faces/lists/{id}': isFaceList,
+  'DELETE faces/lists/{id}': null,
+  'GET faces/lists/{id}/members': isFaceListMembersResponse,
+  'POST faces/lists/{id}/members': isFaceListMember,
+  'DELETE faces/lists/{id}/members/{identityId}': null,
+  'GET faces/identities': isFaceIdentitiesResponse,
+  'POST faces/identities': isFaceIdentity,
+  'GET faces/identities/{id}': isFaceIdentity,
+  'PUT faces/identities/{id}': isFaceIdentity,
+  'DELETE faces/identities/{id}': null,
+  'POST faces/identities/{id}/samples': isFaceSample,
+  'DELETE faces/identities/{id}/samples/{sampleId}': null,
+  'GET faces/unknown-groups': isUnknownFaceGroupsResponse,
+  'POST faces/unknown-groups/{id}/name': isFaceIdentity,
+  'POST faces/sightings/{id}/verdict': null,
+  'GET faces/calibration': isFaceCalibration,
+  'POST faces/calibration/accept': isFaceCalibration,
   'GET filters': isSavedFilterList,
   'POST filters': isSavedFilter,
   'GET filters/places': isFilterPlaceList,
@@ -1797,6 +1867,78 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listReindex() {
       return (await call('GET reindex', null, undefined)).items;
+    },
+    listFaceSightings(query = {}) {
+      return call('GET faces/sightings', null, undefined, queryOf(query));
+    },
+    async listFaceLists() {
+      return (await call('GET faces/lists', null, undefined)).items;
+    },
+    createFaceList(request) {
+      return call('POST faces/lists', null, request);
+    },
+    saveFaceList(listId, request) {
+      return call('PUT faces/lists/{id}', listId, request);
+    },
+    deleteFaceList(listId) {
+      return call('DELETE faces/lists/{id}', listId, undefined);
+    },
+    async listFaceListMembers(listId) {
+      return (await call('GET faces/lists/{id}/members', listId, undefined)).items;
+    },
+    addFaceListMember(listId, request) {
+      return call('POST faces/lists/{id}/members', listId, request);
+    },
+    removeFaceListMember(listId, identityId) {
+      return call(
+        'DELETE faces/lists/{id}/members/{identityId}',
+        listId,
+        undefined,
+        undefined,
+        identityId,
+      );
+    },
+    async listFaceIdentities() {
+      return (await call('GET faces/identities', null, undefined)).items;
+    },
+    createFaceIdentity(request) {
+      return call('POST faces/identities', null, request);
+    },
+    getFaceIdentity(identityId) {
+      return call('GET faces/identities/{id}', identityId, undefined);
+    },
+    saveFaceIdentity(identityId, request) {
+      return call('PUT faces/identities/{id}', identityId, request);
+    },
+    deleteFaceIdentity(identityId) {
+      return call('DELETE faces/identities/{id}', identityId, undefined, { confirm: identityId });
+    },
+    addFaceSample(identityId, request) {
+      return call('POST faces/identities/{id}/samples', identityId, request);
+    },
+    removeFaceSample(identityId, sampleId) {
+      return call(
+        'DELETE faces/identities/{id}/samples/{sampleId}',
+        identityId,
+        undefined,
+        undefined,
+        sampleId,
+      );
+    },
+    async listUnknownFaceGroups() {
+      return (await call('GET faces/unknown-groups', null, undefined)).items;
+    },
+    nameFaceGroup(groupId, request) {
+      return call('POST faces/unknown-groups/{id}/name', groupId, request);
+    },
+    setFaceVerdict(sightingId, verdict) {
+      return call('POST faces/sightings/{id}/verdict', sightingId, { verdict });
+    },
+    getFaceCalibration() {
+      return call('GET faces/calibration', null, undefined);
+    },
+    acceptFaceCalibration() {
+      return call('POST faces/calibration/accept', null, undefined);
     },
     listFilters() {
       return call('GET filters', null, undefined);

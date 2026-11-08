@@ -1,0 +1,575 @@
+/*
+ * The mock's face recognition routes (1h Task 2): sightings, face lists, people and their samples,
+ * unknown face groups and calibration. Served from memory: what is saved here stays until the page
+ * reloads. Kept in the module's folder (the open/closed rule) and served through the
+ * Phase 1f mock, which owns `GET modules` and so knows whether face recognition is on.
+ *
+ * While the module is off, every write answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
+ * Every write is an admin's.
+ *
+ * The seed is made up: no real face, name or picture is ever in git (1h Global Constraints). Two
+ * people, "Person A" (on the list "Staff") and "Person B"; three sightings on `gate`: Person A named
+ * by one face, an unknown face the middle tier suggests is Person A, and an unknown face; one group
+ * of unknown faces. The threshold is not calibrated, so no match is called "high" (1h Q1).
+ */
+import type { Answer } from '../../api/mockPhase1f';
+import {
+  FACE_CALIBRATION_REVIEWED_MIN,
+  FACE_CALIBRATION_WRONG_MIN,
+  FACE_SAMPLES_MAX,
+  FACE_VERDICTS,
+  PROBLEM_FORBIDDEN,
+  PROBLEM_MODULE_OFF,
+  PROBLEM_NOT_FOUND,
+  PROBLEM_VALIDATION,
+  type ApiRoutes,
+  type FaceCalibration,
+  type FaceConfidenceWord,
+  type FaceIdentity,
+  type FaceIdentityRef,
+  type FaceIdentitySummary,
+  type FaceList,
+  type FaceListMember,
+  type FaceMethod,
+  type FaceSample,
+  type FaceSighting,
+  type FaceVerdict,
+  type FieldError,
+  type PHASE_1H_ROUTES,
+  type ProblemDetails,
+  type UnknownFaceGroup,
+} from '../../api/types';
+
+export type FacesHandlers = {
+  [Key in (typeof PHASE_1H_ROUTES)[number]]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+    query: URLSearchParams,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+export interface FacesMockEnv {
+  /** The mock's clock, in Unix milliseconds. */
+  now: number;
+  /** Whether the signed-in user may see the camera's recordings (a sighting is read with them). */
+  mayPlayBack(cameraId: string): boolean;
+  isAdmin(): boolean;
+  /** Whether face recognition is on, globally or for any camera. */
+  isOn(): boolean;
+  /** `faces.match_threshold`: the global value, or a camera's with its override. */
+  threshold(cameraId?: string): number;
+  /** The signed-in user's name, for a sample's `addedBy`. */
+  userName(): string;
+}
+
+export interface FacesMock {
+  handlers: FacesHandlers;
+  /** `DELETE modules/faces/data`: everything the module made goes. */
+  deleteAll(): void;
+}
+
+const NAME_MAX = 64;
+
+const ok = <Body>(status: 200 | 201, body: Body): Answer<Body> => ({ kind: 'ok', status, body });
+const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
+const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
+  ({
+    kind: 'problem',
+    problem: { type: 'about:blank', title, status, ...extra },
+  }) satisfies Answer<never>;
+const invalid = (errors: FieldError[]) =>
+  problem(422, 'Some fields are not valid', { type: PROBLEM_VALIDATION, errors });
+const notFound = (what: string) => problem(404, what, { type: PROBLEM_NOT_FOUND });
+const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
+
+interface StoredSighting {
+  id: string;
+  objectId: string;
+  camera: string;
+  at: string;
+  identityId: string | null;
+  method: FaceMethod;
+  confidence: number | null;
+  suggestion: { identityId: string; confidence: number } | null;
+  quality: number;
+}
+
+interface StoredIdentity {
+  id: string;
+  name: string;
+  createdAt: string;
+  samples: FaceSample[];
+}
+
+interface StoredGroup {
+  id: string;
+  sightings: { camera: string; at: string; quality: number }[];
+}
+
+export function createFacesMock(env: FacesMockEnv): FacesMock {
+  const iso = (offsetMs: number) => new Date(env.now + offsetMs).toISOString();
+  let nextId = 1;
+  const newId = (prefix: string) => `${prefix}-${String(nextId++)}`;
+
+  const sampleOf = (id: string, sightingId: string | null, quality: number): FaceSample => ({
+    id,
+    source: sightingId === null ? 'upload' : 'sighting',
+    sightingId,
+    quality,
+    addedBy: 'admin',
+    addedAt: iso(-7 * 86_400_000),
+    cropUrl: '',
+  });
+  const identities = new Map<string, StoredIdentity>([
+    [
+      'person-a',
+      {
+        id: 'person-a',
+        name: 'Person A',
+        createdAt: iso(-7 * 86_400_000),
+        samples: [sampleOf('sample-a1', null, 0.9)],
+      },
+    ],
+    [
+      'person-b',
+      {
+        id: 'person-b',
+        name: 'Person B',
+        createdAt: iso(-3 * 86_400_000),
+        samples: [sampleOf('sample-b1', null, 0.8)],
+      },
+    ],
+  ]);
+  const lists = new Map<string, { id: string; name: string; members: string[] }>([
+    ['face-list-staff', { id: 'face-list-staff', name: 'Staff', members: ['person-a'] }],
+  ]);
+  const sightings: StoredSighting[] = [
+    {
+      id: 'face-1',
+      objectId: 'object-face-1',
+      camera: 'gate',
+      at: iso(-4 * 60_000),
+      identityId: 'person-a',
+      method: 'face',
+      confidence: 0.82,
+      suggestion: null,
+      quality: 0.85,
+    },
+    {
+      id: 'face-2',
+      objectId: 'object-face-2',
+      camera: 'gate',
+      at: iso(-25 * 60_000),
+      identityId: null,
+      method: 'face_crops_body',
+      confidence: null,
+      suggestion: { identityId: 'person-a', confidence: 0.47 },
+      quality: 0.4,
+    },
+    {
+      id: 'face-3',
+      objectId: 'object-face-3',
+      camera: 'gate',
+      at: iso(-70 * 60_000),
+      identityId: null,
+      method: 'face',
+      confidence: null,
+      suggestion: null,
+      quality: 0.7,
+    },
+  ];
+  const groups = new Map<string, StoredGroup>([
+    [
+      'group-1',
+      {
+        id: 'group-1',
+        sightings: [
+          { camera: 'gate', at: iso(-70 * 60_000), quality: 0.7 },
+          { camera: 'gate', at: iso(-26 * 3_600_000), quality: 0.6 },
+          { camera: 'gate', at: iso(-50 * 3_600_000), quality: 0.5 },
+        ],
+      },
+    ],
+  ]);
+  const verdicts = new Map<string, FaceVerdict>();
+
+  const refOf = (identityId: string | null): FaceIdentityRef | null => {
+    const identity = identityId === null ? undefined : identities.get(identityId);
+    return identity ? { id: identity.id, name: identity.name } : null;
+  };
+  const listsOf = (identityId: string | null) =>
+    identityId === null
+      ? []
+      : [...lists.values()]
+          .filter((list) => list.members.includes(identityId))
+          .map((list) => ({ id: list.id, name: list.name }));
+  let calibrated = false;
+  /** "high" at the threshold + 0.05, "likely" at it; before calibration "likely" at most (1h D10, Q1). */
+  const wordOf = (confidence: number | null, camera: string): FaceConfidenceWord | null => {
+    const threshold = env.threshold(camera);
+    if (confidence === null || confidence < threshold) return null;
+    return calibrated && confidence >= threshold + 0.05 ? 'high' : 'likely';
+  };
+
+  const asSighting = (sighting: StoredSighting): FaceSighting => {
+    const suggested = sighting.suggestion && refOf(sighting.suggestion.identityId);
+    return {
+      id: sighting.id,
+      objectId: sighting.objectId,
+      camera: sighting.camera,
+      at: sighting.at,
+      identity: refOf(sighting.identityId),
+      lists: listsOf(sighting.identityId),
+      method: sighting.method,
+      confidence: sighting.confidence,
+      word: wordOf(sighting.confidence, sighting.camera),
+      suggestion:
+        sighting.suggestion && suggested
+          ? { identity: suggested, confidence: sighting.suggestion.confidence }
+          : null,
+      cropUrl: `api/v1/faces/sightings/${sighting.id}/crop`,
+    };
+  };
+  const sampleUrl = (identityId: string, sample: FaceSample): FaceSample => ({
+    ...sample,
+    cropUrl: `api/v1/faces/identities/${identityId}/samples/${sample.id}/crop`,
+  });
+  const bestSample = (identity: StoredIdentity) =>
+    identity.samples.toSorted((a, b) => b.quality - a.quality)[0];
+  const asIdentity = (identity: StoredIdentity): FaceIdentity => ({
+    id: identity.id,
+    name: identity.name,
+    lists: listsOf(identity.id),
+    samples: identity.samples.map((sample) => sampleUrl(identity.id, sample)),
+    createdAt: identity.createdAt,
+  });
+  const asSummary = (identity: StoredIdentity): FaceIdentitySummary => {
+    const best = bestSample(identity);
+    return {
+      id: identity.id,
+      name: identity.name,
+      sampleCount: identity.samples.length,
+      lists: listsOf(identity.id),
+      cropUrl: best ? sampleUrl(identity.id, best).cropUrl : null,
+    };
+  };
+  const asMember = (identity: StoredIdentity): FaceListMember => {
+    const summary = asSummary(identity);
+    return {
+      identityId: identity.id,
+      name: identity.name,
+      sampleCount: summary.sampleCount,
+      cropUrl: summary.cropUrl,
+    };
+  };
+  const asList = (list: { id: string; name: string; members: string[] }): FaceList => ({
+    id: list.id,
+    name: list.name,
+    memberCount: list.members.length,
+    ruleId: null,
+  });
+  const asGroup = (group: StoredGroup): UnknownFaceGroup => {
+    const times = group.sightings.map((one) => one.at).toSorted();
+    return {
+      id: group.id,
+      count: group.sightings.length,
+      firstAt: times[0] ?? iso(0),
+      lastAt: times.at(-1) ?? iso(0),
+      cameras: [...new Set(group.sightings.map((one) => one.camera))],
+      cropUrl: `api/v1/faces/unknown-groups/${group.id}/crop`,
+    };
+  };
+
+  function calibration(): FaceCalibration {
+    const reviewed = verdicts.size;
+    const wrong = [...verdicts.values()].filter((verdict) => verdict === 'wrong').length;
+    const enough = reviewed >= FACE_CALIBRATION_REVIEWED_MIN && wrong >= FACE_CALIBRATION_WRONG_MIN;
+    return {
+      reviewed,
+      wrong,
+      proposed: enough ? Math.min(0.99, env.threshold() + 0.05) : null,
+      current: env.threshold(),
+      calibrated,
+    };
+  }
+
+  /** The refusal of a write: admins only, and only while face recognition is on. */
+  function refuseWrite(): Answer<never> | null {
+    if (!env.isAdmin()) return forbidden();
+    if (!env.isOn()) {
+      return problem(409, 'Face recognition is off', {
+        type: PROBLEM_MODULE_OFF,
+        detail: 'Switch Face recognition on for a camera to change its data.',
+      });
+    }
+    return null;
+  }
+
+  const nameErrors = (name: unknown): FieldError[] =>
+    typeof name !== 'string' || name.trim() === '' || name.length > NAME_MAX
+      ? [{ path: 'name', message: `Give it a name of at most ${String(NAME_MAX)} characters.` }]
+      : [];
+
+  /** Adds a sighting's face as a sample; at most FACE_SAMPLES_MAX, the lowest quality replaced (1h D8). */
+  function addSample(identity: StoredIdentity, sighting: StoredSighting): FaceSample {
+    const sample: FaceSample = {
+      id: newId('sample'),
+      source: 'sighting',
+      sightingId: sighting.id,
+      quality: sighting.quality,
+      addedBy: env.userName(),
+      addedAt: iso(0),
+      cropUrl: '',
+    };
+    if (identity.samples.length >= FACE_SAMPLES_MAX) {
+      const lowest = identity.samples.toSorted((a, b) => a.quality - b.quality)[0];
+      identity.samples = identity.samples.filter((one) => one !== lowest);
+    }
+    identity.samples.push(sample);
+    return sampleUrl(identity.id, sample);
+  }
+
+  const handlers: FacesHandlers = {
+    'GET faces/sightings': (_request, _id, query) => {
+      const camera = query.get('camera');
+      const from = query.get('from');
+      const to = query.get('to');
+      const identity = query.get('identity');
+      const list = query.get('list');
+      const unknown = query.get('unknown') === 'true';
+      const items = sightings
+        .filter((one) => env.mayPlayBack(one.camera))
+        .filter((one) => camera === null || one.camera === camera)
+        .filter((one) => from === null || one.at >= from)
+        .filter((one) => to === null || one.at < to)
+        .filter((one) => identity === null || one.identityId === identity)
+        .filter((one) => !unknown || one.identityId === null)
+        .map(asSighting)
+        .filter((one) => list === null || one.lists.some((ref) => ref.id === list))
+        .toSorted((a, b) => b.at.localeCompare(a.at));
+      return ok(200, { items, next: null });
+    },
+
+    'GET faces/lists': () => ok(200, { items: [...lists.values()].map(asList) }),
+
+    'POST faces/lists': (request) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const errors = nameErrors(request.name);
+      if (errors.length > 0) return invalid(errors);
+      const list = { id: newId('face-list'), name: request.name.trim(), members: [] };
+      lists.set(list.id, list);
+      return ok(201, asList(list));
+    },
+
+    'PUT faces/lists/{id}': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const errors = nameErrors(request.name);
+      if (errors.length > 0) return invalid(errors);
+      list.name = request.name.trim();
+      return ok(200, asList(list));
+    },
+
+    'DELETE faces/lists/{id}': (_request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      return lists.delete(id) ? noContent : notFound('The list was not found');
+    },
+
+    'GET faces/lists/{id}/members': (_request, id) => {
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const items = list.members.flatMap((member) => {
+        const identity = identities.get(member);
+        return identity ? [asMember(identity)] : [];
+      });
+      return ok(200, { items });
+    },
+
+    'POST faces/lists/{id}/members': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const identity = identities.get(request.identityId);
+      if (!identity) return invalid([{ path: 'identityId', message: 'The person was not found.' }]);
+      if (!list.members.includes(identity.id)) list.members.push(identity.id);
+      return ok(201, asMember(identity));
+    },
+
+    'DELETE faces/lists/{id}/members/{identityId}': (_request, id, query) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      // The router hands a route's second parameter over in the query, under its name.
+      const member = query.get('identityId') ?? '';
+      if (!list?.members.includes(member)) return notFound('The member was not found');
+      list.members = list.members.filter((one) => one !== member);
+      return noContent;
+    },
+
+    'GET faces/identities': () => ok(200, { items: [...identities.values()].map(asSummary) }),
+
+    'POST faces/identities': (request) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const errors = nameErrors(request.name);
+      const sighting =
+        request.sightingId === undefined
+          ? undefined
+          : sightings.find((one) => one.id === request.sightingId);
+      if (request.sightingId !== undefined && !sighting) {
+        errors.push({ path: 'sightingId', message: 'The sighting was not found.' });
+      }
+      if (errors.length > 0) return invalid(errors);
+      const identity: StoredIdentity = {
+        id: newId('person'),
+        name: request.name.trim(),
+        createdAt: iso(0),
+        samples: [],
+      };
+      identities.set(identity.id, identity);
+      if (sighting) addSample(identity, sighting);
+      return ok(201, asIdentity(identity));
+    },
+
+    'GET faces/identities/{id}': (_request, id) => {
+      const identity = identities.get(id);
+      return identity ? ok(200, asIdentity(identity)) : notFound('The person was not found');
+    },
+
+    'PUT faces/identities/{id}': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const identity = identities.get(id);
+      if (!identity) return notFound('The person was not found');
+      const errors = nameErrors(request.name);
+      if (errors.length > 0) return invalid(errors);
+      identity.name = request.name.trim();
+      return ok(200, asIdentity(identity));
+    },
+
+    'DELETE faces/identities/{id}': (_request, id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!identities.has(id)) return notFound('The person was not found');
+      if (query.get('confirm') !== id) {
+        return invalid([{ path: 'confirm', message: "Confirm with the person's id." }]);
+      }
+      // Everything for one person (1h D11): their samples, list rows, and every sighting that named
+      // or suggested them (its face and its vector). The events stay, as "deleted identity".
+      identities.delete(id);
+      for (const list of lists.values()) list.members = list.members.filter((one) => one !== id);
+      for (let index = sightings.length - 1; index >= 0; index--) {
+        const sighting = sightings[index];
+        if (sighting?.identityId === id || sighting?.suggestion?.identityId === id) {
+          sightings.splice(index, 1);
+          verdicts.delete(sighting.id);
+        }
+      }
+      return noContent;
+    },
+
+    'POST faces/identities/{id}/samples': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const identity = identities.get(id);
+      if (!identity) return notFound('The person was not found');
+      const sighting = sightings.find((one) => one.id === request.sightingId);
+      if (!sighting) {
+        return invalid([{ path: 'sightingId', message: 'The sighting was not found.' }]);
+      }
+      return ok(201, addSample(identity, sighting));
+    },
+
+    'DELETE faces/identities/{id}/samples/{sampleId}': (_request, id, query) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const identity = identities.get(id);
+      const sampleId = query.get('sampleId') ?? '';
+      if (!identity?.samples.some((sample) => sample.id === sampleId)) {
+        return notFound('The sample was not found');
+      }
+      identity.samples = identity.samples.filter((sample) => sample.id !== sampleId);
+      return noContent;
+    },
+
+    'GET faces/unknown-groups': () => ok(200, { items: [...groups.values()].map(asGroup) }),
+
+    'POST faces/unknown-groups/{id}/name': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const group = groups.get(id);
+      if (!group) return notFound('The group was not found');
+      const errors = nameErrors(request.name);
+      if (!Array.isArray(request.listIds) || request.listIds.some((one) => !lists.has(one))) {
+        errors.push({ path: 'listIds', message: 'A list was not found.' });
+      }
+      if (errors.length > 0) return invalid(errors);
+      // The group's best 5 faces become the new person's samples, once (1h D9).
+      const identity: StoredIdentity = {
+        id: newId('person'),
+        name: request.name.trim(),
+        createdAt: iso(0),
+        samples: group.sightings
+          .toSorted((a, b) => b.quality - a.quality)
+          .slice(0, 5)
+          .map((one) => ({
+            id: newId('sample'),
+            source: 'sighting' as const,
+            sightingId: null,
+            quality: one.quality,
+            addedBy: env.userName(),
+            addedAt: iso(0),
+            cropUrl: '',
+          })),
+      };
+      identities.set(identity.id, identity);
+      for (const listId of request.listIds) lists.get(listId)?.members.push(identity.id);
+      groups.delete(id);
+      return ok(201, asIdentity(identity));
+    },
+
+    'POST faces/sightings/{id}/verdict': (request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const sighting = sightings.find((one) => one.id === id);
+      if (!sighting) return notFound('The sighting was not found');
+      if (sighting.identityId === null) {
+        return invalid([
+          { path: 'verdict', message: 'Only a face that names someone is reviewed.' },
+        ]);
+      }
+      if (!FACE_VERDICTS.includes(request.verdict)) {
+        return invalid([{ path: 'verdict', message: 'Right or wrong.' }]);
+      }
+      verdicts.set(id, request.verdict);
+      return noContent;
+    },
+
+    'GET faces/calibration': () => (env.isAdmin() ? ok(200, calibration()) : forbidden()),
+
+    'POST faces/calibration/accept': () => {
+      if (!env.isAdmin()) return forbidden();
+      if (calibration().proposed === null) {
+        return problem(409, 'No threshold is proposed yet', {
+          detail: `Review at least ${String(FACE_CALIBRATION_REVIEWED_MIN)} matches, ${String(FACE_CALIBRATION_WRONG_MIN)} of them wrong.`,
+        });
+      }
+      calibrated = true;
+      return ok(200, calibration());
+    },
+  };
+
+  return {
+    handlers,
+    deleteAll() {
+      sightings.length = 0;
+      identities.clear();
+      groups.clear();
+      verdicts.clear();
+      for (const list of lists.values()) list.members = [];
+    },
+  };
+}

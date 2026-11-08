@@ -607,7 +607,7 @@ export interface MockOptions {
    * box then shows times the way the browser does until the Time page changes them.
    */
   timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
-  /** Modules beyond plates, answered by `GET modules` as given (a faces module that is on). */
+  /** Modules beyond the built-in ones (plates, faces), answered by `GET modules` as given. */
   modules?: readonly ModuleInfo[];
   /**
    * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
@@ -1127,6 +1127,7 @@ export function createMockControlPlane(
     cameraIds: () => devices.map((device) => device.id),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     isAdmin: () => phase1b.me().isAdmin,
+    userName: () => phase1b.me().name,
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
     ...(options.modules ? { extraModules: options.modules } : {}),
