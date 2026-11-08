@@ -650,10 +650,16 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         // 1d Task 13: the one owner of <data>/objects/, whose files the purge deletes after it commits.
         builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
-        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>()));
+        // 1f Task 10: the purge deletes the crops of the enrichments it removes through IEnrichmentCrops, once Task 12 registers one.
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
+            services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
-        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1f Task 10: the modules' enrichments, identities and lists (Q2), one schema for plates and faces.
+        builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
+        builder.Services.AddSingleton(services => new IdentityStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));

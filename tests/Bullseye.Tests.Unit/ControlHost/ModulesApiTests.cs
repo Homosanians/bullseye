@@ -154,7 +154,7 @@ public class ModulesApiTests
         Assert.Equal(["global", "camera"], plates.GetProperty("switchScopes").EnumerateArray().Select(scope => scope.GetString()!));
         Assert.Equal("free", plates.GetProperty("licenceKind").GetString());
         Assert.Equal("sensitive", plates.GetProperty("permissions")[0].GetProperty("level").GetString());
-        Assert.Equal(5, plates.GetProperty("tables").GetArrayLength());
+        Assert.Equal(9, plates.GetProperty("tables").GetArrayLength());
     }
 
     [Fact]
@@ -164,13 +164,7 @@ public class ModulesApiTests
         MediaLinkTests.AddCamera(host, "gate");
         await host.SignInAsync();
         ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
-        control.Write((connection, transaction) =>
-        {
-            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates'), ('b', 'faces');";
-            return command.ExecuteNonQuery();
-        });
+        Sql(control, "INSERT INTO lists (id, module, name, created_ms) VALUES ('a', 'plates', 'Banned', 1), ('b', 'faces', 'Family', 1);");
 
         using HttpResponseMessage unconfirmed = await host.Client.DeleteAsync("api/v1/modules/plates/data");
         using HttpResponseMessage unknown = await host.Client.DeleteAsync("api/v1/modules/nothing/data?confirm=nothing");
@@ -194,6 +188,70 @@ public class ModulesApiTests
         Assert.Equal("b", left);
         Assert.True(host.Services.GetRequiredService<SettingsStore>().Snapshot().Cameras.ContainsKey("gate"));
     }
+
+    [Fact]
+    public async Task Deleting_a_modules_data_empties_every_table_of_1f_of_its_rows_and_keeps_the_other_modules_and_the_cores()
+    {
+        await using ControlHostFixture host = await Start();
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
+        foreach (string module in new[] { "plates", "faces" })
+        {
+            string m = module[0..1];
+            Sql(control, $"""
+                INSERT INTO identities (id, module, kind, created_ms, created_by, updated_ms) VALUES ('{m}i', '{module}', 'plate', 1, 'admin', 1);
+                INSERT INTO identity_members (id, identity_id, module, member_kind, value, created_ms) VALUES ('{m}m', '{m}i', '{module}', 'plate_text', 'X', 1);
+                INSERT INTO lists (id, module, name, created_ms) VALUES ('{m}l', '{module}', 'List', 1);
+                INSERT INTO list_members (list_id, identity_id, module, added_ms, added_by) VALUES ('{m}l', '{m}i', '{module}', 1, 'admin');
+                INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('{m}l', '{m}i', 'gate', '{module}', 1);
+                INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('{m}r', 'gate', '{module}', 1, 2, 'v1', 'queued', 'admin', 1);
+                """);
+            LogSql(logs, $"""
+                INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, created_ms) VALUES ('{m}e', 'o', '{module}', 'plate', 'recorded', 'ocr', 'v1', '[]', 1);
+                INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, enqueued_ms) VALUES ('{m}j', 'o', 'gate', '{module}', 'alert', 1, 2, 'queued', 1);
+                INSERT INTO tier2_usage (hour_ms, camera_id, module, accelerator_s, wall_s) VALUES (0, 'gate', '{module}', 1, 1);
+                """);
+        }
+
+        Sql(control, "INSERT INTO camera_stream_offsets (camera_id, offset_ms, measured_ms) VALUES ('gate', 40, 1);");
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        string[] controlTables = ["identities", "identity_members", "lists", "list_members", "list_cooldowns", "reindex_runs"];
+        string[] logTables = ["enrichments", "tier2_jobs", "tier2_usage"];
+        Assert.All(controlTables, table => Assert.Equal("faces", ModulesIn(control.Connect(), table)));
+        Assert.All(logTables, table => Assert.Equal("faces", ModulesIn(logs.Connect(), table)));
+        Assert.Equal(1, Rows(control, "camera_stream_offsets"));
+
+        // Every table of the 1f migrations that has a module column is one the manifests name, so the delete above covers it.
+        IReadOnlySet<(string, string)> shared = Bullseye.Control.Domain.Modules.ModuleTableRules.Shared;
+        Assert.All(controlTables, table => Assert.Contains(("control", table), shared));
+        Assert.All(logTables, table => Assert.Contains(("logs", table), shared));
+    }
+
+    private static string ModulesIn(Microsoft.Data.Sqlite.SqliteConnection connection, string table)
+    {
+        using (connection)
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+#pragma warning disable CA2100 // A test's own table name.
+            command.CommandText = $"SELECT group_concat(DISTINCT module) FROM {table}";
+#pragma warning restore CA2100
+            return command.ExecuteScalar()?.ToString() ?? string.Empty;
+        }
+    }
+
+    private static void LogSql(LogDatabase logs, string sql) => logs.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own statements.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        return command.ExecuteNonQuery();
+    });
 
     [Fact]
     public async Task With_one_broken_manifest_the_host_starts_the_good_module_works_and_the_broken_one_is_listed_as_failed()
@@ -264,7 +322,7 @@ public class ModulesApiTests
             services => services.AddSingleton(registry), withAdmin: true, https: false, routes: PlatesRoutes);
         await host.SignInAsync();
         ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
-        Sql(control, "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');");
+        Sql(control, "INSERT INTO lists (id, module, name, created_ms) VALUES ('a', 'plates', 'Banned', 1);");
 
         using HttpResponseMessage refused = await host.Client.DeleteAsync("api/v1/modules/zz/data?confirm=zz");
 
@@ -282,15 +340,18 @@ public class ModulesApiTests
         await host.SignInAsync();
         ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
         Sql(control, """
-            CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');
-            CREATE TABLE list_members (id TEXT, module TEXT); INSERT INTO list_members VALUES ('m', 'plates');
+            INSERT INTO identities (id, module, kind, created_ms, created_by, updated_ms) VALUES ('i', 'plates', 'plate', 1, 'admin', 1);
+            INSERT INTO lists (id, module, name, created_ms) VALUES ('a', 'plates', 'Banned', 1);
+            INSERT INTO list_members (list_id, identity_id, module, added_ms, added_by) VALUES ('a', 'i', 'plates', 1, 'admin');
+            INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('a', 'i', 'gate', 'plates', 1);
             CREATE TRIGGER keep_members BEFORE DELETE ON list_members BEGIN SELECT RAISE(ABORT, 'kept'); END;
             """);
 
         using HttpResponseMessage failed = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
 
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-        // lists went in the same transaction as list_members, so it is back.
+        // list_cooldowns went first, in the same transaction as list_members, so it is back; so is everything after.
+        Assert.Equal(1, Rows(control, "list_cooldowns"));
         Assert.Equal(1, Rows(control, "lists"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("deleted part of the data", StringComparison.Ordinal));

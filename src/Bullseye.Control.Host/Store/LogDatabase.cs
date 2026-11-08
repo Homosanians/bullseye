@@ -285,6 +285,60 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX events_kinds ON events (source, kind, camera_id) WHERE weak = 0;
         CREATE INDEX events_cameras ON events (camera_id) WHERE weak = 0 AND camera_id IS NOT NULL;
         """,
+
+        // Phase 1f Task 10 (Q2, Q5, D5, D9, D15): the enrichments of our objects, every row with its module, model and version; the
+        // tier-2 queue; and the tier-2 accelerator use per hour, camera and module. Every table carries the module that made its rows, so
+        // "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared). Enrichments and jobs go with their objects in
+        // the events purge (a plate read follows event retention, Q5); the usage rows are hours of accounting, swept by the queue's task
+        // (Task 9). The core's own jobs (the sub-to-main offset, Task 8) carry ModuleTableRules.Core, which no module id can be. No
+        // camera or time index on enrichments: a camera's hour is a range of objects_by_camera (object ids begin with their start),
+        // then enrichments_by_object.
+        """
+        CREATE TABLE enrichments (
+            id TEXT PRIMARY KEY,
+            object_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            source TEXT NOT NULL,
+            model TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            value TEXT NOT NULL,
+            confidence REAL,
+            search_key TEXT,
+            crop_ref TEXT,
+            at_ms INTEGER,
+            created_ms INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE INDEX enrichments_by_object ON enrichments (object_id, module, kind);
+        CREATE INDEX enrichments_by_key ON enrichments (kind, search_key) WHERE search_key IS NOT NULL;
+        CREATE INDEX enrichments_by_module ON enrichments (module, created_ms);
+        CREATE TABLE tier2_jobs (
+            id TEXT PRIMARY KEY,
+            object_id TEXT,
+            camera_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            klass TEXT NOT NULL CHECK (klass IN ('alert', 'detection', 'catchup', 'reindex', 'offset')),
+            from_ms INTEGER NOT NULL,
+            to_ms INTEGER NOT NULL,
+            moments TEXT NOT NULL DEFAULT '[]',
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'held')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            reindex_id TEXT,
+            not_before_ms INTEGER NOT NULL DEFAULT 0,
+            enqueued_ms INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE INDEX tier2_jobs_next ON tier2_jobs (state, klass, module, enqueued_ms);
+        CREATE INDEX tier2_jobs_by_object ON tier2_jobs (object_id) WHERE object_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
+        CREATE TABLE tier2_usage (
+            hour_ms INTEGER NOT NULL,
+            camera_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            accelerator_s REAL NOT NULL,
+            wall_s REAL NOT NULL,
+            skipped TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (hour_ms, camera_id, module)) WITHOUT ROWID;
+        CREATE INDEX tier2_usage_by_module ON tier2_usage (module);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

@@ -1,0 +1,221 @@
+using System.Security.Cryptography;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>A known someone or something (D13): a known vehicle of the plates module, a person of the faces module.</summary>
+public sealed record Identity(string Id, string Module, string Kind, string? Name, DateTimeOffset Created, string CreatedBy, DateTimeOffset Updated);
+
+/// <summary>One thing an identity is known by: a plate text (1f), a face (1h). <see cref="SearchKey"/> is its folded form.</summary>
+public sealed record IdentityMember(string Id, string IdentityId, string Module, string MemberKind, string Value, string? SearchKey, DateTimeOffset Created);
+
+/// <summary>
+/// The identities and their members: <c>identities</c> and <c>identity_members</c> in <c>control.sqlite</c> (1f Task 10). One schema
+/// for every module (Q2); every row carries its module, and a member takes its identity's. Identities are kept until deleted: the
+/// events purge never touches them. Deleting an identity deletes its members and its list memberships (ON DELETE CASCADE).
+/// </summary>
+public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
+{
+    /// <summary>The kinds of identity the data model knows.</summary>
+    public static IReadOnlySet<string> Kinds { get; } = new HashSet<string>(StringComparer.Ordinal) { "person", "plate", "reid_cluster" };
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private const string IdentityColumns = "id, module, kind, name, created_ms, created_by, updated_ms";
+    private const string MemberColumns = "id, identity_id, module, member_kind, value, search_key, created_ms";
+
+    /// <summary>Makes an identity of <paramref name="kind"/>, one of <see cref="Kinds"/>.</summary>
+    /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
+    public Identity Create(string module, string kind, string? name, string createdBy)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(module);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(createdBy);
+        if (!Kinds.Contains(kind))
+        {
+            throw new ArgumentException($"An identity is a person, a plate or a reid_cluster, not {kind}.", nameof(kind));
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        var identity = new Identity(GlobalIds.New(now, Random), module, kind, name, now, createdBy, now);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"INSERT INTO identities ({IdentityColumns}) VALUES ($id, $module, $kind, $name, $at, $by, $at);";
+            command.Parameters.AddWithValue("$id", identity.Id);
+            command.Parameters.AddWithValue("$module", module);
+            command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+            command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$by", createdBy);
+            return command.ExecuteNonQuery();
+        });
+        return identity;
+    }
+
+    public Identity? Get(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {IdentityColumns} FROM identities WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return ReadIdentities(command).SingleOrDefault();
+    }
+
+    /// <summary>Names (or unnames, with null) an identity. False when there is no such identity.</summary>
+    public bool Rename(string id, string? name)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE identities SET name = $name, updated_ms = $at WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+            command.Parameters.AddWithValue("$at", time.GetUtcNow().ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() == 1;
+        });
+    }
+
+    /// <summary>Deletes an identity with its members and list memberships. False when there was none.</summary>
+    public bool Delete(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM identities WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery() == 1;
+        });
+    }
+
+    /// <summary>Adds a member to an identity of <paramref name="module"/>. Null when there is no such identity of that module.</summary>
+    public IdentityMember? AddMember(string module, string identityId, string memberKind, string value, string? searchKey)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentException.ThrowIfNullOrEmpty(memberKind);
+        ArgumentNullException.ThrowIfNull(value);
+        DateTimeOffset now = time.GetUtcNow();
+        string id = GlobalIds.New(now, Random);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO identity_members ({MemberColumns})
+                SELECT $id, id, module, $kind, $value, $key, $at FROM identities WHERE id = $identity AND module = $module
+                RETURNING {MemberColumns};
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$identity", identityId);
+            command.Parameters.AddWithValue("$module", module);
+            command.Parameters.AddWithValue("$kind", memberKind);
+            command.Parameters.AddWithValue("$value", value);
+            command.Parameters.AddWithValue("$key", (object?)searchKey ?? DBNull.Value);
+            command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
+            return ReadMembers(command).SingleOrDefault();
+        });
+    }
+
+    /// <summary>Removes one member. False when there was none.</summary>
+    public bool RemoveMember(string memberId)
+    {
+        ArgumentNullException.ThrowIfNull(memberId);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM identity_members WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", memberId);
+            return command.ExecuteNonQuery() == 1;
+        });
+    }
+
+    /// <summary>The members of an identity, oldest first.</summary>
+    public IReadOnlyList<IdentityMember> Members(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {MemberColumns} FROM identity_members WHERE identity_id = $identity ORDER BY created_ms, id;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        return ReadMembers(command);
+    }
+
+    /// <summary>
+    /// The module's identities with a member whose folded form is <paramref name="searchKey"/> ("Add to list" finds the known vehicle
+    /// a read belongs to, D13), oldest first.
+    /// </summary>
+    public IReadOnlyList<Identity> FindByKey(string module, string searchKey)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(searchKey);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {IdentityColumns} FROM identities
+            WHERE id IN (SELECT identity_id FROM identity_members WHERE module = $module AND search_key = $key)
+            ORDER BY created_ms, id;
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$key", searchKey);
+        return ReadIdentities(command);
+    }
+
+    /// <summary>The module's identities, of one kind when <paramref name="kind"/> is given, oldest first.</summary>
+    public IReadOnlyList<Identity> List(string module, string? kind = null)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {IdentityColumns} FROM identities WHERE module = $module AND ($kind IS NULL OR kind = $kind) ORDER BY created_ms, id;";
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$kind", (object?)kind ?? DBNull.Value);
+        return ReadIdentities(command);
+    }
+
+    private static List<Identity> ReadIdentities(SqliteCommand command)
+    {
+        var rows = new List<Identity>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new Identity(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
+                reader.GetString(5),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+        }
+
+        return rows;
+    }
+
+    private static List<IdentityMember> ReadMembers(SqliteCommand command)
+    {
+        var rows = new List<IdentityMember>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new IdentityMember(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))));
+        }
+
+        return rows;
+    }
+}
