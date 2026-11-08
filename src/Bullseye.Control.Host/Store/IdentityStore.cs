@@ -81,7 +81,10 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         });
     }
 
-    /// <summary>Deletes an identity with its members and list memberships. False when there was none.</summary>
+    /// <summary>
+    /// Deletes an identity with its members and list memberships. False when there was none. A person with face samples is refused
+    /// (a <see cref="SqliteException"/>): their crop files go with them only through <see cref="FaceSampleStore.DeleteIdentity"/>.
+    /// </summary>
     public bool Delete(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
