@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Localization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Adoption;
@@ -16,6 +17,7 @@ using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Localization;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Network;
@@ -692,6 +694,10 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
         // not known yet has its events dated by their arrival, and their data says so.
+        // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.
+        builder.Services.AddSingleton<ICatalogLayer>(_ => ShippedCatalogs.Builtin());
+        builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));
+        builder.Services.AddSingleton<ILocalizer, MessageFormatLocalizer>();
         builder.Services.AddSingleton(TopicMaps.Builtin());
         builder.Services.AddSingleton(new CameraEventOptions());
         builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));
@@ -1044,6 +1050,7 @@ public static class ControlApp
         ClipApi.Map(api);
         TimeApi.Map(api);
         ModulesApi.Map(api);
+        I18nApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.
