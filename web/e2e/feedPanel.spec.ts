@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 
 /*
  * The Feed tab beside one camera's timeline, on an upright tablet and a laptop: the
- * picker, the filter sheet and the list fit with no sideways scroll.
+ * picker and the list fit with no sideways scroll; the feed has no filter sheet of its own.
  */
 
 const noSidewaysScroll = (page: Page) =>
@@ -16,23 +16,17 @@ for (const { width, height } of [
   test.describe(`at ${String(width)} px`, () => {
     test.use({ viewport: { width, height } });
 
-    test('the feed and its filter sheet fit without sideways scroll', async ({ page }) => {
+    test('the feed fits without sideways scroll, with no filter sheet of its own', async ({
+      page,
+    }) => {
       await page.goto('./?events=3000#/live/gate');
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
       await expect(time.getByRole('combobox', { name: 'Show' })).toBeVisible();
       await expect(time.getByTestId('feed-row').first()).toBeVisible();
       expect(await noSidewaysScroll(page)).toBe(true);
-
-      await time.getByRole('button', { name: 'Filter' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Filter' });
-      await expect(sheet.getByRole('region', { name: 'Objects' })).toBeVisible();
-      const labels = sheet.getByRole('region', { name: 'Objects' });
-      await labels.getByText('All except', { exact: true }).click();
-      await labels.getByText('Vehicle', { exact: true }).click();
-      expect(await noSidewaysScroll(page)).toBe(true);
-      await sheet.getByRole('button', { name: 'Done' }).click();
-      await expect(time.getByRole('button', { name: 'Filter, 1 set' })).toBeVisible();
+      // A project decision, one Filter: the feed shows the saved filter chosen, nothing more.
+      await expect(time.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
     });
   });
 }
@@ -46,9 +40,9 @@ const textLeft = (locator: Locator) =>
   });
 
 /*
- * The narrow docked panel beside one camera: the filter's
- * count inside its button, one left edge for the date, the day labels and the rows, the rows' "⋯"
- * a quiet row action, a gutter of its own for the scrollbar, and nothing scrolling sideways.
+ * The narrow docked panel beside one camera: the picker
+ * inside the panel, one left edge for the date, the day labels and the rows, a gutter of its own
+ * for the scrollbar, and nothing scrolling sideways.
  */
 for (const { width, height } of [
   { width: 1280, height: 800 },
@@ -64,22 +58,12 @@ for (const { width, height } of [
       const list = time.getByTestId('feed-list');
       // The Feed opens on Detections.
       await expect(list.getByTestId('feed-row').first()).toBeVisible();
-      await time.getByRole('button', { name: 'Filter' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Filter' });
-      await sheet
-        .getByRole('region', { name: 'Objects' })
-        .getByText('Vehicle', { exact: true })
-        .click();
-      await sheet.getByRole('button', { name: 'Done' }).click();
 
-      // The filter's button holds its count, and the bar holds the button.
+      // The panel holds the picker.
       const panel = await time.getByTestId('feed-panel').boundingBox();
-      const filter = time.getByRole('button', { name: 'Filter, 1 set' });
-      const button = await filter.boundingBox();
-      const count = await filter.locator('span').boundingBox();
-      if (panel === null || button === null || count === null) throw new Error('no box');
-      expect(count.x + count.width).toBeLessThanOrEqual(button.x + button.width);
-      expect(button.x + button.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+      const picker = await time.getByRole('combobox', { name: 'Show' }).boundingBox();
+      if (panel === null || picker === null) throw new Error('no box');
+      expect(picker.x + picker.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
 
       // The date's words, the day label's and the rows' pictures start at one edge.
       const date = await textLeft(

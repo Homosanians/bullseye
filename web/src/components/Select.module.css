@@ -168,3 +168,27 @@
 .option[aria-disabled='true'] .tick {
   opacity: 0.5;
 }
+
+/*
+ * Grouped options (the filter pickers, 2026-11-08): a hairline between groups, and over a group
+ * that has one its small muted label. The groups never take a key stop; the keys walk the options.
+ */
+.group + .group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.groupLabel {
+  display: block;
+  padding: var(--space-1) calc(var(--space-2) - var(--border-width)) 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-helper);
+  line-height: var(--line-height-sm);
+}
+
+.groupOptions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

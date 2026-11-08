@@ -20,6 +20,13 @@ export interface SelectOption {
   label: string;
   /** Shown greyed and skipped by the keys. */
   disabled?: boolean;
+  /**
+   * The group it is listed in (one grouping for the filter pickers, 2026-11-08): options of one
+   * group stand together, a hairline between groups. The keys walk through them as one list.
+   */
+  group?: string;
+  /** The group's small muted label over its first option; none (System, "Off") draws only the line. */
+  groupLabel?: string | null;
 }
 
 /** What `onChange` receives: the part of a change event that call sites read. */
@@ -337,6 +344,46 @@ export function Select({
       }
     : undefined;
 
+  const renderOption = (option: SelectOption, index: number) => (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the keys work the combobox that owns the list
+    <li
+      key={option.value}
+      id={optionId(index)}
+      role="option"
+      aria-selected={isSelected(index)}
+      aria-disabled={option.disabled ? true : undefined}
+      data-active={index === active ? '' : undefined}
+      className={styles.option}
+      onMouseMove={() => {
+        if (!option.disabled && index !== active) setActive(index);
+      }}
+      onClick={() => {
+        if (!option.disabled) choose(index);
+      }}
+    >
+      {multiple && (
+        <span
+          className={styles.tick}
+          data-on={isSelected(index) ? '' : undefined}
+          aria-hidden="true"
+        />
+      )}
+      <span className={styles.optionText}>{option.label}</span>
+      {!multiple && isSelected(index) && <Icon icon={Check} size="sm" />}
+    </li>
+  );
+  // Options of one group stand together, a hairline between groups (`group`); none: one list.
+  const runs = options.some((option) => option.group !== undefined)
+    ? options.reduce<
+        { group: string; label: string | null; items: { option: SelectOption; index: number }[] }[]
+      >((list, option, index) => {
+        const group = option.group ?? '';
+        const last = list[list.length - 1];
+        if (last?.group === group) last.items.push({ option, index });
+        else list.push({ group, label: option.groupLabel ?? null, items: [{ option, index }] });
+        return list;
+      }, [])
+    : null;
   return (
     <div className={cx(fieldStyles.field, className)}>
       <label id={labelId} htmlFor={triggerId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
@@ -397,34 +444,24 @@ export function Select({
               event.preventDefault();
             }}
           >
-            {options.map((option, index) => (
-              // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the keys work the combobox that owns the list
-              <li
-                key={option.value}
-                id={optionId(index)}
-                role="option"
-                aria-selected={isSelected(index)}
-                aria-disabled={option.disabled ? true : undefined}
-                data-active={index === active ? '' : undefined}
-                className={styles.option}
-                onMouseMove={() => {
-                  if (!option.disabled && index !== active) setActive(index);
-                }}
-                onClick={() => {
-                  if (!option.disabled) choose(index);
-                }}
-              >
-                {multiple && (
-                  <span
-                    className={styles.tick}
-                    data-on={isSelected(index) ? '' : undefined}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={styles.optionText}>{option.label}</span>
-                {!multiple && isSelected(index) && <Icon icon={Check} size="sm" />}
-              </li>
-            ))}
+            {runs === null
+              ? options.map((option, index) => renderOption(option, index))
+              : runs.map((run, at) => (
+                  <li key={`${run.group}-${String(at)}`} role="none" className={styles.group}>
+                    {run.label !== null && (
+                      <span className={styles.groupLabel} aria-hidden="true">
+                        {run.label}
+                      </span>
+                    )}
+                    <ul
+                      role="group"
+                      aria-label={run.label ?? undefined}
+                      className={styles.groupOptions}
+                    >
+                      {run.items.map(({ option, index }) => renderOption(option, index))}
+                    </ul>
+                  </li>
+                ))}
           </ul>
         )}
       </div>

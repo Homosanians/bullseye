@@ -22,6 +22,8 @@ namespace Bullseye.Control.Host.Api;
 /// A filter as the routes answer it. <paramref name="Conditions"/> is the stored typed JSON, <c>{"version":1,"all":[…]}</c>, with
 /// cameras the reader may not see left out of its camera conditions and counted in <paramref name="HiddenCameras"/>; null when this release cannot
 /// read it (it matches nothing). <paramref name="BuiltIn"/> is <c>all_events</c>, <c>detections</c>, <c>system:&lt;trigger&gt;</c> or null.
+/// <paramref name="Group"/> (add-only, 2026-11-08): the <see cref="FilterListGroup"/> it is listed under for the reader (<c>system</c>, <c>mine</c>,
+/// <c>shared</c>, <c>other</c>, or a group a module added).
 /// </summary>
 public sealed record FilterModel(
     string Id,
@@ -35,15 +37,22 @@ public sealed record FilterModel(
     DateTimeOffset Created,
     DateTimeOffset Updated,
     int HiddenCameras,
-    string? Note = null);
+    string? Note = null,
+    string? Group = null);
+
+/// <summary>One group of the filter lists: its id, the label a drop-down shows over it, and its place.</summary>
+public sealed record FilterListGroupModel(string Id, string Label, int Order);
 
 /// <summary>
 /// The filters the user may use, placed ones first in their order, then the rest (system filters last). <paramref name="Others"/>: for an admin,
 /// the other users' private filters, listed apart ("admins can list other users' private filters"); left out for anyone else.
+/// <paramref name="Groups"/> (add-only, 2026-11-08): every group the lists are drawn under, in their order (order, then id); a list draws
+/// only the groups that hold a filter.
 /// </summary>
 public sealed record FilterListModel(
     IReadOnlyList<FilterModel> Filters,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FilterModel>? Others);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FilterModel>? Others,
+    IReadOnlyList<FilterListGroupModel>? Groups = null);
 
 /// <summary>
 /// A filter as <c>POST filters</c> and <c>PUT filters/{id}</c> take it: a name of 1 to 60 characters, <c>private</c> (the starting value) or
@@ -436,7 +445,7 @@ public static class FiltersApi
 
     private static bool IsSystem(Filter filter) => filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true;
 
-    private static IResult List(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
+    private static IResult List(HttpContext context, FilterStore filters, FilterListGroups groups, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
         Viewing reader = ViewingOf(viewer, cameras, zones);
@@ -445,7 +454,10 @@ public static class FiltersApi
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
             .ThenBy(filter => placed.TryGetValue(filter.Id, out int position) ? position : 0);
         IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(filter => Model(filter, reader))] : null;
-        return Results.Ok(new FilterListModel([.. usable.Select(filter => Model(filter, reader))], others));
+        return Results.Ok(new FilterListModel(
+            [.. usable.Select(filter => Model(filter, reader))],
+            others,
+            [.. groups.Ordered.Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order))]));
     }
 
     private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
@@ -1477,7 +1489,8 @@ public static class FiltersApi
             filter.Created,
             filter.Updated,
             hidden.Count,
-            filter.Note);
+            filter.Note,
+            FilterListGroups.GroupOf(filter, viewing.UserId));
     }
 
     private static SubscriptionModel Model(Subscription subscription) => new(

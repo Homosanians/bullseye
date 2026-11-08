@@ -53,12 +53,11 @@ import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ApiContext } from '../api/context';
-import { PERMISSIONS, type FeedFilter, type FeedRow, type Me } from '../api/types';
+import { PERMISSIONS, type FeedRow, type Me } from '../api/types';
 import { FeedList } from '../feed/FeedList';
 import { FeedPicker } from '../feed/FeedPicker';
 import { FAKE_ALERTS, FAKE_NOW, fakeFeedBox } from '../feed/feedFakeBox';
-import { conditionCount, type FeedTime } from '../feed/feedRows';
-import { FilterSheet } from '../feed/FilterSheet';
+import { feedEmptyWords } from '../feed/FeedPanel';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
@@ -105,23 +104,51 @@ import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 
-/** The Feed's picker lists the filters the Events page does: All events, Detections, then mine. */
-const DS_FILTER: SavedFilter = {
-  id: 'street',
-  name: 'No street',
-  visibility: 'private',
-  builtIn: null,
-  ownerUserId: 'ds',
-  createdBy: 'ds',
-  conditions: { version: 1, all: [] },
-  revision: 1,
-  created: '',
-  updated: '',
-  hiddenCameras: 0,
-};
+/** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
+function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
+  return {
+    id,
+    name,
+    visibility,
+    builtIn: null,
+    ownerUserId: visibility === 'private' ? 'ds' : null,
+    createdBy: 'ds',
+    conditions: { version: 1, all: [] },
+    revision: 1,
+    created: '',
+    updated: '',
+    hiddenCameras: 0,
+    group: visibility === 'private' ? 'mine' : 'shared',
+  };
+}
+const DS_FILTER = dsFilter('street', 'No street', 'private');
+/**
+ * The pickers list the filters as the Events page does, in the one grouping: System, Mine,
+ * Shared. "Bullseye detections, footage kept" is pinned, and stays in Shared all the same.
+ */
 const DS_LISTS: FilterLists = {
-  ...filterLists({ loaded: true, failed: false, filters: [DS_FILTER], others: [], places: [] }),
+  ...filterLists({
+    loaded: true,
+    failed: false,
+    filters: [
+      DS_FILTER,
+      dsFilter('dune', 'Dune', 'private'),
+      dsFilter('footage', 'Bullseye detections, footage kept', 'public'),
+      dsFilter('alarms', 'Camera alarms', 'public'),
+    ],
+    others: [],
+    places: [{ filterId: 'footage', position: 0, pinned: true, hidden: false }],
+  }),
 };
+/** The unsorted picker the owner saw (2026-11-08): drawn as it was, for the Don't. */
+const DS_UNSORTED = [
+  'Bullseye detections, footage kept',
+  'Camera alarms',
+  'All events',
+  'Detections',
+  'No street',
+  'Dune',
+];
 
 function sampleStream(
   cameraId: string,
@@ -921,7 +948,7 @@ function Molecules() {
               value={tab}
               onChange={setTab}
             />
-            {/* The Feed's picker: a select in a panel, chips on a phone. */}
+            {/* The Feed's picker: a select in a panel, chips on a phone, in groups. */}
             <FeedPicker
               chips={false}
               choice={feedChoice}
@@ -1900,43 +1927,32 @@ const DS_NARROW_ALERTS: FeedRow[] = [
 ];
 
 function FeedPattern() {
-  const [sheet, setSheet] = useState(false);
-  const [filter, setFilter] = useState<FeedFilter>({});
-  const [time, setTime] = useState<FeedTime>('any');
   const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
+  const [choice, setChoice] = useState<FeedChoice>('filter:dune');
+  const listProps = {
+    cameraName: (id: string | null) =>
+      DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? '',
+    clock: DS_FEED_CLOCK,
+    leadInMs: 0,
+    onPlay: () => undefined,
+    loading: false,
+    done: true,
+    failed: false,
+    onMore: () => undefined,
+    now: FAKE_NOW,
+    day: null,
+  };
   return (
     <ApiContext value={DS_FEED_BOX.api}>
       <StillLoaderContext value={loader}>
         <Block
           id="feed"
-          title="Feed and filter sheet"
-          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted (a rule named as its camera is said once, with how long it lasted); every line the list's small type, only the kind bold, in the accent on Alerts; a rule's name takes two lines before its ellipsis; an alert's ⋯ is a MenuButton row action, drawn small, a finger's target on touch. In the narrow docked panel the pictures and day labels start at the date's edge and the scrollbar keeps its own gutter (ui/layout issues). The filter sheet (FilterSheet, a Modal): cameras, zones under their camera and by name, labels, sources, kinds with their pictograms, on Alerts the rules and the priority, then the time; each list Only these or Leave out."
+          title="Feed"
+          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted (a rule named as its camera is said once, with how long it lasted); every line the list's small type, only the kind bold, in the accent on Alerts; a rule's name takes two lines before its ellipsis; an alert's ⋯ is a MenuButton row action, drawn small, a finger's target on touch. In the narrow docked panel the pictures and day labels start at the date's edge and the scrollbar keeps its own gutter (ui/layout issues). The feed shows the saved filter chosen and nothing more (one Filter); it has no filter sheet of its own (a temporary filter nobody understood). Empty, it is an EmptyState naming the filter or the camera, with Show all events."
         >
           <div className={styles.stack}>
-            <Button
-              onClick={() => {
-                setSheet(true);
-              }}
-            >
-              {conditionCount(filter, time) > 0
-                ? `Open the filter sheet, ${String(conditionCount(filter, time))} set`
-                : 'Open the filter sheet'}
-            </Button>
             <div className={styles.feedDemo}>
-              <FeedList
-                show="alerts"
-                rows={FAKE_ALERTS}
-                cameraName={(id) => DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? ''}
-                clock={DS_FEED_CLOCK}
-                leadInMs={0}
-                onPlay={() => undefined}
-                loading={false}
-                done
-                failed={false}
-                onMore={() => undefined}
-                now={FAKE_NOW}
-                day={null}
-              />
+              <FeedList show="alerts" rows={FAKE_ALERTS} {...listProps} />
             </div>
             <p className={styles.caption}>
               The narrowest docked panel (one camera's, 264 px): the pictures start at the panel's
@@ -1944,35 +1960,45 @@ function FeedPattern() {
               ⋯ is a quiet row action.
             </p>
             <div className={styles.feedDemoNarrow}>
-              <FeedList
-                show="alerts"
-                rows={DS_NARROW_ALERTS}
-                cameraName={(id) => DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? ''}
-                clock={DS_FEED_CLOCK}
-                leadInMs={0}
-                onPlay={() => undefined}
-                loading={false}
-                done
-                failed={false}
-                onMore={() => undefined}
-                now={FAKE_NOW}
-                day={null}
-              />
+              <FeedList show="alerts" rows={DS_NARROW_ALERTS} {...listProps} />
             </div>
           </div>
-          {sheet && (
-            <FilterSheet
-              show="alerts"
-              filter={filter}
-              onChange={setFilter}
-              time={time}
-              onTimeChange={setTime}
-              cameras={DS_FEED_CAMERAS}
-              onClose={() => {
-                setSheet(false);
-              }}
-            />
-          )}
+        </Block>
+        <Block
+          id="empty-state"
+          title="Empty state"
+          rule="A list with nothing in it (EmptyState): a muted icon, one plain line naming what is empty, built from the filter or the camera and the time it reads (Nothing from Dune yet), and at most one action that leads to something (Show all events, left out on All events). No full stop, never a loading text: a list still loading is its skeleton."
+        >
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <FeedList
+                    show="all"
+                    rows={[]}
+                    {...listProps}
+                    emptyWords={feedEmptyWords(choice, 'Dune', 'Front door')}
+                    {...(choice === 'all'
+                      ? {}
+                      : {
+                          onShowAll: () => {
+                            setChoice('all');
+                          },
+                        })}
+                  />
+                </div>
+              ),
+              why: 'It names what is empty and offers the way to something.',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <p className={styles.caption}>No events yet.</p>
+                </div>
+              ),
+              why: 'A bare line: which list, since when, and what now?',
+            }}
+          />
         </Block>
       </StillLoaderContext>
     </ApiContext>
@@ -2014,7 +2040,7 @@ function FiltersPattern() {
         <Block
           id="filters"
           title="Filters"
-          rule="The Events page's left column: All events, Detections, then my filters, the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), When (one row a condition, its panel a press away) and Then (Notify me, Notify others, Priority, Keep footage), the preview's quiet line under the name, and Delete, Save as copy and Save (patterns/filters.md)."
+          rule="The Events page's left column: the filters in the one grouping (System, Mine, Shared, a hairline between groups), the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), When (one row a condition, its panel a press away) and Then (Notify me, Notify others, Priority, Keep footage), the preview's quiet line under the name, and Delete, Save as copy and Save (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
             <FilterEditor
@@ -2277,6 +2303,14 @@ function FiltersDoDontPattern() {
         why="No middle-dot meta lines: a quiet badge only when it differs from the default, the count on its own."
         good={bad([<span key="a">🔔 Front door 46</span>])}
         bad={bad([<span key="a">Front door</span>, <span key="b">Normal · Pushes · 0 today</span>])}
+      />
+      <FilterDoDont
+        title="One grouping everywhere"
+        why="An unsorted picker: a public filter first, All events not first, the selected one moved to the end, no separators."
+        good={
+          <FeedPicker chips choice="filter:dune" onChoose={() => undefined} lists={DS_LISTS} />
+        }
+        bad={bad(DS_UNSORTED.map((name) => <span key={name}>{name}</span>))}
       />
       <FilterDoDont
         title="Order"
