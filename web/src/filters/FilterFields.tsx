@@ -1,4 +1,6 @@
+import type { TFunction } from 'i18next';
 import { useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DETECTOR_LABELS, type RulePick } from '../api/types';
 import { Button } from '../components/Button';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -22,15 +24,16 @@ export const SOURCES: readonly string[] = [
   'server_motion',
 ];
 
-export const sourceName = (source: string) =>
+export const sourceName = (t: TFunction, source: string) =>
   source.startsWith('onvif_')
-    ? `Camera ${cameraPartWords(source).toLowerCase()}`
+    ? t('filters.fields.cameraSource', { part: cameraPartWords(source).toLowerCase() })
     : sourceWords(source);
 
 export type Mode = 'include' | 'leaveOut';
-const MODES: readonly { value: Mode; label: string }[] = [
-  { value: 'include', label: 'Only' },
-  { value: 'leaveOut', label: 'All except' },
+/** Only | All except, in the catalog's words. */
+const modes = (t: TFunction): readonly { value: Mode; label: string }[] => [
+  { value: 'include', label: t('filters.fields.only') },
+  { value: 'leaveOut', label: t('filters.fields.allExcept') },
 ];
 
 export const NO_PICK: RulePick = { include: [], leaveOut: [] };
@@ -39,9 +42,9 @@ export const NO_PICK: RulePick = { include: [], leaveOut: [] };
  * How a list combines: nothing ticked limits nothing
  * ("Any"); ticks under Only are any of them; under All except, none of them.
  */
-export function combineWords(pick: RulePick<unknown>, mode: Mode): string {
-  if (pick.include.length === 0 && pick.leaveOut.length === 0) return 'Any';
-  return mode === 'include' ? 'Any of these' : 'None of these';
+export function combineWords(t: TFunction, pick: RulePick<unknown>, mode: Mode): string {
+  if (pick.include.length === 0 && pick.leaveOut.length === 0) return t('filters.fields.any');
+  return mode === 'include' ? t('filters.fields.anyOfThese') : t('filters.fields.noneOfThese');
 }
 
 export const modeOf = <T,>(pick: RulePick<T> | undefined): Mode =>
@@ -52,11 +55,6 @@ function moved<T>(pick: RulePick<T>, mode: Mode): RulePick<T> {
   const ticked = [...pick.include, ...pick.leaveOut];
   return mode === 'include' ? { include: ticked, leaveOut: [] } : { include: [], leaveOut: ticked };
 }
-
-const OBJECTS_ONLY_INFO =
-  'On: an event counts only when a detector saw an object in it, any object or the ones picked. Off: any event, with or without one.';
-const LEAST_INFO =
-  "Empty: the camera's own least score. A filter can only raise it, never lower it.";
 
 /**
  * What: the detected objects as a row of chips, Only or All except on the
@@ -83,6 +81,7 @@ export function ObjectsGroup({
   info?: string;
   error?: ReactNode;
 }) {
+  const { t } = useTranslation('core');
   const [mode, setMode] = useState<Mode>(() => modeOf(pick));
   const chosen = new Set([...pick.include, ...pick.leaveOut]);
   const [scoreText, setScoreText] = useState<{ was: number | null; text: string }>({
@@ -93,12 +92,12 @@ export function ObjectsGroup({
     scoreText.was === leastScore ? scoreText.text : leastScore === null ? '' : String(leastScore);
   return (
     <SettingGroup
-      title="Objects"
+      title={t('filters.fields.objects')}
       info={info}
       action={
         <SegmentedControl
-          label="Objects"
-          options={MODES}
+          label={t('filters.fields.objects')}
+          options={modes(t)}
           value={mode}
           onChange={(next) => {
             setMode(next);
@@ -106,9 +105,9 @@ export function ObjectsGroup({
           }}
         />
       }
-      titleAfter={<span className={styles.filtersCombine}>{combineWords(pick, mode)}</span>}
+      titleAfter={<span className={styles.filtersCombine}>{combineWords(t, pick, mode)}</span>}
     >
-      <div className={styles.filtersChips} role="group" aria-label="Objects">
+      <div className={styles.filtersChips} role="group" aria-label={t('filters.fields.objects')}>
         {DETECTOR_LABELS.map((label) => (
           <ToggleChip
             key={label}
@@ -128,11 +127,14 @@ export function ObjectsGroup({
           </ToggleChip>
         ))}
       </div>
-      <SettingRow label="Only events with a detected object" info={OBJECTS_ONLY_INFO}>
+      <SettingRow
+        label={t('filters.fields.objectsOnly')}
+        info={t('filters.fields.objectsOnlyInfo')}
+      >
         {(ids) => (
           <Switch
             id={ids.controlId}
-            label="Only events with a detected object"
+            label={t('filters.fields.objectsOnly')}
             hideLabel
             checked={objectsOnly}
             onChange={onObjectsOnly}
@@ -140,17 +142,20 @@ export function ObjectsGroup({
         )}
       </SettingRow>
       {objectsOnly && (
-        <SettingRow label="Least confidence" info={LEAST_INFO}>
+        <SettingRow
+          label={t('filters.fields.leastConfidence')}
+          info={t('filters.fields.leastInfo')}
+        >
           {(ids) => (
             <NumberField
               id={ids.controlId}
               externalLabel
-              label="Least confidence"
+              label={t('filters.fields.leastConfidence')}
               unit="%"
               min={1}
               max={100}
               step={1}
-              placeholder="Camera's"
+              placeholder={t('filters.fields.camerasDefault')}
               value={text}
               onChange={(next) => {
                 const percent = next.trim() === '' ? null : Number(next);
@@ -231,18 +236,19 @@ export function PickGroup({
   onRemove?: () => void;
   error?: ReactNode;
 }) {
+  const { t } = useTranslation('core');
   const [mode, setMode] = useState<Mode>(() => modeOf(pick));
   const chosen = new Set([...pick.include, ...pick.leaveOut]);
   const all = `${title}-all`;
   return (
     <SettingGroup
       title={title}
-      titleAfter={<span className={styles.filtersCombine}>{combineWords(pick, mode)}</span>}
+      titleAfter={<span className={styles.filtersCombine}>{combineWords(t, pick, mode)}</span>}
       action={
         <span className={styles.filtersGroupActions}>
           <SegmentedControl
             label={title}
-            options={MODES}
+            options={modes(t)}
             value={mode}
             onChange={(next) => {
               setMode(next);
@@ -250,8 +256,12 @@ export function PickGroup({
             }}
           />
           {onRemove !== undefined && (
-            <Button variant="link" aria-label={`Remove ${title}`} onClick={onRemove}>
-              Remove
+            <Button
+              variant="link"
+              aria-label={t('filters.fields.removeNamed', { name: title })}
+              onClick={onRemove}
+            >
+              {t('filters.fields.remove')}
             </Button>
           )}
         </span>

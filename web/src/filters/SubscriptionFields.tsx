@@ -1,4 +1,6 @@
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   NOTICE_LEVELS,
   SUBSCRIPTION_BREAK_MAX_S,
@@ -11,22 +13,10 @@ import { CheckboxTree } from '../components/CheckboxTree';
 import { Collapsible } from '../components/Collapsible';
 import { Select } from '../components/Select';
 import { SettingRow } from '../components/SettingRow';
-import {
-  CRITICAL_KEEPS_ONE,
-  CRITICAL_NOTE,
-  LEVEL_WORDS,
-  channelWords,
-  useMyDelivery,
-} from './SubscriptionForm';
+import { useMyDelivery } from './SubscriptionForm';
 
-/** The pause choices; `keep` leaves the pause as it is. */
-const PAUSES = [
-  { value: 'none', label: 'Not paused' },
-  { value: '1', label: 'For 1 hour' },
-  { value: '8', label: 'For 8 hours' },
-  { value: '24', label: 'For 24 hours' },
-  { value: '168', label: 'For 7 days' },
-];
+/** The pause choices, in hours from the save; `none` (not paused) and `keep` (as it is) besides. */
+const PAUSE_HOURS = [1, 8, 24, 168];
 
 /** A subscription as the editor holds it until Save: the level, the break, the pause, the channels. */
 export interface NotifyDraft {
@@ -89,25 +79,43 @@ export function subscriptionDraftOf(
 const BREAKS = [10, 30, 60, 300, 600, 1800, 3600].filter((one) => one <= SUBSCRIPTION_BREAK_MAX_S);
 
 /** "10 sec", "5 min", "1 hour". */
-function breakWords(seconds: number): string {
-  if (seconds % 3600 === 0) return seconds === 3600 ? '1 hour' : `${String(seconds / 3600)} hours`;
-  if (seconds % 60 === 0) return `${String(seconds / 60)} min`;
-  return `${String(seconds)} sec`;
+function breakWords(t: TFunction, seconds: number): string {
+  if (seconds % 3600 === 0) return t('filters.notify.breakHours', { count: seconds / 3600 });
+  if (seconds % 60 === 0) return t('filters.notify.breakMinutes', { count: seconds / 60 });
+  return t('filters.notify.breakSeconds', { count: seconds });
 }
 
-function breakOptions(current: number | null) {
+function breakOptions(t: TFunction, current: number | null) {
   const seconds =
     current === null || BREAKS.includes(current)
       ? BREAKS
       : [...BREAKS, current].sort((a, b) => a - b);
   return [
-    { value: '', label: "Camera's default" },
-    ...seconds.map((one) => ({ value: String(one), label: breakWords(one) })),
+    { value: '', label: t('filters.notify.breakDefault') },
+    ...seconds.map((one) => ({ value: String(one), label: breakWords(t, one) })),
   ];
 }
 
-const untilWords = (at: string) =>
-  `Paused until ${new Date(at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
+/** "For 8 hours", "For 7 days". */
+function pauseWords(t: TFunction, hours: number): string {
+  return hours % 24 === 0 && hours > 24
+    ? t('filters.notify.pauseForDays', { count: hours / 24 })
+    : t('filters.notify.pauseForHours', { count: hours });
+}
+
+/** A channel's name: the known ones from the catalog, one added later by its own name. */
+export function channelName(t: TFunction, channel: string): string {
+  if (channel === 'push') return t('filters.notify.channel.push');
+  if (channel === 'email') return t('filters.notify.channel.email');
+  return channel.charAt(0).toUpperCase() + channel.slice(1);
+}
+
+/** Normal, Important, Critical. */
+export function levelName(t: TFunction, level: NoticeLevel): string {
+  if (level === 'critical') return t('filters.notify.level.critical');
+  if (level === 'important') return t('filters.notify.level.important');
+  return t('filters.notify.level.normal');
+}
 
 /**
  * A subscription's settings as rows under Notify me: Urgency, At most once
@@ -127,6 +135,7 @@ export function SubscriptionFields({
   /** The box's 422s, by field. */
   errors: Readonly<Record<string, string>>;
 }) {
+  const { t } = useTranslation('core');
   const delivery = useMyDelivery(true);
   const available = delivery?.available ?? ['push', 'email'];
   const levelChannels = delivery?.channels[draft.level] ?? null;
@@ -135,20 +144,36 @@ export function SubscriptionFields({
   const pausedNow = pausedUntil !== null && Date.parse(pausedUntil) > openedAt;
   const asInSettings =
     levelChannels === null
-      ? 'As in Settings'
-      : `As in Settings (${levelChannels.length === 0 ? 'none' : levelChannels.map(channelWords).join(', ')})`;
+      ? t('filters.notify.asInSettings')
+      : levelChannels.length === 0
+        ? t('filters.notify.asInSettingsNone')
+        : t('filters.notify.asInSettingsNamed', {
+            channels: levelChannels.map((one) => channelName(t, one)).join(', '),
+          });
+  const pausedWords = pausedNow
+    ? t('filters.notify.pausedUntil', {
+        until: new Date(pausedUntil).toLocaleString('en-GB', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }),
+      })
+    : t('filters.notify.notPaused');
   const put = (next: Partial<NotifyDraft>) => {
     onChange({ ...draft, ...next });
   };
   return (
     <>
-      <SettingRow label="Urgency" info={CRITICAL_NOTE} error={errors.level}>
+      <SettingRow
+        label={t('filters.notify.urgency')}
+        info={t('filters.notify.criticalNote')}
+        error={errors.level}
+      >
         {(ids) => (
           <Select
             id={ids.controlId}
-            label="Urgency"
+            label={t('filters.notify.urgency')}
             hideLabel
-            options={NOTICE_LEVELS.map((one) => ({ value: one, label: LEVEL_WORDS[one] }))}
+            options={NOTICE_LEVELS.map((one) => ({ value: one, label: levelName(t, one) }))}
             value={draft.level}
             invalid={ids.invalid}
             describedBy={ids.describedBy}
@@ -159,17 +184,17 @@ export function SubscriptionFields({
         )}
       </SettingRow>
       <SettingRow
-        label="At most once every"
-        info="The camera's default is its own break between notices."
+        label={t('filters.notify.breakLabel')}
+        info={t('filters.notify.breakInfo')}
         error={errors.breakSeconds}
       >
         {(ids) => (
           // Presets, the camera's default first, so the empty value reads whole.
           <Select
             id={ids.controlId}
-            label="At most once every"
+            label={t('filters.notify.breakLabel')}
             hideLabel
-            options={breakOptions(draft.breakSeconds)}
+            options={breakOptions(t, draft.breakSeconds)}
             value={draft.breakSeconds === null ? '' : String(draft.breakSeconds)}
             invalid={ids.invalid}
             onChange={(event) => {
@@ -178,18 +203,19 @@ export function SubscriptionFields({
           />
         )}
       </SettingRow>
-      <SettingRow label="Pause" error={errors.pausedUntil}>
+      <SettingRow label={t('filters.notify.pause')} error={errors.pausedUntil}>
         {(ids) => (
           <Select
             id={ids.controlId}
-            label="Pause"
+            label={t('filters.notify.pause')}
             hideLabel
             options={[
-              {
-                value: 'keep',
-                label: pausedNow ? untilWords(pausedUntil) : 'Not paused',
-              },
-              ...PAUSES.filter((one) => one.value !== 'none' || pausedNow),
+              { value: 'keep', label: pausedWords },
+              ...(pausedNow ? [{ value: 'none', label: t('filters.notify.notPaused') }] : []),
+              ...PAUSE_HOURS.map((hours) => ({
+                value: String(hours),
+                label: pauseWords(t, hours),
+              })),
             ]}
             value={draft.pause}
             invalid={ids.invalid}
@@ -199,16 +225,20 @@ export function SubscriptionFields({
           />
         )}
       </SettingRow>
-      <Collapsible title="More" variant="link" forceOpen={errors.channels !== undefined}>
-        <SettingRow label="Channels" error={errors.channels}>
+      <Collapsible
+        title={t('filters.notify.more')}
+        variant="link"
+        forceOpen={errors.channels !== undefined}
+      >
+        <SettingRow label={t('filters.notify.channels')} error={errors.channels}>
           {(ids) => (
             <Select
               id={ids.controlId}
-              label="Channels"
+              label={t('filters.notify.channels')}
               hideLabel
               options={[
                 { value: 'settings', label: asInSettings },
-                { value: 'custom', label: 'Custom for this filter' },
+                { value: 'custom', label: t('filters.notify.custom') },
               ]}
               value={draft.custom ? 'custom' : 'settings'}
               invalid={ids.invalid}
@@ -220,7 +250,7 @@ export function SubscriptionFields({
         </SettingRow>
         {draft.custom && (
           <CheckboxTree
-            label="Channels for this filter"
+            label={t('filters.notify.channelsForFilter')}
             items={available.map((channel) => {
               // A critical override keeps at least one channel: its last tick stays, and says why.
               const last =
@@ -229,9 +259,9 @@ export function SubscriptionFields({
                 draft.channels.length === 1;
               return {
                 id: channel,
-                label: channelWords(channel),
+                label: channelName(t, channel),
                 disabled: last,
-                title: last ? CRITICAL_KEEPS_ONE : channelWords(channel),
+                title: last ? t('filters.notify.criticalKeepsOne') : channelName(t, channel),
               };
             })}
             checked={new Set(draft.channels)}

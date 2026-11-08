@@ -1,5 +1,6 @@
 import { Lock, Shapes, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
@@ -148,6 +149,7 @@ export function FilterEditor({
   onDeleted,
   wide = false,
 }: FilterEditorProps) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const { me, isAdmin } = usePermissions();
   const isNew = filter.id === NEW_FILTER_ID;
@@ -624,7 +626,7 @@ export function FilterEditor({
           title="Sources"
           allWords="All sources"
           pick={picks.sources ?? NO_PICK}
-          options={SOURCES.map((source) => ({ value: source, label: sourceName(source) }))}
+          options={SOURCES.map((source) => ({ value: source, label: sourceName(t, source) }))}
           onChange={(pick) => {
             putPick('sources', pick);
           }}

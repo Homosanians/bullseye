@@ -15,5 +15,73 @@
     "tooManyAttempts": "Too many attempts. Try again later.",
     "tooManyAttemptsSeconds": "Too many attempts. Try again in about {seconds, plural, one {# second} other {# seconds}}.",
     "tooManyAttemptsMinutes": "Too many attempts. Try again in about {minutes, plural, one {# minute} other {# minutes}}."
+  },
+  "filters": {
+    "fields": {
+      "only": "Only",
+      "allExcept": "All except",
+      "any": "Any",
+      "anyOfThese": "Any of these",
+      "noneOfThese": "None of these",
+      "objects": "Objects",
+      "objectsOnly": "Only events with a detected object",
+      "objectsOnlyInfo": "On: an event counts only when a detector saw an object in it, any object or the ones picked. Off: any event, with or without one.",
+      "leastConfidence": "Least confidence",
+      "leastInfo": "Empty: the camera's own least score. A filter can only raise it, never lower it.",
+      "camerasDefault": "Camera's",
+      "cameraSource": "Camera {part}",
+      "remove": "Remove",
+      "removeNamed": "Remove {name}"
+    },
+    "notify": {
+      "me": "Notify me",
+      "readFailed": "Your subscription could not be read.",
+      "setByAdmin": "Set by an administrator",
+      "mayNotLeave": "An administrator set this subscription and it may not be left.",
+      "urgency": "Urgency",
+      "level": {
+        "normal": "Normal",
+        "important": "Important",
+        "critical": "Critical"
+      },
+      "criticalNote": "Critical arrives as important in the browser.",
+      "breakLabel": "At most once every",
+      "breakInfo": "The camera's default is its own break between notices.",
+      "breakDefault": "Camera's default",
+      "breakSeconds": "{count} sec",
+      "breakMinutes": "{count} min",
+      "breakHours": "{count, plural, one {# hour} other {# hours}}",
+      "pause": "Pause",
+      "notPaused": "Not paused",
+      "pausedUntil": "Paused until {until}",
+      "pauseForHours": "For {count, plural, one {# hour} other {# hours}}",
+      "pauseForDays": "For {count, plural, one {# day} other {# days}}",
+      "more": "More",
+      "channels": "Channels",
+      "asInSettings": "As in Settings",
+      "asInSettingsNamed": "As in Settings ({channels})",
+      "asInSettingsNone": "As in Settings (none)",
+      "custom": "Custom for this filter",
+      "channelsForFilter": "Channels for this filter",
+      "criticalKeepsOne": "Critical notices keep at least one channel.",
+      "channel": {
+        "push": "Push",
+        "email": "E-mail"
+      }
+    },
+    "others": {
+      "title": "Notify others",
+      "noUsers": "No other users to notify",
+      "who": "Who",
+      "everyone": "Everyone",
+      "chosen": "Chosen people",
+      "setByAdmin": "Set by admin: each can change theirs, and leave it.",
+      "people": "People",
+      "noOneChosen": "No one chosen",
+      "more": "+{count}",
+      "edit": "Edit",
+      "whoIsNotified": "Who is notified",
+      "allPeople": "All people"
+    }
   }
 }

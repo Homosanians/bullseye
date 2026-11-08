@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import { expect, test } from 'vitest';
 import type { FilterCondition } from '../api/types';
 import { combineWords } from './FilterFields';
@@ -22,9 +23,15 @@ const FENCE: FilterCondition[] = [
 ];
 
 test('a section says how it combines: Any with nothing ticked, any of its ticks, none of them', () => {
-  expect(combineWords({ include: [], leaveOut: [] }, 'include')).toBe('Any');
-  expect(combineWords({ include: ['gate'], leaveOut: [] }, 'include')).toBe('Any of these');
-  expect(combineWords({ include: [], leaveOut: ['gate'] }, 'leaveOut')).toBe('None of these');
+  expect(
+    combineWords(i18next.getFixedT(null, 'core'), { include: [], leaveOut: [] }, 'include'),
+  ).toBe('Any');
+  expect(
+    combineWords(i18next.getFixedT(null, 'core'), { include: ['gate'], leaveOut: [] }, 'include'),
+  ).toBe('Any of these');
+  expect(
+    combineWords(i18next.getFixedT(null, 'core'), { include: [], leaveOut: ['gate'] }, 'leaveOut'),
+  ).toBe('None of these');
 });
 
 test('the filter in one plain line: the parts all pass, the values in one are any of them', () => {

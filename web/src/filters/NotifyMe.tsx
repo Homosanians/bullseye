@@ -1,5 +1,6 @@
 import { Users } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import type { FilterSubscription, UserSummary } from '../api/types';
@@ -11,7 +12,6 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { SettingGroup, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf } from './problems';
-import { MAY_NOT_LEAVE } from './SubscriptionForm';
 import {
   NEW_NOTIFY,
   SubscriptionFields,
@@ -25,7 +25,6 @@ import styles from './filters.module.css';
 /** What a subscription an administrator gives starts as: normal, by each user's Settings. */
 const STARTS_AS = { channels: null, level: 'normal' as const };
 const ALL_USERS = 'all-users';
-const SET_BY_ADMIN = 'Set by admin: each can change theirs, and leave it.';
 
 /** A refused write of Then: thrown by `save`, with the 422s already at their fields. */
 export class ThenRefused extends Error {}
@@ -246,25 +245,26 @@ export type ThenState = ReturnType<typeof useThen>;
  * under it. One an administrator set says so, and may be left only when its policy allows.
  */
 export function NotifyMeGroup({ then }: { then: ThenState }) {
+  const { t } = useTranslation('core');
   const { mine, notify } = then;
   if (!mine.loaded && !mine.failed) return null;
   const subscription = mine.subscription;
   const locked = subscription !== null && !subscription.mayLeave;
   return (
     <SettingGroup
-      title="Notify me"
+      title={t('filters.notify.me')}
       description={
         mine.failed
-          ? 'Your subscription could not be read.'
+          ? t('filters.notify.readFailed')
           : subscription?.setBy === 'admin'
             ? locked
-              ? MAY_NOT_LEAVE
-              : 'Set by an administrator'
+              ? t('filters.notify.mayNotLeave')
+              : t('filters.notify.setByAdmin')
             : undefined
       }
       action={
         <Switch
-          label="Notify me"
+          label={t('filters.notify.me')}
           hideLabel
           checked={notify.on}
           disabled={mine.failed || (locked && notify.on)}
@@ -294,6 +294,7 @@ export function NotifyMeGroup({ then }: { then: ThenState }) {
  * Each is a subscription set by admin, `may_leave`.
  */
 export function NotifyOthersGroup({ then }: { then: ThenState }) {
+  const { t } = useTranslation('core');
   const { audience, others } = then;
   const listId = useId();
   const [editing, setEditing] = useState(false);
@@ -303,11 +304,11 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
   const people = audience.users.filter((user) => chosen.has(user.id));
   return (
     <SettingGroup
-      title="Notify others"
+      title={t('filters.others.title')}
       action={
         audience.users.length > 0 ? (
           <Switch
-            label="Notify others"
+            label={t('filters.others.title')}
             hideLabel
             checked={on}
             onChange={(next) => {
@@ -323,18 +324,22 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
     >
       {audience.users.length === 0 && (
         <EmptyState compact icon={Users}>
-          No other users to notify
+          {t('filters.others.noUsers')}
         </EmptyState>
       )}
       {on && (
-        <SettingRow label="Who" labelFor="group" note={SET_BY_ADMIN}>
+        <SettingRow
+          label={t('filters.others.who')}
+          labelFor="group"
+          note={t('filters.others.setByAdmin')}
+        >
           {(ids) => (
             <SegmentedControl<'everyone' | 'chosen'>
-              label="Who"
+              label={t('filters.others.who')}
               describedBy={ids.describedBy}
               options={[
-                { value: 'everyone', label: 'Everyone' },
-                { value: 'chosen', label: 'Chosen people' },
+                { value: 'everyone', label: t('filters.others.everyone') },
+                { value: 'chosen', label: t('filters.others.chosen') },
               ]}
               value={others.everyone ? 'everyone' : 'chosen'}
               onChange={(next) => {
@@ -349,7 +354,7 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
         </SettingRow>
       )}
       {on && !others.everyone && (
-        <SettingRow label="People" labelFor="group">
+        <SettingRow label={t('filters.others.people')} labelFor="group">
           <span className={styles.filtersPeople}>
             {people.length > 0 && (
               <span
@@ -361,11 +366,15 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
                   <Avatar key={user.id} name={user.name} size="sm" />
                 ))}
                 {people.length > 5 && (
-                  <span className={styles.filtersAvatarsMore}>+{people.length - 5}</span>
+                  <span className={styles.filtersAvatarsMore}>
+                    {t('filters.others.more', { count: people.length - 5 })}
+                  </span>
                 )}
               </span>
             )}
-            {people.length === 0 && <span className={styles.filtersMuted}>No one chosen</span>}
+            {people.length === 0 && (
+              <span className={styles.filtersMuted}>{t('filters.others.noOneChosen')}</span>
+            )}
             <Button
               variant="link"
               aria-expanded={editing}
@@ -374,7 +383,7 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
                 setEditing((was) => !was);
               }}
             >
-              Edit
+              {t('filters.others.edit')}
             </Button>
           </span>
         </SettingRow>
@@ -383,12 +392,12 @@ export function NotifyOthersGroup({ then }: { then: ThenState }) {
         // Under the row, in the card: the people to tick (a list in place, never a second layer).
         <div id={listId} className={styles.filtersPeopleList}>
           <CheckboxTree
-            label="Who is notified"
+            label={t('filters.others.whoIsNotified')}
             tickParents
             items={[
               {
                 id: ALL_USERS,
-                label: 'All people',
+                label: t('filters.others.allPeople'),
                 fold: 'open',
                 children: audience.users.map((user) => ({ id: user.id, label: user.name })),
               },
