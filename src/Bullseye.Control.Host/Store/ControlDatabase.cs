@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 24;
+    public const int SchemaVersion = 25;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -761,6 +761,45 @@ public sealed class ControlDatabase : IDisposable
             requested_ms INTEGER NOT NULL) WITHOUT ROWID;
         CREATE INDEX reindex_runs_by_module ON reindex_runs (module, requested_ms);
         """,
+
+        // 25: Phase 1h Task 3 (D8, D10, D11): the face recognition module's own tables (ModuleTableRules: named after its id), so its
+        // data delete takes every row of them and no module column is needed. faces_samples is a person's gallery: the aligned crop's file
+        // and its vector (little-endian float16, with its model and version), kept until the person is deleted, so no events purge reaches
+        // it. Its key to the identity does not cascade: a sample's crop file has to be deleted with its row, so a person with samples is
+        // deleted only through FaceSampleStore, never by deleting the identity row alone. The reviewed matches (faces_verdicts) go with
+        // their identity. faces_identity_deletions records a person's delete across both databases step by
+        // step, so it outlives the identity row and a restart resumes it (Task 16).
+        """
+        CREATE TABLE IF NOT EXISTS faces_samples (
+            id TEXT PRIMARY KEY,
+            identity_id TEXT NOT NULL REFERENCES identities (id),
+            crop_ref TEXT NOT NULL,
+            source TEXT NOT NULL CHECK (source IN ('sighting', 'upload')),
+            source_object_id TEXT,
+            quality REAL NOT NULL,
+            model TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            dim INTEGER NOT NULL CHECK (dim > 0),
+            vector BLOB NOT NULL CHECK (length(vector) = 2 * dim),
+            added_by TEXT NOT NULL,
+            added_ms INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS faces_samples_by_identity ON faces_samples (identity_id, quality);
+        CREATE INDEX IF NOT EXISTS faces_samples_by_crop ON faces_samples (crop_ref);
+        CREATE TABLE IF NOT EXISTS faces_verdicts (
+            sighting_id TEXT NOT NULL,
+            identity_id TEXT NOT NULL REFERENCES identities (id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL,
+            verdict TEXT NOT NULL CHECK (verdict IN ('right', 'wrong')),
+            score REAL NOT NULL,
+            at_ms INTEGER NOT NULL,
+            PRIMARY KEY (sighting_id, identity_id)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS faces_verdicts_by_identity ON faces_verdicts (identity_id);
+        CREATE TABLE IF NOT EXISTS faces_identity_deletions (
+            identity_id TEXT PRIMARY KEY,
+            started_ms INTEGER NOT NULL,
+            step TEXT NOT NULL,
+            done_ms INTEGER) WITHOUT ROWID;
+        """,
     ];
 
     /// <exception cref="InvalidDataException">The stored version is not a whole number of zero or more.</exception>
@@ -863,6 +902,9 @@ public sealed class ControlDatabase : IDisposable
 
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = FULL;");
+
+            // 1h Task 3: a deleted row's bytes are overwritten with zeros, so a deleted person's gallery vector is not left in a free page.
+            Execute(connection, null, "PRAGMA secure_delete = ON;");
             return connection;
         }
         catch

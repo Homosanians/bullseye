@@ -663,6 +663,12 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new IdentityStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
+        builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
+        builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
+            FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
+            services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
