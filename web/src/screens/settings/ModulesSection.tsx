@@ -1,5 +1,7 @@
+import type { TFunction } from 'i18next';
 import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
@@ -130,9 +132,25 @@ function CamerasCell({
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
 
-/** Where it runs: its worker, or this box until worker placement exists. */
-const runsOn = (module: ModuleInfo) =>
-  module.state === 'no_worker' ? 'No worker can run this' : (module.worker ?? 'This box');
+/** Where it runs: the worker it is placed on, this box (a null worker), or no worker (1f D17). */
+const runsOn = (t: TFunction, module: ModuleInfo) =>
+  module.state === 'no_worker'
+    ? t('modulePlacement.noWorker')
+    : (module.worker ?? t('modulePlacement.thisBox'));
+
+/** Why no worker can run it: the hardware its manifest requires that no worker has. */
+function noWorkerWhy(t: TFunction, language: string, module: ModuleInfo): string {
+  const words: Readonly<Record<string, string>> = {
+    cpu: t('modulePlacement.hardware.cpu'),
+    intel_gpu: t('modulePlacement.hardware.intel_gpu'),
+    nvidia: t('modulePlacement.hardware.nvidia'),
+  };
+  if (module.unmet.length === 0) return t('modulePlacement.noWorker');
+  const hardware = new Intl.ListFormat(language, { type: 'conjunction' }).format(
+    module.unmet.map((name) => words[name] ?? name),
+  );
+  return t('modulePlacement.needs', { hardware });
+}
 
 /**
  * The Cameras list of a module's panel: "All cameras" over every camera, editing the switch's
@@ -210,15 +228,18 @@ function ModulePanel({
   onClose: () => void;
 }) {
   const api = useApi();
+  const { t, i18n } = useTranslation('core');
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const blocked = !module.licensed || module.state === 'failed' || module.state === 'no_worker';
+  // A module no worker can run is not switched on; one already on can still be switched off.
+  const blocked =
+    !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
   const why = !module.licensed
     ? 'Not licensed'
     : module.state === 'failed'
       ? 'Its manifest did not pass'
       : module.state === 'no_worker'
-        ? 'No worker can run this'
+        ? noWorkerWhy(t, i18n.language, module)
         : null;
   const elsewhere = module.contributes.settings
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
@@ -314,7 +335,7 @@ function ModulePanel({
               tone="neutral"
               mark="Runs on"
               label="Runs on"
-              value={runsOn(module)}
+              value={runsOn(t, module)}
             />
             {module.prefers.length > 0 && (
               <FactRow
@@ -466,6 +487,7 @@ export function ModulesSection({
   onSaved,
   searching = false,
 }: ModulesSectionProps) {
+  const { t } = useTranslation('core');
   const modules = useModules();
   const phone = useMediaQuery(PHONE_QUERY);
   const open = modules.find((module) => module.id === openId) ?? null;
@@ -516,7 +538,13 @@ export function ModulesSection({
     ...(phone
       ? []
       : [
-          { key: 'runs', header: 'Runs on', width: 120, wrap: true, render: runsOn },
+          {
+            key: 'runs',
+            header: 'Runs on',
+            width: 120,
+            wrap: true,
+            render: (module: ModuleInfo) => runsOn(t, module),
+          },
           {
             key: 'version',
             header: 'Version',

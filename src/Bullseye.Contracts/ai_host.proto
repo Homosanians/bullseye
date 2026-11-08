@@ -105,6 +105,27 @@ message AiStatusReply {
   repeated ModelInfo models = 11;    // the registry (D2)
   repeated CodecSupport hardware_decode = 12;  // what the driver decodes on VA-API, probed once at start; empty when not measured (no FFmpeg)
   optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
+  WorkerInfo worker = 50;            // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
+  repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
+}
+// The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
+message WorkerInfo {
+  string worker_id = 1;              // "local" for the AI host on the box's socket; the machine's name for a remote one
+  int32 cpu_cores = 2;
+  int64 ram_bytes = 3;               // what the process may use (a container's limit included)
+  repeated Accelerator accelerators = 4;
+  repeated string runtimes = 5;      // inference devices this build can use: cpu | openvino-cpu | openvino-gpu
+  repeated string modules = 6;       // the modules whose code this worker carries; advisory, placement reads the hardware
+}
+// One accelerator: vendor intel | nvidia | amd | another PCI vendor id; model as the system names it; memory 0 when shared or unknown.
+message Accelerator { string vendor = 1; string model = 2; int64 memory_bytes = 3; }
+message ModuleStatus {
+  string module = 1;
+  string state = 2;                  // idle | loaded | running | failed
+  int64 resident_bytes = 3;
+  double cpu_seconds_hour = 4;
+  double accelerator_seconds_hour = 5;
+  int32 restarts = 6;
 }
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
 message CodecSupport { string codec = 1; bool hardware = 2; }

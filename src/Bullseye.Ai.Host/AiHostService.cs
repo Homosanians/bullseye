@@ -17,6 +17,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly ILogger _logger;
     private readonly AnalysisRuntime? _runtime;
     private readonly GpuFigures? _gpu;
+    private readonly WorkerInfo? _worker;
     private readonly Lock _gate = new();
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
@@ -25,7 +26,9 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     /// <param name="startId">A global id (D30) that names this run of the process; track ids carry it.</param>
     /// <param name="runtime">The cameras' analysis; null to store configurations only.</param>
     /// <param name="gpu">The GPU's figures for a status without a runtime (the runtime reads its own); null to report them unavailable.</param>
-    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null)
+    /// <param name="worker">What this worker has (1f D17), given in every status; null to leave it unset, as an older AI host does.</param>
+    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null,
+        WorkerInfo? worker = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(results);
@@ -37,6 +40,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         _logger = logger;
         _runtime = runtime;
         _gpu = gpu;
+        _worker = worker;
         _configuration = AnalysisConfigurationFile.Load(dataDirectory);
         if (_configuration is null && File.Exists(AnalysisConfigurationFile.PathIn(dataDirectory)))
         {
@@ -93,7 +97,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     {
         if (_runtime is not null)
         {
-            return Task.FromResult(_runtime.GetStatus());
+            return Task.FromResult(WithWorker(_runtime.GetStatus()));
         }
 
         AnalysisConfiguration? configuration = Configuration;
@@ -111,7 +115,17 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             reply.Cameras.Add(new CameraAnalysisStatus { CameraId = camera.CameraId, RateInForce = camera.RateFps });
         }
 
-        return Task.FromResult(reply);
+        return Task.FromResult(WithWorker(reply));
+    }
+
+    private AiStatusReply WithWorker(AiStatusReply reply)
+    {
+        if (_worker is not null)
+        {
+            reply.Worker = _worker;
+        }
+
+        return reply;
     }
 
     public override async Task WatchResults(WatchResultsRequest request, IServerStreamWriter<AnalysisResult> responseStream, ServerCallContext context)
