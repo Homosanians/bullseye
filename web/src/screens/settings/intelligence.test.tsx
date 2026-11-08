@@ -8,6 +8,7 @@ import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
+import { WAKE_KEEP_ONE } from './DetectionSettings';
 import { cameraEventsWake, wakeOf } from './Intelligence';
 
 function subscribe(onChange: () => void) {
@@ -83,7 +84,7 @@ async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
     .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
-  await within(group).findByRole('group', { name: 'Woken by' });
+  await within(group).findByRole('radiogroup', { name: 'Woken by' });
   return { panel, group };
 }
 
@@ -407,7 +408,9 @@ test("a cell's Woken by is its value in words, and opens Always or When woken by
   await user.click(radio('When woken by'));
   expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
   await user.click(tick('Camera events'));
-  await user.keyboard('{Escape}');
+  // Tab past the last box closes the box and gives the focus back to the field.
+  tick('Sound').focus();
+  await user.tab();
   expect(screen.queryByRole('dialog', { name: 'Woken by on Gate' })).toBeNull();
   expect(source()).toHaveFocus();
   await user.click(await saveBar());
@@ -437,7 +440,7 @@ test('the camera table and the camera panel write the same override', async () =
     .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
-  const woken = within(group).getByRole('group', { name: 'Woken by' });
+  const woken = within(group).getByRole('group', { name: 'When woken by' });
   expect(within(woken).getByRole('checkbox', { name: 'Camera events' })).toBeChecked();
 });
 
@@ -745,7 +748,10 @@ test('woken by: Always or When woken by, the sources under it enabled only for t
   const user = userEvent.setup();
   const { writes } = renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });
-  const woken = await within(card).findByRole('group', { name: 'Woken by' });
+  // One name for the radios, the row's label; the boxes are named by the radio over them.
+  const radios = await within(card).findByRole('radiogroup', { name: 'Woken by' });
+  expect(within(card).queryByRole('group', { name: 'Woken by' })).toBeNull();
+  const woken = radios.closest<HTMLElement>('[data-setting-path="detection.wake"]') ?? card;
   const box = (name: string) => within(woken).getByRole('checkbox', { name });
   const radio = (name: string) => within(woken).getByRole('radio', { name });
 
@@ -753,6 +759,8 @@ test('woken by: Always or When woken by, the sources under it enabled only for t
   expect(radio('When woken by')).toBeChecked();
   expect(box('Motion')).toBeChecked();
   expect(box('Motion')).toBeDisabled();
+  // Why it is disabled is read out with it.
+  expect(box('Motion')).toHaveAttribute('aria-description', WAKE_KEEP_ONE);
   expect(box('Sound')).not.toBeChecked();
   expect(within(woken).queryByRole('checkbox', { name: 'Always' })).toBeNull();
 
@@ -782,7 +790,7 @@ test('a camera panel sets what wakes its own detector and resets it to the globa
   const user = userEvent.setup();
   const { writes } = renderPage();
   const { group } = await cameraDetection(user);
-  const woken = within(group).getByRole('group', { name: 'Woken by' });
+  const woken = within(group).getByRole('radiogroup', { name: 'Woken by' });
   await user.click(within(woken).getByRole('radio', { name: 'Always' }));
   await user.click(await saveBar());
   await waitFor(() => {

@@ -6,8 +6,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
+  type Ref,
 } from 'react';
 import { cx } from './cx';
 import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
@@ -389,44 +392,35 @@ export function Select({
       <label id={labelId} htmlFor={triggerId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
         {label}
       </label>
-      <div
-        ref={box}
-        className={cx(
-          styles.select,
-          variant === 'filled' && styles.filled,
-          leadingIcon && styles.withLeading,
-          (invalid || saveFailure !== null) && fieldStyles.invalid,
-        )}
+      <SelectField
+        boxRef={box}
+        ref={trigger}
+        id={triggerId}
+        value={current}
+        role="combobox"
+        variant={variant}
+        leadingIcon={leadingIcon}
+        invalid={invalid || saveFailure !== null}
+        className={cx(saveFailure && SAVE_FAILED_CLASS)}
+        aria-labelledby={labelId}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+        aria-invalid={invalid || saveFailure !== null ? true : undefined}
+        aria-describedby={describedBy}
+        {...saveFailureProps(saveFailure)}
+        disabled={disabled}
+        onClick={() => {
+          if (open) close();
+          else openList();
+        }}
+        onKeyDown={onKeyDown}
+        onBlur={() => {
+          if (open) close();
+        }}
+        shown={shown}
       >
-        {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
-        <button
-          ref={trigger}
-          id={triggerId}
-          type="button"
-          value={current}
-          role="combobox"
-          className={cx(styles.trigger, saveFailure && SAVE_FAILED_CLASS)}
-          aria-labelledby={labelId}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-          aria-invalid={invalid || saveFailure !== null ? true : undefined}
-          aria-describedby={describedBy}
-          {...saveFailureProps(saveFailure)}
-          disabled={disabled}
-          onClick={() => {
-            if (open) close();
-            else openList();
-          }}
-          onKeyDown={onKeyDown}
-          onBlur={() => {
-            if (open) close();
-          }}
-        >
-          <span className={styles.value}>{shown}</span>
-        </button>
-        <Icon icon={ChevronDown} size="sm" className={styles.chevron} />
         {name !== undefined && (
           <input type="hidden" name={name} value={current} form={form} disabled={disabled} />
         )}
@@ -464,7 +458,60 @@ export function Select({
                 ))}
           </ul>
         )}
-      </div>
+      </SelectField>
+    </div>
+  );
+}
+
+export interface SelectFieldProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** The value in words, on the field. */
+  shown: ReactNode;
+  variant?: 'outline' | 'filled';
+  leadingIcon?: LucideIcon;
+  /** The refused look (a setting's error): the field's danger edge. */
+  invalid?: boolean;
+  /** Its words wrap onto more lines, the field growing, in place of an ellipsis (a table cell's value). */
+  wrap?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+  boxRef?: Ref<HTMLDivElement>;
+  /** Drawn inside the field's box after the chevron (the `Select`'s list). */
+  children?: ReactNode;
+}
+
+/**
+ * The closed field of a `Select`: the box, the value, the chevron. A `Select` is one; a control
+ * whose value is chosen in a `Popover` (`AloneOrSomeCell`) is another, so a value always looks
+ * like a field and opens like one, never like a link.
+ */
+export function SelectField({
+  shown,
+  variant = 'outline',
+  leadingIcon,
+  invalid = false,
+  wrap = false,
+  ref,
+  boxRef,
+  className,
+  children,
+  ...button
+}: SelectFieldProps) {
+  return (
+    <div
+      ref={boxRef}
+      className={cx(
+        styles.select,
+        variant === 'filled' && styles.filled,
+        leadingIcon && styles.withLeading,
+        wrap && styles.wraps,
+        invalid && fieldStyles.invalid,
+      )}
+    >
+      {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
+      <button ref={ref} type="button" className={cx(styles.trigger, className)} {...button}>
+        <span className={styles.value}>{shown}</span>
+      </button>
+      <Icon icon={ChevronDown} size="sm" className={styles.chevron} />
+      {children}
     </div>
   );
 }

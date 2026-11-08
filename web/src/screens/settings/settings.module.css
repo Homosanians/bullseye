@@ -673,8 +673,9 @@
   padding-left: calc(var(--size-check) + var(--space-2));
 }
 
-/* The cell's value button (`AloneOrSomeCell`): its words wrap in the column, never cut short. */
+/* The cell's value field (`AloneOrSomeCell`): it takes the cell's room, its words wrap, never cut short. */
 .aloneOrSomeCell {
+  flex: 1;
   min-width: 0;
 }
 

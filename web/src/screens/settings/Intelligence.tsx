@@ -326,8 +326,9 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: WAKE_INFO,
-    width: 116,
-    // The value in words takes two lines where it needs them ("Motion, camera events"), never an ellipsis.
+    // The mark, a field whose words wrap at their spaces, and the reset: the value takes two
+    // or three lines where it needs them ("Motion, camera events, sound"), never an ellipsis.
+    width: 140,
     wrap: true,
     render: (row) => (
       <CameraSettingCell
@@ -347,7 +348,8 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'decode',
     header: 'Decode',
     info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    width: 116,
+    // "4.2 ms at 5 fps" and its header fit; the 8 px it gave up let Woken by hold "Motion," on a line at 1280.
+    width: 108,
     render: (row) => <Figure text={decodeText(row.status)} />,
   },
   {

@@ -46,12 +46,6 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * (`useSaveFailures`). Never a red line beside it.
    */
   saveFailure?: SaveFailure | null;
-  /**
-   * What it opens holds a value the box refused (a table cell's setting with an error): the same
-   * danger ring as `saveFailure`, for as long as the refusal stands; the reason is read out
-   * through the caller's `aria-describedby` (a button takes no `aria-invalid`).
-   */
-  invalid?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -65,7 +59,6 @@ export function Button({
   busy: busyNow = false,
   waiting = false,
   saveFailure = null,
-  invalid = false,
   children,
   onClick,
   ...rest
@@ -84,7 +77,7 @@ export function Button({
         confirmed !== null && styles.confirmed,
         busy && styles.busy,
         late.timer.className,
-        (saveFailure || invalid) && styles.invalid,
+        saveFailure && styles.invalid,
         saveFailure && SAVE_FAILED_CLASS,
         className,
       )}

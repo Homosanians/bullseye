@@ -1860,7 +1860,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <WakeCellExample right />,
-          why: 'in a table cell, the value in words opens a popover: Always or When woken by, the sources ticked under it (AloneOrSomeCell). A component only for what its components.md row says.',
+          why: 'in a table cell, the value in words on a field (SelectField, wrapping) opens a popover: Always or When woken by, the sources ticked under it (AloneOrSomeCell). A component only for what its components.md row says.',
         }}
         bad={{
           example: <WakeCellExample right={false} />,

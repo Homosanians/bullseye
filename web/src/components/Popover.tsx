@@ -24,8 +24,18 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLElement>, 'style'>
   id: string;
   /** The side and end it prefers (default `top-end`: above the button, its right edges in line). It flips where there is no room. */
   placement?: Placement;
+  /**
+   * Tab past its last control, or Shift+Tab before its first: the box is in a portal at the
+   * page's end, so the focus would leave for the end of the page. The caller closes it and gives
+   * the focus back to its button (a popup that holds controls).
+   */
+  onTabOut?: () => void;
   children: ReactNode;
 }
+
+/** What Tab can reach inside a box. */
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The box of a popup that a button opens. Render it only
@@ -44,8 +54,10 @@ export function Popover({
   anchor,
   id,
   placement = 'top-end',
+  onTabOut,
   className,
   children,
+  onKeyDown,
   ...rest
 }: PopoverProps) {
   const [box, setBox] = useState<HTMLElement | null>(null);
@@ -81,6 +93,7 @@ export function Popover({
 
   return (
     <FloatingPortal root={root}>
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the keys only watch Tab leaving the controls inside; the caller gives the box its role (dialog) */}
       <section
         ref={setBox}
         id={id}
@@ -93,6 +106,26 @@ export function Popover({
           visibility: floating.isPositioned ? undefined : 'hidden',
         }}
         {...rest}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented || event.key !== 'Tab' || !onTabOut) return;
+          const reachable = [...event.currentTarget.querySelectorAll<HTMLElement>(TABBABLE)];
+          const edge = event.shiftKey ? reachable[0] : reachable[reachable.length - 1];
+          // A radio group is one stop: the edge is any radio of its group.
+          const target = event.target as HTMLElement;
+          const atEdge =
+            reachable.length === 0 ||
+            target === edge ||
+            (target instanceof HTMLInputElement &&
+              target.type === 'radio' &&
+              edge instanceof HTMLInputElement &&
+              edge.type === 'radio' &&
+              edge.name === target.name) ||
+            (event.shiftKey && target === event.currentTarget.querySelector('[tabindex="-1"]'));
+          if (!atEdge) return;
+          event.preventDefault();
+          onTabOut();
+        }}
       >
         {children}
       </section>

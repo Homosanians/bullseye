@@ -60,6 +60,9 @@ export const WAKE_SOURCES = [
   { value: 'sound', label: 'Sound' },
 ];
 
+/** Why the last source ticked cannot be unticked: in the (i) and read out with the disabled box. */
+export const WAKE_KEEP_ONE = 'At least one source stays on; choose Always to analyse all the time.';
+
 /**
  * `detection.wake` on the wire: one list of words, `["always"]` alone or some of the sources
  * (the server refuses always with any other). The screen shows it as two choices, Always or
@@ -75,6 +78,7 @@ export const WAKE_SHAPE: AloneOrSomeShape = {
   someLabel: 'When woken by',
   choices: WAKE_SOURCES,
   keepOne: true,
+  keepOneReason: WAKE_KEEP_ONE,
 };
 
 /** Every wake value on the wire, Always first: the order a stored value is read in, and the search index's words. */
@@ -86,8 +90,7 @@ export function wakeWords(value: unknown): string {
 }
 
 /** What wakes the detector, and what each choice costs (the cost difference is the point). */
-export const WAKE_INFO =
-  "What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Under When woken by, any of the last three can be ticked together.";
+export const WAKE_INFO = `What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Under When woken by, any of the last three can be ticked together. ${WAKE_KEEP_ONE}`;
 
 export const RATE_INFO =
   'The most frames a second the detector looks at on a camera, 1 to 10. Each frame costs one inference: a lower cap lets the server analyse more cameras.';

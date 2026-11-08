@@ -16,8 +16,10 @@ export function Radio({ label, className, ...rest }: RadioProps) {
 }
 
 export interface RadioGroupProps<Value extends string> {
-  /** Names the group for assistive technology. */
+  /** Names the group for assistive technology... */
   label: string;
+  /** ...unless a text on screen names it (a settings row's label): its id, the group's one name. */
+  labelledBy?: string;
   /** `after`: beside the option, outside its label (an (i) about that option), kept on the option's line. */
   options: readonly { value: Value; label: ReactNode; disabled?: boolean; after?: ReactNode }[];
   value: Value;
@@ -52,6 +54,7 @@ export function radiosStack(options: readonly { label: ReactNode; after?: ReactN
  */
 export function RadioGroup<Value extends string>({
   label,
+  labelledBy,
   options,
   value,
   onChange,
@@ -64,7 +67,8 @@ export function RadioGroup<Value extends string>({
   return (
     <div
       role="radiogroup"
-      aria-label={label}
+      aria-label={labelledBy === undefined ? label : undefined}
+      aria-labelledby={labelledBy}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
       className={radiosStack(options) ? styles.optionColumn : styles.optionRow}
