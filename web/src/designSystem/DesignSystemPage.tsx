@@ -843,6 +843,8 @@ function Atoms() {
         <div className={styles.row}>
           <Badge>Labs</Badge>
           <Badge variant="subtle">New</Badge>
+          <Badge tone="warning">Needs models</Badge>
+          <Badge tone="danger">Failed</Badge>
           <Chip label="Ada" avatar onRemove={() => undefined} />
           <Avatar name="Ada Lovelace" size="sm" />
           <Avatar name="Ada Lovelace" />

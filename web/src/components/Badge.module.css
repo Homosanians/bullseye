@@ -23,3 +23,8 @@
   background: var(--color-surface-warning);
   color: var(--color-text-warning);
 }
+
+.danger {
+  background: var(--color-surface-danger);
+  color: var(--color-text-danger);
+}

@@ -2,7 +2,8 @@ import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } f
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
-import { ActionLinks, StatusText, type StatusWordTone } from '../../components/ActionLinks';
+import { ActionLinks } from '../../components/ActionLinks';
+import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { ConfirmAction } from '../../components/ConfirmDialog';
@@ -39,8 +40,10 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
   trial: 'Trial',
 };
 
-/** A state other than on or off, in its tone: shown where the module's reach would be. */
-const STATE_WORDS: Partial<Record<ModuleInfo['state'], { text: string; tone: StatusWordTone }>> = {
+/** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
+const STATE_WORDS: Partial<
+  Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>
+> = {
   failed: { text: 'Failed', tone: 'danger' },
   needs_models: { text: 'Needs models', tone: 'warning' },
   no_worker: { text: 'No worker can run this', tone: 'warning' },
@@ -123,7 +126,7 @@ function CamerasCell({
 }) {
   const on = useReach(module, global, cameraIds);
   const state = STATE_WORDS[module.state];
-  if (state) return <StatusText tone={state.tone}>{state.text}</StatusText>;
+  if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
 
@@ -268,9 +271,7 @@ function ModulePanel({
                   layer="global"
                   path={module.switch}
                   label={module.name}
-                  badge={
-                    state ? <StatusText tone={state.tone}>{state.text}</StatusText> : undefined
-                  }
+                  badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
                   disabled={blocked}
                   note={why}
                 />
