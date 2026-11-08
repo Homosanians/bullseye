@@ -10,7 +10,7 @@ import {
   Plus,
   Users,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { FilterSummary, SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
@@ -18,6 +18,7 @@ import { SortableList } from '../components/SortableList';
 import { type FeedChoice } from '../feed/feedChoice';
 import { choiceOf } from '../feed/FeedPicker';
 import { conditionWords } from './conditionWords';
+import { filterSections, OTHER_GROUP, SYSTEM_GROUP, type FilterSection } from './filterGroups';
 import { placesInOrder, placesWith, type Filters } from './useFilters';
 import { useFilterSummary } from './useFilterSummary';
 import styles from './filters.module.css';
@@ -49,7 +50,8 @@ export interface FilterColumnProps {
 
 /**
  * The Events page's left column:
- * All events and Detections, a separator, then my filters, public and private, in my order. Each
+ * the filters in the one grouping every filter list shares (`filterSections`): System (All events,
+ * Detections), Mine, Shared, and any group a module adds, a hairline between groups. Each
  * row is one line: a bell when it notifies me (or people when it notifies everyone), the name, and
  * its count, where the pencil shows on hover, focus and the selected row. Pin, hide and the grips
  * are only in Edit list, where the hidden filters show greyed; All events and Detections stay
@@ -73,8 +75,13 @@ export function FilterColumn({
   const [refusal, setRefusal] = useState<string | null>(null);
   const summary = useFilterSummary(filters);
   const pinnedIds = new Set(filters.places.filter((one) => one.pinned).map((one) => one.filterId));
-  const builtIns = lists.shown.filter((filter) => filter.builtIn !== null);
-  const mine = lists.shown.filter((filter) => filter.builtIn === null);
+  const hiddenIds = new Set(lists.hidden.map((filter) => filter.id));
+  // Edit list shows the hidden ones too, greyed, each in its group.
+  const sections = filterSections(arranging ? lists.ordered : lists.shown, lists.groups);
+  const shownIn = (section: FilterSection) =>
+    section.filters.filter((filter) => !hiddenIds.has(filter.id));
+  const otherLabel =
+    lists.groups.find((group) => group.id === OTHER_GROUP)?.label ?? "Other people's";
 
   const failed = () => {
     setRefusal('Your order could not be saved.');
@@ -207,24 +214,23 @@ export function FilterColumn({
     );
   };
 
-  const hiddenBuiltIns = lists.hidden.filter((filter) => filter.builtIn !== null);
-  const hiddenMine = lists.hidden.filter((filter) => filter.builtIn === null);
-  return (
-    <nav
-      aria-label="Filters"
-      className={styles.filtersColumn}
-      data-arranging={arranging || undefined}
-    >
-      <ul className={styles.filtersList}>
-        {builtIns.map((filter) => item(filter))}
-        {arranging && hiddenBuiltIns.map((filter) => item(filter, true))}
-      </ul>
-      <hr className={styles.filtersSeparator} />
-      {arranging ? (
-        mine.length > 0 && (
+  /** One group: a sortable list in Edit list (System keeps its order), its hidden ones under it. */
+  const group = (section: FilterSection) => {
+    const shown = shownIn(section);
+    const hidden = section.filters.filter((filter) => hiddenIds.has(filter.id));
+    if (!arranging || section.id === SYSTEM_GROUP) {
+      return (
+        <ul className={styles.filtersList} aria-label={section.label ?? undefined}>
+          {section.filters.map((filter) => item(filter, hiddenIds.has(filter.id)))}
+        </ul>
+      );
+    }
+    return (
+      <>
+        {shown.length > 0 && (
           <SortableList
-            label="My filters"
-            items={mine}
+            label={section.label ?? 'Filters'}
+            items={shown}
             keyOf={(filter) => filter.id}
             nameOf={(filter) => filter.name}
             render={(filter) => item(filter, false, 'div')}
@@ -237,21 +243,35 @@ export function FilterColumn({
             refusal="Pinned filters stay first: pin it to put it there"
             onMove={(keys) => {
               setRefusal(null);
-              // All events and Detections stay first, as they are.
-              filters
-                .place(placesInOrder(filters, [...builtIns.map((filter) => filter.id), ...keys]))
-                .catch(failed);
+              // The other groups keep their order; System stays first, as it is.
+              const order = sections.flatMap((one) =>
+                one.id === section.id ? keys : shownIn(one).map((filter) => filter.id),
+              );
+              filters.place(placesInOrder(filters, order)).catch(failed);
             }}
           />
-        )
-      ) : (
-        <ul className={styles.filtersList}>{mine.map((filter) => item(filter))}</ul>
-      )}
-      {arranging && hiddenMine.length > 0 && (
-        <ul className={styles.filtersList} aria-label="Hidden filters">
-          {hiddenMine.map((filter) => item(filter, true))}
-        </ul>
-      )}
+        )}
+        {hidden.length > 0 && (
+          <ul className={styles.filtersList} aria-label="Hidden filters">
+            {hidden.map((filter) => item(filter, true))}
+          </ul>
+        )}
+      </>
+    );
+  };
+
+  return (
+    <nav
+      aria-label="Filters"
+      className={styles.filtersColumn}
+      data-arranging={arranging || undefined}
+    >
+      {sections.map((section, at) => (
+        <Fragment key={section.id}>
+          {at > 0 && <hr className={styles.filtersSeparator} />}
+          {group(section)}
+        </Fragment>
+      ))}
       {onNew !== undefined && !arranging && (
         <Button variant="link" className={styles.filtersNew} onClick={onNew}>
           <Icon icon={Plus} size="sm" />
@@ -260,7 +280,8 @@ export function FilterColumn({
       )}
       {lists.others.length > 0 && (
         <>
-          <h3 className={styles.filtersGroupTitle}>Others&apos; private filters</h3>
+          <hr className={styles.filtersSeparator} />
+          <h3 className={styles.filtersGroupTitle}>{otherLabel}</h3>
           <p className={styles.filtersNote}>Read only: their results are their owners&apos;.</p>
           <ul className={styles.filtersList}>
             {lists.others.map((filter) => (

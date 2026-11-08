@@ -125,9 +125,9 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   renderEvents('?show=detections', 1600);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'wide');
-  // The All events, Detections, then my filters (public and private); no Alerts.
+  // A project decision and one grouping (2026-11-08): System, then Mine, then Shared; no Alerts.
   await waitFor(() => {
-    expect(filterNames()).toEqual(['All events', 'Detections', 'Front door people', 'My cars']);
+    expect(filterNames()).toEqual(['All events', 'Detections', 'My cars', 'Front door people']);
   });
   expect(within(filtersNav()).getByRole('button', { name: 'Detections' })).toHaveAttribute(
     'aria-current',
@@ -466,11 +466,11 @@ test('a row is one line: a bell when it notifies me, the name, its count; no bad
     .getByRole('button', { name: /^My cars/ })
     .closest('li');
   expect(mine?.querySelector('[title="Notifies you"]')).toBeNull();
-  // No pin, hide or grip until Edit list; a separator after All events and Detections.
+  // No pin, hide or grip until Edit list; a hairline between the groups (System, Mine, Shared).
   expect(
     within(filtersNav()).queryByRole('button', { name: /^(Pin|Unpin|Hide|Move) / }),
   ).toBeNull();
-  expect(within(filtersNav()).getByRole('separator')).toBeInTheDocument();
+  expect(within(filtersNav()).getAllByRole('separator')).toHaveLength(2);
 });
 
 test('Edit list: grips, pin and hide on every row, hidden ones greyed, All events and Detections stay put, Done closes it', async () => {

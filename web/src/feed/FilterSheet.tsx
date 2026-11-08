@@ -12,13 +12,10 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
-import { Modal, ModalActions } from '../components/Modal';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { Select } from '../components/Select';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { cameraPartWords, isDetection, kindLabel, sourceWords } from '../events/eventWords';
 import { useEventKinds } from '../events/useKindClasses';
-import { conditionCount, FEED_TIMES, type FeedTime } from './feedRows';
 import styles from './feed.module.css';
 
 export interface SheetCamera {
@@ -116,76 +113,9 @@ export interface FilterFieldsProps {
   between?: ReactNode;
 }
 
-export interface FilterSheetProps {
-  /** What the feed lists: the rules and the priority are offered on Alerts only. */
-  show: FeedShow;
-  filter: FeedFilter;
-  onChange: (filter: FeedFilter) => void;
-  /** The time the list keeps to: the list's alone (a view stores none, the timeline is time). */
-  time: FeedTime;
-  onTimeChange: (time: FeedTime) => void;
-  /** The cameras the filter may choose among; one camera (its panel) has no camera section. */
-  cameras: readonly SheetCamera[];
-  onClose: () => void;
-}
-
 /**
- * The one filter of the feed, Search and the timeline: cameras, zones (under their
- * camera, and once by name across cameras), labels, sources, kinds (each with its pictogram), on
- * Alerts the rules and the priority, and the list's time (Search's ranges). Each list is "Only
- * these" or "Leave out" ("everything but the street": all cameras, leaving out the zones named
- * Street). A change applies at once: the filter is what is set now.
- */
-export function FilterSheet({
-  show,
-  filter,
-  onChange,
-  time,
-  onTimeChange,
-  cameras,
-  onClose,
-}: FilterSheetProps) {
-  return (
-    <Modal title="Filter" onClose={onClose}>
-      <div className={styles.feedSheet}>
-        <FilterFields for={show} filter={filter} onChange={onChange} cameras={cameras} />
-        <section className={styles.feedSheetSection} aria-label="Time">
-          <div className={styles.feedSheetHead}>
-            <h3 className={styles.feedSheetTitle}>Time</h3>
-            <Select
-              label="Time"
-              hideLabel
-              className={styles.feedSheetTime}
-              options={FEED_TIMES}
-              value={time}
-              onChange={(event) => {
-                onTimeChange(event.target.value as FeedTime);
-              }}
-            />
-          </div>
-        </section>
-      </div>
-      <ModalActions>
-        <Button
-          block
-          disabled={conditionCount(filter, time) === 0}
-          onClick={() => {
-            onChange({});
-            onTimeChange('any');
-          }}
-        >
-          Clear
-        </Button>
-        <Button block variant="primary" onClick={onClose}>
-          Done
-        </Button>
-      </ModalActions>
-    </Modal>
-  );
-}
-
-/**
- * The filter's sections, shared by the feed's sheet and the rule editor: cameras,
+ * The filter's sections, the filter editor's (the feed's own sheet went with one
+ * Filter, 2026-11-08): cameras,
  * zones, labels, sources, kinds and, on Alerts, the rules and the priority. A rule's conditions
  * are the same lists, without the rules and the priority.
  */
