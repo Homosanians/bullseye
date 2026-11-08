@@ -9,6 +9,32 @@ namespace Bullseye.Control.Host.Analysis;
 public interface ITier2Runner
 {
     /// <summary>The AI host's answer to the job.</summary>
-    /// <exception cref="AiHostUnavailableException">The AI host is not wanted, not reachable, or did not answer in time.</exception>
+    /// <exception cref="AiHostUnavailableException">The job never started: the AI host is not wanted, not reachable, or refused the call at the door.</exception>
+    /// <exception cref="Tier2MayHaveRunException">The job went out and no answer came: it may have run, so its time and the attempt count.</exception>
     Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation);
+}
+
+/// <summary>A tier-2 call that went out and brought no answer (timed out, or broke after it started): the AI host may have done the work.</summary>
+public sealed class Tier2MayHaveRunException : Exception
+{
+    public Tier2MayHaveRunException()
+        : base("The AI host did not answer the tier-2 job.")
+    {
+    }
+
+    public Tier2MayHaveRunException(string message)
+        : base(message)
+    {
+    }
+
+    public Tier2MayHaveRunException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+
+    public Tier2MayHaveRunException(TimeSpan waited, Exception inner)
+        : base("The AI host did not answer the tier-2 job.", inner) => Waited = waited;
+
+    /// <summary>How long the call was waited on: charged to the budget as the job's wall time.</summary>
+    public TimeSpan Waited { get; }
 }

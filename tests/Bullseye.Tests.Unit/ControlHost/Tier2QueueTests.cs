@@ -112,7 +112,10 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.Contains(_runner.Ran, job => job.JobId == yard.Id);
         Assert.DoesNotContain(_runner.Ran, job => job.JobId == gate.Id);
         Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
-        Assert.Equal(5, backlog.Rows.Single(row => row.Camera == "gate").CapSeconds);
+        Tier2BacklogRowModel gateRow = backlog.Rows.Single(row => row.Camera == "gate");
+        Assert.Equal(5, gateRow.CapSeconds);
+        Assert.Equal(1, gateRow.Held[Tier2Classes.Detection]);
+        Assert.Equal(10, gateRow.UsedSeconds);
     }
 
     [Fact]
@@ -255,6 +258,58 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.Equal(3, _runner.Ran.Count);
         Assert.Empty(_jobs.Backlog());
         Assert.Equal(1, Assert.Single(_jobs.Usage(Start)).Skipped[Tier2JobStore.Failed]);
+    }
+
+    [Fact]
+    public async Task A_job_that_hangs_past_its_bound_is_charged_and_dropped_after_its_retries()
+    {
+        _runner.Reply = _ => throw new Tier2MayHaveRunException(AiHostClient.Tier2Timeout, new AiHostUnavailableException("The AI host did not answer in time."));
+        Enqueue(Tier2Classes.Detection);
+
+        for (int i = 0; i < 5; i++)
+        {
+            await PassAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
+        }
+
+        Assert.Equal(Tier2JobStore.MaxAttempts, _runner.Ran.Count);
+        Assert.Empty(_jobs.Backlog());
+        Tier2UsageRow usage = Assert.Single(_jobs.Usage(Start));
+        Assert.Equal(1, usage.Skipped[Tier2JobStore.Failed]);
+        Assert.Equal(Tier2JobStore.MaxAttempts * AiHostClient.Tier2Timeout.TotalSeconds, usage.WallSeconds);
+    }
+
+    [Fact]
+    public async Task A_first_read_not_allowed_is_free_and_later_ones_count()
+    {
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "read_not_allowed" };
+        Enqueue(Tier2Classes.Detection);
+
+        for (int i = 0; i < 6; i++)
+        {
+            await PassAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
+        }
+
+        Assert.Equal(Tier2JobStore.MaxAttempts + 1, _runner.Ran.Count);
+        Assert.Empty(_jobs.Backlog());
+    }
+
+    [Fact]
+    public void A_rotation_that_cannot_take_the_key_lock_keeps_the_key_in_use_and_the_start_goes_on()
+    {
+        var grants = new ReadGrants(_keys, _logs.Time, _audit, _logs.Meter, _logs.Loggers.CreateLogger("test"))
+        {
+            RotateKeys = _ => throw new IOException("The lock beside the file stayed taken."),
+        };
+        string before = grants.KeyId;
+
+        Assert.False(grants.TryRotate());
+
+        Assert.Equal(before, grants.KeyId);
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
+        Assert.True(verifier.TryRead(grants.ForJob(new Tier2Job { JobId = "j", CameraId = "gate", Klass = Tier2Classes.Detection, FromUnixMs = 1_000, ToUnixMs = 2_000 }), out _));
+        Assert.Contains(_logs.Logs.Lines, line => line.Message.Contains("not rotated", StringComparison.Ordinal));
     }
 
     [Fact]

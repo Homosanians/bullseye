@@ -671,8 +671,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services =>
         {
-            var grants = new Tier2.ReadGrants(options.Keys, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IAuditLog>(), services.GetRequiredService<Meter>());
-            grants.Rotate();
+            var grants = new Tier2.ReadGrants(
+                options.Keys, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IAuditLog>(), services.GetRequiredService<Meter>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory));
+            grants.TryRotate();
             return grants;
         });
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));

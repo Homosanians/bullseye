@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Security;
 using Wire = Bullseye.Contracts.Ai;
 
@@ -41,18 +42,21 @@ public sealed class ReadGrants
     private readonly IAuditLog _audit;
     private readonly Counter<long> _jobGrants;
     private readonly Lock _gate = new();
+    private readonly ILogger? _logger;
     private ReadGrantSigner _signer;
 
     /// <exception cref="IOException">The key directory cannot be written, or its lock stayed taken.</exception>
     /// <exception cref="InvalidDataException">The key file does not hold a key.</exception>
-    public ReadGrants(string keyDirectory, TimeProvider time, IAuditLog audit, Meter meter)
+    /// <param name="logger">Where a key that could not be rotated or read is logged; nothing when null.</param>
+    public ReadGrants(string keyDirectory, TimeProvider time, IAuditLog audit, Meter meter, ILogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(keyDirectory);
         ArgumentNullException.ThrowIfNull(meter);
         _keys = keyDirectory;
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
-        _signer = Load();
+        _logger = logger;
+        _signer = LoadOrFallBack();
         _jobGrants = meter.CreateCounter<long>("bullseye.control.tier2.job_grants", "{grant}", "Job read grants issued to the AI host.");
     }
 
@@ -72,13 +76,39 @@ public sealed class ReadGrants
     /// <exception cref="IOException">The key directory cannot be written, or its lock stayed taken.</exception>
     public void Rotate()
     {
-        ReadGrantKeys.Rotate(_keys);
+        RotateKeys(_keys);
         ReadGrantSigner fresh = Load();
         lock (_gate)
         {
             _signer = fresh;
         }
     }
+
+    /// <summary>
+    /// The start's rotation: <see cref="Rotate"/>, bounded by the key file's own lock wait (half a minute). A lock held past it or a
+    /// directory that cannot be written is logged and the key in use is kept: a rotation never stops the start.
+    /// </summary>
+    /// <returns>True when the key was rotated.</returns>
+    public bool TryRotate()
+    {
+        try
+        {
+            Rotate();
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (_logger is not null)
+            {
+                ControlLog.ReadGrantKeyNotRotated(_logger, error.GetType().Name);
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>How the key files are rotated (<see cref="ReadGrantKeys.Rotate"/>); a test makes it fail.</summary>
+    public Action<string> RotateKeys { get; init; } = ReadGrantKeys.Rotate;
 
     /// <summary>The job grant for <paramref name="job"/> as it will be sent: its camera, the windows it reads, <see cref="JobLifetime"/>.</summary>
     public string ForJob(Wire.Tier2Job job)
@@ -142,6 +172,35 @@ public sealed class ReadGrants
     private static DateTimeOffset Clamp(DateTimeOffset at) => at < DateTimeOffset.UnixEpoch ? DateTimeOffset.UnixEpoch : at;
 
     private static string Stamp(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The key at the start; when it cannot be read or made (the directory not writable, its lock held past the wait) a key for this
+    /// process alone, logged: grants it signs are refused by the media core until a later start, but the start goes on.
+    /// </summary>
+    private ReadGrantSigner LoadOrFallBack()
+    {
+        try
+        {
+            return Load();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (_logger is not null)
+            {
+                ControlLog.ReadGrantKeyUnreadable(_logger, error.GetType().Name);
+            }
+
+            byte[] key = RandomNumberGenerator.GetBytes(32);
+            try
+            {
+                return new ReadGrantSigner(key);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
+        }
+    }
 
     private ReadGrantSigner Load()
     {

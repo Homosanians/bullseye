@@ -107,8 +107,10 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     public int RequeueRunning() => Execute("UPDATE tier2_jobs SET state = 'queued' WHERE state = 'running';");
 
     /// <summary>
-    /// The jobs the scheduler may take now: of each camera, module and class the oldest queued or held one whose not-before has come.
-    /// Taking the oldest of every group is enough: a later job of the same group is never taken before it.
+    /// The jobs the scheduler may choose from now: per camera, module and class, the one with the earliest enqueue time among those
+    /// queued or held whose not-before has come (SQLite takes the row's other columns from that row). The scheduler orders by class,
+    /// module use and enqueue time, so within one group it would pick that job first anyway; later jobs of the group are offered once it
+    /// has left the queue.
     /// </summary>
     public IReadOnlyList<Tier2Candidate> Ready()
     {
@@ -198,10 +200,14 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         });
 
     /// <summary>Marks the queued jobs of a class held by the budget, or the held ones queued again: what the backlog shows.</summary>
-    public void SetHeld(string klass, bool held) =>
+    /// <param name="cameraId">One camera's jobs (its own cap holds them); null for every camera's (the box's cap).</param>
+    public void SetHeld(string klass, string? cameraId, bool held) =>
         Execute(
-            held ? "UPDATE tier2_jobs SET state = 'held' WHERE klass = $klass AND state = 'queued';" : "UPDATE tier2_jobs SET state = 'queued' WHERE klass = $klass AND state = 'held';",
-            ("$klass", klass));
+            held
+                ? "UPDATE tier2_jobs SET state = 'held' WHERE klass = $klass AND ($camera IS NULL OR camera_id = $camera) AND state = 'queued';"
+                : "UPDATE tier2_jobs SET state = 'queued' WHERE klass = $klass AND ($camera IS NULL OR camera_id = $camera) AND state = 'held';",
+            ("$klass", klass),
+            ("$camera", (object?)cameraId ?? DBNull.Value));
 
     /// <summary>The backlog: per camera, module and class, how many wait (running ones included), how many are held, and the oldest's enqueue time.</summary>
     public IReadOnlyList<Tier2BacklogRow> Backlog()

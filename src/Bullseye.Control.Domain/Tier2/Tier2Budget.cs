@@ -54,6 +54,12 @@ public sealed class Tier2Budget
     public TimeSpan UsedInHour(DateTimeOffset now, string? cameraId = null) =>
         Sum(spend => spend.At > now - Hour && (cameraId is null || string.Equals(spend.CameraId, cameraId, StringComparison.Ordinal)));
 
+    /// <summary>Wall time one camera's work of one module spent in the hour before <paramref name="now"/>: what the backlog shows per row.</summary>
+    public TimeSpan UsedInHour(DateTimeOffset now, string cameraId, string module) =>
+        Sum(spend => spend.At > now - Hour
+            && string.Equals(spend.CameraId, cameraId, StringComparison.Ordinal)
+            && string.Equals(spend.Module, module, StringComparison.Ordinal));
+
     /// <summary>Wall time a module spent in the hour before <paramref name="now"/>: the scheduler's turn order within a class (D6b).</summary>
     public TimeSpan ModuleUsedInHour(DateTimeOffset now, string module) =>
         Sum(spend => spend.At > now - Hour && string.Equals(spend.Module, module, StringComparison.Ordinal));

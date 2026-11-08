@@ -6,9 +6,19 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Tier2;
 
-/// <summary>One camera and module of the backlog: waiting jobs by class, the oldest, the jobs dropped for gone footage, and the hour's use.</summary>
+/// <summary>
+/// One camera and module of the backlog: waiting jobs by class and how many of them the budget holds (the box's cap or the camera's
+/// own), the oldest, the jobs dropped for gone footage, and the hour's use of this camera's work of this module.
+/// </summary>
 public sealed record Tier2BacklogRowModel(
-    string Camera, string Module, IReadOnlyDictionary<string, int> Queued, DateTimeOffset? OldestAt, int SkippedFootageGone, double UsedSeconds, double? CapSeconds);
+    string Camera,
+    string Module,
+    IReadOnlyDictionary<string, int> Queued,
+    DateTimeOffset? OldestAt,
+    int SkippedFootageGone,
+    double UsedSeconds,
+    double? CapSeconds,
+    IReadOnlyDictionary<string, int> Held);
 
 /// <summary>The rolling hour's use of the box's cap.</summary>
 public sealed record Tier2HourModel(double UsedSeconds, double CapSeconds);
@@ -21,7 +31,8 @@ public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows,
 
 /// <summary>
 /// The tier-2 backlog (1f D6, D7; the gate's "the backlog shows in the UI"): per camera and module the jobs waiting by class with the
-/// oldest, the jobs dropped because their footage went first, and the rolling hour's wall seconds against the camera's own cap; the
+/// oldest and how many are held, the jobs dropped because their footage went first, and the rolling hour's wall seconds of that camera
+/// and module beside the camera's own cap; the
 /// box's hour against its cap; tonight's window and budget. Admins only. Seconds are whole-job wall time, the units the cap counts.
 /// </summary>
 public static class Tier2Api
@@ -57,10 +68,12 @@ public static class Tier2Api
         foreach ((string camera, string module) in keys.OrderBy(key => key.Camera, StringComparer.Ordinal).ThenBy(key => key.Module, StringComparer.Ordinal))
         {
             var queued = Tier2Classes.InOrder.ToDictionary(klass => klass, _ => 0, StringComparer.Ordinal);
+            var held = Tier2Classes.InOrder.ToDictionary(klass => klass, _ => 0, StringComparer.Ordinal);
             DateTimeOffset? oldest = null;
             foreach (Tier2BacklogRow row in backlog.Where(row => row.CameraId == camera && row.Module == module))
             {
                 queued[row.Klass] = row.Count;
+                held[row.Klass] = row.Held;
                 oldest = oldest is { } before && before <= row.Oldest ? before : row.Oldest;
             }
 
@@ -72,8 +85,9 @@ public static class Tier2Api
                 queued,
                 oldest,
                 gone.GetValueOrDefault((camera, module)),
-                dispatcher.Budget.UsedInHour(now, camera).TotalSeconds,
-                own ? resolved.Settings.Tier2HourlySeconds : null));
+                dispatcher.Budget.UsedInHour(now, camera, module).TotalSeconds,
+                own ? resolved.Settings.Tier2HourlySeconds : null,
+                held));
         }
 
         EffectiveSettings global = settings.ResolveGlobal().Settings;

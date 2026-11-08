@@ -57,6 +57,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Task> _inFlight = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _notAllowed = new(StringComparer.Ordinal);
     private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
     private bool _seeded;
 
@@ -129,21 +130,34 @@ public sealed class Tier2Dispatcher : BackgroundService
             return;
         }
 
-        foreach (string klass in Tier2Classes.InOrder)
+        var cameraCaps = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
+        Tier2BudgetSettings cached = settings with
         {
-            if (Tier2Classes.IsHeldByCap(klass))
-            {
-                bool held;
-                lock (_gate)
-                {
-                    held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
-                }
+            CameraHourly = camera => cameraCaps.TryGetValue(camera, out TimeSpan cap) ? cap : cameraCaps[camera] = settings.CameraHourly(camera),
+        };
 
-                _queue.SetHeld(klass, held);
+        // What the backlog shows as held: a class the box's cap holds everywhere, then a class a camera's own cap holds on that camera.
+        var boxHeld = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string klass in Tier2Classes.InOrder.Where(Tier2Classes.IsHeldByCap))
+        {
+            bool held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
+            if (held)
+            {
+                boxHeld.Add(klass);
             }
+
+            _queue.SetHeld(klass, null, held);
         }
 
         IReadOnlyList<Tier2Candidate> ready = _queue.Ready();
+        foreach ((string camera, string klass) in ready.Select(job => (job.CameraId, job.Klass)).Distinct())
+        {
+            if (Tier2Classes.IsHeldByCap(klass) && !boxHeld.Contains(klass) && _budget.Allow(klass, camera, now, cached) == Tier2Allowance.Held)
+            {
+                _queue.SetHeld(klass, camera, true);
+            }
+        }
+
         var busy = new HashSet<string>(StringComparer.Ordinal);
         lock (_gate)
         {
@@ -156,11 +170,6 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
         }
 
-        var cameraCaps = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
-        Tier2BudgetSettings cached = settings with
-        {
-            CameraHourly = camera => cameraCaps.TryGetValue(camera, out TimeSpan cap) ? cap : cameraCaps[camera] = settings.CameraHourly(camera),
-        };
         var left = ready.ToList();
         while (true)
         {
@@ -289,21 +298,22 @@ public sealed class Tier2Dispatcher : BackgroundService
             {
                 reply = await _runner.RunTier2Async(ToWire(job), cancellation).ConfigureAwait(false);
             }
+            catch (Tier2MayHaveRunException error)
+            {
+                // It went out and no answer came: it may have run, so its time is charged and the attempt counts; a job that hangs
+                // every time is dropped after its retries, never looped on.
+                Charge(job, paidFrom, 0, error.Waited.TotalSeconds);
+                _queue.Retry(job, countAttempt: true, _time.GetUtcNow() + RetryAfter);
+                return;
+            }
             catch (Exception error) when (error is AiHostUnavailableException or RpcException)
             {
+                // Refused before it started (not dialled, unavailable at connect): free.
                 _queue.Retry(job, countAttempt: false, _time.GetUtcNow() + RetryAfter);
                 return;
             }
 
-            if (reply.WallSeconds > 0 || reply.AcceleratorSeconds > 0)
-            {
-                lock (_gate)
-                {
-                    _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(reply.WallSeconds), paidFrom));
-                }
-
-                _queue.RecordUsage(job.CameraId, job.Module, reply.AcceleratorSeconds, reply.WallSeconds);
-            }
+            Charge(job, paidFrom, reply.AcceleratorSeconds, reply.WallSeconds);
 
             if (job.Klass == Tier2Classes.Offset)
             {
@@ -335,10 +345,26 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
+    private void Charge(Tier2QueuedJob job, Tier2Allowance paidFrom, double acceleratorSeconds, double wallSeconds)
+    {
+        if (wallSeconds <= 0 && acceleratorSeconds <= 0)
+        {
+            return;
+        }
+
+        _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(wallSeconds), paidFrom));
+        _queue.RecordUsage(job.CameraId, job.Module, acceleratorSeconds, wallSeconds);
+    }
+
     /// <summary>What the answer does to the job (the reasons of <c>Tier2Reply.reason</c>).</summary>
     private void Settle(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         DateTimeOffset now = _time.GetUtcNow();
+        if (reply.Reason != "read_not_allowed")
+        {
+            _notAllowed.TryRemove(job.Id, out _);
+        }
+
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
@@ -367,7 +393,9 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _queue.Drop(job, Tier2JobStore.Invalid);
                 break;
             case ("refused", "read_not_allowed"):
-                _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                // The first refusal of a job is free: the media core may not have read a key rotated a moment ago (it reads the
+                // files again on the unknown key id); a second one counts.
+                _queue.Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
                 break;
             case ("refused", _):
                 // busy, read_busy, module_failed (its breaker is open), unavailable: worth asking again, and not the job's fault.

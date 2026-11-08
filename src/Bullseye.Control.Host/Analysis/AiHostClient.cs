@@ -143,11 +143,22 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     /// One tier-2 job within <see cref="Tier2Timeout"/>: above the AI host's longest job (<c>Tier2Limits.JobBound</c>, 30 s, in
     /// <c>Bullseye.Ai.Host</c>; a unit test holds the two apart), so a slow job still answers "timeout" itself.
     /// </summary>
-    public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
+    /// <exception cref="Tier2MayHaveRunException">The job went out and no answer came (the time ran out, or the call broke after it started).</exception>
+    public async Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(job);
         RequireWanted();
-        return CallAsync((client, options) => client.RunTier2Async(job, options), Tier2Timeout, cancellation);
+        long started = _time.GetTimestamp();
+        try
+        {
+            return await CallAsync((client, options) => client.RunTier2Async(job, options), Tier2Timeout, cancellation).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException error) when (
+            _time.GetElapsedTime(started) >= Tier2Timeout || (error.InnerException is RpcException rpc && rpc.StatusCode != StatusCode.Unavailable))
+        {
+            // Not refused at the door: the AI host may have run the job, so its time counts and so does the attempt.
+            throw new Tier2MayHaveRunException(_time.GetElapsedTime(started), error);
+        }
     }
 
     /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>

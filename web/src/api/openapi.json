@@ -25167,7 +25167,8 @@
           "oldestAt",
           "skippedFootageGone",
           "usedSeconds",
-          "capSeconds"
+          "capSeconds",
+          "held"
         ],
         "type": "object",
         "properties": {
@@ -25219,6 +25220,17 @@
               "string"
             ],
             "format": "double"
+          },
+          "held": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
           }
         }
       },

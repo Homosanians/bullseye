@@ -366,13 +366,13 @@ public static class ReadGrantKeys
 
 /// <summary>
 /// Checks read grants against the keys in the key directory (<see cref="ReadGrantKeys"/>) and its own clock. A token naming a key it
-/// does not hold has the files read again, at most once per <see cref="ReloadInterval"/>, so a rotation by the control host is
+/// does not hold has the files read again, at most once per <see cref="ReloadInterval"/> (a second), so a rotation by the control host is
 /// picked up and a caller sending made-up key ids cannot make every read touch the disk.
 /// </summary>
 public sealed class ReadGrantVerifier
 {
     /// <summary>The least time between two readings of the key files for an unknown key id.</summary>
-    public static readonly TimeSpan ReloadInterval = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan ReloadInterval = TimeSpan.FromSeconds(1);
 
     private readonly Func<IReadOnlyList<byte[]>> _load;
     private readonly TimeProvider _time;

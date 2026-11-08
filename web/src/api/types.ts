@@ -3894,6 +3894,8 @@ export interface Tier2BacklogRow {
    */
   usedSeconds: number;
   capSeconds: number | null;
+  /** Of the waiting jobs, how many the budget holds now (the box's cap, or this camera's own), by class. */
+  held?: Partial<Record<Tier2Class, number>>;
 }
 
 /**
