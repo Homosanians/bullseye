@@ -26,23 +26,24 @@ public sealed class StreamOffsetStore(ControlDatabase database)
             : null;
     }
 
-    /// <summary>Replaces the camera's row.</summary>
-    public void Put(StreamOffsetRecord record)
+    /// <summary>Replaces the camera's row. Refused (false) for a camera that is not configured: one removed while its job ran.</summary>
+    public bool Put(StreamOffsetRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        database.Write((connection, transaction) =>
+        return database.Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO camera_stream_offsets (camera_id, offset_ms, measured_ms, drift_ms) VALUES ($camera, $offset, $measured, $drift)
+                INSERT INTO camera_stream_offsets (camera_id, offset_ms, measured_ms, drift_ms)
+                SELECT $camera, $offset, $measured, $drift WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $camera)
                 ON CONFLICT (camera_id) DO UPDATE SET offset_ms = excluded.offset_ms, measured_ms = excluded.measured_ms, drift_ms = excluded.drift_ms;
                 """;
             command.Parameters.AddWithValue("$camera", record.CameraId);
             command.Parameters.AddWithValue("$offset", (long)Math.Round(record.Offset.TotalMilliseconds));
             command.Parameters.AddWithValue("$measured", record.Measured.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$drift", record.Drift is { } drift ? (long)Math.Round(drift.TotalMilliseconds) : DBNull.Value);
-            return command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() > 0;
         });
     }
 }

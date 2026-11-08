@@ -38,7 +38,7 @@ public sealed class StreamOffsetJobTests : IDisposable
     public void Dispose() => _pool.Dispose();
 
     [Fact]
-    public async Task An_offset_job_reads_the_sub_then_the_widened_main_and_answers_their_offset()
+    public async Task An_offset_job_reads_the_sub_then_the_widened_main_and_answers_their_offset_past_the_keyframes()
     {
         _recording.MainLagMs = 300;
         Tier2Job job = Job();
@@ -49,6 +49,7 @@ public sealed class StreamOffsetJobTests : IDisposable
         Assert.Equal(Tier2States.Done, reply.State);
         Assert.InRange(reply.StreamOffset.OffsetMs, 280, 320);
         Assert.True(reply.StreamOffset.Score >= 0.5);
+        Assert.Equal(50, reply.StreamOffset.ResolutionMs);
         Assert.Collection(
             _recording.Windows,
             sub =>
@@ -60,7 +61,7 @@ public sealed class StreamOffsetJobTests : IDisposable
             main =>
             {
                 Assert.Equal(RecordedRole.Main, main.Role);
-                Assert.Equal((T0.AddSeconds(-1), T0.AddSeconds(21)), (main.From, main.To));
+                Assert.Equal((T0.AddSeconds(-3), T0.AddSeconds(23)), (main.From, main.To));
                 Assert.Equal("grant-1", main.Grant);
             });
         Assert.Equal(0, _plates.Loads);
@@ -193,11 +194,14 @@ public sealed class StreamOffsetJobTests : IDisposable
             double frame = sub ? 100 : 40;
             int lag = sub ? 0 : MainLagMs;
             var units = new List<EncodedUnit>();
-            for (double at = (window.From - T0).TotalMilliseconds; T0.AddMilliseconds(at) < window.To; at += frame)
+            int index = 0;
+            for (double at = (window.From - T0).TotalMilliseconds; T0.AddMilliseconds(at) < window.To; at += frame, index++)
             {
+                // A keyframe every second, each a quality jump of its own stream (+40), at times the other stream does not share.
+                bool keyframe = index % (sub ? 10 : 25) == 0;
                 double scene = at - lag;
-                double brightness = Still ? 100 : 50 + Bursts.Sum(b => 150 * Math.Exp(-Math.Pow((scene - b) / 150.0, 2)));
-                units.Add(new EncodedUnit((ulong)Math.Clamp(brightness, 0, 255), T0.AddMilliseconds(at), true, false, new byte[] { 0, 0, 1, 0x65 }));
+                double brightness = (Still ? 100 : 50 + Bursts.Sum(b => 150 * Math.Exp(-Math.Pow((scene - b) / 150.0, 2)))) * 0.8 + (keyframe ? 40 : 0);
+                units.Add(new EncodedUnit((ulong)Math.Clamp(brightness, 0, 255), T0.AddMilliseconds(at), keyframe, false, new byte[] { 0, 0, 1, 0x65 }));
             }
 
             var format = new StreamFormat(StreamFormat.H264, sub ? 640 : 1920, sub ? 360 : 1080, ReadOnlyMemory<byte>.Empty, [new byte[] { 0, 0, 1, 0x67 }]);

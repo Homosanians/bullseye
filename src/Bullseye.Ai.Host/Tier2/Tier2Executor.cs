@@ -332,13 +332,17 @@ public sealed class Tier2Executor
 
                 if (job.MomentsUnixMs.Count == 0)
                 {
-                    await ScanAsync(cancellation).ConfigureAwait(false);
+                    await ScanAsync(DateTimeOffset.FromUnixTimeMilliseconds(job.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs), cancellation).ConfigureAwait(false);
                 }
                 else
                 {
+                    TimeSpan widen = TimeSpan.FromMilliseconds(Math.Max(0, job.WidenMs));
                     foreach (long moment in job.MomentsUnixMs.Distinct().Order())
                     {
-                        await MomentAsync(DateTimeOffset.FromUnixTimeMilliseconds(moment), cancellation).ConfigureAwait(false);
+                        DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(moment);
+
+                        // An unmeasured camera (Task 8): the moment is a short window, since the main stream's frame for it is not known.
+                        await (widen > TimeSpan.Zero ? ScanAsync(at - widen, at + widen, cancellation) : MomentAsync(at, cancellation)).ConfigureAwait(false);
                         if (_readReason is "busy" or "not_allowed")
                         {
                             break;
@@ -424,11 +428,11 @@ public sealed class Tier2Executor
             }
         }
 
-        /// <summary>No moments: the window, run every <see cref="Tier2Limits.ScanStep"/>.</summary>
-        private async Task ScanAsync(CancellationToken cancellation)
+        /// <summary>A window on the sub timeline (the job's, or a widened moment's), run every <see cref="Tier2Limits.ScanStep"/>.</summary>
+        private async Task ScanAsync(DateTimeOffset subFrom, DateTimeOffset subTo, CancellationToken cancellation)
         {
-            DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(job.FromUnixMs) + _offset;
-            DateTimeOffset to = DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs) + _offset;
+            DateTimeOffset from = subFrom + _offset;
+            DateTimeOffset to = subTo + _offset;
             DateTimeOffset? lastRun = null;
             await foreach (RecordedPart part in Read(from, to, cancellation).ConfigureAwait(false))
             {

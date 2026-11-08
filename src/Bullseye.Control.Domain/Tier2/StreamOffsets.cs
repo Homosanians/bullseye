@@ -6,39 +6,65 @@ namespace Bullseye.Control.Domain.Tier2;
 /// <param name="Drift">How far it moved from the measurement before; null for the first.</param>
 public sealed record StreamOffsetRecord(string CameraId, TimeSpan Offset, DateTimeOffset Measured, TimeSpan? Drift);
 
-/// <summary>The window and the offset a module's tier-2 job is sent with.</summary>
-public readonly record struct Tier2Window(DateTimeOffset From, DateTimeOffset To, TimeSpan Offset);
+/// <summary>
+/// The window and the offset a module's tier-2 job is sent with, and how far each best moment is widened either way (the job's
+/// <c>widen_ms</c>; zero once the camera is measured).
+/// </summary>
+public readonly record struct Tier2Window(DateTimeOffset From, DateTimeOffset To, TimeSpan Offset, TimeSpan Widen);
+
+/// <summary>One recorded read of a job: the stream (<c>sub</c> or <c>main</c>) and its extent.</summary>
+public readonly record struct RecordedExtent(string Stream, DateTimeOffset From, DateTimeOffset To);
 
 /// <summary>
 /// When the sub-to-main offset is measured, how a new measurement is kept, and how jobs use it (1f Task 8). The
-/// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) at the lowest priority: once per camera after adoption, then
-/// every <see cref="Refresh"/>. A camera not yet measured has its jobs' windows widened by <see cref="Unmeasured"/> either way. A
-/// measurement that moved more than <see cref="DriftWarning"/> since the one before warns on the Intelligence page.
+/// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) at the lowest priority: once per
+/// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). A
+/// camera not yet measured has its jobs' windows and best moments widened by <see cref="Unmeasured"/> either way. A measurement that
+/// moved more than <see cref="DriftThreshold"/> since the one before warns on the Intelligence page.
 /// </summary>
 public static class StreamOffsets
 {
     /// <summary>A measured offset is measured again after this long.</summary>
     public static readonly TimeSpan Refresh = TimeSpan.FromHours(24);
 
-    /// <summary>
-    /// After an attempt that measured nothing (nothing moved, no footage, a refused read), the next waits this long, so a quiet or
-    /// unrecorded sub stream is not asked about at every turn of the queue.
-    /// </summary>
-    public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
+    /// <summary>The first wait after an attempt that measured nothing; it doubles with each such attempt in a row, up to <see cref="Refresh"/>.</summary>
+    public static readonly TimeSpan FirstRetry = TimeSpan.FromHours(1);
 
-    /// <summary>A move larger than this between two measurements warns (encoders whose lag wanders, or a camera reconfigured).</summary>
+    /// <summary>The least move between two measurements that warns (encoders whose lag wanders, or a camera reconfigured).</summary>
     public static readonly TimeSpan DriftWarning = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>How far an unmeasured camera's job windows are widened either way: a project decision saw 100-500 ms.</summary>
+    /// <summary>How far an unmeasured camera's job windows and moments are widened either way: a project decision saw 100-500 ms.</summary>
     public static readonly TimeSpan Unmeasured = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>How far the AI host searches either way, so how much wider than the window it reads the main stream (Ai's <c>StreamOffset.MaxLag</c>).</summary>
+    public static readonly TimeSpan MaxLag = TimeSpan.FromSeconds(3);
+
     /// <summary>
-    /// Whether the camera's offset should be measured now: never measured, or measured longer than <see cref="Refresh"/> ago; and no
-    /// attempt within <see cref="RetryAfter"/> (a successful one counts as an attempt too).
+    /// Exactly what an offset job over [from, to) reads, in order: the sub stream over the window, then the main stream widened by
+    /// <see cref="MaxLag"/> either way. The grant for the job (spec "Recorded reads by the AI host") must cover both.
     /// </summary>
-    public static bool Due(StreamOffsetRecord? current, DateTimeOffset? lastAttempt, DateTimeOffset now)
+    public static IReadOnlyList<RecordedExtent> Reads(DateTimeOffset from, DateTimeOffset to) =>
+        [new RecordedExtent("sub", from, to), new RecordedExtent("main", from - MaxLag, to + MaxLag)];
+
+    /// <summary>How long after the last attempt the next waits, given how many attempts in a row measured nothing: 1 h, 2 h, 4 h ... 24 h.</summary>
+    public static TimeSpan RetryAfter(int fruitlessAttempts)
     {
-        if (lastAttempt is { } tried && now - tried < RetryAfter)
+        if (fruitlessAttempts <= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan wait = FirstRetry * Math.Pow(2, Math.Min(fruitlessAttempts - 1, 10));
+        return wait > Refresh ? Refresh : wait;
+    }
+
+    /// <summary>
+    /// Whether the camera's offset should be measured now: never measured, or measured at least <see cref="Refresh"/> ago; and, after
+    /// attempts in a row that measured nothing, not within <see cref="RetryAfter"/> of the last.
+    /// </summary>
+    public static bool Due(StreamOffsetRecord? current, DateTimeOffset? lastAttempt, int fruitlessAttempts, DateTimeOffset now)
+    {
+        if (lastAttempt is { } tried && now - tried < RetryAfter(fruitlessAttempts))
         {
             return false;
         }
@@ -53,18 +79,37 @@ public static class StreamOffsets
         return new StreamOffsetRecord(cameraId, offset, measured, previous is null ? null : (offset - previous.Offset).Duration());
     }
 
-    /// <summary>Whether the record's drift warns: more than <see cref="DriftWarning"/>.</summary>
-    public static bool Warns(StreamOffsetRecord record)
+    /// <summary>
+    /// The drift that warns for a measurement good to <paramref name="resolution"/> (half a frame of the slower stream): the larger of
+    /// <see cref="DriftWarning"/> and twice the resolution, since two measurements can each be off by it.
+    /// </summary>
+    public static TimeSpan DriftThreshold(TimeSpan resolution)
+    {
+        TimeSpan twice = resolution.Duration() * 2;
+        return twice > DriftWarning ? twice : DriftWarning;
+    }
+
+    /// <summary>The resolution of a camera's measurement from its streams' frame rates: half a frame of the slower one.</summary>
+    public static TimeSpan Resolution(double subFps, double mainFps)
+    {
+        double slower = Math.Min(subFps, mainFps);
+        return slower > 0 ? TimeSpan.FromSeconds(0.5 / slower) : TimeSpan.Zero;
+    }
+
+    /// <summary>Whether the record's drift warns: more than <see cref="DriftThreshold"/> for its resolution.</summary>
+    public static bool Warns(StreamOffsetRecord record, TimeSpan resolution)
     {
         ArgumentNullException.ThrowIfNull(record);
-        return record.Drift is { } drift && drift > DriftWarning;
+        return record.Drift is { } drift && drift > DriftThreshold(resolution);
     }
 
     /// <summary>
-    /// A job's window on the sub stream and its offset: as asked with the measured offset, or widened by <see cref="Unmeasured"/>
-    /// either way with no offset while the camera is unmeasured. A job's best moments are single frames and are not widened; the
-    /// cut-out around the box (twice its size) is what absorbs an unmeasured lag there.
+    /// A job's window on the sub stream, its offset and its moments' widening: as asked with the measured offset, or, while the camera
+    /// is unmeasured, the window widened by <see cref="Unmeasured"/> either way, no offset, and each best moment scanned
+    /// <see cref="Unmeasured"/> either side.
     /// </summary>
     public static Tier2Window Window(DateTimeOffset from, DateTimeOffset to, StreamOffsetRecord? offset) =>
-        offset is null ? new Tier2Window(from - Unmeasured, to + Unmeasured, TimeSpan.Zero) : new Tier2Window(from, to, offset.Offset);
+        offset is null
+            ? new Tier2Window(from - Unmeasured, to + Unmeasured, TimeSpan.Zero, Unmeasured)
+            : new Tier2Window(from, to, offset.Offset, TimeSpan.Zero);
 }

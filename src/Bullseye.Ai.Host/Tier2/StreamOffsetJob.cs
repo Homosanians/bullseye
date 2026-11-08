@@ -7,7 +7,7 @@ namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
 /// The core's offset job (1f Task 8): reads one window of the camera's recorded sub stream, then the same window of its main stream
-/// widened by <see cref="StreamOffset.MaxLag"/> either way (one after the other: the media core allows one read per camera), decodes
+/// widened by <see cref="StreamOffset.MaxLag"/> either way (<see cref="Reads"/>; one after the other: the media core allows one read per camera), decodes
 /// both small, and measures the lag between their change (<see cref="StreamOffset"/>). No models and no module slot. The job's
 /// <c>read_grant</c> goes with both reads, so a grant for the job covers it like any other.
 /// </summary>
@@ -27,6 +27,13 @@ public static class StreamOffsetJob
 
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// Exactly what an offset job over [from, to) reads, in order: the sub stream over the window, then the main stream widened by
+    /// <see cref="StreamOffset.MaxLag"/> either way. A grant for the job must cover both (Control's <c>StreamOffsets.Reads</c> is the same).
+    /// </summary>
+    public static IReadOnlyList<(RecordedRole Role, DateTimeOffset From, DateTimeOffset To)> Reads(DateTimeOffset from, DateTimeOffset to) =>
+        [(RecordedRole.Sub, from, to), (RecordedRole.Main, from - StreamOffset.MaxLag, to + StreamOffset.MaxLag)];
+
     /// <summary>The job's state, reason and reading; throws what the reads and the decoder throw, for the executor to name.</summary>
     public static async Task<(string State, string Reason, StreamOffsetReading? Reading)> MeasureAsync(
         Tier2Job job, IRecordedReader reader, Func<string, IDecoder> decoders, string hwDecode, TimeProvider time, CancellationToken cancellation)
@@ -39,7 +46,8 @@ public static class StreamOffsetJob
         DateTimeOffset to = DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs);
         string? grant = job.ReadGrant.Length > 0 ? job.ReadGrant : null;
 
-        Changes sub = await ChangesAsync(Window(job.CameraId, from, to, grant, RecordedRole.Sub, time), reader, decoders, hwDecode, cancellation).ConfigureAwait(false);
+        IReadOnlyList<(RecordedRole Role, DateTimeOffset From, DateTimeOffset To)> reads = Reads(from, to);
+        Changes sub = await ChangesAsync(Window(job.CameraId, reads[0].From, reads[0].To, grant, reads[0].Role, time), reader, decoders, hwDecode, cancellation).ConfigureAwait(false);
         if (sub.Refusal() is { } refused)
         {
             return (Tier2States.Refused, refused, null);
@@ -51,7 +59,7 @@ public static class StreamOffsetJob
         }
 
         Changes main = await ChangesAsync(
-            Window(job.CameraId, from - StreamOffset.MaxLag, to + StreamOffset.MaxLag, grant, RecordedRole.Main, time), reader, decoders, hwDecode, cancellation)
+            Window(job.CameraId, reads[1].From, reads[1].To, grant, reads[1].Role, time), reader, decoders, hwDecode, cancellation)
             .ConfigureAwait(false);
         if (main.Refusal() is { } mainRefused)
         {
@@ -73,6 +81,8 @@ public static class StreamOffsetJob
         {
             OffsetMs = (int)Math.Round(measured.Offset.TotalMilliseconds),
             Score = measured.Score,
+            Prominence = measured.Prominence,
+            ResolutionMs = (int)Math.Ceiling(measured.Resolution.TotalMilliseconds),
             SubFrames = sub.Frames,
             MainFrames = main.Frames,
         });
@@ -94,6 +104,8 @@ public static class StreamOffsetJob
         byte[] previous = [], current = [];
         GreyPlane? previousPlane = null;
         DateTimeOffset previousAt = default;
+        bool previousKeyframe = false;
+        var keyframes = new HashSet<DateTimeOffset>();
         try
         {
             await foreach (RecordedPart part in reader.ReadAsync(window, cancellation).ConfigureAwait(false))
@@ -108,6 +120,11 @@ public static class StreamOffsetJob
                 foreach (EncodedUnit unit in part.Units)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    if (unit.Keyframe)
+                    {
+                        keyframes.Add(unit.At);
+                    }
+
                     if (decoder?.Decode(unit) is not { } frame)
                     {
                         continue;
@@ -124,13 +141,15 @@ public static class StreamOffsetJob
 
                     frame.Grey.Pixels.Span[..size].CopyTo(current);
                     var plane = new GreyPlane(frame.Grey.Width, frame.Grey.Height, current.AsMemory(0, size));
-                    if (previousPlane is { } before && StreamOffset.Change(previousAt, before, frame.At, plane) is { } change)
+                    bool keyframe = keyframes.Remove(frame.At);
+                    if (previousPlane is { } before && StreamOffset.Change(previousAt, before, frame.At, plane, previousKeyframe || keyframe) is { } change)
                     {
                         samples.Add(change);
                     }
 
                     previousPlane = plane;
                     previousAt = frame.At;
+                    previousKeyframe = keyframe;
                     (previous, current) = (current, previous);
                 }
 
