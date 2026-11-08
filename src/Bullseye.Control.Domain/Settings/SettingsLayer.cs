@@ -282,8 +282,8 @@ public sealed record SettingsLayer
     /// <summary><c>faces.middle_tier</c>: auto, on or off.</summary>
     public MiddleTierMode? FaceMiddleTier { get; init; }
 
-    /// <summary><c>analysis.embedding_days</c>: days face vectors of people who are not enrolled are kept, 0 to 3650; 0 is with their objects.</summary>
-    public int? EmbeddingDays { get; init; }
+    /// <summary><c>analysis.face_embedding_days</c>: days face vectors of people who are not enrolled are kept, 0 to 3650; 0 is with their objects.</summary>
+    public int? FaceEmbeddingDays { get; init; }
 
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
@@ -500,7 +500,7 @@ public sealed record EffectiveSettings
     public required MiddleTierMode FaceMiddleTier { get; init; }
 
     /// <summary>Days face vectors of people who are not enrolled are kept; 0 is as long as their objects.</summary>
-    public required int EmbeddingDays { get; init; }
+    public required int FaceEmbeddingDays { get; init; }
 
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
@@ -638,7 +638,7 @@ public sealed record EffectiveSettings
         FaceMatchThreshold = FaceMatchThreshold,
         FaceMinSize = FaceMinSize,
         FaceMiddleTier = FaceMiddleTier,
-        EmbeddingDays = EmbeddingDays,
+        FaceEmbeddingDays = FaceEmbeddingDays,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -769,6 +769,6 @@ public static class BuiltInDefaults
         FaceMatchThreshold = 0.5,
         FaceMinSize = 80,
         FaceMiddleTier = MiddleTierMode.Auto,
-        EmbeddingDays = 14,
+        FaceEmbeddingDays = 14,
     };
 }

@@ -56,8 +56,8 @@ export interface FacesMockEnv {
   isAdmin(): boolean;
   /** Whether face recognition is on, globally or for any camera. */
   isOn(): boolean;
-  /** The global `faces.match_threshold`. */
-  threshold(): number;
+  /** `faces.match_threshold`: the global value, or a camera's with its override. */
+  threshold(cameraId?: string): number;
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -205,9 +205,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           .map((list) => ({ id: list.id, name: list.name }));
   let calibrated = false;
   /** "high" at the threshold + 0.05, "likely" at it; before calibration "likely" at most (1h D10, Q1). */
-  const wordOf = (confidence: number | null): FaceConfidenceWord | null => {
-    if (confidence === null || confidence < env.threshold()) return null;
-    return calibrated && confidence >= env.threshold() + 0.05 ? 'high' : 'likely';
+  const wordOf = (confidence: number | null, camera: string): FaceConfidenceWord | null => {
+    const threshold = env.threshold(camera);
+    if (confidence === null || confidence < threshold) return null;
+    return calibrated && confidence >= threshold + 0.05 ? 'high' : 'likely';
   };
 
   const asSighting = (sighting: StoredSighting): FaceSighting => {
@@ -221,7 +222,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       lists: listsOf(sighting.identityId),
       method: sighting.method,
       confidence: sighting.confidence,
-      word: wordOf(sighting.confidence),
+      word: wordOf(sighting.confidence, sighting.camera),
       suggestion:
         sighting.suggestion && suggested
           ? { identity: suggested, confidence: sighting.suggestion.confidence }

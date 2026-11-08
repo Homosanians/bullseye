@@ -183,8 +183,8 @@ public class ModuleManifestTests
         Assert.Equal(0.5, BuiltInDefaults.Settings.FaceMatchThreshold);
         Assert.Equal(80, BuiltInDefaults.Settings.FaceMinSize);
         Assert.Equal(MiddleTierMode.Auto, BuiltInDefaults.Settings.FaceMiddleTier);
-        Assert.Equal(14, BuiltInDefaults.Settings.EmbeddingDays);
-        foreach (string path in new[] { SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.EmbeddingDays })
+        Assert.Equal(14, BuiltInDefaults.Settings.FaceEmbeddingDays);
+        foreach (string path in new[] { SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.FaceEmbeddingDays })
         {
             SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);
             Assert.True(info.AllowedAt(SettingLayer.Global) && info.AllowedAt(SettingLayer.Camera), path);
@@ -192,13 +192,13 @@ public class ModuleManifestTests
         }
 
         IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(
-            new SettingsLayer { FaceMatchThreshold = 0.1, FaceMinSize = 8, FaceMiddleTier = (MiddleTierMode)9, EmbeddingDays = -1 }, SettingLayer.Camera);
+            new SettingsLayer { FaceMatchThreshold = 0.1, FaceMinSize = 8, FaceMiddleTier = (MiddleTierMode)9, FaceEmbeddingDays = -1 }, SettingLayer.Camera);
         Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMatchThreshold);
         Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMinSize);
         Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMiddleTier);
-        Assert.Contains(refused, problem => problem.Path == SettingPaths.EmbeddingDays);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceEmbeddingDays);
         Assert.Empty(SettingsValidator.Validate(
-            new SettingsLayer { FaceMatchThreshold = 0.6, FaceMinSize = 60, FaceMiddleTier = MiddleTierMode.Off, EmbeddingDays = 0 }, SettingLayer.Camera));
+            new SettingsLayer { FaceMatchThreshold = 0.6, FaceMinSize = 60, FaceMiddleTier = MiddleTierMode.Off, FaceEmbeddingDays = 0 }, SettingLayer.Camera));
     }
 
     [Fact]

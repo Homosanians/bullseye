@@ -126,7 +126,7 @@ public static class SettingsCodec
         new Plain<double>(SettingPaths.FaceMatchThreshold, layer => layer.FaceMatchThreshold, (layer, value) => layer with { FaceMatchThreshold = value }, Kinds.Number, settings => settings.FaceMatchThreshold),
         new Plain<int>(SettingPaths.FaceMinSize, layer => layer.FaceMinSize, (layer, value) => layer with { FaceMinSize = value }, Kinds.Int, settings => settings.FaceMinSize),
         new Plain<MiddleTierMode>(SettingPaths.FaceMiddleTier, layer => layer.FaceMiddleTier, (layer, value) => layer with { FaceMiddleTier = value }, Kinds.MiddleTier, settings => settings.FaceMiddleTier),
-        new Plain<int>(SettingPaths.EmbeddingDays, layer => layer.EmbeddingDays, (layer, value) => layer with { EmbeddingDays = value }, Kinds.Int, settings => settings.EmbeddingDays),
+        new Plain<int>(SettingPaths.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, (layer, value) => layer with { FaceEmbeddingDays = value }, Kinds.Int, settings => settings.FaceEmbeddingDays),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

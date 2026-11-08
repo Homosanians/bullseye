@@ -100,7 +100,7 @@ public class SettingsCodecTests
         [SettingPaths.FaceMatchThreshold] = "0.6",
         [SettingPaths.FaceMinSize] = "60",
         [SettingPaths.FaceMiddleTier] = "\"off\"",
-        [SettingPaths.EmbeddingDays] = "30",
+        [SettingPaths.FaceEmbeddingDays] = "30",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

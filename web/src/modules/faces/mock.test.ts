@@ -60,6 +60,17 @@ test('every claim carries its method and confidence, and none is "high" before c
   expect((await api.listFaceSightings({ list: 'face-list-staff' })).items).toHaveLength(1);
 });
 
+test("a camera's own match threshold decides its sightings' confidence word", async () => {
+  const api = box();
+  const named = async () =>
+    (await api.listFaceSightings()).items.find((one) => one.id === 'face-1');
+  expect((await named())?.word).toBe('likely');
+  await api.updateCameraSettings('gate', { values: { 'faces.match_threshold': 0.9 } });
+  expect((await named())?.word).toBeNull();
+  await api.updateCameraSettings('yard', { values: { 'faces.match_threshold': 0.3 } });
+  expect((await named())?.word).toBeNull();
+});
+
 test('a sighting enrols a person, who goes on a list and shows there', async () => {
   const api = await on();
   const person = await api.createFaceIdentity({ name: 'Person C', sightingId: 'face-3' });

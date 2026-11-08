@@ -889,9 +889,9 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: oneOf(['auto', 'on', 'off']),
   },
   {
-    path: 'analysis.embedding_days',
+    path: 'analysis.face_embedding_days',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['analysis.embedding_days'] ?? null,
+    fallback: SETTING_DEFAULTS['analysis.face_embedding_days'] ?? null,
     unit: 'days',
     description:
       'How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.',

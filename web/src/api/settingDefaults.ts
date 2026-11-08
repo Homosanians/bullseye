@@ -100,7 +100,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'faces.match_threshold': 0.5,
   'faces.min_size': 80,
   'faces.middle_tier': 'auto',
-  'analysis.embedding_days': 14,
+  'analysis.face_embedding_days': 14,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

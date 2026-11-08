@@ -137,7 +137,7 @@ public static class SettingsResolver
             FaceMatchThreshold = pass.Value(SettingCatalog.FaceMatchThreshold, layer => layer.FaceMatchThreshold, defaults.FaceMatchThreshold),
             FaceMinSize = pass.Value(SettingCatalog.FaceMinSize, layer => layer.FaceMinSize, defaults.FaceMinSize),
             FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),
-            EmbeddingDays = pass.Value(SettingCatalog.EmbeddingDays, layer => layer.EmbeddingDays, defaults.EmbeddingDays),
+            FaceEmbeddingDays = pass.Value(SettingCatalog.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, defaults.FaceEmbeddingDays),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

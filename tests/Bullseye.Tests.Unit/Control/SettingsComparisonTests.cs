@@ -96,7 +96,7 @@ public class SettingsComparisonTests
         [SettingPaths.FaceMatchThreshold] = s => s with { FaceMatchThreshold = 0.6 },
         [SettingPaths.FaceMinSize] = s => s with { FaceMinSize = 60 },
         [SettingPaths.FaceMiddleTier] = s => s with { FaceMiddleTier = MiddleTierMode.Off },
-        [SettingPaths.EmbeddingDays] = s => s with { EmbeddingDays = 30 },
+        [SettingPaths.FaceEmbeddingDays] = s => s with { FaceEmbeddingDays = 30 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

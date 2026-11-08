@@ -218,8 +218,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     mayPlayBack: (camera) => env.mayPlayBack(camera),
     isAdmin: () => env.isAdmin(),
     isOn: () => moduleOf(FACES_MODULE).on,
-    threshold: () => {
-      const value = env.globalValue('faces.match_threshold');
+    threshold: (camera) => {
+      const value =
+        camera === undefined
+          ? env.globalValue('faces.match_threshold')
+          : env.cameraValue(camera, 'faces.match_threshold');
       return typeof value === 'number' ? value : 0.5;
     },
     userName: () => env.userName(),

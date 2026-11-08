@@ -147,7 +147,7 @@ public static class SettingsComparison
         Live(SettingPaths.FaceMatchThreshold, before.FaceMatchThreshold == after.FaceMatchThreshold);
         Live(SettingPaths.FaceMinSize, before.FaceMinSize == after.FaceMinSize);
         Live(SettingPaths.FaceMiddleTier, before.FaceMiddleTier == after.FaceMiddleTier);
-        Live(SettingPaths.EmbeddingDays, before.EmbeddingDays == after.EmbeddingDays);
+        Live(SettingPaths.FaceEmbeddingDays, before.FaceEmbeddingDays == after.FaceEmbeddingDays);
 
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))

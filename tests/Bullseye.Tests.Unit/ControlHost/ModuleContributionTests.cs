@@ -307,6 +307,23 @@ public class ModuleContributionTests
         }
     }
 
+    [Fact]
+    public void Every_web_manifest_is_a_copy_of_a_hosts_manifest()
+    {
+        string[] hosts = [.. ModuleRegistry.BuiltinTexts().Select(text => Path.GetFileNameWithoutExtension(text.Name))];
+        string[] copies =
+        [
+            .. Directory.EnumerateDirectories(Path.Combine(RepositoryRoot(), "web", "src", "modules"))
+                .Where(folder => File.Exists(Path.Combine(folder, "manifest.json")))
+                .Select(Path.GetFileName)
+                .OfType<string>(),
+        ];
+
+        Assert.Contains("plates", copies);
+        Assert.Contains("faces", copies);
+        Assert.Empty(copies.Except(hosts, StringComparer.Ordinal));
+    }
+
     private static string RepositoryRoot() => Contracts.SolutionFiles.Root;
 
     /// <summary>Every setting at its default: every module off.</summary>

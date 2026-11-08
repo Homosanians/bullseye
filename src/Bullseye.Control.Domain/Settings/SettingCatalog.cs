@@ -106,7 +106,7 @@ public static class SettingPaths
     public const string FaceMatchThreshold = "faces.match_threshold";
     public const string FaceMinSize = "faces.min_size";
     public const string FaceMiddleTier = "faces.middle_tier";
-    public const string EmbeddingDays = "analysis.embedding_days";
+    public const string FaceEmbeddingDays = "analysis.face_embedding_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -404,8 +404,8 @@ public static class SettingCatalog
         SettingPaths.FaceMiddleTier, GlobalAndCamera, "mode", "Combine the face crops of one track, checked by body re-identification within that track, to name or suggest small faces: auto (on for cameras whose main stream is 4 MP or less), on or off.");
 
     // Embedding retention (1h Q5): face vectors of people who are not enrolled; an enrolled person's samples stay until they are deleted.
-    public static SettingInfo EmbeddingDays { get; } = new(
-        SettingPaths.EmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
+    public static SettingInfo FaceEmbeddingDays { get; } = new(
+        SettingPaths.FaceEmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
 
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
@@ -509,7 +509,7 @@ public static class SettingCatalog
         FaceMatchThreshold,
         FaceMinSize,
         FaceMiddleTier,
-        EmbeddingDays,
+        FaceEmbeddingDays,
     ];
 }
 

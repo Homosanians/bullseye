@@ -135,7 +135,7 @@ public class SettingsResolverTests
         new(SettingCatalog.FaceMatchThreshold, (l, n) => l with { FaceMatchThreshold = 0.6 + (n * 0.01) }, s => s.FaceMatchThreshold, n => 0.6 + (n * 0.01)),
         new(SettingCatalog.FaceMinSize, (l, n) => l with { FaceMinSize = 60 + n }, s => s.FaceMinSize, n => 60 + n),
         new(SettingCatalog.FaceMiddleTier, (l, n) => l with { FaceMiddleTier = n == 2 ? MiddleTierMode.On : MiddleTierMode.Off }, s => s.FaceMiddleTier, n => n == 2 ? MiddleTierMode.On : MiddleTierMode.Off),
-        new(SettingCatalog.EmbeddingDays, (l, n) => l with { EmbeddingDays = 20 + n }, s => s.EmbeddingDays, n => 20 + n),
+        new(SettingCatalog.FaceEmbeddingDays, (l, n) => l with { FaceEmbeddingDays = 20 + n }, s => s.FaceEmbeddingDays, n => 20 + n),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -291,7 +291,7 @@ public class SettingsResolverTests
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(3), d.EventLeadIn);
-        Assert.Equal((0.5, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.EmbeddingDays));
+        Assert.Equal((0.5, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

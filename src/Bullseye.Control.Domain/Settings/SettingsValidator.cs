@@ -134,8 +134,8 @@ public static class SettingLimits
 
     public const int MaxFaceSize = 400;
 
-    /// <summary><c>analysis.embedding_days</c>: up to ten years; 0 keeps them as long as their objects.</summary>
-    public const int MaxEmbeddingDays = 3650;
+    /// <summary><c>analysis.face_embedding_days</c>: up to ten years; 0 keeps them as long as their objects.</summary>
+    public const int MaxFaceEmbeddingDays = 3650;
 }
 
 /// <summary>
@@ -373,8 +373,8 @@ public static class SettingsValidator
         check.Whole(SettingPaths.FaceMinSize, layer.FaceMinSize, SettingLimits.MinFaceSize, SettingLimits.MaxFaceSize, " pixels");
         check.Level(SettingCatalog.FaceMiddleTier, layer.FaceMiddleTier is not null);
         check.Defined(SettingPaths.FaceMiddleTier, layer.FaceMiddleTier);
-        check.Level(SettingCatalog.EmbeddingDays, layer.EmbeddingDays is not null);
-        check.Whole(SettingPaths.EmbeddingDays, layer.EmbeddingDays, 0, SettingLimits.MaxEmbeddingDays, " days");
+        check.Level(SettingCatalog.FaceEmbeddingDays, layer.FaceEmbeddingDays is not null);
+        check.Whole(SettingPaths.FaceEmbeddingDays, layer.FaceEmbeddingDays, 0, SettingLimits.MaxFaceEmbeddingDays, " days");
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.
