@@ -71,14 +71,17 @@ internal sealed class FeedPeerGate(Func<Socket, PeerCredentials> read, Lazy<uint
 }
 
 /// <summary>
-/// Who may call what (D21). On the feed's socket: only <c>OpenAnalysisFeed</c>, and only with the AI host's token. On the
-/// control plane's endpoint (TLS on the loopback): never the feed, and nothing that presents the AI host's token. The
-/// two endpoints are told apart by their address: the socket's connections have no IP address.
+/// Who may call what (D21). On the feed's socket: only <c>OpenAnalysisFeed</c> and <c>ReadRecorded</c> (Phase 1f D4), and
+/// only with the AI host's token. On the control plane's endpoint (TLS on the loopback): neither of them, and nothing that
+/// presents the AI host's token. The two endpoints are told apart by their address: the socket's connections have no IP address.
 /// </summary>
 internal static class FeedCallGate
 {
     /// <summary>The feed's path, as gRPC names it.</summary>
     public const string FeedPath = "/bullseye.media.v1.MediaCoreControl/OpenAnalysisFeed";
+
+    /// <summary>Recorded reads' path, as gRPC names it: the AI host's too, and served beside the feed only.</summary>
+    public const string RecordedPath = "/bullseye.media.v1.MediaCoreControl/ReadRecorded";
 
     /// <summary>Why the request is refused, with the HTTP status that says so; null when it may go on.</summary>
     public static (int Status, string Endpoint, string Reason)? Refusal(HttpContext context, AiTokenCheck ai)
@@ -86,7 +89,8 @@ internal static class FeedCallGate
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(ai);
         bool onFeedSocket = context.Features.Get<IConnectionSocketFeature>()?.Socket is { AddressFamily: AddressFamily.Unix } || context.Connection.LocalIpAddress is null;
-        bool feedCall = string.Equals(context.Request.Path.Value, FeedPath, StringComparison.Ordinal);
+        bool feedCall = string.Equals(context.Request.Path.Value, FeedPath, StringComparison.Ordinal)
+            || string.Equals(context.Request.Path.Value, RecordedPath, StringComparison.Ordinal);
         string? header = context.Request.Headers.Authorization;
         string? presented = header is not null && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : null;
 
@@ -101,15 +105,15 @@ internal static class FeedCallGate
                 return (StatusCodes.Status401Unauthorized, "feed socket", "the call does not carry the AI host's identity");
             }
 
-            return feedCall ? null : (StatusCodes.Status403Forbidden, "feed socket", "the AI host's identity may open the analysis feed and nothing else");
+            return feedCall ? null : (StatusCodes.Status403Forbidden, "feed socket", "the AI host's identity may open the analysis feed and read recordings, and nothing else");
         }
 
         if (feedCall)
         {
-            return (StatusCodes.Status403Forbidden, "control endpoint", "the analysis feed is served on its own socket only");
+            return (StatusCodes.Status403Forbidden, "control endpoint", "the analysis feed and recorded reads are served on the feed's socket only");
         }
 
-        return isAi ? (StatusCodes.Status403Forbidden, "control endpoint", "the AI host's identity may open the analysis feed and nothing else") : null;
+        return isAi ? (StatusCodes.Status403Forbidden, "control endpoint", "the AI host's identity may call nothing on the control endpoint") : null;
     }
 }
 
@@ -505,7 +509,11 @@ public static class ServeHost
                 services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None,
                 options.FeedWriteDeadline);
         });
-        builder.Services.AddSingleton(services => new MediaControlService(services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>()));
+        builder.Services.AddSingleton(services => new RecordedReads(
+            new IndexedRecordings(services.GetRequiredService<SegmentIndex>(), services.GetRequiredService<ISegmentStore>()),
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new MediaControlService(
+            services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>(), services.GetRequiredService<RecordedReads>()));
         builder.Services.AddSingleton(services => new RunJournalService(
             Path.Combine(options.DataDirectory, RunJournalFile.FileName),
             services.GetRequiredService<TimeProvider>(),

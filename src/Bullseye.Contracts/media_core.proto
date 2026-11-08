@@ -104,7 +104,7 @@ service MediaCoreControl {
   // The sub streams of a set of cameras, multiplexed on one call (Phase 1d, D3). The client adds and
   // removes cameras with FeedControl messages; the server sends batches. On one machine it runs over
   // the Unix socket /data/run/media-feed.sock; only the AI host's identity (D21) may call it, and that
-  // identity may call nothing else. A second call ends the first. A camera that falls behind is cut
+  // identity may call nothing else but ReadRecorded. A second call ends the first. A camera that falls behind is cut
   // alone (FeedEnded "slow"); the media core never waits for the reader, and the recording never
   // waits for the feed.
   rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch);
@@ -125,6 +125,14 @@ service MediaCoreControl {
   // and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it never touches a stream
   // session that runs. The address is judged by the rule every stream connect is.
   rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply);
+
+  // The recorded access units of one camera's stream over a window (Phase 1f D4, tier 2): from the
+  // keyframe at or before from_unix_ms up to to_unix_ms, out of the closed segments and the fragments
+  // of the open one written so far. Files only: nothing is decoded and the writer is never waited on.
+  // At most two reads run at once on a box and one per camera; one past that is answered at once with
+  // a single batch that ends with reason "busy". The reads of a box share a bounded rate. Served on
+  // the analysis feed's socket to the AI host's identity only (D21), never on the control endpoint.
+  rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch);
 }
 
 // Which of a camera's two streams.
@@ -1228,4 +1236,50 @@ message TalkTarget {
   // captured, loud peaks rounded off. Read at the start of each talk; a change of it opens no new
   // way to the speaker. Absent, 0 or out of range: 100 (the voice as captured, as before it).
   optional double volume_percent = 8;
+}
+
+// Which recorded footage ReadRecorded reads.
+message RecordedRead {
+  // The camera. It need not be configured any more.
+  string camera_id = 1;
+  // Main or sub; unspecified is refused.
+  StreamRole role = 2;
+  // The start of the window. The read starts at the keyframe at or before it. Not negative.
+  int64 from_unix_ms = 3;
+  // The end of the window, not included. After from_unix_ms.
+  int64 to_unix_ms = 4;
+  // How long to wait, at most, for fragments up to to_unix_ms that are not written yet; what is
+  // written meanwhile is sent as it comes. Absent or 0: no wait. More than 10,000 is read as 10,000.
+  int32 wait_ms = 5;
+}
+
+// Part of the answer to ReadRecorded, in order. A batch holds whole access units only, at most about a
+// mebibyte of them (one larger unit goes alone), so no batch nears gRPC's default message limit.
+message RecordedBatch {
+  // "h264" or "h265". On the first batch that carries units and on every change.
+  string codec = 1;
+  // The parameter sets the units after it decode with: VPS (H.265), SPS, PPS as Annex-B NAL units,
+  // start codes included, one after another. On the first batch that carries units and on every
+  // change (a segment with other sets). Absent: the ones sent last still hold.
+  bytes parameter_sets = 2;
+  // Access units in decode order, which is the order they are shown in (the recorder writes no reordering).
+  repeated RecordedUnit units = 3;
+  // True on the last batch of the answer, and only on it.
+  bool end = 4;
+  // On the last batch, why the answer ends short of to_unix_ms. Empty: every unit of the window that
+  // was recorded was sent (a window that falls in a gap has none). "gone": the footage is not there
+  // any more (retention removed it, or the window ends before the oldest footage kept). "not_written":
+  // the footage up to to_unix_ms was not written by the end of the wait; the units written were sent.
+  // "busy": two reads run on the box already, or one for this camera; nothing was read.
+  string reason = 5;
+}
+
+// One recorded access unit.
+message RecordedUnit {
+  // When it is shown, on the recording's timeline (the segment's start and its decode time).
+  int64 pts_unix_ms = 1;
+  // True for a keyframe: a decoder can start here with the parameter sets.
+  bool keyframe = 2;
+  // The access unit in Annex-B form, start codes included, without parameter sets.
+  bytes annex_b = 3;
 }

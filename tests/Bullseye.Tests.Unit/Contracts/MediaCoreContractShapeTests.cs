@@ -34,6 +34,7 @@ public partial class MediaCoreContractShapeTests
           rpc SetEventFootage(EventFootage) returns (EventFootageReply)
           rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply)
           rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
+          rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -426,6 +427,22 @@ public partial class MediaCoreContractShapeTests
           6 user_name string
           7 password string
           8 volume_percent optional double
+        message RecordedRead
+          1 camera_id string
+          2 role StreamRole
+          3 from_unix_ms int64
+          4 to_unix_ms int64
+          5 wait_ms int32
+        message RecordedBatch
+          1 codec string
+          2 parameter_sets bytes
+          3 units repeated RecordedUnit
+          4 end bool
+          5 reason string
+        message RecordedUnit
+          1 pts_unix_ms int64
+          2 keyframe bool
+          3 annex_b bytes
         """;
 
     [Fact]
