@@ -1,25 +1,14 @@
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Tier2;
-
-/// <summary>
-/// The cameras' stored sub-to-main offsets (1f Task 8). Its SQLite form reads and writes the control database's
-/// <c>camera_stream_offsets</c>, which 1f Task 10's migration creates (PR 179); until then this is the seam.
-/// </summary>
-public interface IStreamOffsetStore
-{
-    StreamOffsetRecord? Find(string cameraId);
-
-    /// <summary>Replaces the camera's record.</summary>
-    void Put(StreamOffsetRecord record);
-}
 
 /// <summary>
 /// Keeps what an offset job measured (1f Task 8): a reading becomes the camera's offset, its drift from the one before stored beside
 /// it; an answer without a reading (nothing moved, no footage, refused, failed) leaves the stored offset alone.
 /// </summary>
-public sealed class StreamOffsetRecorder(IStreamOffsetStore store, TimeProvider time)
+public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider time)
 {
     /// <summary>The camera's new record, or null when the reply measured nothing.</summary>
     public StreamOffsetRecord? Record(string cameraId, Tier2Reply reply)

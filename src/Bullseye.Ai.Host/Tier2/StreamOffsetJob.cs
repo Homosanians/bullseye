@@ -13,7 +13,7 @@ namespace Bullseye.Ai.Host.Tier2;
 /// </summary>
 public static class StreamOffsetJob
 {
-    /// <summary>The module value of the core's own jobs, which no module id can be (Control's <c>ModuleTableRules.Core</c>, PR 179).</summary>
+    /// <summary>The module value of the core's own jobs, which no module id can be (Control's <c>ModuleTableRules.Core</c>; the AI host cannot reference Control).</summary>
     public const string Module = "_core";
 
     /// <summary>The job class of the offset measurement.</summary>

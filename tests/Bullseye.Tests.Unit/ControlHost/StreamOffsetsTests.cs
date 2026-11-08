@@ -1,16 +1,32 @@
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-public sealed class StreamOffsetsTests
+public sealed class StreamOffsetsTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 9, 10, 0, 0, TimeSpan.Zero);
 
     private readonly ManualTimeProvider _time = new(T0);
-    private readonly MemoryOffsets _store = new();
+    private readonly TempDirectory _directory = new();
+    private readonly ControlDatabase _control;
+    private readonly StreamOffsetStore _store;
+
+    public StreamOffsetsTests()
+    {
+        _control = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
+        _store = new StreamOffsetStore(_control);
+    }
+
+    public void Dispose()
+    {
+        _control.Dispose();
+        _directory.Dispose();
+    }
 
     [Fact]
     public void Drift_past_200_ms_raises_a_warning()
@@ -69,15 +85,12 @@ public sealed class StreamOffsetsTests
         Assert.True(StreamOffsets.Due(measured, T0, T0.AddHours(24)));
     }
 
+    [Fact]
+    public void The_core_jobs_module_is_the_one_no_module_can_be()
+    {
+        Assert.Equal(Bullseye.Control.Domain.Modules.ModuleTableRules.Core, Bullseye.Ai.Host.Tier2.StreamOffsetJob.Module);
+    }
+
     private static Tier2Reply Reading(int offsetMs) =>
         new() { State = "done", StreamOffset = new StreamOffsetReading { OffsetMs = offsetMs, Score = 0.9, SubFrames = 100, MainFrames = 250 } };
-
-    private sealed class MemoryOffsets : IStreamOffsetStore
-    {
-        private readonly Dictionary<string, StreamOffsetRecord> _records = new(StringComparer.Ordinal);
-
-        public StreamOffsetRecord? Find(string cameraId) => _records.GetValueOrDefault(cameraId);
-
-        public void Put(StreamOffsetRecord record) => _records[record.CameraId] = record;
-    }
 }
