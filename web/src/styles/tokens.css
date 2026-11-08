@@ -148,6 +148,7 @@
   --scale-picture-grow: 1.8;              /* how much a timeline event picture grows on hover or focus, to look closer */
   --scale-result-grow: 1.5;               /* how much a Search result's picture (a card in the grid) grows on hover or focus; less than the timeline's, the card is already large */
   --glyph-tint: 35%;                      /* how much of its tone fills a tinted event glyph (Bullseye's own detections), inside its whole outline */
+  --tile-tint: 16%;                       /* how much of its tone fills an icon tile (the box's own notices on the Notifications tab) */
 
   /* ---------- Layers (z-index) ----------
      One ladder for the whole app. A component's own stacking (a badge over its picture) uses
@@ -221,6 +222,7 @@
   --size-settings-label: 300px;           /* label column of a setting row */
   --size-settings-content: 880px;         /* widest content column */
   --size-setting-row: calc(var(--size-control) + 2 * var(--space-1)); /* a setting row: its control and 4 px above and below (40; 52 on touch) */
+  --size-two-line-row: calc(var(--size-setting-row) + var(--space-3)); /* a list row with a name and a line under it (Notifications): 52; 64 on touch */
   --size-menu-item: 40px;                 /* settings menu item; a row of the Presets menu */
   --size-menu-min: 192px;                 /* least width of a bar menu of named items, Presets */
   --size-side-panel: 400px;               /* right side panel */

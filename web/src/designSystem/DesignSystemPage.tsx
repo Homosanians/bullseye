@@ -12,11 +12,14 @@ import {
   Info,
   Mail,
   Pencil,
+  PowerOff,
   Play,
   Save,
   Search,
+  ServerCrash,
   SlidersHorizontal,
   Video,
+  VideoOff,
   X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
@@ -33,6 +36,7 @@ import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
 import { FactList, FactRow } from '../components/FactRow';
+import { IconTile } from '../components/IconTile';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
@@ -72,6 +76,8 @@ import { DurationField } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { filterLists, type FilterLists } from '../filters/useFilters';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
+import { SwitchRow } from '../filters/SettingRows';
+import notificationsTabStyles from '../screens/events/notificationsTab.module.css';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
@@ -703,6 +709,7 @@ export function DesignSystemPage() {
         <FeedPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
+        <NotificationsTabPattern />
         <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
         <StreamFallbackPattern />
@@ -1534,7 +1541,7 @@ function CheckboxListsPattern() {
     <Block
       id="checkbox-lists"
       title="Lists of ticks"
-      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A row that cannot change here is an item's disabled, shown as it is, its title saying why on hover; never hidden or greyed out without a reason. A screen never draws a list of Checkbox in a map: a guard test fails on one."
     >
       <DoDont
         good={{
@@ -1575,6 +1582,45 @@ function CheckboxListsPattern() {
             </div>
           ),
           why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels"
+                items={[
+                  {
+                    id: 'push',
+                    label: 'Push',
+                    disabled: true,
+                    title: 'Critical notices keep at least one channel.',
+                  },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a locked row (an item’s disabled) stays in the list, ticked as it is, and its title says why on hover: "Critical notices keep at least one channel."',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels, locked without a reason"
+                items={[
+                  { id: 'push', label: 'Push', disabled: true },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a row greyed out (or hidden) with nothing on hover: the user cannot tell why it does not change.',
         }}
       />
     </Block>
@@ -2180,6 +2226,93 @@ function FilterDoDont({
         bad={{ example: bad, why }}
       />
     </>
+  );
+}
+
+/**
+ * The Events page's Notifications tab (the approved design): the icon tile of
+ * the box's own notices, SwitchRow's list form, and the old flat raw-name list as the Don't.
+ */
+function NotificationsTabPattern() {
+  const [on, setOn] = useState<Record<string, boolean>>({ offline: true, gate: true });
+  const flip = (key: string) => (checked: boolean) => {
+    setOn((was) => ({ ...was, [key]: checked }));
+  };
+  const old = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="notifications-tab"
+      title="Notifications tab"
+      rule="Everything that can notify me, grouped: The box (its own notices, each with its icon tile), then System, Mine, Shared, Other people's; or by camera. A row: the name in plain words, the urgency under it (an override's channels too), the last time it fired, a switch; an off row is quieter. A press opens its panel: Send a test, Pause 1 h, Edit the filter (patterns/events.md)."
+    >
+      <h3 className={styles.sub}>Icon tiles: the box&rsquo;s own notices only</h3>
+      <div className={styles.row}>
+        <IconTile icon={VideoOff} tone="danger" />
+        <IconTile icon={Video} tone="success" />
+        <IconTile icon={HardDrive} tone="warning" />
+        <IconTile icon={PowerOff} tone="danger" />
+        <IconTile icon={ServerCrash} tone="warning" />
+      </div>
+      <h3 className={styles.sub}>Rows</h3>
+      <DoDont
+        good={{
+          example: (
+            <ul className={notificationsTabStyles.list} aria-label="Notification rows, a specimen">
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Camera offline"
+                  detail="Critical"
+                  meta="22:14"
+                  leading={<IconTile icon={VideoOff} tone="danger" />}
+                  checked={on.offline === true}
+                  quiet={on.offline !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('offline')}
+                />
+              </li>
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Gate"
+                  detail="Normal, e-mail only"
+                  meta="12 d"
+                  checked={on.gate === true}
+                  quiet={on.gate !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('gate')}
+                />
+              </li>
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Person (Bullseye detections)"
+                  detail="Off"
+                  checked={on.person === true}
+                  quiet={on.person !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('person')}
+                />
+              </li>
+            </ul>
+          ),
+          why: 'Groups, plain names, the urgency under the name, a muted time and a switch; a tile for the box’s own notices only.',
+        }}
+        bad={{
+          example: old([
+            <span key="h">What notifies me</span>,
+            <span key="a">server_analytics.person Push, normal Change</span>,
+            <span key="b">Gate Push, normal Notify me</span>,
+          ]),
+          why: 'No flat list of raw names with "Push, normal" on every row and Change or Notify me links.',
+        }}
+      />
+    </Block>
   );
 }
 

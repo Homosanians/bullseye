@@ -1,0 +1,113 @@
+/*
+ * The Notifications tab (the approved design): the title with search and
+ * "Filters | Cameras" at its right, then each group's heading over one bordered list, hairlines
+ * between its rows (SwitchRow's list form). The panel's own layout is below.
+ */
+.tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* With a row's panel docked, the list ends before the panel's 400 px: its switches stay in reach. */
+.tab[data-docked] {
+  max-width: calc(100vw - var(--size-rail) - var(--size-side-panel) - 2 * var(--space-4));
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.search {
+  width: 100%;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.groupTitle {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  list-style: none;
+}
+
+.item + .item {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The panel: the notices line, the subscription's fields, the two text buttons, the plain link. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.panelActivity {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* The panel's label and value rows take the whole width: the value sits at the right. */
+.item > button {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-setting-row);
+  border-radius: 0;
+}
+
+/* A row's editor, in place under it. */
+.panelEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* Send a test and Pause 1 h: two equal secondary buttons, side by side. */
+.panelActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.panelLink {
+  align-self: flex-start;
+  color: var(--color-text-accent);
+}

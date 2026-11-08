@@ -1,0 +1,33 @@
+/*
+ * The icon tile: the box's own notices on the Notifications tab. A square of
+ * the control's size, the icon in its tone over that tone at --tile-tint.
+ */
+.tile {
+  --tone: var(--color-text-secondary);
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--tone) var(--tile-tint), transparent);
+  color: var(--tone);
+}
+
+.tile[data-tone='danger'] {
+  --tone: var(--color-text-danger);
+}
+
+.tile[data-tone='success'] {
+  --tone: var(--color-text-success);
+}
+
+.tile[data-tone='warning'] {
+  --tone: var(--color-text-warning);
+}
+
+.tile[data-tone='accent'] {
+  --tone: var(--color-text-accent);
+}

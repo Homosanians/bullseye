@@ -207,6 +207,8 @@ import {
   type NoticeLogRow,
   type SavedFilter,
   type SavedFilterList,
+  type SubscriptionActivity,
+  type SubscriptionTest,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -2370,3 +2372,15 @@ export const isEventExplain = (value: unknown): value is EventExplain =>
   value.notices.every(isExplainNotice) &&
   typeof value.urgent === 'boolean' &&
   typeof value.keepsFootage === 'boolean';
+
+const isSubscriptionActivity = (value: unknown): value is SubscriptionActivity =>
+  isRecord(value) && isString(value.filterId) && isNumber(value.today) && isIso(value.lastAt);
+
+export const isSubscriptionActivityList = (value: unknown): value is SubscriptionActivity[] =>
+  Array.isArray(value) && value.every(isSubscriptionActivity);
+
+export const isSubscriptionTest = (value: unknown): value is SubscriptionTest =>
+  isRecord(value) &&
+  isNumber(value.sent) &&
+  isNumber(value.failed) &&
+  isNullable(isString)(value.problem);

@@ -114,6 +114,31 @@ public sealed class NoticeLogStore(LogDatabase database)
         return command.ExecuteScalar() is not null;
     }
 
+    /// <summary>
+    /// One user's notices per filter (the Notifications tab): how many since <paramref name="since"/> (each event's change once, whichever
+    /// channels it went by) and when the newest was, for every filter that ever noticed them while the log keeps it.
+    /// </summary>
+    public IReadOnlyList<(string FilterId, int Since, DateTimeOffset Last)> Activity(string userId, DateTimeOffset since)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT filter_id, COUNT(DISTINCT CASE WHEN at_ms >= $since THEN event_id || ' ' || phase END), MAX(at_ms)
+            FROM notice_log WHERE user_id = $user GROUP BY filter_id ORDER BY filter_id;
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+        var rows = new List<(string, int, DateTimeOffset)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetString(0), (int)reader.GetInt64(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2))));
+        }
+
+        return rows;
+    }
+
     /// <summary>The newest rows, of one user or of everyone, newest first.</summary>
     public IReadOnlyList<NoticeLogRow> Newest(string? userId, int max)
     {

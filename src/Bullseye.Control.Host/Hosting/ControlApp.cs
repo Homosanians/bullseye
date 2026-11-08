@@ -749,6 +749,7 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<SubscriptionTestGate>();
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<NotificationStore>(),
@@ -1021,6 +1022,7 @@ public static class ControlApp
         ZonesApi.Map(api);
         AlertRulesApi.Map(api);
         FiltersApi.Map(api);
+        SubscriptionNoticesApi.Map(api);
         FeedApi.Map(api);
         IntelligenceApi.Map(api);
         SystemMetricsApi.Map(api);

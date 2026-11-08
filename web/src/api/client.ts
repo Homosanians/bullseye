@@ -103,6 +103,8 @@ import {
   isMyFilterSubscription,
   isNoticeLogPage,
   isEventExplain,
+  isSubscriptionActivityList,
+  isSubscriptionTest,
   isSavedFilter,
   isSavedFilterList,
 } from './shapes';
@@ -249,6 +251,8 @@ import type {
   FilterRuleChange,
   FilterRuleDraft,
   FilterSubscription,
+  SubscriptionActivity,
+  SubscriptionTest,
   FilterSubscriptionDraft,
   FilterSummary,
   NoticeLogPage,
@@ -700,6 +704,10 @@ export interface ApiClient {
   getNoticeLog(query?: { user?: string; before?: string; limit?: number }): Promise<NoticeLogPage>;
   /** "Why is this here?": the event in the filter, worked out when asked. */
   explainEvent(eventId: string, filterId: string, signal?: AbortSignal): Promise<EventExplain>;
+  /** My notices per filter today and the last one's time (the Notifications tab). */
+  getMySubscriptionActivity(): Promise<SubscriptionActivity[]>;
+  /** "Send a test": one notice of my subscription, marked as a test, to me only. */
+  testSubscription(subscriptionId: string): Promise<SubscriptionTest>;
 }
 
 /**
@@ -916,6 +924,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE filters/{id}/rules/{ruleId}': null,
   'GET notice-log': isNoticeLogPage,
   'GET events/{id}/explain': isEventExplain,
+  'GET subscriptions/mine/activity': isSubscriptionActivityList,
+  'POST subscriptions/{id}/test': isSubscriptionTest,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -1859,6 +1869,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getNoticeLog(query = {}) {
       return call('GET notice-log', null, undefined, queryOf(query));
+    },
+    getMySubscriptionActivity() {
+      return call('GET subscriptions/mine/activity', null, undefined);
+    },
+    testSubscription(subscriptionId) {
+      return call('POST subscriptions/{id}/test', subscriptionId, undefined);
     },
     explainEvent(eventId, filterId, signal) {
       return call(

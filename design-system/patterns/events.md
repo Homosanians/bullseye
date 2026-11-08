@@ -14,7 +14,7 @@ The events page plan, 2026-11-06 (E-R1 to E-R6), on a project decision (a filter
   - `#/search?…` is the same search: its list (`show`, All events when it named none) and its conditions, the last 24 hours when it named no range. The Footage tab was never built: `tab` and its own parts go.
   - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` and the older `#/rules…` (`RENAMED_AREAS`) are `#/events/rules…`, the old Rules tab's addresses: `rules/<id>` opens that rule's filter (same id), `rules` and `rules/new` the list chosen last. Alert rules and automations are never one page.
 - **The address** (`eventsAddress.ts`): `?show=detections|all` or `?filter=<id>` names the list; Search's conditions follow it (`range`, `camera`, `source`, `type`; a range not named is any time). `#/events` alone opens the list this user chose last on this browser. An older `?view=<id>` is that view's filter, `?show=alerts` is Detections.
-- **Two tabs:** Events, and Notifications (`#/events/notifications`: what notifies me, system filters first, and the notices sent; [filters.md](filters.md)). The administrator's Rules are a part of a public filter's editor.
+- **Two tabs:** Events, and Notifications (`#/events/notifications`: everything that can notify me, grouped, and the notices sent; [The Notifications tab](#the-notifications-tab)). The administrator's Rules are a part of a public filter's editor.
 
 ## Three columns, two, one (E-R2)
 
@@ -58,6 +58,31 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 - **The player waits on its control**: switching event, quality or position keeps the last frame on screen (`usePictureHold`, and across events the frame the pane keeps, `holdFirstPicture`), and past `--motion-busy-delay` the play button itself turns busy (`Button` `waiting`: the shared spinner, its width kept, `aria-busy`) until the picture plays or is ready; caught up with an event still going on, its picture is up: no spinner and no line. No "Loading…" nor "Waiting for footage…"; no footage and a recording that cannot play are said as before: they are not loading.
   **Do:** the last frame, and the play button's spinner. **Don't:** "Loading…" under the picture.
 - **The selection** (`useSelection`): the first result shown (the newest; urgent first where the feed orders so) is selected on open and for each new list or search; Up and Down move it, never while the focus is in a field, a slider, a menu or a list of its own, nor under a dialog; the row comes into view. A live update keeps the selection on its result while it is listed; when it goes, the first is selected.
+
+## The Notifications tab
+
+On the flat "What notifies me" list: "looks terrible". The approved design (`screens/events/NotificationsTab.tsx`, `notificationRows.ts`):
+
+- **The head:** the title "Notifications"; at its right a search icon button, shown only past ten rows (it opens a `SearchField` under the head), and a `SegmentedControl` "Filters | Cameras".
+- **Groups,** each a small secondary heading over one bordered list with hairlines between its rows: "The box" (the box's own notices: camera offline, back online, the recorder not answering, Bullseye offline, storage) first, then the filter groups as every filter list draws them (`filters/filterGroups` `filterSections`: the box's `group` and `groups`, System, Mine, Shared, Other people's and any a module adds). Someone else's private filter can never notify me, so it is not listed. An empty group is left out.
+- **"Cameras":** the same rows under each camera's name, everything that can notify from it (a filter with no camera condition under every camera); the box-wide notices (recorder, Bullseye, storage) stay in "The box" at the top.
+- **A row** is `SwitchRow`'s list form (52 px; 64 on touch):
+  - an `IconTile` before the name for the box's own notices only; a user's filter never has an icon;
+  - the name in plain words, never a raw id;
+  - System lists All events and Detections only. A system filter of one event kind (on a box after Camera alarms, our detector's old `server_analytics.<label>` rows) is not in the design: it is listed only while I am subscribed to it, then by its kind and source, "Person (Bullseye detections)", so two sources never read alike;
+  - under it the urgency in secondary text, then the channels only when the subscription has its own ("Normal, e-mail only"), then a pause; "Off" with none;
+  - at the right the last time it fired, small and muted ("22:14" today, "12 d" before, nothing when never), then the switch (subscribed or not; on is Normal by the level's channels in Settings);
+  - a row that is off is quieter: its name secondary, its tile grey.
+- **A press on a row opens its `SidePanel`:** docked on a wide screen, the whole screen on a phone. (`screens/events/NotificationPanel.tsx`)
+  - the name as its title, "3 today, last at 14:02" under it ("Nothing sent yet" when none);
+  - one bordered group of calm label and value rows (`SwitchRow` "Notify me", then `PanelRow`s): Urgency, Channels ("As in Settings (Push, E-mail)" or "Custom: E-mail"), At most once every ("1 min, the camera's" or its own). A press on a row edits it in place under it (the segmented control, the "Custom for this filter" switch and channel ticks, a `DurationField` that shows its value), and each change saves itself as a settings row does: no Save button; a refused save marks its control (`useSaveFailures`);
+  - then "Send a test" (`POST subscriptions/{id}/test`, to me only, marked as a test) and "Pause 1 h" ("Resume" while paused): two equal secondary buttons side by side, text only, their state on the button itself (busy, "Sent", a refused one's ring and reason);
+  - last a plain link "Edit the filter", no "›".
+  **Don't:** the whole subscription form with its own Save, a "Level" label, a duration field cut to "The came…", or the two actions as faint text links.
+- **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
+- "Notices sent" and, for an administrator, "Subscriptions of others" follow the list as before.
+
+**Do:** groups, plain names, the urgency under the name, a muted time and a switch at the right. **Don't:** one flat list under "What notifies me" with raw names (`server_analytics.person`), "Push, normal" on every row and "Change" or "Notify me" links.
 
 ## Rules and the editor
 

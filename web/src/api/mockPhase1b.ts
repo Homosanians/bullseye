@@ -804,6 +804,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   );
   addAudit(
     119,
+    'notice_tested',
+    'user',
+    'Ann',
+    null,
+    'Ann sent themselves a test notice of the filter Gate.',
+  );
+  addAudit(
+    119,
     'module_data_deleted',
     'user',
     'Admin',
