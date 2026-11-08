@@ -21,12 +21,25 @@ function sources(dir: string): string[] {
 
 const tagName = (node: ts.JsxElement) => node.openingElement.tagName.getText();
 
-/** `<SettingNote>`s handed straight to a `…Setting` field, also inside `{cond && …}` or `{a ? b : c}`. */
-function notesInFields(file: string): string[] {
-  const text = readFileSync(file, 'utf8');
+/**
+ * `<SettingNote>`s handed to a `…Setting` field as children: straight, in a fragment, behind
+ * `{cond && …}` or `{a ? b : c}`, or returned by a callback (`{list.map((x) => <SettingNote …/>)}`).
+ */
+function notesInFields(file: string, text = readFileSync(file, 'utf8')): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
-  const childNotes = (node: ts.Node): ts.Node[] => {
+  const returned = (body: ts.ConciseBody): ts.Node[] => {
+    if (!ts.isBlock(body)) return childNotes(body);
+    const values: ts.Node[] = [];
+    const walk = (node: ts.Node) => {
+      if (ts.isFunctionLike(node)) return; // a nested function's returns are its own
+      if (ts.isReturnStatement(node) && node.expression) values.push(node.expression);
+      ts.forEachChild(node, walk);
+    };
+    ts.forEachChild(body, walk);
+    return values.flatMap(childNotes);
+  };
+  function childNotes(node: ts.Node): ts.Node[] {
     if (ts.isJsxElement(node)) return tagName(node) === 'SettingNote' ? [node] : [];
     if (ts.isJsxSelfClosingElement(node))
       return node.tagName.getText() === 'SettingNote' ? [node] : [];
@@ -36,8 +49,11 @@ function notesInFields(file: string): string[] {
     if (ts.isBinaryExpression(node)) return childNotes(node.right);
     if (ts.isConditionalExpression(node))
       return [...childNotes(node.whenTrue), ...childNotes(node.whenFalse)];
+    if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap(childNotes);
+    if (ts.isCallExpression(node)) return node.arguments.flatMap(childNotes);
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return returned(node.body);
     return [];
-  };
+  }
   const visit = (node: ts.Node) => {
     if (ts.isJsxElement(node) && /^[A-Z]\w*Setting$/.test(tagName(node))) {
       for (const note of node.children.flatMap(childNotes)) {
@@ -53,6 +69,40 @@ function notesInFields(file: string): string[] {
   return found;
 }
 
+test('the guard catches the shapes it was written for, the old Model card among them', () => {
+  const fixture = `
+    const a = (
+      <ChoiceSetting look="radios">
+        {refused.map((model) => (
+          <SettingNote key={model.name}>
+            {model.name} is refused: {model.refused}
+          </SettingNote>
+        ))}
+      </ChoiceSetting>
+    );
+    const b = (
+      <NumberSetting>
+        {shown && <SettingNote>one</SettingNote>}
+        {wide ? <SettingNote>two</SettingNote> : null}
+        {lines.map(function (line) {
+          return <SettingNote>{line}</SettingNote>;
+        })}
+      </NumberSetting>
+    );
+    const fine = (
+      <ChoiceSetting note="Today is shown as 11/08/2026.">
+        {mode === 'ntp' && <NtpServerSetting scope={scope} />}
+      </ChoiceSetting>
+    );
+  `;
+  expect(notesInFields(resolve(SRC, 'fixture.tsx'), fixture)).toEqual([
+    'fixture.tsx:5 in <ChoiceSetting>',
+    'fixture.tsx:13 in <NumberSetting>',
+    'fixture.tsx:14 in <NumberSetting>',
+    'fixture.tsx:16 in <NumberSetting>',
+  ]);
+});
+
 test('no SettingNote is handed to a setting field as a child: it is the field’s note or (i)', () => {
-  expect(sources(SRC).flatMap(notesInFields)).toEqual([]);
+  expect(sources(SRC).flatMap((file) => notesInFields(file))).toEqual([]);
 });
