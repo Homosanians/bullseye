@@ -184,44 +184,77 @@ public sealed class Tier2Executor
         }
 
         long started = _time.GetTimestamp();
-        string state, reason, kind = nameof(TimeoutException);
-        StreamOffsetReading? reading = null;
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        string hwDecode = configuration!.HwDecode;
+        Task<(string State, string Reason, StreamOffsetReading? Reading)> work = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    return await MeasureOffsetAsync(job, hwDecode, stop.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // The offset slot is given back when the work really ends, which a stuck native decode may delay past the answer.
+                    stop.Dispose();
+                    Volatile.Write(ref _offsetRunning, 0);
+                }
+            },
+            CancellationToken.None);
+
+        (string state, string reason, StreamOffsetReading? reading) outcome;
         try
         {
-            using var bound = new CancellationTokenSource(_limits.JobBound, _time);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, bound.Token);
-            try
-            {
-                (state, reason, reading) = await StreamOffsetJob.MeasureAsync(job, _reader, _decoders, configuration!.HwDecode, _time, stop.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (bound.IsCancellationRequested && !cancellation.IsCancellationRequested)
-            {
-                (state, reason) = (Tier2States.Failed, Tier2Reasons.Timeout);
-            }
-            catch (Exception error) when (error is NotSupportedException or InvalidOperationException or InvalidDataException or ArgumentException)
-            {
-                (state, reason, kind) = (Tier2States.Failed, Tier2Reasons.Decoder, error.GetType().Name);
-            }
-            catch (Exception error) when (error is Grpc.Core.RpcException or IOException)
-            {
-                (state, reason, kind) = (Tier2States.Failed, Tier2Reasons.Read, error.GetType().Name);
-            }
-
-            if (state == Tier2States.Failed)
-            {
-                AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, reason, kind);
-            }
+            outcome = await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
         }
-        finally
+        catch (TimeoutException)
         {
-            Volatile.Write(ref _offsetRunning, 0);
+            await CancelQuietly(stop).ConfigureAwait(false);
+            AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
+            outcome = (Tier2States.Failed, Tier2Reasons.Timeout, null);
+        }
+        catch (OperationCanceledException)
+        {
+            await CancelQuietly(stop).ConfigureAwait(false);
+            throw;
         }
 
+        (string state, string reason, StreamOffsetReading? reading) = outcome;
         Tier2Reply reply = Answer(job, state, reason);
         reply.StreamOffset = reading;
         reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
         _metrics?.Job(job.Module, reply.State, 0, reply.WallSeconds);
         return reply;
+    }
+
+    /// <summary>The offset job's work: every error is its answer, never the call's (a bug is <c>module_failed</c>, as on a module's job).</summary>
+    private async Task<(string State, string Reason, StreamOffsetReading? Reading)> MeasureOffsetAsync(Tier2Job job, string hwDecode, CancellationToken cancellation)
+    {
+        string reason, kind;
+        try
+        {
+            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The time ran out or the caller went: the answer is given already.
+            return (Tier2States.Failed, Tier2Reasons.Timeout, null);
+        }
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or InvalidDataException or ArgumentException)
+        {
+            (reason, kind) = (Tier2Reasons.Decoder, error.GetType().Name);
+        }
+        catch (Exception error) when (error is Grpc.Core.RpcException or IOException)
+        {
+            (reason, kind) = (Tier2Reasons.Read, error.GetType().Name);
+        }
+        catch (Exception error)
+        {
+            (reason, kind) = (Tier2Reasons.ModuleFailed, error.GetType().Name);
+        }
+
+        AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, reason, kind);
+        return (Tier2States.Failed, reason, null);
     }
 
     /// <summary>What a finished job tells the module's breaker: a fault of the module counts, footage or decoding trouble does not.</summary>

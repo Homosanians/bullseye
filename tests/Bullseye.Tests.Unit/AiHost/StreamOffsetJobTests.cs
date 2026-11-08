@@ -18,6 +18,7 @@ public sealed class StreamOffsetJobTests : IDisposable
     private readonly FakeTier2Family _plates = new("plates");
     private readonly Tier2ModelPool _pool;
     private readonly Tier2Executor _executor;
+    private Action<EncodedUnit>? _onDecode;
     private readonly AnalysisConfiguration _configuration = new()
     {
         HwDecode = "software",
@@ -31,7 +32,7 @@ public sealed class StreamOffsetJobTests : IDisposable
     public StreamOffsetJobTests()
     {
         _pool = new Tier2ModelPool([_plates], new Tier2Limits(), _time, NullLogger.Instance, residentBytes: () => 0);
-        _executor = new Tier2Executor(_pool, _recording, _ => new FakeDecoder(), null, () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+        _executor = new Tier2Executor(_pool, _recording, _ => new FakeDecoder { OnDecode = _onDecode }, null, () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
     }
 
     public void Dispose() => _pool.Dispose();
@@ -109,6 +110,47 @@ public sealed class StreamOffsetJobTests : IDisposable
         Assert.Equal(Tier2Reasons.Invalid, (await _executor.RunAsync(longer, default)).Reason);
 
         Assert.Empty(_recording.Windows);
+    }
+
+    [Fact]
+    public async Task A_stuck_offset_job_times_out_and_the_next_waits_until_its_work_really_ends()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _onDecode = _ =>
+        {
+            entered.Set();
+            release.Wait();
+        };
+
+        Task<Tier2Reply> stuck = _executor.RunAsync(Job(), default);
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+        _time.Advance(new Tier2Limits().JobBound);
+        Tier2Reply timedOut = await stuck.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal((Tier2States.Failed, Tier2Reasons.Timeout), (timedOut.State, timedOut.Reason));
+
+        _onDecode = null;
+        Assert.Equal(Tier2Reasons.Busy, (await _executor.RunAsync(Job(), default)).Reason);
+
+        release.Set();
+        Tier2Reply next = await RetryUntilNotBusy();
+        Assert.Equal(Tier2States.Done, next.State);
+    }
+
+    private async Task<Tier2Reply> RetryUntilNotBusy()
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            Tier2Reply reply = await _executor.RunAsync(Job(), default);
+            if (reply.Reason != Tier2Reasons.Busy)
+            {
+                return reply;
+            }
+
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException("The offset slot never came back.");
     }
 
     private static Tier2Job Job() => new()
