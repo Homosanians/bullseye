@@ -16,9 +16,13 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Truncate } from '../components/Truncate';
 import type { Zone } from '../api/types';
-import type { SheetCamera } from '../feed/FilterSheet';
 import type { Places } from './places';
 import styles from './filters.module.css';
+
+export interface SheetCamera {
+  id: string;
+  name: string;
+}
 
 export const CAMERAS_HELP =
   'Pick cameras. For each, the whole picture or only some zones. An event on any picked camera counts.';

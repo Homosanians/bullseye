@@ -222,66 +222,6 @@
   flex: none;
 }
 
-/* ---------- The filter's sections (`FilterFields`, the filter editor's) ---------- */
-.feedSheetSection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-}
-
-/* A section's title left, its "Only these | Leave out" right (label left, control right). */
-.feedSheetHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-/* How a section combines, after its title: "Any", "Any of these", "None of these". */
-.feedSheetCombine {
-  margin-left: var(--space-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-}
-
-.feedSheetAllNone {
-  display: flex;
-  gap: var(--space-3);
-}
-
-.feedSheetTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-}
-
-.feedSheetSub {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-}
-
-.feedSheetGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-}
-
-/* A kind's tick: its pictogram, then its name (one label for both). */
-/* Inline, so that a long kind's words end in the tick's ellipsis; its title says them whole. */
-.feedSheetKind {
-  display: inline;
-}
-
-.feedSheetKind > :first-child {
-  margin-right: var(--space-1);
-  vertical-align: middle;
-}
-
-/* The time's Select on the title's row, as the other sections' switch, and no wider. */
 .feedToastCorner {
   position: fixed;
   right: var(--space-4);

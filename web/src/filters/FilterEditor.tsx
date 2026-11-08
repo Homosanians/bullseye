@@ -27,7 +27,7 @@ import { useSaveFailures } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
 import { TextInput } from '../components/TextInput';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
-import { FilterFields, type SheetCamera } from '../feed/FilterSheet';
+import { FilterFields } from './FilterFields';
 import type { EventSearchState } from '../screens/search/searchAddress';
 import {
   COUNTED_FROM_CREATION,
@@ -51,7 +51,7 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
-import { CameraPlaces } from './CameraPlaces';
+import { CameraPlaces, type SheetCamera } from './CameraPlaces';
 import { conditionWords, impliedCameraNotes, orWords, sameObjectHint } from './conditionWords';
 import {
   convertZones,
@@ -648,14 +648,11 @@ export function FilterEditor({
           </div>
           <AndDivider />
           <FilterFields
-            for="rule"
-            places={false}
             between={<AndDivider />}
             filter={picks}
             onChange={(next) => {
               set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
             }}
-            cameras={cameras}
           />
           {conditionErrors((condition) => ['label', 'source', 'kind'].includes(condition.kind))}
         </div>
