@@ -6,6 +6,7 @@ import {
   HardDrive,
   MonitorCog,
   Network,
+  Puzzle,
   ScanEye,
   Settings as SettingsIcon,
   UsersRound,
@@ -40,6 +41,8 @@ export const GROUPS: readonly (readonly Section[])[] = [
     { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: false },
     { id: 'users', label: 'Users & Access', icon: UsersRound, adminOnly: true },
     { id: 'network', label: 'Network', icon: Network, adminOnly: true },
+    // A platform concept's one home: the box's modules, their switches and data.
+    { id: 'modules', label: 'Modules', icon: Puzzle, adminOnly: true },
     { id: 'system', label: 'System', icon: MonitorCog, adminOnly: true },
   ],
 ];

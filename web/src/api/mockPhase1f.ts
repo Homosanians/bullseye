@@ -15,6 +15,7 @@ import {
   PHASE_1F_ROUTES,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
+  PROBLEM_MODULE_ON,
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   type ApiRoutes,
@@ -93,6 +94,36 @@ export const PLATES_MODULE: Omit<ModuleInfo, 'on' | 'onCameras' | 'state'> = {
   searchFilters: ['plate_text', 'plate_list'],
   eventKinds: ['server_analytics.plate'],
   apiPrefix: '/api/v1/plates',
+  switchScopes: ['global', 'camera'],
+  contributes: {
+    settings: [
+      {
+        target: 'intelligence',
+        title: 'Licence plates',
+        order: 100,
+        rows: ['plates.min_confidence', 'plates.min_height'],
+      },
+      {
+        target: 'camera.detection',
+        title: 'Licence plates',
+        order: 100,
+        rows: ['analysis.plates', 'plates.min_confidence', 'plates.min_height'],
+      },
+    ],
+  },
+  licenceKind: 'free',
+  signing: 'bullseye',
+  models: ['plate_detect', 'plate_ocr'],
+  prefers: ['intel_gpu', 'nvidia'],
+  permissions: [{ name: 'footage.read', level: 'sensitive' }],
+  tables: [
+    { database: 'logs', table: 'enrichments', shared: true },
+    { database: 'control', table: 'identities', shared: true },
+    { database: 'control', table: 'identity_members', shared: true },
+    { database: 'control', table: 'lists', shared: true },
+    { database: 'control', table: 'list_members', shared: true },
+  ],
+  problems: [],
 };
 
 const NAME_MAX = 64;
@@ -239,6 +270,14 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         return notFound('The module was not found');
       if (query.get('confirm') !== id) {
         return invalid([{ path: 'confirm', message: "Confirm with the module's id." }]);
+      }
+      // Only while the module is off, as on the box.
+      const deleting = modules().find((module) => module.id === id);
+      if (deleting?.on) {
+        return problem(409, `${deleting.name} is on`, {
+          type: PROBLEM_MODULE_ON,
+          detail: `Switch ${deleting.name} off on every camera first.`,
+        });
       }
       if (id === 'plates') {
         reads.length = 0;

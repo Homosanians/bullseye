@@ -55,13 +55,8 @@ import {
   WAKE_CHOICES,
   WAKE_INFO,
 } from '../DetectionSettings';
-import {
-  PLATE_CONFIDENCE_LABEL,
-  PLATE_CONFIDENCE_PATH,
-  PLATE_HEIGHT_LABEL,
-  PLATE_HEIGHT_PATH,
-  PLATES_LABEL,
-} from '../ModulesCard';
+import type { ModuleInfo } from '../../../api/types';
+import { moduleSearch, type ModuleCardId } from '../../../modules/search';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -94,12 +89,12 @@ export const CARD_IDS = [
   'cameras.wanted',
   'intelligence.model',
   'intelligence.detection',
-  'intelligence.modules',
   'events.types',
   'time.box',
   'time.cameras',
   'network.facts',
   'network.public',
+  'modules.list',
   'system.logs',
   'notifications.device',
   'notifications.offline',
@@ -109,8 +104,11 @@ export const CARD_IDS = [
 
 export type CardId = (typeof CARD_IDS)[number];
 
+/** A card of the catalogue, or a card a module adds to a page (built from `GET modules`). */
+export type SearchCardId = CardId | ModuleCardId;
+
 export interface SearchCard {
-  id: CardId;
+  id: SearchCardId;
   /** The menu section ("Storage & Retention"), and its tab when it has tabs ("Storage"). */
   page: readonly string[];
   /** The card's own heading, when it has one ("Space"). */
@@ -221,11 +219,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'Detection',
     href: `${settings}/intelligence`,
   },
-  'intelligence.modules': {
-    id: 'intelligence.modules',
-    page: ['Intelligence'],
-    title: 'Modules',
-    href: `${settings}/intelligence`,
+  'modules.list': {
+    id: 'modules.list',
+    page: ['Modules'],
+    title: null,
+    href: `${settings}/modules`,
+    adminOnly: true,
   },
   'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
@@ -283,7 +282,7 @@ export const cardPlace = (card: SearchCard) =>
 export interface CatalogEntry {
   /** The row's setting path; `label:<label>` for a row that has none (it sets no server value). */
   key: string;
-  card: CardId;
+  card: SearchCardId;
   label: string;
   /** Labels of rows a choice in this row reveals, with the same setting ("Event days"). */
   revealed?: readonly string[];
@@ -1057,39 +1056,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
     module: 'faces',
   },
-  // ---------- Intelligence › Modules: found only while their module is on ----------
-  {
-    key: 'analysis.plates',
-    card: 'intelligence.modules',
-    label: PLATES_LABEL,
-    keywords: [
-      'plates',
-      'licence plate',
-      'license plate',
-      'number plate',
-      'anpr',
-      'alpr',
-      'lpr',
-      'module',
-    ],
-    module: 'plates',
-  },
-  {
-    key: PLATE_CONFIDENCE_PATH,
-    card: 'intelligence.modules',
-    label: PLATE_CONFIDENCE_LABEL,
-    keywords: ['plates', 'plate reader', 'confidence', 'misreads', 'threshold', 'ocr'],
-    parent: 'analysis.plates',
-    module: 'plates',
-  },
-  {
-    key: PLATE_HEIGHT_PATH,
-    card: 'intelligence.modules',
-    label: PLATE_HEIGHT_LABEL,
-    keywords: ['plates', 'plate size', 'small plates', 'pixels', 'distance'],
-    parent: 'analysis.plates',
-    module: 'plates',
-  },
   // ---------- Events ----------
   {
     key: 'detection.motion_event_sensitivity',
@@ -1384,6 +1350,27 @@ export interface IndexInputs {
   paths?: readonly string[];
   /** The modules that are on; an entry of another module is not in the index. */
   modulesOn?: ReadonlySet<string>;
+  /** The box's modules: their switches and the rows the ones that are on contribute. */
+  modules?: readonly ModuleInfo[];
+}
+
+/** A card by its id: the catalogue's, or one a module adds (`moduleSearch`). */
+export function searchCardOf(id: SearchCardId, modules: readonly ModuleInfo[]): SearchCard {
+  if (id in SEARCH_CARDS) return SEARCH_CARDS[id as CardId];
+  const added = moduleSearch(modules).cards.find((card) => card.id === id);
+  return added
+    ? { id: added.id, page: added.page, title: added.title, href: added.href, adminOnly: true }
+    : { id, page: [], title: null, href: `${settings}/modules`, adminOnly: true };
+}
+
+/** The entries of the modules, as catalogue entries: found while the box has them, as the catalogue's. */
+export function moduleEntries(modules: readonly ModuleInfo[]): CatalogEntry[] {
+  return moduleSearch(modules).entries.map((entry) => ({
+    key: entry.key,
+    card: entry.card as SearchCardId,
+    label: entry.label,
+    keywords: entry.keywords,
+  }));
 }
 
 /** The words of some texts; a hyphenated word is also there joined up: "pre-roll" → "preroll". */
@@ -1416,12 +1403,13 @@ function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInput
  * The search index of the global settings: one row per catalog entry the server lists, with the
  * words of its label, options, current value, card and page, help and keywords.
  */
-export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<CardId>[] {
-  return CATALOG.flatMap((entry): IndexedRow<CardId>[] => {
+export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<SearchCardId>[] {
+  const modules = inputs.modules ?? [];
+  return [...CATALOG, ...moduleEntries(modules)].flatMap((entry): IndexedRow<SearchCardId>[] => {
     if (entry.module !== undefined && !inputs.modulesOn?.has(entry.module)) return [];
     if (entry.family) {
       // A row per listed path of the family, found by its kind's words and the family's own.
-      const card = SEARCH_CARDS[entry.card];
+      const card = searchCardOf(entry.card, modules);
       return (inputs.paths ?? [])
         .filter((path) => entryHolds(entry, path))
         .map((path) => {
@@ -1445,7 +1433,7 @@ export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRo
     const path = entry.key.startsWith('label:') ? null : entry.key;
     if (path !== null && !scope.stored(path)) return [];
     if (entry.needs && !scope.stored(entry.needs)) return [];
-    const card = SEARCH_CARDS[entry.card];
+    const card = searchCardOf(entry.card, modules);
     const stored = path === null ? undefined : scope.stored(path);
     return [
       {

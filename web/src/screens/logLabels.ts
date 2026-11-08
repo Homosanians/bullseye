@@ -40,6 +40,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   filter_changed: 'Changed a filter',
   subscription_changed: "Changed someone's subscription",
   filter_rule_changed: "Changed a filter's rule",
+  module_data_deleted: "Deleted a module's data",
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

@@ -3,6 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
+import { cameraContributedPaths } from '../../modules/contributions';
+import { ModuleSettings } from '../../modules/ModuleSettings';
+import { useModules } from '../../modules/useModules';
 import { useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
 import { Button } from '../../components/Button';
@@ -100,6 +103,7 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
       <FaceRecognitionRow scope={scope} layer="camera" />
+      <ModuleSettings target="camera.detection" scope={scope} />
     </SettingGroup>
   );
 }
@@ -155,6 +159,9 @@ export function CameraPanel({
     setOwnTab(next);
     onTabChange?.(next);
   };
+  // Its own rows and what the modules that are on contribute to its groups.
+  const modules = useModules();
+  const panelPaths = [...CAMERA_PANEL_PATHS, ...cameraContributedPaths(modules)];
   // The panel says a save itself (on a phone the page behind it is inert, so the page toast would
   // not be read out). The time makes each save's text new, so a second save is announced too.
   const [savedText, setSavedText] = useState<string | null>(null);
@@ -162,7 +169,7 @@ export function CameraPanel({
     layer: 'camera',
     load: () => api.getCameraSettings(device.id),
     update: (request) => api.updateCameraSettings(device.id, request),
-    ownPaths: CAMERA_PANEL_PATHS,
+    ownPaths: panelPaths,
     inheritedValue: (path) => {
       const value = global.stored(path);
       // Bullseye's motion that the global layer does not set follows this camera's own detector.
@@ -224,7 +231,7 @@ export function CameraPanel({
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
   const hidden = hiddenPaths.filter(isOwn);
   const overrides =
-    CAMERA_PANEL_PATHS.filter((path) => isOwn(path) && !hiddenPaths.includes(path)).length +
+    panelPaths.filter((path) => isOwn(path) && !hiddenPaths.includes(path)).length +
     eventRecordPaths(scope).filter(isOwn).length;
 
   return (
@@ -329,6 +336,7 @@ export function CameraPanel({
                 </SettingGroup>
                 <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
                   <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
+                  <ModuleSettings target="camera.events" scope={scope} />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
                 <SettingGroup title="Notifications">

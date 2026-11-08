@@ -22,17 +22,18 @@ import {
   GeneralSection,
   RecordingSection,
   RetentionTab,
-  SECTION_PATHS,
-  SETTING_PLACES,
   StorageTab,
   SystemSection,
 } from './settings/sections';
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
+import { ModulesSection } from './settings/ModulesSection';
 import { NetworkSection } from './settings/NetworkSection';
+import { globalPaths, sectionPaths, settingPlaces } from './settings/sectionPaths';
+import { useModules } from '../modules/useModules';
 import { ownsPath, useSettingsScope } from './settings/useSettingsScope';
 import { UsersSection } from './settings/UsersSection';
-import { jumpCandidates, SEARCH_CARDS, type SearchCard } from './settings/search/catalog';
+import { jumpCandidates, searchCardOf, type SearchCard } from './settings/search/catalog';
 import { drawnRow, focusCardHeading } from './settings/search/jump';
 import {
   focusFirstResult,
@@ -53,14 +54,6 @@ export const STORAGE_TABS = [
 ];
 
 type StorageTabId = 'storage' | 'retention';
-
-/**
- * Every setting a row of the global pages edits. Read when first asked, not when this module is
- * loaded: `areas.ts` and the sections import each other, and a test that starts inside a section
- * (a camera's panel) loads this module before the sections are done.
- */
-let globalPaths: readonly string[] | null = null;
-const GLOBAL_PATHS = (): readonly string[] => (globalPaths ??= Object.values(SECTION_PATHS).flat());
 
 /** "The unsaved change … is lost." / "The 3 unsaved changes … are lost." */
 const lostText = (count: number, where: string) =>
@@ -194,12 +187,14 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     };
   }, [api]);
 
+  // A page's rows are its own and what the modules that are on contribute to it.
+  const modules = useModules();
   const global = useSettingsScope({
     layer: 'global',
     load: () => api.getSettings(),
     update: (request) => api.updateSettings(request),
     onSaved,
-    ownPaths: GLOBAL_PATHS(),
+    ownPaths: globalPaths(modules),
     // Bullseye's motion returns to what the global detector gives it: off where it is on.
     inheritedValue: (path) =>
       path === SERVER_MOTION_PATH ? eventRecordDefault(path) : settingDefault(path),
@@ -301,7 +296,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           return false;
         }
         // The camera table's changes live with the Intelligence page: leaving it loses them.
-        if (tableDirty > 0 && !to.startsWith(`${areaHref('settings')}/intelligence`)) {
+        if (tableDirty > 0 && !to.startsWith(`${areaHref('settings')}/${section?.id ?? ''}`)) {
           setLeaving({ to, what: 'table' });
           return false;
         }
@@ -338,8 +333,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     !['cameras', 'users'].includes(section?.id ?? '') &&
     (isAdmin || !USERS_OWN_SECTIONS.includes(section?.id ?? ''));
   const shownPaths = searching
-    ? Array.from(pathsOf(search.hits))
-    : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
+    ? Array.from(pathsOf(search.hits, modules))
+    : sectionPaths(section?.id === 'storage' ? storageTab : (section?.id ?? ''), modules);
   const cameraName = names.get(decodeURIComponent(sub)) ?? 'this camera';
 
   function content() {
@@ -372,14 +367,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel and the Intelligence page (its camera table's edits): hidden, not closed, so their
+         * panel, the Intelligence page and Modules (their camera layers' edits): hidden, not closed, so their
          * unsaved edits stay. The wrapper keeps them in place.
          */}
         <div hidden={searching} className={styles.page}>
           {(!searching ||
             section?.id === 'cameras' ||
             section?.id === 'users' ||
-            section?.id === 'intelligence') &&
+            section?.id === 'intelligence' ||
+            section?.id === 'modules') &&
             page()}
         </div>
       </>
@@ -421,6 +417,18 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <UsersSection onDirty={setUsersDirty} />;
       case 'network':
         return <NetworkSection scope={global} />;
+      case 'modules':
+        return (
+          <ModulesSection
+            scope={global}
+            devices={devices}
+            names={names}
+            openId={sub === '' ? null : decodeURIComponent(sub)}
+            onDirty={setTableDirty}
+            onSaved={onSaved}
+            searching={searching}
+          />
+        );
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       case 'intelligence':
@@ -466,7 +474,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                   } else if (event.key === 'Enter' && searching && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     const first = search.hits[0];
-                    if (first) jump(SEARCH_CARDS[first.card], first.rows[0] ?? null);
+                    if (first) jump(searchCardOf(first.card, modules), first.rows[0] ?? null);
                   }
                 }}
               />
@@ -503,16 +511,17 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
         >
           {content()}
-          {/* The Intelligence page draws its own bar: it saves the camera table's layers too. */}
-          {global.settings !== null && (section?.id !== 'intelligence' || searching) && (
-            <SaveBar
-              scope={global}
-              names={names}
-              places={SETTING_PLACES}
-              isHere={(path) => ownsPath(shownPaths, path)}
-              rows={shownPaths.length > 0}
-            />
-          )}
+          {/* Intelligence and Modules draw their own bar: it saves their camera layers too. */}
+          {global.settings !== null &&
+            ((section?.id !== 'intelligence' && section?.id !== 'modules') || searching) && (
+              <SaveBar
+                scope={global}
+                names={names}
+                places={settingPlaces(modules)}
+                isHere={(path) => ownsPath(shownPaths, path)}
+                rows={shownPaths.length > 0}
+              />
+            )}
         </div>
       </SettingsLayout>
       {leaving && (
@@ -539,7 +548,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             : leaving.what === 'users'
               ? 'The unsaved changes in the open user panel are lost.'
               : leaving.what === 'table'
-                ? lostText(tableDirty + globalDirty, 'on the Intelligence page')
+                ? lostText(tableDirty + globalDirty, `on the ${section?.label ?? 'settings'} page`)
                 : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}

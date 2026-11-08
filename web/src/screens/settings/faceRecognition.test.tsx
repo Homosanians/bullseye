@@ -26,6 +26,7 @@ const FACES: ModuleInfo = {
   searchFilters: [],
   eventKinds: [],
   apiPrefix: '/api/v1/faces',
+  contributes: { settings: [] },
   on: true,
   onCameras: [],
   state: 'on',

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext, useApi } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import { PLATES_MODULE } from '../api/mockPhase1f';
 import { MOCK_SETTINGS } from '../api/mockSettings';
 import { settingDefault } from '../api/settingDefaults';
 import type { ModuleInfo, SettingData, Settings as SettingsAnswer } from '../api/types';
@@ -18,6 +19,8 @@ import {
   CARD_IDS,
   CATALOG,
   SEARCH_CARDS,
+  moduleEntries,
+  searchCardOf,
   cardPlace,
   entryHolds,
   type CardId,
@@ -71,7 +74,10 @@ const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
  * The entries a page draws here: all but the faces module's, which the box does not have until 1h
  * (`faceRecognition.test.tsx` draws its row with a faces module that is on).
  */
-const DRAWN = CATALOG.filter((entry) => entry.module !== 'faces');
+/** The module rows the box of these tests has: plates' switch, and its rows while it is on (REVEALING). */
+const PLATES_ON = { ...PLATES_MODULE, on: true, onCameras: [], state: 'on' } satisfies ModuleInfo;
+const MODULE_DRAWN = moduleEntries([PLATES_ON]);
+const DRAWN = [...CATALOG.filter((entry) => entry.module !== 'faces'), ...MODULE_DRAWN];
 const DAYS_ONLY = new Set(['retention.event_hq_days', 'retention.event_lq_days']);
 
 function renderSettings(
@@ -658,15 +664,19 @@ describe('the index covers every row', () => {
     MOCK_SETTINGS.find((setting) => setting.path === path)?.description;
   /** The entry a drawn row belongs to: by its key, or a setting it shows another way. */
   const entryOf = (key: string): CatalogEntry | undefined =>
-    CATALOG.find((candidate) => entryHolds(candidate, key) || candidate.alsoPaths?.includes(key));
+    [...CATALOG, ...MODULE_DRAWN].find(
+      (candidate) => entryHolds(candidate, key) || candidate.alsoPaths?.includes(key),
+    );
 
   /** Every setting row of every page, with Advanced opened. */
   async function renderedRows(): Promise<HTMLElement[]> {
     const user = userEvent.setup();
     const rows: HTMLElement[] = [];
-    for (const page of PAGES) {
+    for (const listed of PAGES) {
+      // Settings › Modules draws its rows in a module's panel: the box of these tests has plates.
+      const page = listed === '#/settings/modules' ? '#/settings/modules/plates' : listed;
       go(page);
-      if (INDEXED.has(page)) {
+      if (INDEXED.has(listed)) {
         await waitFor(() => {
           expect(document.querySelector('[data-setting-row]')).not.toBeNull();
         });
@@ -677,7 +687,7 @@ describe('the index covers every row', () => {
         await user.click(button);
       }
       const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]'));
-      if (!INDEXED.has(page)) {
+      if (!INDEXED.has(listed)) {
         expect(drawn, `${page} draws setting rows the search does not know`).toEqual([]);
       }
       rows.push(...drawn);
@@ -826,7 +836,7 @@ describe('the index covers every row', () => {
       const [first] = await cards();
       if (!first) throw new Error('no card');
       expect(within(first).getAllByRole('link')[0]).toHaveTextContent(
-        cardPlace(SEARCH_CARDS[entry.card]),
+        cardPlace(searchCardOf(entry.card, [PLATES_ON])),
       );
       const lit = Array.from(first.querySelectorAll('[data-search-hit]'), (row) =>
         row.getAttribute('data-setting-row'),

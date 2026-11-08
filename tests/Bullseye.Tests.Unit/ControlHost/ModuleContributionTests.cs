@@ -152,6 +152,8 @@ public class ModuleContributionTests
         Assert.Equal(["plates", "demo", "garbled"], listed.Select(module => module.Id));
         Assert.Equal(["off", "failed", "failed"], listed.Select(module => module.State));
         Assert.All(listed.Skip(1), module => Assert.False(module.On));
+        Assert.All(listed.Skip(1), module => Assert.NotEmpty(module.Problems));
+        Assert.Empty(listed[0].Problems);
     }
 
     [Fact]

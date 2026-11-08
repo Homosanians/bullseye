@@ -35,7 +35,8 @@ public sealed record ModuleTableModel(string Database, string Table, bool Shared
 /// pass; later also <c>needs_models</c> and <c>no_worker</c>). <paramref name="Worker"/> is the worker it is
 /// placed on and <paramref name="Backlog"/> its queued tier-2 jobs: null until worker placement and the tier-2 queue exist.
 /// The switch is set through the settings API, at the path its <paramref name="Switch"/> names; there is no second way.
-/// <paramref name="Contributes"/> is where its settings are drawn; the rest says what Settings › Modules shows of it.
+/// <paramref name="Contributes"/> is where its settings are drawn; the rest says what Settings › Modules shows of it, with
+/// <paramref name="Problems"/> the reasons a failed module's manifest did not pass (empty otherwise).
 /// </summary>
 public sealed record ModuleModel(
     string Id,
@@ -62,7 +63,8 @@ public sealed record ModuleModel(
     IReadOnlyList<string> Models,
     IReadOnlyList<string> Prefers,
     IReadOnlyList<ModulePermissionModel> Permissions,
-    IReadOnlyList<ModuleTableModel> Tables);
+    IReadOnlyList<ModuleTableModel> Tables,
+    IReadOnlyList<string> Problems);
 
 /// <summary>
 /// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
@@ -140,14 +142,15 @@ public static class ModulesApi
             bool licensed = ModuleLicence.IsGranted(module.Id);
             bool on = ModuleState.IsOn(module, settings, cameras);
             return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed,
-                on && licensed ? StateOn : StateOff);
+                on && licensed ? StateOn : StateOff, []);
         }),
         .. registry.Failed.Select(failed => failed.Manifest is { } manifest
-            ? Model(manifest, failed.Id, failed.Name, false, [], ModuleLicence.IsGranted(failed.Id), StateFailed)
+            ? Model(manifest, failed.Id, failed.Name, false, [], ModuleLicence.IsGranted(failed.Id), StateFailed, failed.Problems)
             : Unreadable(failed)),
     ];
 
-    private static ModuleModel Model(ModuleManifest module, string id, string name, bool on, IReadOnlyList<string> onCameras, bool licensed, string state) => new(
+    private static ModuleModel Model(ModuleManifest module, string id, string name, bool on, IReadOnlyList<string> onCameras, bool licensed, string state,
+        IReadOnlyList<string> problems) => new(
         id,
         module.Version,
         name,
@@ -173,10 +176,11 @@ public static class ModulesApi
         module.Models,
         module.Placement.Prefers,
         [.. module.Permissions.Select(permission => new ModulePermissionModel(permission.Name, permission.Level))],
-        [.. module.Tables.Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))]);
+        [.. module.Tables.Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))],
+        problems);
 
     /// <summary>A module whose manifest could not be read: its name, failed, and nothing else.</summary>
     private static ModuleModel Unreadable(FailedModule failed) => new(
         failed.Id, "0.0.0", failed.Name, false, [], false, StateFailed, null, new ModuleBudgetModel(0, 0, 0), false, null, string.Empty,
-        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], []);
+        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], [], failed.Problems);
 }
