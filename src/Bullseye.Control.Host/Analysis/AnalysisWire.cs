@@ -35,6 +35,7 @@ public static class AnalysisWire
                 MinBoxHeight = camera.MinBoxHeight,
                 Ptz = camera.Ptz,
                 PtzAwayAlerts = camera.PtzAwayAlerts,
+                WeakFloor = camera.WeakFloor,
             };
             wire.Labels.AddRange(camera.Labels);
             wire.Modules.AddRange(camera.ModulesOn);

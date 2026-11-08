@@ -485,7 +485,7 @@ public static class FilterEvents
         var objects = new List<FilterObject>();
         if (objectStore?.FullByEvent(e.Id) is { } row)
         {
-            objects.Add(new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway));
+            objects.Add(new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak));
         }
 
         var zones = new List<FilterZone>();

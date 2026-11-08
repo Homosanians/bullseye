@@ -182,14 +182,15 @@ public sealed class EventSearchStore(LogDatabase database)
     /// <summary>
     /// The  one filter beyond the lanes: what is left out, labels, and "In zone" through the event's objects (<c>objects_by_event</c>).
     /// Empty when nothing is asked, so the lanes' plans are as they were. A saved filter (F5) is ANDed in as its query form
-    /// over the same row (<see cref="FeedStore.SavedFilter"/>).
+    /// over the same row (<see cref="FeedStore.SavedFilter"/>). Without one, only what passes the camera's threshold is read, as before weak
+    /// detections were kept (F7); a saved filter decides that itself (its label condition may ask for them).
     /// </summary>
     private static string Narrow(SqliteCommand command, ResolvedFilter? narrow, FilterClause? saved)
     {
         string text = narrow is not null && new FilterSql(command, "$n").Where(narrow, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } conditions
             ? " AND " + conditions
             : string.Empty;
-        return saved is null ? text : text + " AND " + FeedStore.SavedFilter(command, saved, "events.id");
+        return saved is null ? text + " AND weak = 0" : text + " AND " + FeedStore.SavedFilter(command, saved, "events.id");
     }
 
     private static string Bind(SqliteCommand command, string value, ref int parameter)
@@ -244,9 +245,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE s(source) AS (
-              SELECT (SELECT MIN(source) FROM events)
+              SELECT (SELECT MIN(source) FROM events INDEXED BY events_kinds WHERE weak = 0)
               UNION ALL
-              SELECT (SELECT MIN(source) FROM events WHERE source > s.source) FROM s WHERE s.source IS NOT NULL
+              SELECT (SELECT MIN(source) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source > s.source) FROM s WHERE s.source IS NOT NULL
             )
             SELECT source FROM s;
             """;
@@ -262,9 +263,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE k(kind) AS (
-              SELECT (SELECT MIN(kind) FROM events WHERE source = $source)
+              SELECT (SELECT MIN(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = $source)
               UNION ALL
-              SELECT (SELECT MIN(kind) FROM events WHERE source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
+              SELECT (SELECT MIN(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
             )
             SELECT kind FROM k;
             """;
@@ -280,9 +281,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE k(camera) AS (
-              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL)
+              SELECT (SELECT MIN(camera_id) FROM events INDEXED BY events_cameras WHERE weak = 0 AND camera_id IS NOT NULL)
               UNION ALL
-              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL AND camera_id > k.camera) FROM k WHERE k.camera IS NOT NULL
+              SELECT (SELECT MIN(camera_id) FROM events INDEXED BY events_cameras WHERE weak = 0 AND camera_id IS NOT NULL AND camera_id > k.camera) FROM k WHERE k.camera IS NOT NULL
             )
             SELECT camera FROM k;
             """;

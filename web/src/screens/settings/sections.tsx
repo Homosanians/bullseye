@@ -98,7 +98,9 @@ import {
   FACE_PATHS,
   MODEL_LABEL,
   MODEL_PATH,
+  WEAK_PATHS,
 } from './DetectionSettings';
+import { english } from '../../i18n/generated/english';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1892,6 +1894,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'detection.motion_event_sensitivity': { label: MOTION_EVENT_SENSITIVITY_LABEL, ...EVENTS_WHERE },
   [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
   [FACE_PATH]: { label: FACE_LABEL, ...INTELLIGENCE_WHERE },
+  'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
+  'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
+  'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
 };
 
 /** The settings of the Notifications page. */
@@ -1914,5 +1919,6 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
     MODEL_PATH,
     ...FACE_PATHS,
+    ...WEAK_PATHS,
   ],
 };

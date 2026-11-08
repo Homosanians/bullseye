@@ -45,6 +45,12 @@ public sealed class CameraPipeline
     /// <summary>The detector's floor: the tracker's low threshold (D13).</summary>
     public const float DetectorFloor = 0.1f;
 
+    /// <summary>F7: the first weak track number less one (2^40): the AI host's shared counter never reaches it.</summary>
+    public const long WeakNumbersFrom = 1L << 40;
+
+    /// <summary>F7: a weak track's one picture is at most this many pixels on its long side.</summary>
+    public const int WeakThumbnailSide = 320;
+
     /// <summary>A detection overlapping a live track of its label at least this much (the tracker's matching IoU) belongs to it.</summary>
     private const float LiveTrackIoU = 0.2f;
 
@@ -52,6 +58,10 @@ public sealed class CameraPipeline
     private readonly IPipelineSink _sink;
     private readonly StationaryMemory _stationary = new();
     private readonly Dictionary<long, TrackState> _tracks = [];
+
+    // F7 (detection.keep_weak): the weak tracker and its tracks, apart from the camera's own, which they never touch.
+    private readonly Dictionary<long, TrackState> _weakTracks = [];
+    private readonly List<Detection.Detection> _weakInput = [];
     private readonly List<TrackState> _touched = [];
     private readonly List<Detection.Detection> _raw = [];
     private readonly List<Detection.Detection> _kept = [];
@@ -67,6 +77,11 @@ public sealed class CameraPipeline
     private SizeFilter _size = null!;
     private ZoneTracker _zones = null!;
     private ByteTracker _tracker = null!;
+    private ByteTracker? _weakTracker;
+
+    // F7: the weak tracker numbers its tracks itself, from far above any number of the AI host's counter, so the camera's track numbers are
+    // the same with weak detections kept or not. Track ids are looked up per camera, and this counter is the camera's, never reset.
+    private long _weakNumbers = WeakNumbersFrom;
     private MotionDetector? _motion;
     private PtzState _ptz;
     private FrameVerdict _verdict;
@@ -211,6 +226,7 @@ public sealed class CameraPipeline
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
         _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
+        _weakTracker = settings.WeakFloor > 0 ? new ByteTracker(ByteTracker.Options.Weak(settings.WeakFloor), () => ++_weakNumbers) : null;
         _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;
     }
@@ -237,7 +253,24 @@ public sealed class CameraPipeline
         }
 
         _tracks.Clear();
+        EndWeak();
         _touched.Clear();
+    }
+
+    /// <summary>Ends every weak track (F7); a weak track is never put in the stationary memory.</summary>
+    private void EndWeak()
+    {
+        if (_weakTracker is not null)
+        {
+            _weakTracker.EndAll(_lastFrameAt);
+        }
+
+        foreach (TrackState track in _weakTracks.Values)
+        {
+            End(track, remember: false);
+        }
+
+        _weakTracks.Clear();
     }
 
     private void RunMotion(in AnalysisFrame frame)
@@ -361,6 +394,75 @@ public sealed class CameraPipeline
                     break;
             }
         }
+
+        if (_weakTracker is not null)
+        {
+            TrackWeak(at);
+        }
+    }
+
+    /// <summary>
+    /// F7: the weak tracker steps on the detections below the camera's threshold (<c>detection.min_score</c>) that the camera's tracker did
+    /// not take, so the camera's tracks are exactly as without it. A weak track is never in the stationary memory, never keeps the detector
+    /// awake and never counts for its priority.
+    /// </summary>
+    private void TrackWeak(DateTimeOffset at)
+    {
+        _weakInput.Clear();
+        for (int i = 0; i < _kept.Count; i++)
+        {
+            if (!_tracker.Took(i) && _kept[i].Score < _settings.MinScore)
+            {
+                _weakInput.Add(_kept[i]);
+            }
+        }
+
+        foreach (TrackUpdate update in _weakTracker!.Step(at, _weakInput))
+        {
+            switch (update.Phase)
+            {
+                case TrackPhase.Confirmed:
+                    var track = new TrackState(update, _model) { Weak = true };
+                    _weakTracks[track.Number] = track;
+                    MatchedWeak(track, update, at);
+                    break;
+                case TrackPhase.Updated when update.Matched && _weakTracks.TryGetValue(update.Number, out TrackState? updated):
+                    MatchedWeak(updated, update, at);
+                    break;
+                case TrackPhase.Ended when _weakTracks.Remove(update.Number, out TrackState? ended):
+                    End(ended, remember: false);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// F7: a weak track over a live track of the camera's, of its label, is that object seen less surely, so it is not kept apart: it ends
+    /// (if it was reported) and its later changes are dropped.
+    /// </summary>
+    private void MatchedWeak(TrackState track, TrackUpdate update, DateTimeOffset at)
+    {
+        Matched(track, update, at);
+        if (OverStrong(track))
+        {
+            _touched.Remove(track);
+            _weakTracks.Remove(track.Number);
+            End(track, remember: false);
+        }
+    }
+
+    /// <summary>F7: whether a weak track lies over a live track of the camera's, of its label.</summary>
+    private bool OverStrong(TrackState weak)
+    {
+        foreach (TrackState track in _tracks.Values)
+        {
+            if (string.Equals(track.Label, weak.Label, StringComparison.Ordinal) && Box.IoU(track.LastBox, weak.LastBox) >= LiveTrackIoU)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool MatchesLiveTrack(in Detection.Detection detection)
@@ -429,17 +531,18 @@ public sealed class CameraPipeline
         DateTimeOffset at = frame.At;
         foreach (TrackState track in _touched)
         {
-            float sharpness = BestFrameScorer.Sharpness(frame.Frame.Grey, track.LastBox);
-            track.AddSharpness(sharpness);
-            float score = BestFrameScorer.Score(track.Score, track.LastBox, sharpness, track.MedianSharpness());
-            bool better = track.BestAt is null || score > track.BestScore * BestFrameGain;
-            bool allowed = track.LastEncodeAt is not { } encoded || at - encoded >= BestFrameEvery;
-            if (better && allowed)
+            if (track.Weak)
             {
-                track.PendingJpeg = _sink.EncodeBestFrame(frame.Frame);
-                track.BestScore = score;
-                track.BestAt = at;
-                track.LastEncodeAt = at;
+                // F7: one small picture per weak track, the first time it is seen, never a full best frame.
+                if (track.BestAt is null)
+                {
+                    track.PendingJpeg = _sink.EncodeBestFrame(FrameThumbnail.Of(frame.Frame, WeakThumbnailSide));
+                    track.BestAt = at;
+                }
+            }
+            else
+            {
+                Best(track, frame);
             }
 
             int ms = (int)Math.Clamp((at - track.Start).TotalMilliseconds, 0, int.MaxValue);
@@ -447,6 +550,23 @@ public sealed class CameraPipeline
             {
                 track.Tail.Add((ms, track.LastBox));
             }
+        }
+    }
+
+    private void Best(TrackState track, in AnalysisFrame frame)
+    {
+        DateTimeOffset at = frame.At;
+        float sharpness = BestFrameScorer.Sharpness(frame.Frame.Grey, track.LastBox);
+        track.AddSharpness(sharpness);
+        float score = BestFrameScorer.Score(track.Score, track.LastBox, sharpness, track.MedianSharpness());
+        bool better = track.BestAt is null || score > track.BestScore * BestFrameGain;
+        bool allowed = track.LastEncodeAt is not { } encoded || at - encoded >= BestFrameEvery;
+        if (better && allowed)
+        {
+            track.PendingJpeg = _sink.EncodeBestFrame(frame.Frame);
+            track.BestScore = score;
+            track.BestAt = at;
+            track.LastEncodeAt = at;
         }
     }
 
@@ -492,7 +612,7 @@ public sealed class CameraPipeline
         IReadOnlyList<string> entered = track.Entered.Count > 0 ? [.. track.Entered] : [];
         var report = new TrackReport(
             CameraId, track.Number, phase, track.Label, track.SubLabel, track.MaxScore, track.Start, end, boxes, ground,
-            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway);
+            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway, track.Weak);
         track.Entered.Clear();
         track.Tail.Clear();
         track.ZoneChanged = false;
@@ -520,6 +640,9 @@ public sealed class CameraPipeline
         }
 
         public long Number { get; }
+
+        /// <summary>F7: a track of the weak tracker, below the camera's threshold for its whole life.</summary>
+        public bool Weak { get; init; }
 
         public string Label { get; }
 

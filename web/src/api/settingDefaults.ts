@@ -101,6 +101,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'faces.min_size': 80,
   'faces.middle_tier': 'auto',
   'analysis.face_embedding_days': 14,
+  // F7: weaker detections are an admin setting, off; the floor they are kept down to when on.
+  'detection.keep_weak': false,
+  'detection.weak_floor': 0.2,
+  'detection.weak_days': 7,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

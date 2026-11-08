@@ -33,6 +33,24 @@ public sealed class AnalysisConfigurationBuilderTests
         "accent");
 
     [Fact]
+    public void Weaker_detections_are_off_by_default_and_the_floor_goes_to_every_camera_only_when_on()
+    {
+        static double Floor(SettingsLayer global) => AnalysisConfigurationBuilder.Build(
+            "site-1",
+            SettingsResolver.Resolve(BuiltInDefaults.Settings, global, null).Settings,
+            [new AnalysisCameraInput("gate", SettingsResolver.Resolve(BuiltInDefaults.Settings, global, null).Settings, Ptz: false, [])]).Cameras.Single().WeakFloor;
+
+        // F7: off, the AI host is told nothing new (0 keeps nothing weak), even with a floor stored.
+        Assert.False(BuiltInDefaults.Settings.DetectionKeepWeak);
+        Assert.Equal(0, Floor(Global));
+        Assert.Equal(0, Floor(Global with { DetectionWeakFloor = 0.15 }));
+        Assert.Equal(0.2, Floor(Global with { DetectionKeepWeak = true }));
+        Assert.Equal(0.15, Floor(Global with { DetectionKeepWeak = true, DetectionWeakFloor = 0.15 }));
+        Assert.False(SettingCatalog.DetectionKeepWeak.AllowedAt(SettingLayer.Camera));
+        Assert.False(SettingCatalog.DetectionWeakFloor.AllowedAt(SettingLayer.Camera));
+    }
+
+    [Fact]
     public void A_camera_override_beats_the_global_value_for_every_detection_setting()
     {
         var overrides = new SettingsLayer

@@ -897,6 +897,34 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.',
     check: between(0, 3650, true, ' days'),
   },
+  // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
+  {
+    path: 'detection.keep_weak',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.keep_weak'] ?? null,
+    unit: 'on/off',
+    description:
+      "Also keep detections below a camera's least score (detection.min_score), down to the weak floor, marked weak. Every screen still shows only detections at or above the least score; only a filter whose label condition asks for a lower confidence finds weak ones. The camera's own detections are the same whether this is on or off.",
+    check: onOff,
+  },
+  {
+    path: 'detection.weak_floor',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.weak_floor'] ?? null,
+    unit: 'score',
+    description:
+      'With weaker detections kept, the least confidence a detection below the least score is kept at, 0.1 to 0.3.',
+    check: between(0.1, 0.3, false),
+  },
+  {
+    path: 'detection.weak_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.weak_days'] ?? null,
+    unit: 'days',
+    description:
+      "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.",
+    check: logDays(1),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

@@ -19,6 +19,7 @@ import {
   DETECTION_LABELS,
   DETECTION_PATHS,
   FaceRecognitionRow,
+  WeakDetectionRows,
   DetectionRows,
   MODEL_LABEL,
   MODEL_PATH,
@@ -647,6 +648,7 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="global" />
       <FaceRecognitionRow scope={scope} layer="global" />
+      <WeakDetectionRows scope={scope} />
       <ModuleSettings target="intelligence.detection" scope={scope} />
     </SettingGroup>
   );

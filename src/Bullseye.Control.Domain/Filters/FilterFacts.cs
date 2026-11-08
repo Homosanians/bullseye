@@ -2,8 +2,11 @@ using Bullseye.Control.Domain.Alerts;
 
 namespace Bullseye.Control.Domain.Filters;
 
-/// <summary>One object of an event as a filter reads it (<c>objects</c>): its label, best score, the zone ids it entered, and D26's PTZ flag.</summary>
-public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false);
+/// <summary>
+/// One object of an event as a filter reads it (<c>objects</c>): its label, best score, the zone ids it entered, D26's PTZ flag, and whether it
+/// is a weak detection (F7, <see cref="Analysis.WeakDetections"/>).
+/// </summary>
+public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false, bool Weak = false);
 
 /// <summary>
 /// One event as a filter's in-memory form reads it: the columns of <c>events</c> its query form reads, its objects, and its data
@@ -17,6 +20,9 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
 
     /// <summary>The event's data; empty when it has none.</summary>
     public IReadOnlyDictionary<string, string> Data { get; init; } = Data ?? NoData;
+
+    /// <summary>A weak detection's event (F7): its data says so (<c>events.weak</c>), or an object of it is weak.</summary>
+    public bool Weak => Analysis.WeakDetections.Of(this.Data) || Objects.Any(o => o.Weak);
 }
 
 /// <summary>A zone of the box now, for the zones a condition names by their name.</summary>

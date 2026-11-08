@@ -27,12 +27,13 @@ namespace Bullseye.Control.Host.Store;
 /// <param name="Stream">The stream the detector read: <c>sub</c>.</param>
 /// <param name="Model">The model that made the object, and its version: on every derived value.</param>
 /// <param name="PtzAway">Seen while the PTZ camera was away from its home preset (D26).</param>
+/// <param name="Weak">A weak detection (F7, <c>detection.keep_weak</c>): it never passed the camera's threshold, and has no review item.</param>
 public sealed record ObjectRow(string Id, string CameraId, string Source, string Label, string? SubLabel,
     DateTimeOffset Start, DateTimeOffset? End, string? EndReason, double? MaxScore, string? TrackId,
     string? EventId, string? ReviewItemId, DateTimeOffset LastUpdate,
     byte[]? BoxPath = null, byte[]? GroundPointPath = null, IReadOnlyList<string>? ZonesEntered = null,
     DateTimeOffset? BestFrameAt = null, string? BestFrameRef = null, string? Stream = null, string? Model = null,
-    string? ModelVersion = null, bool PtzAway = false);
+    string? ModelVersion = null, bool PtzAway = false, bool Weak = false);
 
 /// <summary>
 /// A review item: a span of a camera's time that holds objects. Its end is null while it is open: one of its objects is.
@@ -70,7 +71,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     public const string EndedIdle = "idle";
 
     private const string ObjectColumns = "id, camera_id, source, label, sub_label, start_ms, end_ms, end_reason, max_score, track_id, event_id, review_item_id, updated_ms";
-    private const string FullColumns = ObjectColumns + ", box_path, ground_point_path, zones_entered, best_frame_at_ms, best_frame_ref, stream, model, model_version, ptz_away";
+    private const string FullColumns = ObjectColumns + ", box_path, ground_point_path, zones_entered, best_frame_at_ms, best_frame_ref, stream, model, model_version, ptz_away, weak";
     private const string ItemColumns = "id, camera_id, start_ms, end_ms, severity";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
@@ -113,6 +114,13 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
             if (ById(connection, transaction, row.Id) is not { } existing)
             {
+                if (row.Weak)
+                {
+                    // F7: a weak detection joins no review item, so it makes no span on the timeline and can never be an alert.
+                    WriteDetector(connection, transaction, row with { ReviewItemId = null });
+                    return row with { ReviewItemId = null };
+                }
+
                 return PlaceIn(connection, transaction, row, WriteDetector);
             }
 
@@ -257,7 +265,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"SELECT {FullColumns} FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}' ORDER BY id DESC LIMIT $limit;";
+        command.CommandText = $"SELECT {FullColumns} FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0 ORDER BY id DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
         command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
         command.Parameters.AddWithValue("$limit", limit);
@@ -269,7 +277,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = $"SELECT COUNT(*) FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}';";
+        command.CommandText = $"SELECT COUNT(*) FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0;";
         command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
         command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
         return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
@@ -344,7 +352,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
             CameraEventSources.ProfileM => AnalysisSources.ServerAnalytics,
             _ => null,
         };
-        if (ended.End is not { } end || other is null)
+        if (ended.End is not { } end || other is null || ended.Weak)
         {
             return 0;
         }
@@ -353,7 +361,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"SELECT {ObjectColumns} FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera AND id >= $from AND id < $to AND source = $source;";
+            command.CommandText = $"SELECT {ObjectColumns} FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera AND id >= $from AND id < $to AND source = $source AND weak = 0;";
             command.Parameters.AddWithValue("$camera", ended.CameraId);
             command.Parameters.AddWithValue("$from", GlobalIds.Prefix(ended.Start - SettingLimits.MaxEventDuration));
             command.Parameters.AddWithValue("$to", GlobalIds.Prefix(end + ObjectLinker.StartWithin + TimeSpan.FromMilliseconds(1)));
@@ -502,13 +510,13 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         command.CommandText = $"""
             INSERT INTO objects ({FullColumns})
             VALUES ($id, $camera, $source, $label, $sub, $start, $end, $reason, $score, $track, $event, $item, $updated,
-                $box, $ground, $zones, $best_at, $best_ref, $stream, $model, $model_version, $ptz_away)
+                $box, $ground, $zones, $best_at, $best_ref, $stream, $model, $model_version, $ptz_away, $weak)
             ON CONFLICT (id) DO UPDATE SET label = excluded.label, sub_label = excluded.sub_label, start_ms = excluded.start_ms,
                 end_ms = excluded.end_ms, end_reason = excluded.end_reason, max_score = excluded.max_score, track_id = excluded.track_id,
                 event_id = excluded.event_id, review_item_id = excluded.review_item_id, updated_ms = excluded.updated_ms,
                 box_path = excluded.box_path, ground_point_path = excluded.ground_point_path, zones_entered = excluded.zones_entered,
                 best_frame_at_ms = excluded.best_frame_at_ms, best_frame_ref = excluded.best_frame_ref, stream = excluded.stream,
-                model = excluded.model, model_version = excluded.model_version, ptz_away = excluded.ptz_away;
+                model = excluded.model, model_version = excluded.model_version, ptz_away = excluded.ptz_away, weak = excluded.weak;
             """;
         Bind(command, row);
         command.Parameters.AddWithValue("$box", (object?)row.BoxPath ?? DBNull.Value);
@@ -520,6 +528,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$model", (object?)row.Model ?? DBNull.Value);
         command.Parameters.AddWithValue("$model_version", (object?)row.ModelVersion ?? DBNull.Value);
         command.Parameters.AddWithValue("$ptz_away", row.PtzAway ? 1 : 0);
+        command.Parameters.AddWithValue("$weak", row.Weak ? 1 : 0);
         command.ExecuteNonQuery();
     }
 
@@ -696,6 +705,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                     Model = reader.IsDBNull(19) ? null : reader.GetString(19),
                     ModelVersion = reader.IsDBNull(20) ? null : reader.GetString(20),
                     PtzAway = reader.GetInt64(21) != 0,
+                    Weak = reader.GetInt64(22) != 0,
                 };
             }
 

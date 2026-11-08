@@ -99,6 +99,41 @@ export interface MockEventFacts {
   start: string;
   /** The zones it was in, by id or name. */
   zones?: readonly string[];
+  /** A weak detection (F7): below the camera's least score, found only by a filter that asks for it. */
+  weak?: boolean;
+}
+
+/**
+ * F7: whether a group lets a weak detection through, as the server decides: it asks for a least
+ * confidence of its own, or it holds OR groups, which each decide for themselves.
+ */
+const admitsWeak = (group: readonly FilterCondition[]) =>
+  group.some(
+    (condition) =>
+      (condition.kind === 'label' && condition.minConfidence !== undefined) ||
+      condition.kind === 'any_of',
+  );
+
+/**
+ * F7: the demo's weak detections, a few below the least score in the last hours on the first camera
+ * that has events; no screen shows them, only a filter's preview that asks for them.
+ */
+export function mockWeakEvents(now: number, cameraId: string | null): MockWeakEvent[] {
+  if (cameraId === null) return [];
+  const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+  return [
+    { id: 'weak-1', cameraId, label: 'person', score: 0.25, start: at(1) },
+    { id: 'weak-2', cameraId, label: 'person', score: 0.35, start: at(3) },
+    { id: 'weak-3', cameraId, label: 'car', score: 0.18, start: at(5) },
+  ];
+}
+
+export interface MockWeakEvent {
+  id: string;
+  cameraId: string;
+  label: string;
+  score: number;
+  start: string;
 }
 
 const pickPasses = (
@@ -146,12 +181,15 @@ export function mockPasses(conditions: FilterConditions | null, event: MockEvent
         return condition.days[day]?.[at.getUTCHours()] === '1';
       }
       case 'any_of':
-        return condition.groups.some((group) => group.every(one));
+        return condition.groups.some(passesGroup);
       default:
         return true;
     }
   };
-  return conditions.all.every(one);
+  // A weak detection passes only a group that asks for it (F7).
+  const passesGroup = (group: readonly FilterCondition[]): boolean =>
+    (event.weak !== true || admitsWeak(group)) && group.every(one);
+  return passesGroup(conditions.all);
 }
 
 /** A camera event of a detector's label (the demo's analytics): an object, with its kind as the label. */
@@ -482,6 +520,30 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           }),
       )
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+    // F7: the demo's weak detections, which only a filter asking for them finds.
+    const firstCamera = rows.find((event) => event.cameraId !== null)?.cameraId ?? null;
+    const weak = mockWeakEvents(env.now, firstCamera).filter((event) =>
+      mockPasses(conditions, {
+        cameraId: event.cameraId,
+        source: 'server_analytics',
+        kind: event.label,
+        label: event.label,
+        score: event.score,
+        start: event.start,
+        weak: true,
+      }),
+    );
+    for (const event of weak) {
+      rows.push({
+        id: event.id,
+        cameraId: event.cameraId,
+        source: 'server_analytics',
+        kind: event.label,
+        start: event.start,
+        end: event.start,
+      } as (typeof rows)[number]);
+    }
+    rows.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
     return {
       count: rows.length,
       capped: false,
