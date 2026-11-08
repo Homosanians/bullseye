@@ -160,7 +160,10 @@ public sealed record CameraAlarmsCopy(int Filters, int Subscriptions, int Retire
 /// detector's kinds becomes a filter that keeps their footage. Then the built-in rule goes. It never stops the host: a failure writes nothing,
 /// is logged, and is tried again at the next start, and meanwhile the box answers as <c>events.counted</c> did.
 /// </summary>
-public sealed partial class CameraAlarmsMigration(ControlDatabase database, TimeProvider time, ILogger logger, bool hold = false) : IHostedService
+/// <param name="channels">Every channel the box sends by (its registered ones): what a following subscription's level is read by when it is
+/// copied as an override; null: push and e-mail.</param>
+public sealed partial class CameraAlarmsMigration(
+    ControlDatabase database, TimeProvider time, ILogger logger, bool hold = false, IReadOnlyList<string>? channels = null) : IHostedService
 {
     /// <summary>The meta key: when the conversion ran (milliseconds).</summary>
     public const string DoneKey = "camera_alarms_from_counted";
@@ -215,7 +218,10 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             Filter? builtinFilter = builtin is null ? null : FilterStore.Find(connection, transaction, builtin.Id);
             bool on = builtin?.Enabled != false;
             string[] cameras = [.. CameraIds(connection, transaction)];
-            IReadOnlyList<Subscription> subscriptions = SubscriptionStore.All(connection, transaction);
+            // A subscription that follows its level is read by the channels it goes by: what the conversion copies is always an override.
+            IReadOnlyList<Subscription> subscriptions = [.. SubscriptionStore.All(connection, transaction).Select(subscription => subscription.FollowsLevel
+                ? subscription with { Channels = subscription.Resolved(DeliverySettingsStore.Of(connection, transaction, subscription.UserId), channels), FollowsLevel = false }
+                : subscription)];
             Dictionary<string, string> systemTrigger = NotificationTriggers.All.Where(IsCameraOwn)
                 .ToDictionary(SystemFilters.IdOf, trigger => trigger, StringComparer.Ordinal);
             var byTrigger = subscriptions.Where(subscription => systemTrigger.ContainsKey(subscription.FilterId))
@@ -476,7 +482,7 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
     /// The one place the conversion sets a subscription's channels. Today a subscription carries its channels; once PR 158's urgency → channels
     /// table and its per-subscription override land, this keeps them as an override only where they differ from the user's table.
     /// </summary>
-    private static Subscription Channels(Subscription subscription) => subscription;
+    private static Subscription Channels(Subscription subscription) => subscription with { FollowsLevel = false };
 
     private static string Shape(Subscription s) => string.Create(CultureInfo.InvariantCulture,
         $"{string.Join(",", s.Channels.Order(StringComparer.Ordinal))} {s.Level} {s.Break} {s.PausedUntil?.ToUnixTimeMilliseconds()}");

@@ -76,6 +76,7 @@ const subscription: FilterSubscription = {
   policy: 'may_leave',
   pausedUntil: null,
   mayLeave: true,
+  followsLevel: false,
 };
 
 /** The box answers when told: the panel is open and waiting until then. */

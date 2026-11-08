@@ -673,23 +673,26 @@ internal sealed class AlertWalk : IAsyncDisposable
     /// <param name="path">The dispatcher's path (F3's gate test runs both); today's by default.</param>
     /// <param name="email">Register an e-mail channel too.</param>
     public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true,
-        NotificationPath path = NotificationPath.Matrix, bool email = false, RulePath rules = RulePath.AlertRules)
+        NotificationPath path = NotificationPath.Matrix, bool email = false, RulePath rules = RulePath.AlertRules, Action<IServiceCollection>? services = null)
     {
         var push = new FakeNotificationChannel("push");
         FakeNotificationChannel? mail = email ? new FakeNotificationChannel("email") : null;
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        ControlHostFixture host = await ControlHostFixture.StartAsync(collection =>
         {
-            services.AddSingleton<INotificationChannel>(push);
+            collection.AddSingleton<INotificationChannel>(push);
             if (mail is not null)
             {
-                services.AddSingleton<INotificationChannel>(mail);
+                collection.AddSingleton<INotificationChannel>(mail);
             }
 
-            services.AddSingleton(new NotificationPathChoice(path));
-            services.AddSingleton(new RulePathChoice(rules));
+            collection.AddSingleton(new NotificationPathChoice(path));
+            collection.AddSingleton(new RulePathChoice(rules));
 
-            // The walk's box is upgraded by the test, step by step: the camera alarms conversion (F8 item 7) runs when a test asks.
-            CountedBox.Held(services);
+            // The walk's box is upgraded by the test, step by step: the camera alarms conversion (F8 item 7) and the delivery channels move
+            // run when a test asks.
+            CountedBox.Held(collection);
+            collection.AddSingleton(new DeliveryChannelsChoice(Hold: true));
+            services?.Invoke(collection);
         });
         AddCamera(host, "gate", "Gate");
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };

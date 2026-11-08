@@ -123,6 +123,7 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           policy: 'may_leave',
           pausedUntil: draft.pausedUntil ?? null,
           mayLeave: true,
+          followsLevel: !draft.channels,
         };
         return json(200, subscription);
       }
@@ -563,7 +564,7 @@ test('a viewer reads a public filter: no Save, no Delete, no Rules', async () =>
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
 });
 
-test('notify: on and off for me, its level (critical said for the browser), at most once every, channels under More', async () => {
+test('notify: on and off for me, its level (critical said for the browser), at most once every, its channels as in Settings or custom', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
   const notify = await screen.findByRole('region', { name: 'Notify' });
@@ -573,8 +574,9 @@ test('notify: on and off for me, its level (critical said for the browser), at m
   await waitFor(() => {
     expect(on).toBeChecked();
   });
+  // Turned on, it follows the level's channels in Settings.
   expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
-    channels: ['push'],
+    channels: null,
     level: 'normal',
   });
   // Its words open its panel: level, at most once every, the pause, channels under More.
@@ -588,16 +590,16 @@ test('notify: on and off for me, its level (critical said for the browser), at m
     channels: ['push', 'email'],
     level: 'critical',
     breakSeconds: 300,
-    quietHours: null,
   });
 });
 
 async function notifyPanel(notify: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
   // Quiet hours are the user's own, in Settings: none here.
   expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
-  // Channels are an override, under More.
+  // Its channels are said: as in Settings, until made custom for this filter (a visible override).
+  expect(within(notify).getByText(/^As in Settings/)).toBeInTheDocument();
   expect(within(notify).queryByRole('checkbox', { name: 'E-mail' })).toBeNull();
-  await user.click(within(notify).getByRole('button', { name: 'More' }));
+  await user.click(within(notify).getByRole('switch', { name: 'Custom for this filter' }));
   await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
   await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
   expect(
@@ -621,6 +623,7 @@ test('a subscription an admin set and that may not be left cannot be turned off'
     policy: 'mandatory',
     pausedUntil: null,
     mayLeave: false,
+    followsLevel: false,
   };
   const box = stubBox((sent) =>
     sent.method === 'GET' && sent.path === 'filters/door/subscription'
@@ -629,7 +632,9 @@ test('a subscription an admin set and that may not be left cannot be turned off'
   );
   edit(DOOR, box, VIEWER);
   const notify = await screen.findByRole('region', { name: 'Notify' });
-  expect(await within(notify).findByText(/E-mail, normal, set by admin/)).toBeInTheDocument();
+  expect(
+    await within(notify).findByText(/Normal, custom: E-mail, set by admin/),
+  ).toBeInTheDocument();
   expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
   expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
 });

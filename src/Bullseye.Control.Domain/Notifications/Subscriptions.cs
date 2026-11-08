@@ -34,8 +34,9 @@ public static class SubscriptionSetBy
 
 /// <summary>
 /// One user's "notify me about this filter" (R4): a record of its own pointing at a filter. Its channels, its level, the break
-/// between its notices (null: the camera's break, <c>notifications.break_time</c>), its quiet hours, who set it and whether they may leave it,
-/// and until when it is paused. There is no "only while armed": Armed was removed.
+/// between its notices (null: the camera's break, <c>notifications.break_time</c>), who set it and whether they may leave it, and until when it
+/// is paused. <see cref="QuietHours"/> is deprecated: the user's delivery settings (<see cref="DeliverySettings"/>) hold the quiet hours now,
+/// taken over once by <c>QuietHoursMigration</c>; it is kept only as stored, read by nothing that sends. There is no "only while armed": Armed was removed.
 /// </summary>
 public sealed record Subscription(
     string Id,
@@ -50,18 +51,30 @@ public sealed record Subscription(
     SubscriptionPolicy Policy,
     DateTimeOffset? PausedUntil)
 {
-    /// <summary>True when the subscription sends by this channel.</summary>
+    /// <summary>
+    /// True when the subscription goes by the channels its user's Settings give its level; false when its
+    /// <see cref="Channels"/> are a visible override of its own.
+    /// </summary>
+    public bool FollowsLevel { get; init; }
+
+    /// <summary>The channels the old routes know: what <see cref="Resolved"/> reads a following subscription's level by.</summary>
+    public static IReadOnlyList<string> MatrixChannels { get; } = ["push", "email"];
+
+    /// <summary>
+    /// The channels it goes by: its own (an override), or, while it follows its level, the channels the user's settings give that level.
+    /// A following subscription's stored channels are not data: only this reads it.
+    /// </summary>
+    public IReadOnlyList<string> Resolved(DeliverySettings settings, IEnumerable<string>? channels = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return FollowsLevel ? [.. (channels ?? MatrixChannels).Where(channel => settings.Delivers(Level, channel))] : Channels;
+    }
+
+    /// <summary>True when the subscription's own channels (its override) hold this channel.</summary>
     public bool On(string channel) => Channels.Contains(channel, StringComparer.Ordinal);
 
     /// <summary>True while the user's pause lasts.</summary>
     public bool Paused(DateTimeOffset now) => PausedUntil is { } until && now < until;
-
-    /// <summary>True within the quiet hours, read on the box's clock.</summary>
-    public bool Quiet(DateTimeOffset now, TimeZoneInfo boxZone)
-    {
-        ArgumentNullException.ThrowIfNull(boxZone);
-        return QuietHours is { } hours && hours.IsOn(now, boxZone);
-    }
 
     /// <summary>
     /// Whether its user may leave it: always when they set it themselves; one an admin set, while its policy is "may leave" (R4: mandatory exists in

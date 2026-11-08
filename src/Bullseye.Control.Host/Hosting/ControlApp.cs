@@ -481,6 +481,13 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<SubscriptionMigration>());
 
+        // Delivery settings: the subscriptions' quiet hours become each user's own, once, after the subscriptions are made.
+        builder.Services.AddSingleton(services => new QuietHoursMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<QuietHoursMigration>());
+
         // F4: the rules on filters, the one-shot move of today's rules' priority, and footage keeping into them (mutes stay notifications only), right after the
         // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until F5.
         builder.Services.AddSingleton(services => new FilterRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -505,9 +512,20 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
-            services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix));
+            services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix,
+            DeliveryApi.ChannelsOf(services.GetServices<INotificationChannel>())));
         builder.Services.AddHostedService(services => services.GetRequiredService<CameraAlarmsMigration>());
         builder.Services.AddSingleton(services => services.GetRequiredService<FilterPaths>().Alarms);
+
+        // Delivery settings: the subscriptions' channels become each user's channels for each level, with every
+        // subscription that differs keeping its own as a visible override; once, after the switchover's re-run and the Camera alarms filters made the subscriptions.
+        builder.Services.AddSingleton(services => new DeliveryChannelsMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetService<DeliveryChannelsChoice>()?.Hold ?? false,
+            !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<DeliveryChannelsMigration>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
@@ -723,6 +741,13 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // The delivery pipeline: the built-in steps and every module's declared ones (IModuleDeliveryPolicy services).
+        builder.Services.AddSingleton(services => new DeliveryPipeline(
+            services.GetServices<IModuleDeliveryPolicy>(),
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<NotificationStore>(),
@@ -746,7 +771,9 @@ public static class ControlApp
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<FilterPaths>(),
             services.GetRequiredService<FilterCache>(),
-            services.GetRequiredService<EventRules>()));
+            services.GetRequiredService<EventRules>(),
+            services.GetRequiredService<DeliverySettingsStore>(),
+            services.GetRequiredService<DeliveryPipeline>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
@@ -1005,6 +1032,7 @@ public static class ControlApp
         NotificationsApi.Map(api);
         MailApi.Map(api);
         PushApi.Map(api);
+        DeliveryApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);

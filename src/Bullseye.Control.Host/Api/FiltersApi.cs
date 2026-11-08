@@ -95,9 +95,11 @@ public sealed record FilterPreviewRequest(JsonElement? Conditions);
 public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<FilterPreviewRowModel> Rows);
 
 /// <summary>
-/// A subscription (R4). <paramref name="Channels"/>: <c>push</c>, <c>email</c>. <paramref name="Level"/>: <c>normal</c>,
-/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is seven strings
-/// of 24 <c>0</c>/<c>1</c>, Monday first, on the box's clock (an hour <c>1</c> is quiet); null for none. <paramref name="SetBy"/>: <c>self</c> or
+/// A subscription (R4). <paramref name="Channels"/>: its own, a visible override (<c>push</c>, <c>email</c>, or a channel added
+/// later); empty while <paramref name="FollowsLevel"/>, when the channels the user's Settings give its level apply. <paramref name="Level"/>: <c>normal</c>,
+/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is deprecated,
+/// kept readable for one release: the quiet hours stored before the delivery settings (<c>notifications/delivery</c>) took them over, read by
+/// nothing that sends; a write takes it and ignores it. <paramref name="SetBy"/>: <c>self</c> or
 /// <c>admin</c>. <paramref name="Policy"/>: <c>may_leave</c> or <c>mandatory</c> (no route sets it). <paramref name="MayLeave"/>: its user may delete it.
 /// </summary>
 public sealed record SubscriptionModel(
@@ -112,7 +114,8 @@ public sealed record SubscriptionModel(
     string? SetByUserId,
     string Policy,
     DateTimeOffset? PausedUntil,
-    bool MayLeave);
+    bool MayLeave,
+    bool FollowsLevel);
 
 /// <summary>My subscription to a filter, null when I have none.</summary>
 public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
@@ -133,7 +136,7 @@ public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped,
 /// </summary>
 public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUntil, string? Level);
 
-/// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
+/// <summary>My subscription as sent: channels (null or left out: the level's in my Settings; a list: an override, at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
 /// <summary>
@@ -162,10 +165,10 @@ public sealed record FilterRuleRequest(string? Kind, JsonElement? Params);
 /// <summary>A rule changed: params (its kind's), on or off, off until a moment; what is left out is kept, but <paramref name="OffUntil"/>, which ends when left out.</summary>
 public sealed record FilterRuleChangeRequest(JsonElement? Params, bool? On, DateTimeOffset? OffUntil);
 
-/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went.</summary>
+/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went. <c>delivery</c>: what the user's delivery settings did with it, <c>sent</c>, <c>silent</c> (quiet hours, important), <c>held</c> (quiet hours, normal: not sent) or <c>paused</c> (pause all: not sent).</summary>
 public sealed record NoticeLogModel(
     string Id, DateTimeOffset At, string UserId, string SubscriptionId, string FilterId, int FilterRevision, string EventId, string Phase, string Trigger,
-    string Channel, string Level, string Result);
+    string Channel, string Level, string Result, string Delivery);
 
 /// <summary>A page of the notice log, newest first; <paramref name="Next"/> is the id to give as <c>before</c>, left out at the end.</summary>
 public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
@@ -200,7 +203,9 @@ public static class FiltersApi
 
     private static readonly System.Security.Cryptography.RandomNumberGenerator Random = System.Security.Cryptography.RandomNumberGenerator.Create();
 
-    private static readonly HashSet<string> Channels = new HashSet<string>(StringComparer.Ordinal) { "push", "email" };
+    /// <summary>The channels a subscription may name: push, e-mail and every channel the box registers.</summary>
+    private static HashSet<string> AllowedChannels(IEnumerable<INotificationChannel> registered) =>
+        new(["push", "email", .. registered.Select(channel => channel.Name)], StringComparer.Ordinal);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -716,7 +721,7 @@ public static class FiltersApi
 
     private static async Task<IResult> PutMySubscriptionAsync(
         string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings)
+        SettingsStore settings, IEnumerable<INotificationChannel> registered)
     {
         JsonBody.Read<SubscriptionRequest> body = await JsonBody.ReadAsync<SubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -731,7 +736,7 @@ public static class FiltersApi
         }
 
         SubscriptionRequest sent = body.Value!;
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, null, AllowedChannels(registered));
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -744,6 +749,7 @@ public static class FiltersApi
             Id = before?.Id ?? NewId(),
             UserId = viewer.User.Id,
             FilterId = id,
+            QuietHours = before?.QuietHours,
             SetBy = before?.SetBy ?? SubscriptionSetBy.Self,
             SetByUserId = before?.SetByUserId,
             Policy = before?.Policy ?? SubscriptionPolicy.MayLeave,
@@ -835,7 +841,7 @@ public static class FiltersApi
 
     private static async Task<IResult> PutSubscriptionAsync(
         HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, AccountStore accounts, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings, ILoggerFactory loggers)
+        SettingsStore settings, ILoggerFactory loggers, IEnumerable<INotificationChannel> registered)
     {
         JsonBody.Read<AdminSubscriptionRequest> body = await JsonBody.ReadAsync<AdminSubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -844,7 +850,7 @@ public static class FiltersApi
         }
 
         AdminSubscriptionRequest sent = body.Value!;
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, null, AllowedChannels(registered));
         if (sent.Policy is not (null or "may_leave"))
         {
             errors.Add(new FieldError("policy", "Must be may_leave; no route sets a mandatory subscription."));
@@ -883,6 +889,7 @@ public static class FiltersApi
             Id = before?.Id ?? NewId(),
             UserId = user.Id,
             FilterId = filter.Id,
+            QuietHours = before?.QuietHours,
             // A change keeps who set it and its policy (E2 review): an admin never takes over a user's own subscription, nor unlocks a
             // mandatory one. Only a new one is set by the admin, may leave.
             SetBy = before?.SetBy ?? (forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self),
@@ -922,7 +929,8 @@ public static class FiltersApi
             ? Results.Ok(AudienceModel(subscriptions.AudienceOf(id)))
             : Problems.Missing("The filter");
 
-    private static async Task<IResult> PutAudienceAsync(string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, ILoggerFactory loggers)
+    private static async Task<IResult> PutAudienceAsync(
+        string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, ILoggerFactory loggers, IEnumerable<INotificationChannel> registered)
     {
         JsonBody.Read<FilterAudienceRequest> body = await JsonBody.ReadAsync<FilterAudienceRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -954,7 +962,7 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("audience", "Must be everyone or chosen."));
         }
 
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, null, null, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, null, null, AllowedChannels(registered));
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -1122,7 +1130,7 @@ public static class FiltersApi
         [
             .. rows.Take(count).Select(row => new NoticeLogModel(
                 row.Id.ToString(CultureInfo.InvariantCulture), row.Row.At, row.Row.UserId, row.Row.SubscriptionId, row.Row.FilterId, row.Row.FilterRevision, row.Row.EventId,
-                row.Row.Phase, row.Row.Trigger, row.Row.Channel, NoticeLevels.Name(row.Row.Level), row.Row.Result)),
+                row.Row.Phase, row.Row.Trigger, row.Row.Channel, NoticeLevels.Name(row.Row.Level), row.Row.Result, NoticeDeliveries.Name(row.Row.Delivery))),
         ];
         return Results.Ok(new NoticeLogPageModel(items, more && items.Length > 0 ? items[^1].Id : null));
     }
@@ -1255,19 +1263,22 @@ public static class FiltersApi
             .ToDictionary(group => group.Key, group => group.Select(threshold => threshold.Ms).Distinct().Order().ToArray(), StringComparer.Ordinal);
 
     private static (Subscription? Draft, List<FieldError> Errors) SubscriptionOf(
-        IReadOnlyList<string?>? channels, string? level, int? breakSeconds, IReadOnlyList<string?>? quietHours, DateTimeOffset? pausedUntil)
+        IReadOnlyList<string?>? channels, string? level, int? breakSeconds, DateTimeOffset? pausedUntil, HashSet<string> allowed)
     {
         var errors = new List<FieldError>();
         var kept = new List<string>();
-        if (channels is null || channels.Count == 0)
+
+        // No channels: the subscription follows its level's channels in the user's Settings. A list is a visible override,
+        // and keeps at least one channel, as a critical one must.
+        if (channels is { Count: 0 })
         {
-            errors.Add(new FieldError("channels", "Choose push, email or both."));
+            errors.Add(new FieldError("channels", "Choose at least one channel, or follow the level's channels in Settings."));
         }
-        else
+        else if (channels is not null)
         {
             for (int i = 0; i < channels.Count; i++)
             {
-                if (channels[i] is { } channel && Channels.Contains(channel))
+                if (channels[i] is { } channel && allowed.Contains(channel))
                 {
                     if (!kept.Contains(channel, StringComparer.Ordinal))
                     {
@@ -1292,16 +1303,13 @@ public static class FiltersApi
             errors.Add(new FieldError("breakSeconds", $"Must be 0 to {MaxBreakSeconds.ToString(CultureInfo.InvariantCulture)} seconds, or null for the camera's break."));
         }
 
-        WeekSchedule? quiet = null;
-        if (quietHours is not null && !WeekSchedule.TryParse(quietHours, out quiet))
-        {
-            errors.Add(new FieldError("quietHours", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
-        }
-
+        // A subscription's quiet hours are deprecated (the user's delivery settings hold them): an older app may still send them, and they are
+        // taken without a word and kept by nothing, so its save still works.
         return errors.Count > 0
             ? (null, errors)
-            : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, quiet,
-                SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil), errors);
+            : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, null,
+                SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil)
+            { FollowsLevel = channels is null }, errors);
     }
 
     private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)
@@ -1497,7 +1505,8 @@ public static class FiltersApi
         subscription.SetByUserId,
         subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave",
         subscription.PausedUntil,
-        subscription.MayLeave);
+        subscription.MayLeave,
+        subscription.FollowsLevel);
 
     private static FilterRuleModel Model(FilterRule rule) => new(
         rule.Id,

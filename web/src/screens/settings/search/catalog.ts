@@ -102,6 +102,8 @@ export const CARD_IDS = [
   'network.public',
   'system.logs',
   'notifications.device',
+  'notifications.email',
+  'notifications.delivery',
   'notifications.offline',
   'notifications.mail',
   'notifications.pushes',
@@ -251,6 +253,18 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'notifications.device',
     page: ['Notifications'],
     title: 'This device',
+    href: `${settings}/notifications`,
+  },
+  'notifications.email': {
+    id: 'notifications.email',
+    page: ['Notifications'],
+    title: 'Your e-mail address',
+    href: `${settings}/notifications`,
+  },
+  'notifications.delivery': {
+    id: 'notifications.delivery',
+    page: ['Notifications'],
+    title: 'Channels for each level, quiet hours and pause all',
     href: `${settings}/notifications`,
   },
   'notifications.offline': {
@@ -1298,6 +1312,25 @@ export const CATALOG: readonly CatalogEntry[] = [
       'bell',
       'test',
     ],
+  },
+  {
+    key: 'label:E-mail notices go to',
+    card: 'notifications.email',
+    label: 'E-mail notices go to',
+    keywords: ['e-mail', 'email', 'address', 'mail', 'my address', 'notifications'],
+  },
+  {
+    key: 'label:Quiet hours',
+    card: 'notifications.delivery',
+    label: 'Quiet hours',
+    keywords: ['quiet', 'night', 'do not disturb', 'dnd', 'silent', 'sleep', 'schedule'],
+  },
+  {
+    key: 'label:Pause until',
+    card: 'notifications.delivery',
+    label: 'Pause until',
+    options: ['Not paused', 'For 1 hour', 'Until tomorrow 08:00', 'For 24 hours', 'For 1 week'],
+    keywords: ['pause', 'mute', 'snooze', 'do not disturb', 'vacation', 'resume'],
   },
   {
     key: 'events.offline_after',

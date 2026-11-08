@@ -111,7 +111,7 @@ public sealed class LogDatabaseTests
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(11, LogDatabase.SchemaVersion);
+        Assert.Equal(12, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(11, LogDatabase.SchemaVersion);
+        Assert.Equal(12, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

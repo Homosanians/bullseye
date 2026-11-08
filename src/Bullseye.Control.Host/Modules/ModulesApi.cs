@@ -47,24 +47,27 @@ public static class ModulesApi
 {
     public const string StateOn = "on";
     public const string StateOff = "off";
+    public const string StateFailed = "failed";
 
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras) =>
+        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
-            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed));
+            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
         .Produces<IReadOnlyList<ModuleModel>>();
     }
 
-    internal static IReadOnlyList<ModuleModel> Build(ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees) =>
+    /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
+    internal static IReadOnlyList<ModuleModel> Build(
+        ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -77,7 +80,7 @@ public static class ModulesApi
                 on,
                 [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)],
                 licensed,
-                on && licensed ? StateOn : StateOff,
+                failed?.Contains(module.Id) == true ? StateFailed : on && licensed ? StateOn : StateOff,
                 null,
                 new ModuleBudgetModel(module.Budget.MemoryMiB, module.Budget.CpuShare, module.Budget.GpuSecondsPerHour),
                 module.Budget.Measured,

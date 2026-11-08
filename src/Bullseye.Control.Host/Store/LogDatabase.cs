@@ -265,6 +265,13 @@ public sealed class LogDatabase : IDisposable
         """
         CREATE INDEX event_verdicts_urgent ON event_verdicts (event_id) WHERE urgent <> '[]';
         """,
+
+        // Delivery settings: what the user's delivery settings did with each notice, beside its delivery's state: sent,
+        // silent (an important notice in quiet hours), held (a normal one in quiet hours, not sent), paused (all paused, not critical) or
+        // no_channel (no channel could carry it).
+        """
+        ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused', 'no_channel'));
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

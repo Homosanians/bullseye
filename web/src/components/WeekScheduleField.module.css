@@ -48,3 +48,9 @@
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
 }
+
+/* A save that failed and put the hours back: the danger ring, as a refused field has it. */
+.invalid {
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+}
