@@ -62,7 +62,13 @@ test('the page shows the zone the formats and the ntp state in words', async () 
   );
   expect(within(form).getByRole('radio', { name: '24-hour' })).toBeChecked();
   expect(within(form).getByRole('radio', { name: 'Day, month, year' })).toBeChecked();
-  expect(within(form).getByText(/Today is shown as \d\d\/\d\d\/\d{4}\./)).toBeInTheDocument();
+  // The example is the Date format row's own note, under its radios, not a line at the card's edge.
+  const today = within(form).getByText(/Today is shown as \d\d\/\d\d\/\d{4}\./);
+  expect(today.closest('[data-setting-note]')).toBeNull();
+  expect(within(form).getByRole('radiogroup', { name: 'Date format' })).toHaveAttribute(
+    'aria-describedby',
+    expect.stringContaining(today.closest('[id]')?.id ?? 'none'),
+  );
   const ntp = await within(form).findByRole('region', { name: 'NTP status' });
   expect(within(ntp).getByText('ntp.example.com')).toBeInTheDocument();
   expect(within(ntp).getByText('Off by 40 ms')).toBeInTheDocument();

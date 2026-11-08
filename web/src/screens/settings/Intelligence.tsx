@@ -546,8 +546,11 @@ function StatusCard({
                   ? `${status.model}${status.modelVersion ? `, version ${status.modelVersion}` : ''}`
                   : 'None loaded',
               },
-              ...(entry && entry.licence !== ''
-                ? [{ key: 'licence', label: 'Licence', value: entry.licence }]
+              ...(entry
+                ? [
+                    { key: 'licence', label: 'Licence', value: recorded(entry.licence) },
+                    { key: 'trained', label: 'Trained on', value: recorded(entry.trainingData) },
+                  ]
                 : []),
               {
                 key: 'loaded',
@@ -576,11 +579,9 @@ function modelLabel(model: IntelligenceStatus['models'][number]): string {
   return facts.length === 0 ? model.name : `${model.name} (${facts.join(', ')})`;
 }
 
-/** A registry entry's licence and training data, as recorded. */
-function licenceWords(model: IntelligenceStatus['models'][number]): string {
-  return `${model.name}: licence ${model.licence === '' ? 'not recorded' : model.licence}; trained on ${
-    model.trainingData === '' ? 'data not recorded' : model.trainingData
-  }.`;
+/** A registry fact as recorded; an empty one says so. */
+function recorded(fact: string): string {
+  return fact === '' ? 'Not recorded' : fact;
 }
 
 function ModelCard({ scope, status }: { scope: SettingsScope; status: IntelligenceStatus | null }) {
@@ -602,13 +603,14 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
       value: model.name,
       label: model.refused === null ? modelLabel(model) : `${modelLabel(model)}, refused`,
       disabled: model.refused !== null && model.name !== value,
-      info: licenceWords(model),
+      // Only a refused entry has an (i): why the AI host refused it. Licence and training data are
+      // the loaded model's facts, on the Detection status card.
+      ...(model.refused === null ? {} : { info: model.refused }),
     })),
     ...(value !== '' && !models.some((model) => model.name === value)
       ? [{ value, label: `${value} (not in the AI host's list)` }]
       : []),
   ];
-  const refused = models.filter((model) => model.refused !== null);
   return (
     <SettingGroup title="Model">
       <ChoiceSetting
@@ -622,13 +624,7 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
           if (next !== value) setAsking(next);
           return false;
         }}
-      >
-        {refused.map((model) => (
-          <SettingNote key={model.name}>
-            {model.name} is refused: {model.refused}
-          </SettingNote>
-        ))}
-      </ChoiceSetting>
+      />
       {target !== null && (
         <ConfirmDialog
           title={`Switch the model to ${target}?`}

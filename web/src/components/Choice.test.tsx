@@ -3,7 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { Checkbox } from './Checkbox';
-import { Radio, RadioGroup } from './Radio';
+import { Radio, RadioGroup, radiosStack } from './Radio';
+
+test('radio group: only two short choices sit side by side; any other list stacks', () => {
+  const auto = { value: 'auto', label: 'Automatic' };
+  const fixed = { value: 'fixed', label: 'Fixed' };
+  expect(radiosStack([auto, fixed])).toBe(false);
+  expect(radiosStack([auto, fixed, { value: 'off', label: 'Off' }])).toBe(true);
+  expect(radiosStack([auto, { value: 'days', label: 'For a number of days' }])).toBe(true);
+  expect(radiosStack([auto, { ...fixed, after: 'why' }])).toBe(true);
+});
 
 test('checkbox: toggles by label click and by Space', async () => {
   const user = userEvent.setup();
