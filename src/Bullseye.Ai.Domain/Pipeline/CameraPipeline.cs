@@ -45,6 +45,9 @@ public sealed class CameraPipeline
     /// <summary>The detector's floor: the tracker's low threshold (D13).</summary>
     public const float DetectorFloor = 0.1f;
 
+    /// <summary>F7: the first weak track number less one (2^40): the AI host's shared counter never reaches it.</summary>
+    public const long WeakNumbersFrom = 1L << 40;
+
     /// <summary>F7: a weak track's one picture is at most this many pixels on its long side.</summary>
     public const int WeakThumbnailSide = 320;
 
@@ -75,6 +78,10 @@ public sealed class CameraPipeline
     private ZoneTracker _zones = null!;
     private ByteTracker _tracker = null!;
     private ByteTracker? _weakTracker;
+
+    // F7: the weak tracker numbers its tracks itself, from far above any number of the AI host's counter, so the camera's track numbers are
+    // the same with weak detections kept or not. Track ids are looked up per camera, and this counter is the camera's, never reset.
+    private long _weakNumbers = WeakNumbersFrom;
     private MotionDetector? _motion;
     private PtzState _ptz;
     private FrameVerdict _verdict;
@@ -219,7 +226,7 @@ public sealed class CameraPipeline
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
         _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
-        _weakTracker = settings.WeakFloor > 0 ? new ByteTracker(ByteTracker.Options.Weak(settings.WeakFloor), _nextTrackNumber) : null;
+        _weakTracker = settings.WeakFloor > 0 ? new ByteTracker(ByteTracker.Options.Weak(settings.WeakFloor), () => ++_weakNumbers) : null;
         _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;
     }

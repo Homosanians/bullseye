@@ -132,6 +132,10 @@ public class SettingsResolverTests
         new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
         new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
+        new(SettingCatalog.FaceMatchThreshold, (l, n) => l with { FaceMatchThreshold = 0.6 + (n * 0.01) }, s => s.FaceMatchThreshold, n => 0.6 + (n * 0.01)),
+        new(SettingCatalog.FaceMinSize, (l, n) => l with { FaceMinSize = 60 + n }, s => s.FaceMinSize, n => 60 + n),
+        new(SettingCatalog.FaceMiddleTier, (l, n) => l with { FaceMiddleTier = n == 2 ? MiddleTierMode.On : MiddleTierMode.Off }, s => s.FaceMiddleTier, n => n == 2 ? MiddleTierMode.On : MiddleTierMode.Off),
+        new(SettingCatalog.FaceEmbeddingDays, (l, n) => l with { FaceEmbeddingDays = 20 + n }, s => s.FaceEmbeddingDays, n => 20 + n),
         new(SettingCatalog.DetectionKeepWeak, (l, n) => l with { DetectionKeepWeak = n != 2 }, s => s.DetectionKeepWeak, n => n != 2),
         new(SettingCatalog.DetectionWeakFloor, (l, n) => l with { DetectionWeakFloor = 0.1 + (n * 0.05) }, s => s.DetectionWeakFloor, n => 0.1 + (n * 0.05)),
         new(SettingCatalog.DetectionWeakDays, (l, n) => l with { DetectionWeakDays = 3 + n }, s => s.DetectionWeakDays, n => 3 + n),
@@ -290,6 +294,7 @@ public class SettingsResolverTests
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(3), d.EventLeadIn);
+        Assert.Equal((0.5, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

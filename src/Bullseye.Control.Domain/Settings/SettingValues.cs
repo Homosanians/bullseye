@@ -321,6 +321,19 @@ public enum PtzPad
     Buttons,
 }
 
+/// <summary>Whether face recognition's middle tier runs on a camera (<see cref="SettingPaths.FaceMiddleTier"/>, 1h D5).</summary>
+public enum MiddleTierMode
+{
+    /// <summary>On for cameras whose main stream is 4 MP or less.</summary>
+    Auto,
+
+    /// <summary>On whatever the camera's resolution.</summary>
+    On,
+
+    /// <summary>Off: single faces only.</summary>
+    Off,
+}
+
 /// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>, 1d D4).</summary>
 public enum HardwareDecodeMode
 {

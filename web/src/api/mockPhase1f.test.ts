@@ -43,19 +43,20 @@ test('a write while plates are off answers module-off, and its reads still answe
   expect((await api.listPlateReads()).items).toHaveLength(2);
 });
 
-test('a test can add a module of its own', async () => {
-  const faces = {
+test('a test can add a module of its own, after the built-in ones', async () => {
+  const demo = {
     ...PLATES_MODULE,
-    id: 'faces',
-    name: 'Faces',
+    id: 'demo',
+    name: 'Demo',
     on: true,
     onCameras: [],
     state: 'on' as const,
   };
-  const api = box({ modules: [faces] });
+  const api = box({ modules: [demo] });
   expect((await api.listModules()).map((module) => [module.id, module.on])).toEqual([
     ['plates', false],
-    ['faces', true],
+    ['faces', false],
+    ['demo', true],
   ]);
 });
 

@@ -10,8 +10,43 @@ namespace Bullseye.Media.Host;
 /// answered now is UNAVAILABLE, which the caller asks again after, and a preview past the limit is RESOURCE_EXHAUSTED. Anything else is left to gRPC, which with detailed
 /// errors off says nothing of it.
 /// </summary>
-public sealed class MediaControlService(MediaControl control, AnalysisFeeds? feeds = null) : Wire.MediaCoreControl.MediaCoreControlBase
+public sealed class MediaControlService(MediaControl control, AnalysisFeeds? feeds = null, RecordedReads? recorded = null) : Wire.MediaCoreControl.MediaCoreControlBase
 {
+    /// <summary>
+    /// Recorded reads (Phase 1f D4). Who may call it is settled before the call gets here, as for the feed (<see cref="FeedCallGate"/>).
+    /// A media core without them (no index of its recordings) answers UNIMPLEMENTED. A request that cannot be used is INVALID_ARGUMENT;
+    /// a file or the index that cannot be read now is UNAVAILABLE, which the caller asks again after.
+    /// </summary>
+    public override async Task ReadRecorded(Wire.RecordedRead request, IServerStreamWriter<Wire.RecordedBatch> responseStream, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(responseStream);
+        ArgumentNullException.ThrowIfNull(context);
+        if (recorded is null)
+        {
+            throw new RpcException(new Status(StatusCode.Unimplemented, "This media core has no recorded reads."));
+        }
+
+        try
+        {
+            RecordedReads.Validate(request);
+        }
+        catch (ArgumentException error)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, error.Message));
+        }
+
+        // Only the request's own check is INVALID_ARGUMENT: an ArgumentException from deeper is a fault, left to gRPC.
+        try
+        {
+            await recorded.ReadAsync(request, batch => responseStream.WriteAsync(batch, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SegmentStoreException or SegmentIndexException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // The message of any of these may name a path; the caller needs only to know to ask again.
+            throw new RpcException(new Status(StatusCode.Unavailable, "The recordings could not be read just now."));
+        }
+    }
+
     /// <summary>
     /// The analysis feed (Phase 1d, D3). Who may call it, and where, is settled before the call gets here (the feed socket's
     /// peer check and the identity gate in <see cref="ServeHost"/>). A media core without the feed answers UNIMPLEMENTED.

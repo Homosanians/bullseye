@@ -1,0 +1,63 @@
+import { expect, test } from 'vitest';
+import { isFaceCalibration, isFaceIdentity, isFaceSightingsPage } from './shapes';
+
+/* The face recognition answers (1h Task 2) as the client checks them before a screen reads them. */
+
+const SIGHTING = {
+  id: 'face-1',
+  objectId: 'object-face-1',
+  camera: 'gate',
+  at: '2026-11-04T12:00:00.000Z',
+  identity: { id: 'person-a', name: 'Person A' },
+  lists: [{ id: 'face-list-staff', name: 'Staff' }],
+  method: 'face',
+  confidence: 0.82,
+  word: 'likely',
+  suggestion: null,
+  cropUrl: 'api/v1/faces/sightings/face-1/crop',
+};
+
+test('a sighting carries its method and confidence word, from the known ones', () => {
+  expect(isFaceSightingsPage({ items: [SIGHTING], next: null })).toBe(true);
+  const unknown = { ...SIGHTING, identity: null, confidence: null, word: null, lists: [] };
+  expect(isFaceSightingsPage({ items: [unknown], next: 'c' })).toBe(true);
+  expect(isFaceSightingsPage({ items: [{ ...SIGHTING, method: 'guess' }], next: null })).toBe(
+    false,
+  );
+  expect(isFaceSightingsPage({ items: [{ ...SIGHTING, word: 'certain' }], next: null })).toBe(
+    false,
+  );
+  const suggested = {
+    ...unknown,
+    method: 'face_crops_body',
+    suggestion: { identity: { id: 'person-a', name: 'Person A' }, confidence: 0.47 },
+  };
+  expect(isFaceSightingsPage({ items: [suggested], next: null })).toBe(true);
+  expect(
+    isFaceSightingsPage({ items: [{ ...suggested, suggestion: { confidence: 1 } }], next: null }),
+  ).toBe(false);
+});
+
+test('a person has samples of a known source, and calibration may propose nothing yet', () => {
+  const sample = {
+    id: 's',
+    source: 'sighting',
+    sightingId: 'face-1',
+    quality: 0.8,
+    addedBy: 'admin',
+    addedAt: '2026-11-04T12:00:00.000Z',
+    cropUrl: 'u',
+  };
+  const person = {
+    id: 'person-a',
+    name: 'Person A',
+    lists: [],
+    samples: [sample],
+    createdAt: '2026-11-04T12:00:00.000Z',
+  };
+  expect(isFaceIdentity(person)).toBe(true);
+  expect(isFaceIdentity({ ...person, samples: [{ ...sample, source: 'scraped' }] })).toBe(false);
+  const calibration = { reviewed: 3, wrong: 0, proposed: null, current: 0.5, calibrated: false };
+  expect(isFaceCalibration(calibration)).toBe(true);
+  expect(isFaceCalibration({ ...calibration, calibrated: 'no' })).toBe(false);
+});

@@ -95,6 +95,12 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'plates.min_height': 24,
   // ("3 s for everyone"): an event opens 3 s before it starts.
   'playback.event_lead_in': 3,
+  // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
+  // 80 px is the capability ladder's rule of thumb.
+  'faces.match_threshold': 0.5,
+  'faces.min_size': 80,
+  'faces.middle_tier': 'auto',
+  'analysis.face_embedding_days': 14,
   // F7: weaker detections are an admin setting, off; the floor they are kept down to when on.
   'detection.keep_weak': false,
   'detection.weak_floor': 0.2,

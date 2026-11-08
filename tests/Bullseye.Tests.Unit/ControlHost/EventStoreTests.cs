@@ -461,6 +461,10 @@ public sealed class EventStoreTests
         Assert.Equal(2, removed);
         Assert.Equal(6, harness.Rows("events").Count);
         Assert.Equal(4, harness.Events.List(All()).Count);
+
+        // A weak detection whose footage a rule still protects stays past its days.
+        Assert.Equal(0, harness.Events.Purge(T0, keepAtMost: 4, [new KeptEvents("gate", "server_analytics", "animal", T0)], T0.AddDays(10)));
+        Assert.Equal(1, harness.Events.Purge(T0, keepAtMost: 4, [new KeptEvents("gate", "server_analytics", "animal", T0.AddDays(3))], T0.AddDays(10)));
     }
 
     [Fact]

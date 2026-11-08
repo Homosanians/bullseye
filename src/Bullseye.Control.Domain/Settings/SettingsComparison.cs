@@ -143,6 +143,11 @@ public static class SettingsComparison
         // The lead-in is read with each session answer.
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
 
+        // Face recognition's thresholds are read by the tier-2 queue with each job, the embedding retention by its sweep.
+        Live(SettingPaths.FaceMatchThreshold, before.FaceMatchThreshold == after.FaceMatchThreshold);
+        Live(SettingPaths.FaceMinSize, before.FaceMinSize == after.FaceMinSize);
+        Live(SettingPaths.FaceMiddleTier, before.FaceMiddleTier == after.FaceMiddleTier);
+        Live(SettingPaths.FaceEmbeddingDays, before.FaceEmbeddingDays == after.FaceEmbeddingDays);
         // Weaker detections go to the AI host with the analysis configuration, like the camera's threshold.
         Live(SettingPaths.DetectionKeepWeak, before.DetectionKeepWeak == after.DetectionKeepWeak);
         Live(SettingPaths.DetectionWeakFloor, before.DetectionWeakFloor == after.DetectionWeakFloor);

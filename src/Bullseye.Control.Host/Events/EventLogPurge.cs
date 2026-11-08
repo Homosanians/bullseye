@@ -59,7 +59,7 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
             EffectiveSettings global = snapshot.ResolveGlobal().Settings;
 
             // F7: weak detections age out after their own days, and never count toward the row cap.
-            int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now), now - TimeSpan.FromDays(global.DetectionWeakDays));
+            int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now), now - TimeSpan.FromDays(Math.Min(global.DetectionWeakDays, days)));
             ControlLog.LogPurged(_logger, "event", removed, days, RowCap);
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)

@@ -25,6 +25,16 @@ public class DetectionSettingsTests
         SettingPaths.DetectionWeakDays,
     ];
 
+    [Fact]
+    public void Weak_detections_are_kept_no_longer_than_the_event_log()
+    {
+        Assert.Empty(Global(new SettingsLayer { DetectionWeakDays = 90 }));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 91 }).Select(problem => problem.Path));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 31, LogsEventDays = 30 }).Select(problem => problem.Path));
+        Assert.Empty(Global(new SettingsLayer { DetectionWeakDays = 30, LogsEventDays = 30 }));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 0 }).Select(problem => problem.Path));
+    }
+
     private static IReadOnlyList<SettingProblem> Global(SettingsLayer layer) => SettingsValidator.Validate(layer, SettingLayer.Global);
 
     [Fact]

@@ -859,6 +859,44 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.",
     check: seconds(0, 30),
   },
+  // Face recognition (1h Task 2): the matcher's thresholds, the middle tier and the retention of
+  // face vectors of people who are not enrolled.
+  {
+    path: 'faces.match_threshold',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['faces.match_threshold'] ?? null,
+    unit: 'score',
+    description:
+      'How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.',
+    check: between(0.2, 0.99, false),
+  },
+  {
+    path: 'faces.min_size',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['faces.min_size'] ?? null,
+    unit: 'pixels',
+    description:
+      "Faces shorter than this many pixels on the main stream's picture are not compared, 16 to 400. The middle tier may still use them within a track.",
+    check: between(16, 400, true),
+  },
+  {
+    path: 'faces.middle_tier',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['faces.middle_tier'] ?? null,
+    unit: 'mode',
+    description:
+      'Combine the face crops of one track, checked by body re-identification within that track, to name or suggest small faces: auto (on for cameras whose main stream is 4 MP or less), on or off.',
+    check: oneOf(['auto', 'on', 'off']),
+  },
+  {
+    path: 'analysis.face_embedding_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['analysis.face_embedding_days'] ?? null,
+    unit: 'days',
+    description:
+      'How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.',
+    check: between(0, 3650, true, ' days'),
+  },
   // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
   {
     path: 'detection.keep_weak',
@@ -884,7 +922,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.weak_days'] ?? null,
     unit: 'days',
     description:
-      "How long weak detections are kept, 1 to 3650 days; they never count toward the event log's limit.",
+      "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.",
     check: logDays(1),
   },
 ];

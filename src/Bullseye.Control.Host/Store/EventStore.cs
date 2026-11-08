@@ -332,7 +332,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             {
                 using SqliteCommand weak = connection.CreateCommand();
                 weak.Transaction = transaction;
-                weak.CommandText = "DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL AND weak = 1 AND id NOT IN (SELECT event_id FROM event_verdicts WHERE keeps = 1) RETURNING id;";
+                weak.CommandText = $"{KeptTable(weak, kept)}DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL AND weak = 1{NotKept(kept)} AND id NOT IN (SELECT event_id FROM event_verdicts WHERE keeps = 1) RETURNING id;";
                 weak.Parameters.AddWithValue("$before", EventIds.Prefix(weakBefore));
                 ReadIds(weak, removed);
             }

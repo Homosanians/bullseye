@@ -92,6 +92,41 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
     }
 
     [UnixSocketFact]
+    public async Task Recorded_reads_are_the_ai_host_identitys_on_the_feed_socket_and_nobodys_on_the_control_endpoint()
+    {
+        await StartAsync();
+        await ApplyAsync(withSub: true);
+        string ai = AiIdentity.LoadOrCreate(Keys).Token;
+        var window = new Wire.RecordedRead { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = 1_000, ToUnixMs = 2_000 };
+
+        // On the feed's socket the AI host's identity is answered (a window of 1970 holds nothing); nothing else is.
+        Wire.RecordedBatch last = await LastAsync(SocketClient().ReadRecorded(window, Bearer(ai)));
+        Assert.True(last.End);
+        RpcException noToken = await Assert.ThrowsAsync<RpcException>(() => LastAsync(SocketClient().ReadRecorded(window)));
+        Assert.Equal(StatusCode.Unauthenticated, noToken.StatusCode);
+
+        // On the control plane's endpoint: refused with the AI host's token and without it.
+        RpcException aiOnTcp = await Assert.ThrowsAsync<RpcException>(() => LastAsync(TcpClient().ReadRecorded(window, Bearer(ai))));
+        RpcException controlOnTcp = await Assert.ThrowsAsync<RpcException>(() => LastAsync(TcpClient().ReadRecorded(window)));
+        Assert.Equal(StatusCode.PermissionDenied, aiOnTcp.StatusCode);
+        Assert.Equal(StatusCode.PermissionDenied, controlOnTcp.StatusCode);
+    }
+
+    private static async Task<Wire.RecordedBatch> LastAsync(AsyncServerStreamingCall<Wire.RecordedBatch> call)
+    {
+        using (call)
+        {
+            Wire.RecordedBatch? last = null;
+            while (await call.ResponseStream.MoveNext(CancellationToken.None))
+            {
+                last = call.ResponseStream.Current;
+            }
+
+            return last ?? throw new InvalidOperationException("The read sent nothing.");
+        }
+    }
+
+    [UnixSocketFact]
     public async Task A_peer_that_is_not_the_ai_host_is_refused_before_http_starts()
     {
         _aiPid = AiPid + 1;

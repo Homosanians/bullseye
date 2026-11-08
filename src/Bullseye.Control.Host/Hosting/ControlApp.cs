@@ -197,6 +197,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<HistoryFile>>()));
         builder.Services.AddSingleton(_ => new SystemFacts());
+        builder.Services.AddSingleton(services => new ModuleWorkers(services.GetRequiredService<SystemFacts>()));
         builder.Services.AddSingleton(services => new SystemSampler(
             services.GetRequiredService<MetricHistory>(),
             services.GetRequiredService<HistoryFile>(),

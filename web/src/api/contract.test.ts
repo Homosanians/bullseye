@@ -67,6 +67,31 @@ const NOT_YET_SERVED: readonly string[] = [
   'POST reindex',
   'GET reindex/{id}',
   'GET reindex',
+  // Phase 1h: face sightings (Task 6), lists, people and samples (Task 7), unknown groups (Task 8)
+  // and calibration (Task 9), with the face pictures.
+  'GET faces/sightings',
+  'GET faces/sightings/{id}/crop',
+  'POST faces/sightings/{id}/verdict',
+  'GET faces/lists',
+  'POST faces/lists',
+  'PUT faces/lists/{id}',
+  'DELETE faces/lists/{id}',
+  'GET faces/lists/{id}/members',
+  'POST faces/lists/{id}/members',
+  'DELETE faces/lists/{id}/members/{identityId}',
+  'GET faces/identities',
+  'POST faces/identities',
+  'GET faces/identities/{id}',
+  'PUT faces/identities/{id}',
+  'DELETE faces/identities/{id}',
+  'POST faces/identities/{id}/samples',
+  'DELETE faces/identities/{id}/samples/{sampleId}',
+  'GET faces/identities/{id}/samples/{sampleId}/crop',
+  'GET faces/unknown-groups',
+  'POST faces/unknown-groups/{id}/name',
+  'GET faces/unknown-groups/{id}/crop',
+  'GET faces/calibration',
+  'POST faces/calibration/accept',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

@@ -56,16 +56,15 @@ public sealed class WeakDetectionPipelineTests
         return rig;
     }
 
-    /// <summary>A strong report as the control host would store it, its number read as the order the track first came.</summary>
+    /// <summary>A strong report as the control host would store it, with its number: the camera's numbers do not move when weak tracks are kept.</summary>
     private static string[] Strong(PipelineRig rig)
     {
-        var order = new Dictionary<long, int>();
         return
         [
             .. rig.Tracks.Where(t => !t.Report.Weak).Select(t =>
             {
                 TrackReport r = t.Report;
-                int n = order.TryGetValue(r.Number, out int known) ? known : order[r.Number] = order.Count;
+                long n = r.Number;
                 return string.Join('|', t.At.ToUnixTimeMilliseconds(), n, r.Phase, r.Label, r.MaxScore, r.Start.ToUnixTimeMilliseconds(),
                     r.End?.ToUnixTimeMilliseconds(), Convert.ToHexString(r.BoxPath), Convert.ToHexString(r.GroundPath), string.Join(',', r.EnteredNow),
                     string.Join(',', r.Zones.Select(z => $"{z.ZoneId}:{z.In.ToUnixTimeMilliseconds()}:{z.Out?.ToUnixTimeMilliseconds()}")),

@@ -183,6 +183,23 @@ import {
   type Tier2BacklogRow,
   type Vehicle,
   type VehiclesResponse,
+  FACE_CONFIDENCE_WORDS,
+  FACE_METHODS,
+  FACE_SAMPLE_SOURCES,
+  type FaceCalibration,
+  type FaceIdentitiesResponse,
+  type FaceIdentity,
+  type FaceIdentityRef,
+  type FaceIdentitySummary,
+  type FaceList,
+  type FaceListMember,
+  type FaceListMembersResponse,
+  type FaceListsResponse,
+  type FaceSample,
+  type FaceSighting,
+  type FaceSightingsPage,
+  type UnknownFaceGroup,
+  type UnknownFaceGroupsResponse,
   FILTER_VISIBILITIES,
   NOTICE_DELIVERIES,
   NOTICE_LEVELS,
@@ -2061,7 +2078,8 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
         isString(table.table) &&
         typeof table.shared === 'boolean',
     ) &&
-    isTexts(value.problems)
+    isTexts(value.problems) &&
+    isTexts(value.unmet)
   );
 }
 
@@ -2189,6 +2207,138 @@ export function isReindexJob(value: unknown): value is ReindexJob {
 
 export function isReindexJobsResponse(value: unknown): value is ReindexJobsResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexJob);
+}
+
+// ---------- Phase 1h: face recognition ----------
+
+const isFaceRef = (value: unknown): value is FaceIdentityRef =>
+  isRecord(value) && isString(value.id) && isString(value.name);
+
+const isFaceRefs = (value: unknown): value is FaceIdentityRef[] =>
+  Array.isArray(value) && value.every(isFaceRef);
+
+function isFaceSighting(value: unknown): value is FaceSighting {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.objectId) &&
+    isString(value.camera) &&
+    isIso(value.at) &&
+    isNullable(isFaceRef)(value.identity) &&
+    isFaceRefs(value.lists) &&
+    isOneOf(FACE_METHODS, value.method) &&
+    isNullable(isNumber)(value.confidence) &&
+    (value.word === null || isOneOf(FACE_CONFIDENCE_WORDS, value.word)) &&
+    (value.suggestion === null ||
+      (isRecord(value.suggestion) &&
+        isFaceRef(value.suggestion.identity) &&
+        isNumber(value.suggestion.confidence))) &&
+    isString(value.cropUrl)
+  );
+}
+
+export function isFaceSightingsPage(value: unknown): value is FaceSightingsPage {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(isFaceSighting) &&
+    isNullable(isString)(value.next)
+  );
+}
+
+export function isFaceList(value: unknown): value is FaceList {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isNumber(value.memberCount) &&
+    isNullable(isString)(value.ruleId)
+  );
+}
+
+export function isFaceListsResponse(value: unknown): value is FaceListsResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isFaceList);
+}
+
+export function isFaceListMember(value: unknown): value is FaceListMember {
+  return (
+    isRecord(value) &&
+    isString(value.identityId) &&
+    isString(value.name) &&
+    isNumber(value.sampleCount) &&
+    isNullable(isString)(value.cropUrl)
+  );
+}
+
+export function isFaceListMembersResponse(value: unknown): value is FaceListMembersResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isFaceListMember);
+}
+
+export function isFaceSample(value: unknown): value is FaceSample {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isOneOf(FACE_SAMPLE_SOURCES, value.source) &&
+    isNullable(isString)(value.sightingId) &&
+    isNumber(value.quality) &&
+    isString(value.addedBy) &&
+    isIso(value.addedAt) &&
+    isString(value.cropUrl)
+  );
+}
+
+function isFaceIdentitySummary(value: unknown): value is FaceIdentitySummary {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isNumber(value.sampleCount) &&
+    isFaceRefs(value.lists) &&
+    isNullable(isString)(value.cropUrl)
+  );
+}
+
+export function isFaceIdentitiesResponse(value: unknown): value is FaceIdentitiesResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isFaceIdentitySummary);
+}
+
+export function isFaceIdentity(value: unknown): value is FaceIdentity {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isFaceRefs(value.lists) &&
+    Array.isArray(value.samples) &&
+    value.samples.every(isFaceSample) &&
+    isIso(value.createdAt)
+  );
+}
+
+function isUnknownFaceGroup(value: unknown): value is UnknownFaceGroup {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isNumber(value.count) &&
+    isIso(value.firstAt) &&
+    isIso(value.lastAt) &&
+    isTexts(value.cameras) &&
+    isString(value.cropUrl)
+  );
+}
+
+export function isUnknownFaceGroupsResponse(value: unknown): value is UnknownFaceGroupsResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isUnknownFaceGroup);
+}
+
+export function isFaceCalibration(value: unknown): value is FaceCalibration {
+  return (
+    isRecord(value) &&
+    isNumber(value.reviewed) &&
+    isNumber(value.wrong) &&
+    isNullable(isNumber)(value.proposed) &&
+    isNumber(value.current) &&
+    isBoolean(value.calibrated)
+  );
 }
 
 // ---------- Filters (F5a) ----------

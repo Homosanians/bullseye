@@ -31,9 +31,11 @@ public sealed record ModuleTableModel(string Database, string Table, bool Shared
 /// <summary>
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
-/// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c> or <c>failed</c> (a manifest that does not
-/// pass; later also <c>needs_models</c> and <c>no_worker</c>). <paramref name="Worker"/> is the worker it is
-/// placed on and <paramref name="Backlog"/> its queued tier-2 jobs: null until worker placement and the tier-2 queue exist.
+/// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c>, <c>failed</c> (a manifest that does not
+/// pass) or <c>no_worker</c> (no worker has the hardware its manifest requires, 1f D17; later also <c>needs_models</c>).
+/// <paramref name="Worker"/> is the worker it is placed on, null for the box itself (and for a module no worker can run), and
+/// <paramref name="Unmet"/> the requirements no worker meets (<c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>), empty when placed.
+/// <paramref name="Backlog"/> is its queued tier-2 jobs: null until the tier-2 queue exists.
 /// The switch is set through the settings API, at the path its <paramref name="Switch"/> names; there is no second way.
 /// <paramref name="Contributes"/> is where its settings are drawn; the rest says what Settings › Modules shows of it, with
 /// <paramref name="Problems"/> the reasons a failed module's manifest did not pass (empty otherwise).
@@ -64,7 +66,8 @@ public sealed record ModuleModel(
     IReadOnlyList<string> Prefers,
     IReadOnlyList<ModulePermissionModel> Permissions,
     IReadOnlyList<ModuleTableModel> Tables,
-    IReadOnlyList<string> Problems);
+    IReadOnlyList<string> Problems,
+    IReadOnlyList<string> Unmet);
 
 /// <summary>
 /// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
@@ -75,17 +78,20 @@ public static class ModulesApi
     public const string StateOn = "on";
     public const string StateOff = "off";
     public const string StateFailed = "failed";
+    public const string StateNoWorker = "no_worker";
 
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery) =>
+        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery,
+            ModuleWorkers workers) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
-            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules));
+            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
+                workers.Current()));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -158,21 +164,27 @@ public static class ModulesApi
         return Results.NoContent();
     }
 
-    /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
     /// <summary>Whether a failed manifest names another module's data: its id, or one of its own tables.</summary>
     private static bool SharesData(ModuleManifest module, ModuleManifest other) =>
         string.Equals(module.Id, other.Id, StringComparison.Ordinal)
         || module.Tables.Any(table => !table.Shared && other.Tables.Any(theirs => !theirs.Shared && theirs.Database == table.Database && theirs.Table == table.Table));
 
+    /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
+    /// <param name="workers">The workers to place the modules on; null for the box's own as known without its word, one CPU.</param>
     internal static IReadOnlyList<ModuleModel> Build(
-        ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null) =>
+        ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
+        IReadOnlyList<ModuleWorker>? workers = null) =>
     [
         .. registry.All.Select(module =>
         {
             bool licensed = ModuleLicence.IsGranted(module.Id);
             bool on = ModuleState.IsOn(module, settings, cameras);
-            return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed,
-                failed?.Contains(module.Id) == true ? StateFailed : on && licensed ? StateOn : StateOff, []);
+            ModulePlace place = ModulePlacement.Place(module.Placement, workers ?? [ModuleWorker.LocalCpu]);
+            string state = failed?.Contains(module.Id) == true ? StateFailed
+                : place.Worker is null ? StateNoWorker
+                : on && licensed ? StateOn : StateOff;
+            return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed, state, [])
+                with { Worker = place.Worker == ModuleWorker.LocalId ? null : place.Worker, Unmet = place.Unmet };
         }),
         // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).
         .. registry.Failed.Select(broken => broken.Manifest is { } manifest
@@ -209,10 +221,11 @@ public static class ModulesApi
         module.Placement.Prefers,
         [.. module.Permissions.Select(permission => new ModulePermissionModel(permission.Name, permission.Level))],
         [.. module.Tables.Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))],
-        problems);
+        problems,
+        []);
 
     /// <summary>A module whose manifest could not be read: its name, failed, and nothing else.</summary>
     private static ModuleModel Unreadable(FailedModule failed) => new(
         failed.Id, "0.0.0", failed.Name, false, [], false, StateFailed, null, new ModuleBudgetModel(0, 0, 0), false, null, string.Empty,
-        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], [], failed.Problems);
+        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], [], failed.Problems, []);
 }

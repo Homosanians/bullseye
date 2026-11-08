@@ -273,6 +273,17 @@ public sealed record SettingsLayer
     /// <summary><c>playback.event_lead_in</c>: how far before its start opening an event plays from, for every user, 0 to 30 s. Global only.</summary>
     public TimeSpan? EventLeadIn { get; init; }
 
+    /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99.</summary>
+    public double? FaceMatchThreshold { get; init; }
+
+    /// <summary><c>faces.min_size</c>: pixels of face height on the main stream, 16 to 400.</summary>
+    public int? FaceMinSize { get; init; }
+
+    /// <summary><c>faces.middle_tier</c>: auto, on or off.</summary>
+    public MiddleTierMode? FaceMiddleTier { get; init; }
+
+    /// <summary><c>analysis.face_embedding_days</c>: days face vectors of people who are not enrolled are kept, 0 to 3650; 0 is with their objects.</summary>
+    public int? FaceEmbeddingDays { get; init; }
     /// <summary><c>detection.keep_weak</c>: keep detections below the camera's threshold, down to the floor, marked weak. Global only.</summary>
     public bool? DetectionKeepWeak { get; init; }
 
@@ -489,6 +500,15 @@ public sealed record EffectiveSettings
     /// <summary>How far before its start opening an event plays from (<c>playback.event_lead_in</c>); clips and exports keep the pre-roll.</summary>
     public required TimeSpan EventLeadIn { get; init; }
 
+    public required double FaceMatchThreshold { get; init; }
+
+    /// <summary>Pixels of face height on the main stream's picture.</summary>
+    public required int FaceMinSize { get; init; }
+
+    public required MiddleTierMode FaceMiddleTier { get; init; }
+
+    /// <summary>Days face vectors of people who are not enrolled are kept; 0 is as long as their objects.</summary>
+    public required int FaceEmbeddingDays { get; init; }
     /// <summary>Whether detections below the camera's threshold are kept, down to <see cref="DetectionWeakFloor"/>, marked weak (<c>detection.keep_weak</c>).</summary>
     public required bool DetectionKeepWeak { get; init; }
 
@@ -631,6 +651,10 @@ public sealed record EffectiveSettings
         PlateMinConfidence = PlateMinConfidence,
         PlateMinHeight = PlateMinHeight,
         EventLeadIn = EventLeadIn,
+        FaceMatchThreshold = FaceMatchThreshold,
+        FaceMinSize = FaceMinSize,
+        FaceMiddleTier = FaceMiddleTier,
+        FaceEmbeddingDays = FaceEmbeddingDays,
         DetectionKeepWeak = DetectionKeepWeak,
         DetectionWeakFloor = DetectionWeakFloor,
         DetectionWeakDays = DetectionWeakDays,
@@ -759,6 +783,12 @@ public static class BuiltInDefaults
         // ("3 s for everyone"): an event opens 3 s before it starts.
         EventLeadIn = TimeSpan.FromSeconds(3),
 
+        // Face recognition (1h): the threshold is provisional until the 1h spike and calibration replace it (Q1); 80 px is the
+        // capability ladder's rule of thumb; the middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
+        FaceMatchThreshold = 0.5,
+        FaceMinSize = 80,
+        FaceMiddleTier = MiddleTierMode.Auto,
+        FaceEmbeddingDays = 14,
         // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
         DetectionKeepWeak = false,
         DetectionWeakFloor = 0.2,

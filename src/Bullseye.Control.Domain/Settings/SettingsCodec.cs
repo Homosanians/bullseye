@@ -123,6 +123,10 @@ public static class SettingsCodec
         new Plain<double>(SettingPaths.PlateMinConfidence, layer => layer.PlateMinConfidence, (layer, value) => layer with { PlateMinConfidence = value }, Kinds.Number, settings => settings.PlateMinConfidence),
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
         new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
+        new Plain<double>(SettingPaths.FaceMatchThreshold, layer => layer.FaceMatchThreshold, (layer, value) => layer with { FaceMatchThreshold = value }, Kinds.Number, settings => settings.FaceMatchThreshold),
+        new Plain<int>(SettingPaths.FaceMinSize, layer => layer.FaceMinSize, (layer, value) => layer with { FaceMinSize = value }, Kinds.Int, settings => settings.FaceMinSize),
+        new Plain<MiddleTierMode>(SettingPaths.FaceMiddleTier, layer => layer.FaceMiddleTier, (layer, value) => layer with { FaceMiddleTier = value }, Kinds.MiddleTier, settings => settings.FaceMiddleTier),
+        new Plain<int>(SettingPaths.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, (layer, value) => layer with { FaceEmbeddingDays = value }, Kinds.Int, settings => settings.FaceEmbeddingDays),
         new Plain<bool>(SettingPaths.DetectionKeepWeak, layer => layer.DetectionKeepWeak, (layer, value) => layer with { DetectionKeepWeak = value }, Kinds.Boolean, settings => settings.DetectionKeepWeak),
         new Plain<double>(SettingPaths.DetectionWeakFloor, layer => layer.DetectionWeakFloor, (layer, value) => layer with { DetectionWeakFloor = value }, Kinds.Number, settings => settings.DetectionWeakFloor),
         new Plain<int>(SettingPaths.DetectionWeakDays, layer => layer.DetectionWeakDays, (layer, value) => layer with { DetectionWeakDays = value }, Kinds.Int, settings => settings.DetectionWeakDays),
@@ -563,6 +567,11 @@ public static class SettingsCodec
             ("auto", HardwareDecodeMode.Auto),
             ("software", HardwareDecodeMode.Software),
             ("vaapi", HardwareDecodeMode.Vaapi));
+
+        public static readonly Codec<MiddleTierMode> MiddleTier = Names(
+            ("auto", MiddleTierMode.Auto),
+            ("on", MiddleTierMode.On),
+            ("off", MiddleTierMode.Off));
 
         public static readonly Codec<IReadOnlyList<LogRuleSetting>> LogRules = List(new Codec<LogRuleSetting>(
             ReadLogRule,

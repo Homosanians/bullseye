@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
+import type { ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
 import { App } from '../../App';
 import { LiveSocketContext } from '../../video/context';
@@ -19,8 +20,18 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-function renderApp(hash: string): ApiClient {
-  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+/** Changes each module of `GET modules` before the app reads it. */
+type ModuleChange = (module: ModuleInfo) => ModuleInfo;
+
+function renderApp(hash: string, change?: ModuleChange): ApiClient {
+  const mock = createMockControlPlane(Date.now()).fetch;
+  const fetch: typeof mock = async (input, init) => {
+    const response = await mock(input, init);
+    if (!change || (init?.method ?? 'GET') !== 'GET' || !/\/modules$/.test(input)) return response;
+    const modules = (await response.json()) as ModuleInfo[];
+    return Response.json(modules.map(change));
+  };
+  const api = createApiClient({ fetch });
   window.location.hash = hash;
   render(
     <ApiContext value={api}>
@@ -41,8 +52,9 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(labels.indexOf('Modules')).toBe(labels.indexOf('System') - 1);
   const table = await screen.findByRole('table', { name: 'Modules' });
   expect(within(table).getByRole('button', { name: 'Licence plates' })).toBeInTheDocument();
-  expect(within(table).getByText('Free')).toBeInTheDocument();
-  expect(within(table).getByText('Off')).toBeInTheDocument();
+  expect(within(table).getByRole('button', { name: 'Face recognition' })).toBeInTheDocument();
+  expect(within(table).getAllByText('Free')).toHaveLength(2);
+  expect(within(table).getAllByText('Off')).toHaveLength(2);
 });
 
 test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {
@@ -97,4 +109,25 @@ test("deleting a module's data asks first, and goes while the module is off", as
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: "Delete this module's data" })).toBeNull();
   });
+});
+
+test('a module no worker can run says what it lacks, and is switched off but not on', async () => {
+  const noWorker = (on: boolean) => (module: ModuleInfo) =>
+    module.id === 'plates'
+      ? { ...module, on, state: 'no_worker' as const, worker: null, unmet: ['nvidia'] }
+      : module;
+  renderApp('#/settings/modules/plates', noWorker(false));
+  let panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  expect(
+    await within(panel).findByText('Needs an NVIDIA GPU, which no worker has'),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent(
+    'No worker can run this',
+  );
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeDisabled();
+  cleanup();
+
+  renderApp('#/settings/modules/plates', noWorker(true));
+  panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  expect(await within(panel).findByRole('switch', { name: 'Licence plates' })).toBeEnabled();
 });

@@ -21,7 +21,7 @@ export const english = {
         'The least confidence a detection below the least score is kept at, 0.1 to 0.3. Lower keeps more, and more of it is not really there.',
       days: 'Keep weak detections for',
       daysInfo:
-        "How long detections below the least score are kept, 1 to 3650 days. They never count toward the event log's limit.",
+        "How long detections below the least score are kept, from 1 day up to as long as the event log keeps events. They never count toward the event log's limit.",
       daysUnit: 'days',
     },
     signIn: {
@@ -112,6 +112,16 @@ export const english = {
         edit: 'Edit',
         whoIsNotified: 'Who is notified',
         allPeople: 'All people',
+      },
+    },
+    modulePlacement: {
+      thisBox: 'This box',
+      noWorker: 'No worker can run this',
+      needs: 'Needs {hardware}, which no worker has',
+      hardware: {
+        cpu: 'a CPU',
+        intel_gpu: 'an Intel GPU',
+        nvidia: 'an NVIDIA GPU',
       },
     },
   },

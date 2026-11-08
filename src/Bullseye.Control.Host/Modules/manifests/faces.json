@@ -1,0 +1,32 @@
+{
+  "schema": 2,
+  "id": "faces",
+  "version": "1.0.0",
+  "name": "Face recognition",
+  "signing": "bullseye",
+  "licence": { "flag": "faces", "kind": "free" },
+  "switch": { "setting": "analysis.face_recognition", "scopes": ["global", "camera"] },
+  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier"],
+  "screens": [{ "id": "faces", "route": "/faces", "menu": "main" }],
+  "searchFilters": ["person", "unknown_faces"],
+  "eventKinds": ["server_analytics.face"],
+  "api": { "prefix": "/api/v1/faces" },
+  "tables": [
+    { "database": "logs", "table": "enrichments", "shared": true },
+    { "database": "control", "table": "identities", "shared": true },
+    { "database": "control", "table": "identity_members", "shared": true },
+    { "database": "control", "table": "lists", "shared": true },
+    { "database": "control", "table": "list_members", "shared": true },
+    { "database": "control", "table": "faces_samples", "shared": false }
+  ],
+  "models": ["face_detect", "face_embed", "face_quality", "reid"],
+  "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
+  "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
+  "permissions": [{ "name": "footage.read", "level": "sensitive" }],
+  "contributes": {
+    "settings": [
+      { "target": "intelligence", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] },
+      { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] }
+    ]
+  }
+}
