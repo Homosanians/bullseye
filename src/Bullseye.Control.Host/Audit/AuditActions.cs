@@ -55,12 +55,15 @@ public static class AuditActions
     /// <summary>A user changed how notices reach them: their delivery settings or a push device's name (their own e-mail address is <see cref="UserChanged"/>).</summary>
     public const string DeliveryChanged = "delivery_changed";
 
+    /// <summary>A user sent themselves a test notice of one of their subscriptions (the Notifications tab's "Send a test").</summary>
+    public const string NoticeTested = "notice_tested";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
-        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged,
+        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
     ];
 }

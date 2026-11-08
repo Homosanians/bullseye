@@ -115,6 +115,9 @@ public static class Problems
     /// <summary>429: as many filter previews as the box runs at once are running; with <c>Retry-After</c>.</summary>
     public const string TooManyPreviews = "urn:bullseye:problem:too-many-previews";
 
+    /// <summary>429: a subscription's test asked for again too soon (the Notifications tab's "Send a test"); with <c>Retry-After</c>.</summary>
+    public const string TooManyTests = "urn:bullseye:problem:too-many-tests";
+
     /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 

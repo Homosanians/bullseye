@@ -219,6 +219,14 @@ public static class NoticeTexts
     public static Notice Test(DateTimeOffset now) =>
         new("test", "test", "test", null, "Test notification", "Notifications from Bullseye reach this device.", TestPath, now);
 
+    /// <summary>
+    /// The notice a subscription's "Send a test" sends (the Notifications tab): marked as a test in its title and its trigger, and about no
+    /// event; <paramref name="filterName"/> null says it generally.
+    /// </summary>
+    public static Notice TestOf(string? filterName, DateTimeOffset now) =>
+        new("test", "test", "test", null, filterName is null ? "Test notification" : $"Test: {filterName}",
+            "A test of this notification. Its real notices reach you like this.", TestPath, now);
+
     /// <summary>A time of day: 24-hour (<c>13:05</c>) or 12-hour (<c>1:05 PM</c>), in the box's zone.</summary>
     public static string Clock(DateTimeOffset at, TimeZoneInfo zone, ClockFormat format)
     {
