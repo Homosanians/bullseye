@@ -104,12 +104,30 @@ test('the groups: the box first, then System, Mine, Shared; built-ins first in S
     groupsByKind(rows).map((group) => [group.label, group.rows.map((row) => row.filter.id)]),
   ).toEqual([
     ['The box', ['offline', 'storage']],
-    ['System', ['all', 'motion']],
+    // A kind's own system filter is not in the design: left out while I am not subscribed to it.
+    ['System', ['all']],
     ['Mine', ['mine']],
     ['Shared', ['shared']],
   ]);
   // Someone else's private filter can never notify me: not listed.
   expect(rows.some((row) => row.filter.id === 'theirs')).toBe(false);
+  // Subscribed to a kind's own system filter: it is listed, named plainly, under System.
+  const kept = noticeRows(
+    [
+      filter({
+        id: 'person',
+        name: 'server_analytics.person',
+        builtIn: 'system:server_analytics.person',
+        ownerUserId: null,
+      }),
+    ],
+    'you',
+    new Map([['person', subscription({ filterId: 'person' })]]),
+    new Map(),
+  );
+  expect(
+    groupsByKind(kept).map((group) => [group.label, group.rows.map((row) => row.name)]),
+  ).toEqual([['System', ['Person (Bullseye detections)']]]);
   // The box's own group and order are the filter lists' (filterSections): a module's group too.
   const theirs = noticeRows(
     [filter({ id: 'plates', name: 'Plates', group: 'plates' }), filter({ id: 'mine' })],
@@ -169,7 +187,7 @@ test('last fired: a time today, days before, nothing when never', () => {
   expect(
     activityText({ filterId: 'f', today: 3, lastAt: new Date(NOW - 60_000).toISOString() }, NOW),
   ).toMatch(/^3 today, last at \d{1,2}:\d{2}/);
-  expect(activityText(undefined, NOW)).toBe('Not yet');
+  expect(activityText(undefined, NOW)).toBe('Nothing sent yet');
 });
 
 test('the Cameras view: box-wide notices on top, then under each camera what can notify from it', () => {
@@ -222,7 +240,16 @@ test('the tab: the box first with its tiles, plain names, no icon on a filter ro
     const list = screen.getByRole('list', { name });
     expect(list.querySelectorAll('[data-icon-tile], svg').length).toBe(0);
   }
-  expect(screen.getByRole('list', { name: 'System' })).toHaveTextContent('Motion (camera alarms)');
+  // System is All events and Detections: the detector's old row of one label stays out.
+  expect(
+    within(screen.getByRole('list', { name: 'System' }))
+      .getAllByRole('switch')
+      .map(
+        (one) =>
+          one.getAttribute('aria-labelledby') &&
+          document.getElementById(one.getAttribute('aria-labelledby') ?? '')?.textContent,
+      ),
+  ).toEqual(['All events', 'Detections']);
   const words = container.textContent;
   expect(words).not.toMatch(/system:|[a-z]+_[a-z_]+\.[a-z]+/);
   expect(words).not.toMatch(/[·›]/);
@@ -270,13 +297,37 @@ test('a row opens its panel: the name, the notices, the fields, two text buttons
   const shared = await screen.findByRole('list', { name: 'Shared' });
   await user.click(within(shared).getByRole('button', { name: /^Gate/ }));
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
-  expect(within(panel).getByText(/today|Not yet/)).toBeInTheDocument();
-  expect(within(panel).getByRole('radiogroup', { name: 'Level' })).toBeInTheDocument();
-  expect(within(panel).getByText(/As in Settings/)).toBeInTheDocument();
-  expect(within(panel).getByText('At most once every')).toBeInTheDocument();
+  expect(within(panel).getByText(/today|Nothing sent yet/)).toBeInTheDocument();
+  // Calm label and value rows; no Save button: each change saves itself.
+  expect(within(panel).getByRole('button', { name: 'Urgency: Important' })).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('button', { name: /^Channels: As in Settings/ }),
+  ).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('button', { name: /^At most once every: / }),
+  ).not.toHaveAccessibleName(/…/);
+  expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
   const test = within(panel).getByRole('button', { name: 'Send a test' });
   const pause = within(panel).getByRole('button', { name: 'Pause 1 h' });
   for (const button of [test, pause]) expect(button.querySelector('svg')).toBeNull();
+
+  // A press on Urgency edits it in place; a choice saves itself.
+  await user.click(within(panel).getByRole('button', { name: 'Urgency: Important' }));
+  await user.click(within(panel).getByRole('radio', { name: 'Critical' }));
+  await waitFor(async () => {
+    const [now] = await harness.api.listMySubscriptions();
+    expect(now?.level).toBe('critical');
+  });
+  expect(await within(panel).findByRole('button', { name: 'Urgency: Critical' })).toBeVisible();
+
+  // Channels: custom for this filter, saved as the switch flips.
+  await user.click(within(panel).getByRole('button', { name: /^Channels: / }));
+  await user.click(within(panel).getByRole('switch', { name: 'Custom for this filter' }));
+  await waitFor(async () => {
+    const [now] = await harness.api.listMySubscriptions();
+    expect(now?.followsLevel).toBe(false);
+  });
+  expect(await within(panel).findByRole('button', { name: /^Channels: Custom: / })).toBeVisible();
   const edit = within(panel).getByRole('link', { name: 'Edit the filter' });
   expect(edit).toHaveAttribute('href', `#/events?filter=${gate.id}`);
   expect(edit.querySelector('svg')).toBeNull();
@@ -292,7 +343,7 @@ test('a row opens its panel: the name, the notices, the fields, two text buttons
   await user.click(pause);
   await waitFor(async () => {
     const [kept] = await harness.api.listMySubscriptions();
-    expect(kept?.level).toBe('important');
+    expect(kept?.level).toBe('critical');
     expect(kept?.pausedUntil).not.toBeNull();
   });
 });

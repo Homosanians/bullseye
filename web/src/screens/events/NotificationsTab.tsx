@@ -12,7 +12,7 @@ import type {
   UserSummary,
 } from '../../api/types';
 import { PHONE_QUERY } from '../../breakpoints';
-import { Button, useConfirmation } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { IconTile, type IconTileTone } from '../../components/IconTile';
@@ -20,7 +20,6 @@ import { SearchField } from '../../components/SearchField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { SettingGroup } from '../../components/SettingRow';
-import { SidePanel } from '../../components/SidePanel';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { useSaveFailures } from '../../components/saveFailure';
 import { SwitchRow } from '../../filters/SettingRows';
@@ -35,15 +34,13 @@ import { refusalWords } from '../../filters/problems';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
 import { filterHref } from './eventsAddress';
+import { NotificationPanel } from './NotificationPanel';
 import {
-  activityText,
   groupsByCamera,
   groupsByKind,
-  isPaused,
   lastFiredText,
   noticeRows,
   searched,
-  systemTriggerOf,
   valueText,
   type BoxTrigger,
   type NoticeRow,
@@ -62,22 +59,6 @@ const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTil
   bullseye_offline: { icon: PowerOff, tone: 'danger' },
   storage_problem: { icon: HardDrive, tone: 'warning' },
 };
-
-const HOUR_MS = 3_600_000;
-
-/** The whole of a subscription as a draft: a PUT replaces it, so what is left out would be lost. */
-function draftOf(
-  subscription: FilterSubscription,
-  change: Partial<FilterSubscriptionDraft>,
-): FilterSubscriptionDraft {
-  return {
-    channels: subscription.followsLevel ? null : subscription.channels,
-    level: subscription.level,
-    breakSeconds: subscription.breakSeconds,
-    pausedUntil: subscription.pausedUntil,
-    ...change,
-  };
-}
 
 /** My subscriptions and my notices per filter, read once and kept as the tab changes them. */
 function useMyNotices() {
@@ -113,115 +94,6 @@ function useMyNotices() {
     });
   }, []);
   return { mine, activity, put };
-}
-
-/**
- * One filter's panel (the approved layout): the name, its notices today and
- * the last one's time, the subscription's fields (urgency, channels as in Settings or custom for
- * this filter, at most once every), then "Send a test" and "Pause 1 h" as plain text buttons and
- * a plain "Edit the filter" link. Docked on a wide screen, the whole screen on a phone.
- */
-export function NotificationPanel({
-  row,
-  now,
-  onSave,
-  onClose,
-}: {
-  row: NoticeRow;
-  now: number;
-  onSave: (draft: FilterSubscriptionDraft) => Promise<void>;
-  onClose: () => void;
-}) {
-  const api = useApi();
-  const phone = useMediaQuery(PHONE_QUERY);
-  const tested = useConfirmation();
-  const paused = useConfirmation();
-  const failures = useSaveFailures();
-  const [testing, setTesting] = useState(false);
-  const [pausing, setPausing] = useState(false);
-  const { subscription, filter } = row;
-  const pausedNow = subscription !== null && isPaused(subscription, now);
-  const editable = systemTriggerOf(filter) === null;
-
-  const test = () => {
-    if (subscription === null) return;
-    setTesting(true);
-    api.testSubscription(subscription.id).then(
-      (answer) => {
-        setTesting(false);
-        if (answer.sent > 0) {
-          failures.succeed('test');
-          tested.confirm('Sent');
-        } else failures.fail('test', 'Send a test', answer.problem ?? 'It was not sent.');
-      },
-      (failure: unknown) => {
-        setTesting(false);
-        failures.fail('test', 'Send a test', refusalWords(failure));
-      },
-    );
-  };
-
-  const pause = () => {
-    if (subscription === null) return;
-    setPausing(true);
-    const until = pausedNow ? null : new Date(Date.now() + HOUR_MS).toISOString();
-    onSave(draftOf(subscription, { pausedUntil: until })).then(
-      () => {
-        setPausing(false);
-        failures.succeed('pause');
-        paused.confirm(until === null ? 'Resumed' : 'Paused');
-      },
-      (failure: unknown) => {
-        setPausing(false);
-        failures.fail('pause', 'Pause 1 h', refusalWords(failure));
-      },
-    );
-  };
-
-  return (
-    <SidePanel title={row.name} mode={phone ? 'modal' : 'docked'} onClose={onClose}>
-      <div className={tab.panel}>
-        <p className={tab.panelActivity}>{activityText(row.activity, now)}</p>
-        <SubscriptionForm
-          key={`${filter.id}:${subscription?.id ?? 'none'}`}
-          value={subscription}
-          pause={false}
-          onSave={(draft) =>
-            // The form has no pause of its own: the subscription's stays as it is.
-            onSave({ ...draft, pausedUntil: subscription?.pausedUntil ?? null })
-          }
-        />
-        {subscription !== null && (
-          <div className={tab.panelActions}>
-            <Button
-              variant="text"
-              busy={testing}
-              confirmed={tested.confirmed}
-              saveFailure={failures.of('test')}
-              onClick={test}
-            >
-              Send a test
-            </Button>
-            <Button
-              variant="text"
-              busy={pausing}
-              confirmed={paused.confirmed}
-              saveFailure={failures.of('pause')}
-              onClick={pause}
-            >
-              {pausedNow ? 'Resume' : 'Pause 1 h'}
-            </Button>
-          </div>
-        )}
-        {editable && (
-          <a className={tab.panelLink} href={filterHref(filter.id)}>
-            Edit the filter
-          </a>
-        )}
-        {failures.announcer}
-      </div>
-    </SidePanel>
-  );
 }
 
 type View = 'filters' | 'cameras';
@@ -383,6 +255,9 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
           row={open}
           now={now}
           onSave={(draft) => save(open.filter, draft)}
+          onFlip={(on) => {
+            flip(open, on);
+          }}
           onClose={() => {
             setOpenId(null);
           }}

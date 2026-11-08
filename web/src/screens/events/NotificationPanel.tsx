@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react';
+import { useApi } from '../../api/context';
+import {
+  NOTICE_LEVELS,
+  SUBSCRIPTION_BREAK_MAX_S,
+  type DeliverySettings,
+  type FilterSubscription,
+  type FilterSubscriptionDraft,
+  type SubscriptionChannel,
+} from '../../api/types';
+import { PHONE_QUERY } from '../../breakpoints';
+import { Button, useConfirmation } from '../../components/Button';
+import { Checkbox } from '../../components/Checkbox';
+import { DurationField, formatDuration } from '../../components/DurationField';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { SidePanel } from '../../components/SidePanel';
+import { Switch } from '../../components/Switch';
+import { useMediaQuery } from '../../components/useMediaQuery';
+import { useSaveFailures } from '../../components/saveFailure';
+import { PanelRow, SwitchRow } from '../../filters/SettingRows';
+import { CHANNEL_WORDS, CRITICAL_KEEPS_ONE, MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
+import { refusalWords } from '../../filters/problems';
+import { filterHref } from './eventsAddress';
+import {
+  activityText,
+  isPaused,
+  LEVEL_NAMES,
+  systemTriggerOf,
+  type NoticeRow,
+} from './notificationRows';
+import tab from './notificationsTab.module.css';
+
+const HOUR_MS = 3_600_000;
+/** A typed break is saved once the typing rests this long: one save, not one a keystroke. */
+const BREAK_SAVE_MS = 600;
+
+/** The whole of a subscription as a draft: a PUT replaces it, so what is left out would be lost. */
+export function draftOf(
+  subscription: FilterSubscription,
+  change: Partial<FilterSubscriptionDraft>,
+): FilterSubscriptionDraft {
+  return {
+    channels: subscription.followsLevel ? null : subscription.channels,
+    level: subscription.level,
+    breakSeconds: subscription.breakSeconds,
+    pausedUntil: subscription.pausedUntil,
+    ...change,
+  };
+}
+
+const channelList = (channels: readonly string[]) =>
+  channels
+    .map((channel) => (CHANNEL_WORDS as Record<string, string | undefined>)[channel] ?? channel)
+    .join(', ');
+
+/** The Channels row's value: "As in Settings (Push, E-mail)" or "Custom: E-mail". */
+export function channelsValue(
+  subscription: FilterSubscription,
+  delivery: DeliverySettings | null,
+): string {
+  if (!subscription.followsLevel) return `Custom: ${channelList(subscription.channels)}`;
+  const level = delivery?.channels[subscription.level];
+  return level === undefined
+    ? 'As in Settings'
+    : `As in Settings (${level.length === 0 ? 'none' : channelList(level)})`;
+}
+
+/** The At most once every row's value: its own break, or the camera's ("1 min, the camera's"). */
+export function breakValue(seconds: number | null, cameraBreak: number | null): string {
+  if (seconds !== null) return seconds === 0 ? 'No break' : formatDuration(seconds);
+  return cameraBreak === null ? "The camera's" : `${formatDuration(cameraBreak)}, the camera's`;
+}
+
+type Editing = 'level' | 'channels' | 'break' | null;
+
+/**
+ * One filter's panel (the approved mockup): the name, "3 today, last at 14:02"
+ * under it, then calm label and value rows (Notify me, Urgency, Channels, At most once every);
+ * a press on a row edits it in place and each change saves itself, a refused one marking its
+ * control. Then "Send a test" and "Pause 1 h", two equal secondary buttons with their state on
+ * themselves, and a plain "Edit the filter". Docked on a wide screen, the whole screen on a phone.
+ */
+export function NotificationPanel({
+  row,
+  now,
+  onSave,
+  onFlip,
+  onClose,
+}: {
+  row: NoticeRow;
+  now: number;
+  onSave: (draft: FilterSubscriptionDraft) => Promise<void>;
+  onFlip: (on: boolean) => void;
+  onClose: () => void;
+}) {
+  const api = useApi();
+  const phone = useMediaQuery(PHONE_QUERY);
+  const tested = useConfirmation();
+  const paused = useConfirmation();
+  const failures = useSaveFailures();
+  const [testing, setTesting] = useState(false);
+  const [pausing, setPausing] = useState(false);
+  const [editing, setEditing] = useState<Editing>(null);
+  const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
+  const [cameraBreak, setCameraBreak] = useState<number | null>(null);
+  const breakTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { subscription, filter } = row;
+  const pausedNow = subscription !== null && isPaused(subscription, now);
+  const editable = systemTriggerOf(filter) === null;
+  const locked = subscription !== null && !subscription.mayLeave;
+
+  useEffect(() => {
+    let live = true;
+    api.getDelivery().then(
+      (settings) => {
+        if (live) setDelivery(settings);
+      },
+      () => undefined,
+    );
+    // The box's break between pushes about one camera: what an empty break means.
+    api.getSettings().then(
+      (settings) => {
+        const value = settings.values.find((one) => one.path === 'notifications.break_time');
+        if (live && typeof value?.value === 'number') setCameraBreak(value.value);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      if (breakTimer.current !== null) clearTimeout(breakTimer.current);
+    };
+  }, [api]);
+
+  /** Saves one change; a refusal marks its control and the row shows the subscription as it was. */
+  const apply = (key: string, label: string, change: Partial<FilterSubscriptionDraft>) => {
+    if (subscription === null) return Promise.resolve();
+    return onSave(draftOf(subscription, change)).then(
+      () => {
+        failures.succeed(key);
+      },
+      (failure: unknown) => {
+        failures.fail(key, label, refusalWords(failure));
+        throw failure;
+      },
+    );
+  };
+
+  const test = () => {
+    if (subscription === null) return;
+    setTesting(true);
+    api.testSubscription(subscription.id).then(
+      (answer) => {
+        setTesting(false);
+        if (answer.sent > 0) {
+          failures.succeed('test');
+          tested.confirm('Sent');
+        } else failures.fail('test', 'Send a test', answer.problem ?? 'It was not sent.');
+      },
+      (failure: unknown) => {
+        setTesting(false);
+        failures.fail('test', 'Send a test', refusalWords(failure));
+      },
+    );
+  };
+
+  const pause = () => {
+    if (subscription === null) return;
+    setPausing(true);
+    const until = pausedNow ? null : new Date(Date.now() + HOUR_MS).toISOString();
+    apply('pause', 'Pause 1 h', { pausedUntil: until }).then(
+      () => {
+        setPausing(false);
+        paused.confirm(until === null ? 'Resumed' : 'Paused');
+      },
+      () => {
+        setPausing(false);
+      },
+    );
+  };
+
+  const toggle = (which: Editing) => {
+    setEditing((was) => (was === which ? null : which));
+  };
+
+  const levelChannels = (subscription !== null && delivery?.channels[subscription.level]) || [];
+  const available = (delivery?.available ?? ['push', 'email']) as SubscriptionChannel[];
+
+  return (
+    <SidePanel title={row.name} mode={phone ? 'modal' : 'docked'} onClose={onClose}>
+      <div className={tab.panel}>
+        <p className={tab.panelActivity}>{activityText(row.activity, now)}</p>
+        <ul className={tab.list} aria-label="How it notifies me">
+          <li className={tab.item}>
+            <SwitchRow
+              label="Notify me"
+              checked={subscription !== null}
+              disabled={locked}
+              title={locked ? MAY_NOT_LEAVE : undefined}
+              onChange={onFlip}
+            />
+          </li>
+          {subscription !== null && (
+            <>
+              <li className={tab.item}>
+                <PanelRow
+                  label="Urgency"
+                  value={LEVEL_NAMES[subscription.level]}
+                  expanded={editing === 'level'}
+                  onOpen={() => {
+                    toggle('level');
+                  }}
+                />
+                {editing === 'level' && (
+                  <div className={tab.panelEditor}>
+                    <SegmentedControl
+                      label="Urgency"
+                      fill
+                      options={NOTICE_LEVELS.map((one) => ({
+                        value: one,
+                        label: LEVEL_NAMES[one],
+                      }))}
+                      value={subscription.level}
+                      saveFailure={failures.of('level')}
+                      onChange={(level) => {
+                        void apply('level', 'Urgency', { level }).catch(() => undefined);
+                      }}
+                    />
+                  </div>
+                )}
+              </li>
+              <li className={tab.item}>
+                <PanelRow
+                  label="Channels"
+                  value={channelsValue(subscription, delivery)}
+                  expanded={editing === 'channels'}
+                  onOpen={() => {
+                    toggle('channels');
+                  }}
+                />
+                {editing === 'channels' && (
+                  <div className={tab.panelEditor}>
+                    <Switch
+                      label="Custom for this filter"
+                      checked={!subscription.followsLevel}
+                      saveFailure={failures.of('channels')}
+                      onChange={(custom) => {
+                        const own = levelChannels.length > 0 ? levelChannels : ['push'];
+                        void apply('channels', 'Channels', {
+                          channels: custom ? (own as SubscriptionChannel[]) : null,
+                        }).catch(() => undefined);
+                      }}
+                    />
+                    {!subscription.followsLevel &&
+                      available.map((channel) => {
+                        const on = subscription.channels.includes(channel);
+                        // An override keeps one channel; a critical one says why.
+                        const last = on && subscription.channels.length === 1;
+                        return (
+                          <span
+                            key={channel}
+                            title={
+                              last && subscription.level === 'critical'
+                                ? CRITICAL_KEEPS_ONE
+                                : undefined
+                            }
+                          >
+                            <Checkbox
+                              label={CHANNEL_WORDS[channel]}
+                              checked={on}
+                              disabled={last}
+                              onChange={() => {
+                                const channels = on
+                                  ? subscription.channels.filter((one) => one !== channel)
+                                  : [...subscription.channels, channel];
+                                void apply('channels', 'Channels', { channels }).catch(
+                                  () => undefined,
+                                );
+                              }}
+                            />
+                          </span>
+                        );
+                      })}
+                  </div>
+                )}
+              </li>
+              <li className={tab.item}>
+                <PanelRow
+                  label="At most once every"
+                  value={breakValue(subscription.breakSeconds, cameraBreak)}
+                  expanded={editing === 'break'}
+                  onOpen={() => {
+                    toggle('break');
+                  }}
+                />
+                {editing === 'break' && (
+                  <div className={tab.panelEditor}>
+                    <DurationField
+                      label="At most once every"
+                      min={0}
+                      max={SUBSCRIPTION_BREAK_MAX_S}
+                      seconds={subscription.breakSeconds ?? cameraBreak}
+                      invalid={failures.of('break') !== null}
+                      onChange={(seconds) => {
+                        if (breakTimer.current !== null) clearTimeout(breakTimer.current);
+                        breakTimer.current = setTimeout(() => {
+                          void apply('break', 'At most once every', {
+                            breakSeconds: seconds,
+                          }).catch(() => undefined);
+                        }, BREAK_SAVE_MS);
+                      }}
+                    />
+                  </div>
+                )}
+              </li>
+            </>
+          )}
+        </ul>
+        {subscription !== null && (
+          <div className={tab.panelActions}>
+            <Button
+              variant="secondary"
+              busy={testing}
+              confirmed={tested.confirmed}
+              saveFailure={failures.of('test')}
+              onClick={test}
+            >
+              Send a test
+            </Button>
+            <Button
+              variant="secondary"
+              busy={pausing}
+              confirmed={paused.confirmed}
+              saveFailure={failures.of('pause')}
+              onClick={pause}
+            >
+              {pausedNow ? 'Resume' : 'Pause 1 h'}
+            </Button>
+          </div>
+        )}
+        {editable && (
+          <a className={tab.panelLink} href={filterHref(filter.id)}>
+            Edit the filter
+          </a>
+        )}
+        {failures.announcer}
+      </div>
+    </SidePanel>
+  );
+}

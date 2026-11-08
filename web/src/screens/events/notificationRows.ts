@@ -123,9 +123,9 @@ export function lastFiredText(lastAt: string | null | undefined, now: number): s
   return `${String(Math.max(1, Math.round((now - at) / DAY_MS)))} d`;
 }
 
-/** The panel's line under the name: "3 today, last at 14:02", "None today, last 12 d ago" or "Not yet". */
+/** The panel's line under the name: "3 today, last at 14:02", "None today, last 12 d ago" or "Nothing sent yet". */
 export function activityText(activity: SubscriptionActivity | undefined, now: number): string {
-  if (activity === undefined) return 'Not yet';
+  if (activity === undefined) return 'Nothing sent yet';
   const at = Date.parse(activity.lastAt);
   const today = activity.today === 0 ? 'None today' : `${String(activity.today)} today`;
   return sameDay(at, now)
@@ -151,7 +151,19 @@ export interface RowGroup {
   rows: NoticeRow[];
 }
 
-/** The filters I may be notified by: the built-ins, the system ones, mine and the public ones. */
+/**
+ * A system filter of one event kind (`system:server_analytics.person`, the detector's old rows a
+ * box keeps after Camera alarms): not in the approved design, so listed only while I am
+ * subscribed to it, and then by its plain name.
+ */
+export function isEventRow(filter: Pick<SavedFilter, 'builtIn'>): boolean {
+  return systemTriggerOf(filter) !== null && boxTriggerOf(filter) === null;
+}
+
+/**
+ * The filters I may be notified by: the box's notices, All events and Detections, mine and the
+ * public ones; a kind's own system filter only while I am subscribed to it.
+ */
 export function noticeRows(
   filters: readonly SavedFilter[],
   meId: string | undefined,
@@ -160,6 +172,7 @@ export function noticeRows(
 ): NoticeRow[] {
   return filters
     .filter((filter) => filter.ownerUserId === null || filter.ownerUserId === meId)
+    .filter((filter) => !isEventRow(filter) || subscriptions.has(filter.id))
     .map((filter) => {
       const box = boxTriggerOf(filter);
       return {

@@ -226,8 +226,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ['recorder_unreachable', 'Recorder unreachable'],
         ['storage_problem', 'Storage problem'],
         ['bullseye_offline', 'Bullseye offline'],
-        // A camera event's own row, named by its trigger as the box names it (the screens word it).
-        ['onvif_profile_t.motion', 'onvif_profile_t.motion'],
+        // Our detector's old row of one label, kept by a box after Camera alarms, named by its trigger.
         ['server_analytics.person', 'server_analytics.person'],
       ] as const
     ).map(([trigger, name], at) =>

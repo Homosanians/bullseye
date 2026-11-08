@@ -68,11 +68,17 @@ On the flat "What notifies me" list: "looks terrible". The approved design (`scr
 - **"Cameras":** the same rows under each camera's name, everything that can notify from it (a filter with no camera condition under every camera); the box-wide notices (recorder, Bullseye, storage) stay in "The box" at the top.
 - **A row** is `SwitchRow`'s list form (52 px; 64 on touch):
   - an `IconTile` before the name for the box's own notices only; a user's filter never has an icon;
-  - the name in plain words, never a raw id: a camera event's own row (named `onvif_profile_t.motion` on the box) is its kind and where it comes from, "Motion (camera alarms)", "Person (Bullseye detections)", so two sources never read alike;
+  - the name in plain words, never a raw id;
+  - System lists All events and Detections only. A system filter of one event kind (on a box after Camera alarms, our detector's old `server_analytics.<label>` rows) is not in the design: it is listed only while I am subscribed to it, then by its kind and source, "Person (Bullseye detections)", so two sources never read alike;
   - under it the urgency in secondary text, then the channels only when the subscription has its own ("Normal, e-mail only"), then a pause; "Off" with none;
   - at the right the last time it fired, small and muted ("22:14" today, "12 d" before, nothing when never), then the switch (subscribed or not; on is Normal by the level's channels in Settings);
   - a row that is off is quieter: its name secondary, its tile grey.
-- **A press on a row opens its `SidePanel`:** docked on a wide screen, the whole screen on a phone. The name as its title, "3 today, last at 14:02" under it, the subscription's fields (`SubscriptionForm`: urgency, channels "As in Settings" or "Custom for this filter", "At most once every"), then two plain text buttons, "Send a test" (`POST subscriptions/{id}/test`, to me only, marked as a test) and "Pause 1 h" ("Resume" while paused), no icons; their state on the button itself (busy, "Sent", a refused one's ring and reason). Last a plain link "Edit the filter", no "›".
+- **A press on a row opens its `SidePanel`:** docked on a wide screen, the whole screen on a phone. (`screens/events/NotificationPanel.tsx`)
+  - the name as its title, "3 today, last at 14:02" under it ("Nothing sent yet" when none);
+  - one bordered group of calm label and value rows (`SwitchRow` "Notify me", then `PanelRow`s): Urgency, Channels ("As in Settings (Push, E-mail)" or "Custom: E-mail"), At most once every ("1 min, the camera's" or its own). A press on a row edits it in place under it (the segmented control, the "Custom for this filter" switch and channel ticks, a `DurationField` that shows its value), and each change saves itself as a settings row does: no Save button; a refused save marks its control (`useSaveFailures`);
+  - then "Send a test" (`POST subscriptions/{id}/test`, to me only, marked as a test) and "Pause 1 h" ("Resume" while paused): two equal secondary buttons side by side, text only, their state on the button itself (busy, "Sent", a refused one's ring and reason);
+  - last a plain link "Edit the filter", no "›".
+  **Don't:** the whole subscription form with its own Save, a "Level" label, a duration field cut to "The came…", or the two actions as faint text links.
 - **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
 - "Notices sent" and, for an administrator, "Subscriptions of others" follow the list as before.
 

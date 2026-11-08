@@ -63,7 +63,7 @@ for (const [width, height] of [
     await expect(box.getByRole('listitem').first()).toContainText('Camera offline');
     await expect(box.locator('[data-icon-tile]').first()).toBeVisible();
     const system = page.getByRole('list', { name: 'System' });
-    await expect(system).toContainText('Motion (camera alarms)');
+    await expect(system.getByRole('switch')).toHaveCount(2);
     await expect(system.locator('[data-icon-tile]')).toHaveCount(0);
     await expect(page.getByRole('radiogroup', { name: 'Group by' })).toBeVisible();
     const words = (await page.locator('main').textContent()) ?? '';
@@ -101,6 +101,26 @@ for (const [width, height] of [
     await expect(panel.getByRole('button', { name: 'Pause 1 h' })).toBeVisible();
     await expect(panel.getByRole('link', { name: 'Edit the filter' })).toBeVisible();
     await expect(panel).not.toContainText('›');
+    await expect(panel.getByText('Nothing sent yet')).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Urgency: Normal' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: /^Channels: As in Settings/ })).toBeVisible();
+    // The break says its value, never a cut placeholder.
+    await expect(panel.getByRole('button', { name: /^At most once every: 1 min/ })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    // The two actions are equal, side by side.
+    const [test, pause] = await Promise.all([
+      panel.getByRole('button', { name: 'Send a test' }).boundingBox(),
+      panel.getByRole('button', { name: 'Pause 1 h' }).boundingBox(),
+    ]);
+    expect(Math.round(test?.width ?? 0)).toBe(Math.round(pause?.width ?? 1));
+    expect(Math.round(test?.y ?? 0)).toBe(Math.round(pause?.y ?? 1));
+    // The break's field shows its value, never a cut "The came…".
+    await panel.getByRole('button', { name: /^At most once every: / }).click();
+    await expect(panel.getByRole('spinbutton', { name: 'At most once every' })).toHaveValue('1');
+    await panel.getByRole('button', { name: /^At most once every: / }).click();
+    // A press on Urgency edits it in place.
+    await panel.getByRole('button', { name: 'Urgency: Normal' }).click();
+    await expect(panel.getByRole('radiogroup', { name: 'Urgency' })).toBeVisible();
     const shown = await panel.boundingBox();
     expect((shown?.x ?? 0) + (shown?.width ?? 0)).toBeLessThanOrEqual(width + 1);
     if (SHOTS !== undefined)

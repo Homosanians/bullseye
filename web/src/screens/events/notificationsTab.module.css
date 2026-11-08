@@ -84,9 +84,26 @@
   color: var(--color-text-secondary);
 }
 
-.panelActions {
+/* The panel's label and value rows take the whole width: the value sits at the right. */
+.item > button {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-setting-row);
+  border-radius: 0;
+}
+
+/* A row's editor, in place under it. */
+.panelEditor {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* Send a test and Pause 1 h: two equal secondary buttons, side by side. */
+.panelActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
 }
 

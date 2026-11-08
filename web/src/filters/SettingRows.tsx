@@ -15,10 +15,13 @@ export function PanelRow({
   label,
   value,
   onOpen,
+  expanded,
 }: {
   label: string;
   value: string;
   onOpen?: () => void;
+  /** The row edits in place below it: said as expanded or not. */
+  expanded?: boolean;
 }) {
   return (
     <button
@@ -26,6 +29,7 @@ export function PanelRow({
       className={styles.filtersSettingRow}
       aria-label={`${label}: ${value}`}
       onClick={onOpen}
+      aria-expanded={expanded}
     >
       <span className={styles.filtersSettingLabel}>{label}</span>
       <span className={styles.filtersSettingValue}>{value}</span>
