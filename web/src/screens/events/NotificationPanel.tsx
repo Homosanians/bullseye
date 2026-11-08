@@ -10,7 +10,7 @@ import {
 } from '../../api/types';
 import { PHONE_QUERY } from '../../breakpoints';
 import { Button, useConfirmation } from '../../components/Button';
-import { Checkbox } from '../../components/Checkbox';
+import { CheckboxTree } from '../../components/CheckboxTree';
 import { DurationField, formatDuration } from '../../components/DurationField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SidePanel } from '../../components/SidePanel';
@@ -250,36 +250,36 @@ export function NotificationPanel({
                         }).catch(() => undefined);
                       }}
                     />
-                    {!subscription.followsLevel &&
-                      available.map((channel) => {
-                        const on = subscription.channels.includes(channel);
-                        // An override keeps one channel; a critical one says why.
-                        const last = on && subscription.channels.length === 1;
-                        return (
-                          <span
-                            key={channel}
-                            title={
+                    {!subscription.followsLevel && (
+                      <CheckboxTree
+                        label="Channels"
+                        items={available.map((channel) => {
+                          // An override keeps one channel; a critical one says why.
+                          const last =
+                            subscription.channels.includes(channel) &&
+                            subscription.channels.length === 1;
+                          return {
+                            id: channel,
+                            label: CHANNEL_WORDS[channel],
+                            disabled: last,
+                            title:
                               last && subscription.level === 'critical'
                                 ? CRITICAL_KEEPS_ONE
-                                : undefined
-                            }
-                          >
-                            <Checkbox
-                              label={CHANNEL_WORDS[channel]}
-                              checked={on}
-                              disabled={last}
-                              onChange={() => {
-                                const channels = on
-                                  ? subscription.channels.filter((one) => one !== channel)
-                                  : [...subscription.channels, channel];
-                                void apply('channels', 'Channels', { channels }).catch(
-                                  () => undefined,
-                                );
-                              }}
-                            />
-                          </span>
-                        );
-                      })}
+                                : undefined,
+                          };
+                        })}
+                        checked={new Set(subscription.channels)}
+                        onChange={(next) => {
+                          const kept = subscription.channels.filter((one) => next.has(one));
+                          const added = available.filter(
+                            (one) => next.has(one) && !subscription.channels.includes(one),
+                          );
+                          void apply('channels', 'Channels', {
+                            channels: [...kept, ...added],
+                          }).catch(() => undefined);
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </li>

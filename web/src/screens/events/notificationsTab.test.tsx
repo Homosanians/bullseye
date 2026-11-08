@@ -328,6 +328,23 @@ test('a row opens its panel: the name, the notices, the fields, two text buttons
     expect(now?.followsLevel).toBe(false);
   });
   expect(await within(panel).findByRole('button', { name: /^Channels: Custom: / })).toBeVisible();
+  // The channels are one CheckboxTree; the last one kept cannot be unticked, and a critical one says why.
+  const ticks = within(panel).getByRole('group', { name: 'Channels' });
+  await user.click(within(ticks).getByRole('checkbox', { name: 'Push' }));
+  await user.click(within(ticks).getByRole('checkbox', { name: 'E-mail' }));
+  await waitFor(async () => {
+    const [now] = await harness.api.listMySubscriptions();
+    expect(now?.channels).toHaveLength(1);
+  });
+  const [kept] = (await harness.api.listMySubscriptions())[0]?.channels ?? [];
+  const keptBox = within(ticks).getByRole('checkbox', {
+    name: kept === 'email' ? 'E-mail' : 'Push',
+  });
+  await waitFor(() => {
+    expect(keptBox).toBeDisabled();
+  });
+  expect(keptBox).toBeChecked();
+  expect(keptBox).toHaveAttribute('title', 'Critical notices keep at least one channel.');
   const edit = within(panel).getByRole('link', { name: 'Edit the filter' });
   expect(edit).toHaveAttribute('href', `#/events?filter=${gate.id}`);
   expect(edit.querySelector('svg')).toBeNull();
