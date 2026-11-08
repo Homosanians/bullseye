@@ -282,7 +282,6 @@ export function NotifyMeGroup({ then }: { then: ThenState }) {
           }}
           pausedUntil={subscription?.pausedUntil ?? null}
           errors={then.errors}
-          resetKey={then.mine.loaded ? JSON.stringify(subscription) : ''}
         />
       )}
     </SettingGroup>

@@ -569,7 +569,11 @@ test('notify me: a switch on its card, its settings as rows under it, written by
   // Quiet hours are the user's own, in Settings: none here.
   expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
   await chooseOption('Urgency', 'Critical', user);
-  await user.type(within(notify).getByRole('spinbutton', { name: 'At most once every' }), '5');
+  // The camera's default first, read whole.
+  expect(within(notify).getByRole('combobox', { name: 'At most once every' })).toHaveTextContent(
+    "Camera's default",
+  );
+  await chooseOption('At most once every', '5 min', user);
   // Its channels, under More: as in Settings until made this filter's own (a visible override).
   await user.click(within(notify).getByRole('button', { name: 'More' }));
   expect(within(notify).getByRole('combobox', { name: 'Channels' })).toHaveTextContent(
@@ -994,9 +998,7 @@ test('a zone condition from before is said plainly in the Cameras card, kept, an
   );
   const cameras = await card('Cameras');
   expect(
-    within(cameras).getByText(
-      /^This filter also has a zone condition from before: .+\. It's kept\./,
-    ),
+    within(cameras).getByText(/^Zone .+ is still applied from an older version of this filter\./),
   ).toBeInTheDocument();
   expect(within(cameras).queryByText(/Edited elsewhere|shown as a condition/)).toBeNull();
 });

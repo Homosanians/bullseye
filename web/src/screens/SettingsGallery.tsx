@@ -141,7 +141,6 @@ export function SettingsGallery() {
             <SettingRow label="Schedule" labelFor="group">
               <SegmentedControl
                 label="Schedule kind"
-                variant="track"
                 options={[
                   { value: 'always', label: 'All day' },
                   { value: 'custom', label: 'Custom' },

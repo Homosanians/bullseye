@@ -9,7 +9,6 @@ import {
 } from '../api/types';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Collapsible } from '../components/Collapsible';
-import { DurationField } from '../components/DurationField';
 import { Select } from '../components/Select';
 import { SettingRow } from '../components/SettingRow';
 import {
@@ -86,6 +85,27 @@ export function subscriptionDraftOf(
   };
 }
 
+/** The breaks offered, the camera's default first; a stored value off the list is kept as its own option. */
+const BREAKS = [10, 30, 60, 300, 600, 1800, 3600].filter((one) => one <= SUBSCRIPTION_BREAK_MAX_S);
+
+/** "10 sec", "5 min", "1 hour". */
+function breakWords(seconds: number): string {
+  if (seconds % 3600 === 0) return seconds === 3600 ? '1 hour' : `${String(seconds / 3600)} hours`;
+  if (seconds % 60 === 0) return `${String(seconds / 60)} min`;
+  return `${String(seconds)} sec`;
+}
+
+function breakOptions(current: number | null) {
+  const seconds =
+    current === null || BREAKS.includes(current)
+      ? BREAKS
+      : [...BREAKS, current].sort((a, b) => a - b);
+  return [
+    { value: '', label: "Camera's default" },
+    ...seconds.map((one) => ({ value: String(one), label: breakWords(one) })),
+  ];
+}
+
 const untilWords = (at: string) =>
   `Paused until ${new Date(at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
 
@@ -99,7 +119,6 @@ export function SubscriptionFields({
   onChange,
   pausedUntil,
   errors,
-  resetKey,
 }: {
   draft: NotifyDraft;
   onChange: (draft: NotifyDraft) => void;
@@ -107,8 +126,6 @@ export function SubscriptionFields({
   pausedUntil: string | null;
   /** The box's 422s, by field. */
   errors: Readonly<Record<string, string>>;
-  /** Changes when the draft is put back (Discard): the duration's own text follows it. */
-  resetKey: string;
 }) {
   const delivery = useMyDelivery(true);
   const available = delivery?.available ?? ['push', 'email'];
@@ -143,23 +160,23 @@ export function SubscriptionFields({
       </SettingRow>
       <SettingRow
         label="At most once every"
-        labelFor="group"
-        info="Empty: the camera's own break between notices."
+        info="The camera's default is its own break between notices."
         error={errors.breakSeconds}
       >
-        <DurationField
-          key={resetKey}
-          label="At most once every"
-          hideLabel
-          min={0}
-          max={SUBSCRIPTION_BREAK_MAX_S}
-          seconds={draft.breakSeconds}
-          emptyMeans="The camera's"
-          invalid={errors.breakSeconds !== undefined}
-          onChange={(breakSeconds) => {
-            put({ breakSeconds });
-          }}
-        />
+        {(ids) => (
+          // Presets, the camera's default first, so the empty value reads whole.
+          <Select
+            id={ids.controlId}
+            label="At most once every"
+            hideLabel
+            options={breakOptions(draft.breakSeconds)}
+            value={draft.breakSeconds === null ? '' : String(draft.breakSeconds)}
+            invalid={ids.invalid}
+            onChange={(event) => {
+              put({ breakSeconds: event.target.value === '' ? null : Number(event.target.value) });
+            }}
+          />
+        )}
       </SettingRow>
       <SettingRow label="Pause" error={errors.pausedUntil}>
         {(ids) => (

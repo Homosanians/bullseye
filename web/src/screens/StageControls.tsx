@@ -62,7 +62,6 @@ export function QualitySwitch({
   const control = (
     <SegmentedControl
       label="Picture quality"
-      variant="track"
       options={(['sub', 'main'] as const).map((role) => ({
         value: role,
         label: STREAM_SHORT[role],

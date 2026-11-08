@@ -306,7 +306,6 @@ export function ChoiceSetting({
             look === 'segmented' ? (
               <SegmentedControl
                 label={label}
-                variant="track"
                 options={choices}
                 value={value}
                 onChange={set}

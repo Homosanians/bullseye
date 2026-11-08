@@ -172,7 +172,6 @@ export function StorageOverview({
         <div className={styles.overviewHead}>
           <SegmentedControl
             label="Colour the storage bar"
-            variant="track"
             options={VIEWS}
             value={view}
             onChange={(next) => {

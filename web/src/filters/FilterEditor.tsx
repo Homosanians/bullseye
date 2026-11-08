@@ -54,7 +54,7 @@ import {
   type FactKind,
 } from './filterDraft';
 import { CAMERAS_TIP, CameraPlaces, type SheetCamera } from './CameraPlaces';
-import { impliedCameraNotes, orWords, sameObjectHint } from './conditionWords';
+import { orWords, sameObjectHint } from './conditionWords';
 import {
   NO_PICK,
   ObjectsGroup,
@@ -508,7 +508,6 @@ export function FilterEditor({
     legacyZone < 0
       ? ''
       : legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf);
-  const implied = impliedCameraNotes(all, zonesById, cameraNameOf);
   const hiddenNotes = all.flatMap((condition, index) => {
     const words = hiddenWords(condition);
     return words === null ? [] : [{ index, text: `${KIND_WORDS[condition.kind]}: ${words}.` }];
@@ -553,10 +552,10 @@ export function FilterEditor({
               ) : undefined
             }
           >
-            This filter also has a zone condition from before: {legacyWords}. It&apos;s kept.
+            {/* Plain words naming the zone and its camera. */}
+            Zone {legacyWords} is still applied from an older version of this filter.
             {converted === null &&
               ' Its zones are named across cameras, so it stays a condition of its own.'}
-            {implied.map((note) => ` ${note}.`).join('')}
           </Callout>
         )}
         {hiddenNotes
@@ -904,7 +903,7 @@ function legacyZoneWords(
   const one = (pick: { id?: string; name?: string }) => {
     const zone = pick.id === undefined ? undefined : zones.get(pick.id);
     return zone === undefined
-      ? `zone ${pick.name ?? 'not found'}`
+      ? (pick.name ?? 'not found')
       : `${zone.name} on camera ${cameraName(zone.cameraId)}`;
   };
   const inside = condition.include.map(one);

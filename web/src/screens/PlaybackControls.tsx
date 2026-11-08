@@ -381,7 +381,6 @@ export function PlaybackControls({
   const qualityControl = streams.includes('main') && streams.includes('sub') && (
     <SegmentedControl
       label="Picture quality"
-      variant="track"
       options={[
         {
           value: 'sub',

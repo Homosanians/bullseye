@@ -90,7 +90,6 @@ function SystemPage(): JSX.Element {
         )}
         <SegmentedControl
           label="Range"
-          variant="track"
           options={RANGES}
           value={range}
           onChange={setRange}

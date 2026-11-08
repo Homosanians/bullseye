@@ -126,7 +126,6 @@ function WrongControls() {
         />
         <SegmentedControl
           label="Picture quality"
-          variant="track"
           options={[
             { value: 'sub', label: 'LQ' },
             { value: 'main', label: 'HQ' },

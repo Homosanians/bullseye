@@ -771,7 +771,6 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
           {bytes && (
             <SegmentedControl
               label="Space limit as"
-              variant="track"
               options={[
                 { value: 'share', label: 'Share' },
                 { value: 'size', label: 'Fixed size' },

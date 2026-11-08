@@ -482,7 +482,6 @@ export function DesignSystemPage() {
           <div className={styles.headEnd}>
             <SegmentedControl
               label="Theme"
-              variant="track"
               options={[
                 { value: 'system', label: 'System' },
                 { value: 'light', label: 'Light' },
@@ -990,7 +989,6 @@ function Molecules() {
           <div className={styles.stack}>
             <SegmentedControl
               label="Live quality"
-              variant="track"
               fill
               options={[
                 { value: 'auto', label: 'Auto' },
@@ -1725,7 +1723,6 @@ function SettingsPattern() {
         <SettingRow label="Recording mode" info="Always records; Never keeps nothing.">
           <SegmentedControl
             label="Recording mode"
-            variant="track"
             options={[
               { value: 'always', label: 'Always' },
               { value: 'never', label: 'Never' },
@@ -1878,7 +1875,6 @@ function OptionsPattern() {
   const columnsControl = (
     <SegmentedControl
       label="Columns"
-      variant="track"
       fill
       options={[
         { value: 'auto', label: 'Auto (3)' },
@@ -1909,7 +1905,6 @@ function OptionsPattern() {
   const labelsControl = (
     <SegmentedControl
       label="Labels"
-      variant="track"
       fill
       options={[
         { value: 'always', label: 'Always' },
@@ -2701,6 +2696,24 @@ function FiltersDoDontPattern() {
         ])}
       />
       <FilterDoDont
+        title="One segmented look"
+        why="Two looks side by side: Only | All except a raised pill in a track, Everyone | Chosen people an outlined box with dividers. SegmentedControl has one look, no variant."
+        good={
+          <SegmentedControl
+            label="Who"
+            options={[
+              { value: 'everyone', label: 'Everyone' },
+              { value: 'chosen', label: 'Chosen people' },
+            ]}
+            value="chosen"
+            onChange={() => undefined}
+          />
+        }
+        bad={bad([
+          <span key="a">[ Everyone | Chosen people ] in a bordered box beside a track</span>,
+        ])}
+      />
+      <FilterDoDont
         title="Who sees it"
         why="A form field's select set vertically between the name and the preview's line: it reads as a field of the form, not a property of the filter."
         good={
@@ -2725,7 +2738,7 @@ function FiltersDoDontPattern() {
         good={bad([
           <span key="a">You were notified by Gate (revision 3), push.</span>,
           <span key="b">
-            This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
+            Zone Gate on camera Gate is still applied from an older version of this filter.
           </span>,
         ])}
         bad={bad([

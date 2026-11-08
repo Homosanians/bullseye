@@ -98,7 +98,6 @@ export function ObjectsGroup({
       action={
         <SegmentedControl
           label="Objects"
-          variant="track"
           options={MODES}
           value={mode}
           onChange={(next) => {
@@ -243,7 +242,6 @@ export function PickGroup({
         <span className={styles.filtersGroupActions}>
           <SegmentedControl
             label={title}
-            variant="track"
             options={MODES}
             value={mode}
             onChange={(next) => {

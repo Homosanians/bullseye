@@ -262,7 +262,6 @@ function ColumnsRow({
     <Row label="Columns">
       <SegmentedControl
         label="Columns"
-        variant="track"
         className={styles.columns}
         describedBy={capped ? noteId : undefined}
         options={COLUMNS_CHOICES.map((choice) => ({
@@ -296,7 +295,6 @@ function ThumbsRow() {
     <Row label="Other cameras">
       <SegmentedControl
         label="Other cameras"
-        variant="track"
         fill
         options={THUMBS_CHOICES}
         value={prefs.thumbs}
@@ -535,7 +533,6 @@ function ForEveryone({
       <Row label="Live quality">
         <SegmentedControl
           label="Live quality"
-          variant="track"
           fill
           options={QUALITY_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.quality}
@@ -549,7 +546,6 @@ function ForEveryone({
       <Row label="Labels">
         <SegmentedControl
           label="Labels"
-          variant="track"
           fill
           options={LABEL_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.labels}
@@ -562,7 +558,6 @@ function ForEveryone({
       <Row label="Picture" info={FIT_INFO}>
         <SegmentedControl
           label="Picture"
-          variant="track"
           fill
           options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.fit}
