@@ -343,13 +343,15 @@ public class ModulesApiTests
             INSERT INTO identities (id, module, kind, created_ms, created_by, updated_ms) VALUES ('i', 'plates', 'plate', 1, 'admin', 1);
             INSERT INTO lists (id, module, name, created_ms) VALUES ('a', 'plates', 'Banned', 1);
             INSERT INTO list_members (list_id, identity_id, module, added_ms, added_by) VALUES ('a', 'i', 'plates', 1, 'admin');
+            INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('a', 'i', 'gate', 'plates', 1);
             CREATE TRIGGER keep_members BEFORE DELETE ON list_members BEGIN SELECT RAISE(ABORT, 'kept'); END;
             """);
 
         using HttpResponseMessage failed = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
 
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-        // lists went in the same transaction as list_members, so it is back.
+        // list_cooldowns went first, in the same transaction as list_members, so it is back; so is everything after.
+        Assert.Equal(1, Rows(control, "list_cooldowns"));
         Assert.Equal(1, Rows(control, "lists"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("deleted part of the data", StringComparison.Ordinal));

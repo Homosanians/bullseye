@@ -681,8 +681,8 @@ public sealed class ControlDatabase : IDisposable
         // 24: Phase 1f Task 10 (Q2, D13, D14, D15): the identities and lists of the modules (plates now, faces in 1h, one schema), the
         // per-list cooldowns, the re-index runs, and the sub-to-main offset of each camera (Task 8). Every table but the offsets carries
         // the module that made its rows, so "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared); a child
-        // row also goes with its parent (ON DELETE CASCADE), so the module delete may take the tables in any order. The offsets are the
-        // camera's, measured for every tier-2 module, and are the core's. A list with no cooldown of its own follows
+        // row also goes with its parent (ON DELETE CASCADE), and the manifests name the children first so the audited counts are each
+        // table's own. The offsets are the camera's, measured for every tier-2 module, and are the core's. A list with no cooldown of its own follows
         // notifications.break_time.
         """
         CREATE TABLE identities (

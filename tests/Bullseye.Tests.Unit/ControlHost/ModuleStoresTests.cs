@@ -80,6 +80,9 @@ public sealed class ModuleStoresTests : IDisposable
         ModuleDataDeletion deletion = new ModuleData(_control, _logs.Database).Delete(registry.Find("plates")!);
 
         Assert.Null(deletion.Failure);
+        // The manifest names the children first, so each table counts its own rows and none is taken by a cascade before it.
+        Assert.All(["control.identities", "control.identity_members", "control.lists", "control.list_members", "logs.enrichments"],
+            table => Assert.Equal(1, deletion.Deleted[table]));
         Assert.Empty(identities.List("plates"));
         Assert.Empty(lists.List("plates"));
         Assert.Single(identities.List("faces"));
