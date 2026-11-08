@@ -479,8 +479,6 @@ export interface SelectFieldProps extends ButtonHTMLAttributes<HTMLButtonElement
   leadingIcon?: LucideIcon;
   /** The refused look (a setting's error): the field's danger edge. */
   invalid?: boolean;
-  /** Its words wrap onto more lines, the field growing, in place of an ellipsis (a table cell's value). */
-  wrap?: boolean;
   ref?: Ref<HTMLButtonElement>;
   boxRef?: Ref<HTMLDivElement>;
   /** Drawn inside the field's box after the chevron (the `Select`'s list). */
@@ -490,14 +488,14 @@ export interface SelectFieldProps extends ButtonHTMLAttributes<HTMLButtonElement
 /**
  * The closed field of a `Select`: the box, the value, the chevron. A `Select` is one; a control
  * whose value is chosen in a `Popover` (`AloneOrSomeCell`) is another, so a value always looks
- * like a field and opens like one, never like a link.
+ * like a field and opens like one, never like a link. Its value is one line,
+ * cut short with an ellipsis, never spread over several: a screen gives it short words and the whole in a `title`.
  */
 export function SelectField({
   shown,
   variant = 'outline',
   leadingIcon,
   invalid = false,
-  wrap = false,
   ref,
   boxRef,
   className,
@@ -512,7 +510,6 @@ export function SelectField({
         variant === 'filled' && styles.filled,
         variant === 'quiet' && styles.quiet,
         leadingIcon && styles.withLeading,
-        wrap && styles.wraps,
         invalid && fieldStyles.invalid,
       )}
     >

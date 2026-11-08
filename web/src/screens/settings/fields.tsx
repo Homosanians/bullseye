@@ -671,6 +671,29 @@ export function aloneOrSomeWords(value: unknown, shape: AloneOrSomeShape, none: 
   return words.length === 0 ? none : words.join(', ');
 }
 
+/**
+ * The value of an `AloneOrSome` setting in words that fit one line of a table cell: one source by
+ * its name ("Motion"), every one `all` ("All sources"), some of them a count (`count`: "2 sources"),
+ * the alone choice ("Always") or `none`. Never cut short. The whole is `aloneOrSomeWords`, for the
+ * cell's title and its name.
+ */
+export function aloneOrSomeShort(
+  value: unknown,
+  shape: AloneOrSomeShape,
+  words: { none: string; all: string; count: (count: number) => string },
+): string {
+  const read = readAloneOrSome(value, shape.rule);
+  if (read.alone) return shape.aloneLabel;
+  const labels = shape.choices
+    .filter((choice) => read.some.includes(choice.value))
+    .map((choice) => choice.label);
+  const [first] = labels;
+  if (first === undefined) return words.none;
+  if (labels.length === 1) return first;
+  if (labels.length === shape.choices.length) return words.all;
+  return words.count(labels.length);
+}
+
 /** One choice alone or a set of the others, as a settings row: `AloneOrSome` as its control, stacked. */
 export function AloneOrSomeSetting({
   scope,
@@ -721,9 +744,9 @@ export function AloneOrSomeSetting({
 }
 
 /**
- * One choice alone or a set of the others in a dense table's cell: the value in words on a field
- * that looks and opens as a `Select` does (`SelectField`, its chevron), its words wrapping in the
- * column, never cut short; it opens a `Popover` holding the same `AloneOrSome` as the settings row.
+ * One choice alone or a set of the others in a dense table's cell: the value in short words on one
+ * line of a field that looks and opens as a `Select` does (`SelectField`, its chevron), the whole
+ * in its title and its name, so the row keeps the table's height; it opens a `Popover` holding the same `AloneOrSome` as the settings row.
  * A change edits the draft at once, as every cell does; the page's Save bar saves it. A refusal
  * marks the field and the controls. Escape, a press outside, or Tab past the last control (or
  * Shift+Tab before the first) closes it; the focus goes into it on open and back to the field.
@@ -732,6 +755,7 @@ export function AloneOrSomeCell({
   shape,
   label,
   value,
+  shown,
   words,
   onChange,
   invalid = false,
@@ -741,7 +765,9 @@ export function AloneOrSomeCell({
   /** The setting's name with its place ("Woken by on Gate"): the button's and the popover's name. */
   label: string;
   value: SettingData | null;
-  /** The value in words: the button's text. */
+  /** The value in words that fit one line ("All sources", `aloneOrSomeShort`): the field's text. */
+  shown: string;
+  /** The whole value in words ("Motion, camera events, sound"): the field's title and name. */
   words: string;
   onChange: (wire: string[]) => void;
   invalid?: boolean;
@@ -767,8 +793,8 @@ export function AloneOrSomeCell({
     <span ref={root} className={styles.aloneOrSomeCell}>
       <SelectField
         ref={setTrigger}
-        wrap
-        shown={words}
+        shown={shown}
+        title={words}
         invalid={invalid}
         aria-label={`${label}: ${words}`}
         aria-invalid={invalid || undefined}

@@ -5,6 +5,7 @@ import { Badge } from '../../components/Badge';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
 import { useModuleOn } from '../../modules/useModules';
 import {
+  aloneOrSomeShort,
   aloneOrSomeWords,
   AloneOrSomeSetting,
   ChecklistSetting,
@@ -73,8 +74,10 @@ export const WAKE_VALUES: readonly string[] = [WAKE_RULE.alone, ...WAKE_RULE.ord
 /** The words of `detection.wake` (the core catalog's `detectionWake`), and its value in words. */
 export function useWake(): {
   shape: AloneOrSomeShape;
-  /** "Always", "Motion, camera events", "Not woken": for a table cell, a caption or an advice line. */
+  /** "Always", "Motion, camera events, sound", "Not woken": a caption, an advice line, a title. */
   words: (value: unknown) => string;
+  /** "Always", "Camera events", "2 sources", "All sources", "Not woken": one line of a table cell. */
+  short: (value: unknown) => string;
   /** What wakes the detector, and what each choice costs (the cost difference is the point). */
   info: string;
 } {
@@ -95,6 +98,12 @@ export function useWake(): {
     return {
       shape,
       words: (value: unknown) => aloneOrSomeWords(value, shape, t('detectionWake.notWoken')),
+      short: (value: unknown) =>
+        aloneOrSomeShort(value, shape, {
+          none: t('detectionWake.notWoken'),
+          all: t('detectionWake.allSources'),
+          count: (count) => t('detectionWake.sources', { count }),
+        }),
       info: t('detectionWake.info'),
     };
   }, [t]);

@@ -83,7 +83,8 @@ import { SwitchRow } from '../filters/SettingRows';
 import notificationsTabStyles from '../screens/events/notificationsTab.module.css';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
-import { Select } from '../components/Select';
+import { Select, SelectField } from '../components/Select';
+import { cx } from '../components/cx';
 import { MenuButton } from '../components/MenuButton';
 import { ConfirmAction } from '../components/ConfirmDialog';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
@@ -1891,11 +1892,28 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <WakeCellExample right />,
-          why: 'in a table cell, the value in words on a field (SelectField, wrapping) opens a popover: Always or When woken by, the sources ticked under it (AloneOrSomeCell). A component only for what its components.md row says.',
+          why: 'in a table cell, the value in words on one line of a field (SelectField) opens a popover: Always or When woken by, the sources ticked under it (AloneOrSomeCell). A component only for what its components.md row says.',
         }}
         bad={{
           example: <WakeCellExample right={false} />,
           why: 'an exclusive option (Always) inside a multi-select, cut to "M..." in the cell: a Select multiple holds only values that combine.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <WakeCellExample right start={['motion', 'camera_events', 'sound']} />,
+          why: 'a field\'s value is one line: short words ("Camera events", "2 sources", "All sources"), the whole in its title, so the row keeps the table\'s 32 px.',
+        }}
+        bad={{
+          example: (
+            <div className={cx(styles.wakeCell, styles.fieldOverLines)}>
+              <SelectField
+                shown="Motion, camera events, sound"
+                aria-label="Woken by on Gate: Motion, camera events, sound"
+              />
+            </div>
+          ),
+          why: 'a field\'s value spread over several lines: the field grows, and every row of its table with it.',
         }}
       />
     </Block>
@@ -1903,9 +1921,15 @@ function SettingsPattern() {
 }
 
 /** The "Woken by" cell of the Intelligence table, right (a popover of two choices) and wrong (a multi-select holding Always). */
-function WakeCellExample({ right }: { right: boolean }) {
-  const [wake, setWake] = useState<string[]>(['motion', 'camera_events']);
-  const { shape, words } = useWake();
+function WakeCellExample({
+  right,
+  start = ['motion', 'camera_events'],
+}: {
+  right: boolean;
+  start?: string[];
+}) {
+  const [wake, setWake] = useState<string[]>(start);
+  const { shape, words, short } = useWake();
   return (
     <div className={styles.wakeCell}>
       {right ? (
@@ -1913,6 +1937,7 @@ function WakeCellExample({ right }: { right: boolean }) {
           shape={shape}
           label="Woken by on Gate"
           value={wake}
+          shown={short(wake)}
           words={words(wake)}
           onChange={setWake}
         />

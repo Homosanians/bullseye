@@ -397,7 +397,9 @@ test("a cell's Woken by is its value in words, and opens Always or When woken by
   expect(tick('Motion')).toBeDisabled();
   await user.click(tick('Camera events'));
   await user.click(tick('Sound'));
-  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  expect(source()).toHaveTextContent(/^All sources$/);
+  expect(source()).toHaveAttribute('title', 'Motion, camera events, sound');
+  expect(source()).toHaveAccessibleName('Woken by on Gate: Motion, camera events, sound');
   // Always: the sources are cleared and disabled until When woken by is chosen again, which brings them back.
   await user.click(radio('Always'));
   expect(source()).toHaveTextContent(/^Always$/);
@@ -406,8 +408,11 @@ test("a cell's Woken by is its value in words, and opens Always or When woken by
     expect(tick(name)).toBeDisabled();
   }
   await user.click(radio('When woken by'));
-  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  expect(source()).toHaveTextContent(/^All sources$/);
+  expect(source()).toHaveAttribute('title', 'Motion, camera events, sound');
+  expect(source()).toHaveAccessibleName('Woken by on Gate: Motion, camera events, sound');
   await user.click(tick('Camera events'));
+  expect(source()).toHaveTextContent(/^2 sources$/);
   // Tab past the last box closes the box and gives the focus back to the field.
   tick('Sound').focus();
   await user.tab();
@@ -595,14 +600,17 @@ test('the feed is said in plain words', async () => {
     ),
   }));
   const table = await camerasTable();
-  expect(await within(table).findByText('Receiving')).toBeInTheDocument();
-  // Away from home is said first; the whole state is the cell's title.
-  expect(
-    within(table).getByTitle('Stream ended: the stream closed, away from home'),
-  ).toHaveTextContent('Away from home');
-  expect(
-    within(table).getAllByText('Waiting for the stream; last decode error: bad frame').length,
-  ).toBeGreaterThan(0);
+  expect((await within(table).findAllByText('Receiving')).length).toBeGreaterThan(0);
+  // One short word on one line, away from home first; the whole state is the title and read out.
+  const away = within(table).getByTitle('Stream ended: the stream closed, away from home');
+  expect(within(away).getByText('Away')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(away).getByText('Stream ended: the stream closed, away from home')).toHaveClass(
+    'sr-only',
+  );
+  const [failing] = within(table).getAllByTitle(
+    'Waiting for the stream; last decode error: bad frame',
+  );
+  expect(within(failing as HTMLElement).getByText('Error')).toBeInTheDocument();
 });
 
 test('gpu figures show as not reported when unavailable', async () => {
