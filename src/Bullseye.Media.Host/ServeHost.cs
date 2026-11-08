@@ -511,7 +511,9 @@ public static class ServeHost
         });
         builder.Services.AddSingleton(services => new RecordedReads(
             new IndexedRecordings(services.GetRequiredService<SegmentIndex>(), services.GetRequiredService<ISegmentStore>()),
-            new Tier2CameraPolicy(() => services.GetRequiredService<MediaCore>().Configuration),
+            new GrantedReadPolicy(
+                new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(options.Keys), services.GetRequiredService<TimeProvider>()),
+                new Tier2CameraPolicy(() => services.GetRequiredService<MediaCore>().Configuration)),
             services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new MediaControlService(
             services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>(), services.GetRequiredService<RecordedReads>()));
@@ -637,7 +639,7 @@ public static class ServeHost
     /// <summary>On Unix, a key directory or a key file that others may read is said at every start (Windows has no mode to look at).</summary>
     private static void WarnOfOpenSecrets(ILogger logger, ServeOptions options)
     {
-        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName), Path.Combine(options.Keys, TicketKeyFileName), Path.Combine(options.Keys, AiIdentity.FileName)])
+        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, IdentityFileName), Path.Combine(options.Keys, KeyFileName), Path.Combine(options.Keys, TicketKeyFileName), Path.Combine(options.Keys, AiIdentity.FileName), Path.Combine(options.Keys, ReadGrantKeys.FileName), Path.Combine(options.Keys, ReadGrantKeys.PreviousFileName)])
         {
             if ((File.Exists(path) || Directory.Exists(path)) && KeyFile.IsOpenToOthers(path))
             {

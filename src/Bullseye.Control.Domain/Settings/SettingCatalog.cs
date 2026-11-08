@@ -102,6 +102,10 @@ public static class SettingPaths
     public const string Plates = "analysis.plates";
     public const string PlateMinConfidence = "plates.min_confidence";
     public const string PlateMinHeight = "plates.min_height";
+    public const string Tier2HourlySeconds = "analysis.tier2_hourly_seconds";
+    public const string OvernightFrom = "analysis.overnight_from";
+    public const string OvernightTo = "analysis.overnight_to";
+    public const string OvernightSeconds = "analysis.overnight_seconds";
     public const string EventLeadIn = "playback.event_lead_in";
     public const string FaceMatchThreshold = "faces.match_threshold";
     public const string FaceMinSize = "faces.min_size";
@@ -390,6 +394,19 @@ public static class SettingCatalog
     public static SettingInfo PlateMinHeight { get; } = new(
         SettingPaths.PlateMinHeight, GlobalAndCamera, "pixels", "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.");
 
+    // The tier-2 budget (1f D6, D6b, Q3): one cap shared by every tier-2 module, counted in whole-job wall time (decoding included).
+    public static SettingInfo Tier2HourlySeconds { get; } = new(
+        SettingPaths.Tier2HourlySeconds, GlobalAndCamera, "seconds", "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally the box's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.");
+
+    public static SettingInfo OvernightFrom { get; } = new(
+        SettingPaths.OvernightFrom, GlobalOnly, "HH:MM", "When the night's catch-up budget starts, in the box's time zone.");
+
+    public static SettingInfo OvernightTo { get; } = new(
+        SettingPaths.OvernightTo, GlobalOnly, "HH:MM", "When the night's catch-up budget ends, in the box's time zone; before the start means the next morning.");
+
+    public static SettingInfo OvernightSeconds { get; } = new(
+        SettingPaths.OvernightSeconds, GlobalOnly, "seconds", "How many seconds of held analysis work may run over the night, on top of the hourly cap, 0 to 86400.");
+
     // The event lead-in ("3 s for everyone"): one value for every user,
     // given to each in the session, since only admins read the settings.
     public static SettingInfo EventLeadIn { get; } = new(
@@ -519,6 +536,10 @@ public static class SettingCatalog
         Plates,
         PlateMinConfidence,
         PlateMinHeight,
+        Tier2HourlySeconds,
+        OvernightFrom,
+        OvernightTo,
+        OvernightSeconds,
         EventLeadIn,
         FaceMatchThreshold,
         FaceMinSize,

@@ -1,0 +1,11 @@
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Host.Analysis;
+
+namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>Where the AI host in use runs no tier-2 jobs (a test's double of the detector): every job waits, nothing is counted against it.</summary>
+public sealed class NoTier2Runner : ITier2Runner
+{
+    public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation) =>
+        Task.FromException<Tier2Reply>(new AiHostUnavailableException("This AI host runs no tier-2 jobs."));
+}

@@ -132,6 +132,12 @@ public static class SettingLimits
 
     public const int MaxPlateHeight = 200;
 
+    /// <summary><c>analysis.tier2_hourly_seconds</c>: 0 to the hour's 3600 seconds.</summary>
+    public const int MaxTier2HourlySeconds = 3600;
+
+    /// <summary><c>analysis.overnight_seconds</c>: 0 to a day's 86400 seconds.</summary>
+    public const int MaxOvernightSeconds = 86_400;
+
     /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99 of similarity to an enrolled person's closest sample.</summary>
     public const double MinFaceMatchThreshold = 0.2;
 
@@ -373,6 +379,14 @@ public static class SettingsValidator
         check.Number(SettingPaths.PlateMinConfidence, layer.PlateMinConfidence, SettingLimits.MinPlateConfidence, SettingLimits.MaxPlateConfidence, string.Empty);
         check.Level(SettingCatalog.PlateMinHeight, layer.PlateMinHeight is not null);
         check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
+        check.Level(SettingCatalog.Tier2HourlySeconds, layer.Tier2HourlySeconds is not null);
+        check.Whole(SettingPaths.Tier2HourlySeconds, layer.Tier2HourlySeconds, 0, SettingLimits.MaxTier2HourlySeconds, " seconds");
+        check.Level(SettingCatalog.OvernightFrom, layer.OvernightFrom is not null);
+        check.TimeOfDay(SettingPaths.OvernightFrom, layer.OvernightFrom);
+        check.Level(SettingCatalog.OvernightTo, layer.OvernightTo is not null);
+        check.TimeOfDay(SettingPaths.OvernightTo, layer.OvernightTo);
+        check.Level(SettingCatalog.OvernightSeconds, layer.OvernightSeconds is not null);
+        check.Whole(SettingPaths.OvernightSeconds, layer.OvernightSeconds, 0, SettingLimits.MaxOvernightSeconds, " seconds");
         check.Level(SettingCatalog.EventLeadIn, layer.EventLeadIn is not null);
         check.Range(SettingPaths.EventLeadIn, layer.EventLeadIn, TimeSpan.Zero, SettingLimits.MaxEventLeadIn);
         check.Level(SettingCatalog.FaceMatchThreshold, layer.FaceMatchThreshold is not null);
@@ -750,6 +764,15 @@ public static class SettingsValidator
         }
 
         /// <summary>A whole number from <paramref name="min"/> to <paramref name="max"/>, both allowed; <paramref name="unit"/> follows the numbers.</summary>
+        /// <summary>A time of day as HH:MM, 00:00 to 23:59, two digits each.</summary>
+        public void TimeOfDay(string path, string? value)
+        {
+            if (value is not null && !TimeOnly.TryParseExact(value, "HH':'mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            {
+                Add(path, "Must be a time of day as HH:MM, 00:00 to 23:59.");
+            }
+        }
+
         public void Whole(string path, int? value, int min, int max, string unit)
         {
             if (value is int given && (given < min || given > max))

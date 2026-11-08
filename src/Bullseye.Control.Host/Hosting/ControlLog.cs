@@ -973,4 +973,10 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of the recording state of {Camera} failed; the others were told")]
     public static partial void RecordingListenerFailed(ILogger logger, string camera, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} tier-2 jobs that were running when the control host stopped are queued again")]
+    public static partial void Tier2Requeued(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tier-2 queue could not be read or written ({ErrorType}); the next pass tries again")]
+    public static partial void Tier2PassFailed(ILogger logger, string errorType);
 }

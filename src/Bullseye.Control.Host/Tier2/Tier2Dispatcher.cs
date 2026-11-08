@@ -1,0 +1,387 @@
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Store;
+using Grpc.Core;
+using Wire = Bullseye.Contracts.Ai;
+using MediaWire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>
+/// Hands the queue's jobs to the AI host (1f D5, D6, D6b, D7, D18, Q3). Every <see cref="PassInterval"/> it asks the scheduler for the
+/// next job of every module that has none in flight (one job in flight per module per worker), within the budget: alert work always,
+/// other classes while the rolling hour has room for the box and the camera, else in the night window within the night's budget; the
+/// classes the box's budget holds are marked held for the backlog. A job's footage that is already gone is dropped and counted. Each job
+/// goes with a <c>job</c> read grant over exactly what it reads. The answer settles the job: done, dropped and counted, or retried (a
+/// failure counts an attempt, a refusal worth asking again does not). The AI host is wanted while the queue holds work and for
+/// <see cref="WantedAfter"/> after the last (D18).
+/// </summary>
+public sealed class Tier2Dispatcher : BackgroundService
+{
+    /// <summary>How often the scheduler is asked.</summary>
+    public static readonly TimeSpan PassInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long the AI host stays wanted after the queue empties (D18).</summary>
+    public static readonly TimeSpan WantedAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a job waits after a refusal worth asking again, or a link that was down.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a job whose footage was not written yet waits before its next attempt.</summary>
+    public static readonly TimeSpan NotWrittenAfter = TimeSpan.FromSeconds(30);
+
+    private readonly Tier2JobStore _queue;
+    private readonly ITier2Runner _runner;
+    private readonly ReadGrants _grants;
+    private readonly SettingsStore _settings;
+    private readonly IMediaCore? _media;
+    private readonly StreamOffsetRecorder? _offsets;
+    private readonly AnalysisSupervisorMarker? _marker;
+    private readonly TimeProvider _time;
+
+    /// <summary>The clock the passes are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by the loop; a test of the loop sets its own.</summary>
+    public TimeProvider Pace { get; init; } = TimeProvider.System;
+    private readonly ILogger _logger;
+    private readonly Tier2Budget _budget = new();
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Task> _inFlight = new(StringComparer.Ordinal);
+    private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
+    private bool _seeded;
+
+    public Tier2Dispatcher(
+        Tier2JobStore queue,
+        ITier2Runner runner,
+        ReadGrants grants,
+        SettingsStore settings,
+        TimeProvider time,
+        ILogger<Tier2Dispatcher> logger,
+        IMediaCore? media = null,
+        StreamOffsetRecorder? offsets = null,
+        AnalysisSupervisorMarker? marker = null)
+    {
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _media = media;
+        _offsets = offsets;
+        _marker = marker;
+    }
+
+    /// <summary>The budget's accounts: for the backlog answer and for tests.</summary>
+    public Tier2Budget Budget => _budget;
+
+    /// <summary>The budget's settings as they are now.</summary>
+    public Tier2BudgetSettings BudgetSettings()
+    {
+        EffectiveSettings global = _settings.ResolveGlobal().Settings;
+        return new Tier2BudgetSettings(
+            TimeSpan.FromSeconds(global.Tier2HourlySeconds),
+            camera => TimeSpan.FromSeconds(_settings.Resolve(camera).Settings.Tier2HourlySeconds),
+            Tier2BudgetSettings.TimeOfDay(global.OvernightFrom),
+            Tier2BudgetSettings.TimeOfDay(global.OvernightTo),
+            TimeSpan.FromSeconds(global.OvernightSeconds),
+            global.TimeZone);
+    }
+
+    /// <summary>
+    /// One pass: starts the jobs the scheduler picks, at most one per module, and returns once they are started. <see cref="IdleAsync"/>
+    /// waits for them.
+    /// </summary>
+    public async Task PassAsync(CancellationToken cancellation)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        Tier2BudgetSettings settings = BudgetSettings();
+        lock (_gate)
+        {
+            if (!_seeded)
+            {
+                Seed(now, settings);
+                _seeded = true;
+            }
+
+            _budget.Prune(now, settings);
+        }
+
+        bool any = _queue.Any();
+        if (any)
+        {
+            _lastWork = now;
+        }
+
+        _marker?.UpdateTier2(any || now - _lastWork < WantedAfter);
+        if (!any)
+        {
+            return;
+        }
+
+        foreach (string klass in Tier2Classes.InOrder)
+        {
+            if (Tier2Classes.IsHeldByCap(klass))
+            {
+                bool held;
+                lock (_gate)
+                {
+                    held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
+                }
+
+                _queue.SetHeld(klass, held);
+            }
+        }
+
+        IReadOnlyList<Tier2Candidate> ready = _queue.Ready();
+        var busy = new HashSet<string>(StringComparer.Ordinal);
+        lock (_gate)
+        {
+            foreach ((string module, Task task) in _inFlight)
+            {
+                if (!task.IsCompleted)
+                {
+                    busy.Add(module);
+                }
+            }
+        }
+
+        var cameraCaps = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
+        Tier2BudgetSettings cached = settings with
+        {
+            CameraHourly = camera => cameraCaps.TryGetValue(camera, out TimeSpan cap) ? cap : cameraCaps[camera] = settings.CameraHourly(camera),
+        };
+        var left = ready.ToList();
+        while (true)
+        {
+            Tier2Pick? pick;
+            lock (_gate)
+            {
+                pick = Tier2Scheduler.Next(left, busy, job => _budget.Allow(job.Klass, job.CameraId, now, cached), module => _budget.ModuleUsedInHour(now, module));
+            }
+
+            if (pick is not { } chosen)
+            {
+                return;
+            }
+
+            busy.Add(chosen.Job.Module);
+            left.RemoveAll(job => job.Module == chosen.Job.Module);
+            if (_queue.Claim(chosen.Job.Id) is not { } job)
+            {
+                continue;
+            }
+
+            Task run = RunAsync(job, chosen.PaidFrom, cancellation);
+            lock (_gate)
+            {
+                _inFlight[job.Module] = run;
+            }
+
+            await Task.Yield();
+        }
+    }
+
+    /// <summary>Waits for the jobs in flight.</summary>
+    public Task IdleAsync()
+    {
+        lock (_gate)
+        {
+            return Task.WhenAll(_inFlight.Values.ToArray());
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        int requeued = _queue.RequeueRunning();
+        if (requeued > 0)
+        {
+            ControlLog.Tier2Requeued(_logger, requeued);
+        }
+
+        DateTimeOffset nextSweep = DateTimeOffset.MinValue;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (_time.GetUtcNow() >= nextSweep)
+                {
+                    _queue.SweepUsage();
+                    nextSweep = _time.GetUtcNow() + TimeSpan.FromHours(1);
+                }
+
+                await PassAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException)
+            {
+                ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            }
+
+            try
+            {
+                await Task.Delay(PassInterval, Pace, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        await IdleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The job as the AI host is sent it: its window moved and widened by the camera's offset (Task 8) and its read grant.</summary>
+    public Wire.Tier2Job ToWire(Tier2QueuedJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        var wire = new Wire.Tier2Job
+        {
+            JobId = job.Id,
+            Module = job.Module,
+            CameraId = job.CameraId,
+            ObjectId = job.ObjectId ?? string.Empty,
+            Klass = job.Klass,
+            FromUnixMs = job.From.ToUnixTimeMilliseconds(),
+            ToUnixMs = job.To.ToUnixTimeMilliseconds(),
+            PathStartUnixMs = job.From.ToUnixTimeMilliseconds(),
+        };
+        wire.MomentsUnixMs.AddRange(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds()));
+        if (_offsets is not null && job.Klass != Tier2Classes.Offset)
+        {
+            Tier2Window window = _offsets.Window(job.CameraId, job.From, job.To);
+            wire.FromUnixMs = window.From.ToUnixTimeMilliseconds();
+            wire.ToUnixMs = window.To.ToUnixTimeMilliseconds();
+            wire.SubToMainOffsetMs = (int)window.Offset.TotalMilliseconds;
+            wire.WidenMs = (int)window.Widen.TotalMilliseconds;
+        }
+
+        wire.ReadGrant = _grants.ForJob(wire);
+        return wire;
+    }
+
+    private async Task RunAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)
+    {
+        await Task.Yield();
+        try
+        {
+            if (await FootageGoneAsync(job, cancellation).ConfigureAwait(false))
+            {
+                _queue.Drop(job, Tier2JobStore.FootageGone);
+                return;
+            }
+
+            Wire.Tier2Reply reply;
+            try
+            {
+                reply = await _runner.RunTier2Async(ToWire(job), cancellation).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is AiHostUnavailableException or RpcException)
+            {
+                _queue.Retry(job, countAttempt: false, _time.GetUtcNow() + RetryAfter);
+                return;
+            }
+
+            if (reply.WallSeconds > 0 || reply.AcceleratorSeconds > 0)
+            {
+                lock (_gate)
+                {
+                    _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(reply.WallSeconds), paidFrom));
+                }
+
+                _queue.RecordUsage(job.CameraId, job.Module, reply.AcceleratorSeconds, reply.WallSeconds);
+            }
+
+            if (job.Klass == Tier2Classes.Offset)
+            {
+                _offsets?.Record(job.CameraId, reply);
+            }
+
+            Settle(job, reply);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Stopping: the job stays running in the table and is queued again at the next start, its attempt not counted.
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+        }
+    }
+
+    /// <summary>What the answer does to the job (the reasons of <c>Tier2Reply.reason</c>).</summary>
+    private void Settle(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        switch (reply.State, reply.Reason)
+        {
+            case ("done", _):
+            case ("no_footage", "empty"):
+                _queue.Complete(job.Id);
+                break;
+            case ("no_footage", "gone" or "start_gone"):
+                _queue.Drop(job, Tier2JobStore.FootageGone);
+                break;
+            case ("no_footage", _):
+                _queue.Retry(job, countAttempt: true, now + NotWrittenAfter);
+                break;
+            case ("refused", "module_off" or "unknown_module"):
+                _queue.Drop(job, Tier2JobStore.ModuleOff);
+                break;
+            case ("refused", "invalid"):
+                _queue.Drop(job, Tier2JobStore.Invalid);
+                break;
+            case ("refused", "read_not_allowed"):
+                _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                break;
+            case ("refused", _):
+                // busy, read_busy, module_failed (its breaker is open), unavailable: worth asking again, and not the job's fault.
+                _queue.Retry(job, countAttempt: false, now + RetryAfter);
+                break;
+            default:
+                _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                break;
+        }
+    }
+
+    /// <summary>True when the start of the job's window is older than the camera's oldest footage kept (D7); unknown is not gone.</summary>
+    private async Task<bool> FootageGoneAsync(Tier2QueuedJob job, CancellationToken cancellation)
+    {
+        if (_media is null)
+        {
+            return false;
+        }
+
+        MediaWire.ExtentReply extent;
+        try
+        {
+            extent = await _media.GetExtentAsync(new MediaWire.ExtentRequest { CameraId = job.CameraId }, cancellation).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
+        {
+            return false;
+        }
+
+        MediaWire.StreamRole role = job.Klass == Tier2Classes.Offset ? MediaWire.StreamRole.Sub : MediaWire.StreamRole.Main;
+        MediaWire.StreamExtent? stream = extent.Streams.FirstOrDefault(each => each.Role == role && each.Range is not null);
+        return stream is not null && job.From < DateTimeOffset.FromUnixTimeMilliseconds(stream.Range.StartUnixMs);
+    }
+
+    /// <summary>After a restart: the hours stored count again, conservatively, as spent at their end (and in tonight's budget when in the night).</summary>
+    private void Seed(DateTimeOffset now, Tier2BudgetSettings settings)
+    {
+        DateTimeOffset? nightStart = Tier2Budget.Night(now, settings)?.Start;
+        DateTimeOffset since = nightStart is { } start && start < now - Tier2Budget.Hour ? start : now - Tier2Budget.Hour;
+        foreach (Tier2UsageRow row in _queue.Usage(since))
+        {
+            DateTimeOffset end = row.Hour + Tier2Budget.Hour;
+            DateTimeOffset at = end < now ? end : now;
+            Tier2Allowance paid = nightStart is { } night && at >= night ? Tier2Allowance.Night : Tier2Allowance.Hourly;
+            _budget.Record(new Tier2Spend(at, row.CameraId, row.Module, TimeSpan.FromSeconds(row.WallSeconds), paid));
+        }
+    }
+}

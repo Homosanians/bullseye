@@ -3,6 +3,7 @@ using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
 using Bullseye.Media.Mp4;
 using Bullseye.Media.Storage;
+using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Mp4;
 using Bullseye.Tests.Unit.Storage;
@@ -166,6 +167,151 @@ public sealed class RecordedReadsTests : IDisposable
         Assert.Equal(Times(3, 4.8), Units(batches).Select(unit => unit.PtsUnixMs));
         Assert.Equal(string.Empty, batches[^1].Reason);
         Assert.True(batches[^1].End);
+    }
+
+    [Fact]
+    public async Task A_read_is_served_only_within_a_grant_that_covers_its_camera_stream_and_window_and_the_allow_list()
+    {
+        using (Segment segment = Begin(T0))
+        {
+            segment.Gops(0, 10);
+            segment.Close();
+        }
+
+        RecordedReads reads = Granted(out ReadGrantSigner signer);
+        string Grant(string camera, string stream, double from, double to, double expiresIn = 120) => signer.Issue(new ReadGrant(
+            "g1", ReadGrant.Job, camera, [new ReadGrantWindow(stream, T0.AddSeconds(from), T0.AddSeconds(to))], _time.GetUtcNow().AddSeconds(expiresIn)));
+
+        Assert.Equal(string.Empty, (await GrantedReadAsync(reads, Window(3.5, 5.5), Grant("gate", ReadGrant.Main, 3.5, 5.5))).Reason);
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), null)).Reason);
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), Grant("yard", ReadGrant.Main, 0, 10))).Reason);
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), Grant("gate", ReadGrant.Sub, 0, 10))).Reason);
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 6), Grant("gate", ReadGrant.Main, 3.5, 5.5))).Reason);
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), Grant("gate", ReadGrant.Main, 0, 10, expiresIn: -1))).Reason);
+
+        // Signed with another key: refused, whatever it says.
+        var stranger = new ReadGrantSigner(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        string forged = stranger.Issue(new ReadGrant("g2", ReadGrant.Job, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddSeconds(10))], _time.GetUtcNow().AddMinutes(1)));
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), forged)).Reason);
+
+        // The allow-list stays a second check: a camera taken off tier 2 is refused with a good grant.
+        _configuration = _configuration with { Tier2Cameras = new HashSet<string>(["yard"], StringComparer.Ordinal) };
+        Assert.Equal(RecordedReads.NotAllowed, (await GrantedReadAsync(reads, Window(3.5, 5.5), Grant("gate", ReadGrant.Main, 3.5, 5.5))).Reason);
+    }
+
+    [Fact]
+    public async Task A_grant_that_expires_or_a_camera_switched_off_mid_read_ends_the_read_not_allowed()
+    {
+        using Segment segment = Begin(T0);
+        segment.Gops(0, 4);
+        RecordedReads reads = Granted(out ReadGrantSigner signer);
+        string grant = signer.Issue(new ReadGrant(
+            "g1", ReadGrant.Job, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddSeconds(30))], _time.GetUtcNow().AddSeconds(2)));
+        Wire.RecordedRead request = Window(1, 30);
+        request.WaitMs = 10_000;
+        var batches = new List<Wire.RecordedBatch>();
+
+        Task read = reads.ReadAsync(request, grant, batch => Add(batches, batch), CancellationToken.None);
+        await _time.UntilAsync(time => time.ActiveTimers > 0);
+        Assert.NotEmpty(Units(batches));
+
+        // Past the grant's expiry the next poll stops it, though the window is still being written.
+        segment.Gops(4, 1);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        await read.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(RecordedReads.NotAllowed, batches[^1].Reason);
+        Assert.True(batches[^1].End);
+
+        // The same with the camera taken off tier 2 while the grant is still good.
+        string fresh = signer.Issue(new ReadGrant(
+            "g2", ReadGrant.Job, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddSeconds(30))], _time.GetUtcNow().AddMinutes(2)));
+        batches.Clear();
+        Task again = reads.ReadAsync(request, fresh, batch => Add(batches, batch), CancellationToken.None);
+        await _time.UntilAsync(time => time.ActiveTimers > 0);
+        _configuration = _configuration with { Tier2Cameras = new HashSet<string>(StringComparer.Ordinal) };
+        _time.Advance(RecordedReads.PollEvery);
+        await again.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(RecordedReads.NotAllowed, batches[^1].Reason);
+    }
+
+    [Fact]
+    public void A_grant_signed_before_a_rotation_stays_good_and_one_signed_after_is_read_once_the_keys_are_read_again()
+    {
+        string keys = Path.Combine(_directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(keys), _time);
+        var before = new ReadGrantSigner(ReadGrantKeys.LoadOrCreate(keys));
+        ReadGrant grant = new("g1", ReadGrant.Job, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddSeconds(10))], _time.GetUtcNow().AddMinutes(1));
+        string old = before.Issue(grant);
+
+        ReadGrantKeys.Rotate(keys);
+        var after = new ReadGrantSigner(ReadGrantKeys.LoadOrCreate(keys));
+        Assert.NotEqual(before.KeyId, after.KeyId);
+
+        Assert.True(verifier.TryRead(old, out _));
+        Assert.True(verifier.TryRead(after.Issue(grant), out ReadGrant? read));
+        Assert.Equal(grant.Windows, read.Windows);
+        Assert.Equal(1, verifier.Reloads);
+
+        // An unknown key id reads the files again at most once per interval.
+        string unknown = new ReadGrantSigner(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).Issue(grant);
+        Assert.False(verifier.TryRead(unknown, out _));
+        Assert.False(verifier.TryRead(unknown, out _));
+        Assert.Equal(1, verifier.Reloads);
+
+        // Two rotations later the first key is gone.
+        ReadGrantKeys.Rotate(keys);
+        ReadGrantKeys.Rotate(keys);
+        _time.Advance(ReadGrantVerifier.ReloadInterval);
+        var fresh = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(keys), _time);
+        Assert.False(fresh.TryRead(old, out _));
+    }
+
+    [Fact]
+    public void A_grant_has_one_spelling_and_a_changed_byte_is_refused()
+    {
+        var signer = new ReadGrantSigner(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        string token = signer.Issue(new ReadGrant(
+            "g1", ReadGrant.Range, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddHours(1)), new ReadGrantWindow(ReadGrant.Sub, T0, T0.AddHours(1))], T0.AddHours(2)));
+        Assert.True(signer.TryRead(token, out ReadGrant? read));
+        Assert.Equal(ReadGrant.Range, read.Kind);
+        Assert.True(read.Covers("gate", ReadGrant.Sub, T0.AddMinutes(5), T0.AddMinutes(6)));
+        Assert.False(read.Covers("yard", ReadGrant.Sub, T0.AddMinutes(5), T0.AddMinutes(6)));
+
+        for (int at = 17; at < token.Length; at += 7)
+        {
+            char changed = token[at] == 'A' ? 'B' : 'A';
+            string tampered = string.Concat(token.AsSpan(0, at), changed.ToString(), token.AsSpan(at + 1));
+            Assert.False(signer.TryRead(tampered, out _));
+        }
+
+        Assert.False(signer.TryRead(token + "=", out _));
+        Assert.False(signer.TryRead(null, out _));
+        Assert.Throws<ArgumentException>(() => signer.Issue(new ReadGrant("g", ReadGrant.All, "gate", [new ReadGrantWindow(ReadGrant.Main, T0, T0.AddHours(1))], T0)));
+    }
+
+    [Fact]
+    public void The_ai_hosts_grant_header_is_the_one_the_media_core_reads()
+    {
+        Assert.Equal(ReadGrant.Header, Bullseye.Ai.Host.Tier2.RecordedReader.GrantHeader);
+    }
+
+    private RecordedReads Granted(out ReadGrantSigner signer)
+    {
+        string keys = Path.Combine(_directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        signer = new ReadGrantSigner(ReadGrantKeys.LoadOrCreate(keys));
+        return new RecordedReads(
+            new IndexedRecordings(_index, _store),
+            new GrantedReadPolicy(new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(keys), _time), new Tier2CameraPolicy(() => _configuration)),
+            _time);
+    }
+
+    private static async Task<Answer> GrantedReadAsync(RecordedReads reads, Wire.RecordedRead request, string? grant)
+    {
+        var batches = new List<Wire.RecordedBatch>();
+        await reads.ReadAsync(request, grant, batch => Add(batches, batch), CancellationToken.None);
+        return new Answer(batches);
     }
 
     [Fact]

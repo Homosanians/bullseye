@@ -26,7 +26,7 @@ namespace Bullseye.Control.Host.Analysis;
 /// <see cref="AnalysisSupervisorMarker.IsWanted"/> is false: the check is in the connection itself, so no call can get round it.
 /// Every unary call is bounded by <see cref="CallTimeout"/> on the injected clock. No exception or log line names the address.
 /// </summary>
-public sealed class AiHostClient : IAiHost, IAsyncDisposable
+public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
 {
     /// <summary>How long a call may take before the AI host counts as not answering.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
@@ -138,6 +138,20 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
             return null;
         }
     }
+
+    /// <summary>
+    /// One tier-2 job within <see cref="Tier2Timeout"/>: above the AI host's longest job (<c>Tier2Limits.JobBound</c>, 30 s, in
+    /// <c>Bullseye.Ai.Host</c>; a unit test holds the two apart), so a slow job still answers "timeout" itself.
+    /// </summary>
+    public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        RequireWanted();
+        return CallAsync((client, options) => client.RunTier2Async(job, options), Tier2Timeout, cancellation);
+    }
+
+    /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>
+    public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(45);
 
     public async Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation)
     {
