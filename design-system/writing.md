@@ -1,5 +1,12 @@
 # Writing on screen
 
+- **UI text goes through catalog keys** (2026-11-09). Every word a screen draws, `aria-label`s and titles included, is a key in `locales/en/<ns>.json` read with `t('screen.thing')`; English is written there first and other languages come from translation. The core's namespace is `core`, a module's is its module id.
+  - **Key names:** `<screen or area>.<thing>` in camelCase, by what the text is, not what it says: `signIn.passwordsDiffer`, `signIn.createSubmit`; never `signIn.text3` or `signIn.theTwoPasswordsDiffer`. One key per use: the same English on two screens is two keys, since another language may need two words.
+  - **No concatenation:** one whole sentence per message, with its values as ICU arguments (`Try again in about {seconds, plural, …}.`), never pieces joined in code. Word order differs between languages.
+  - **Plurals and choices in ICU:** `{count, plural, one {# camera} other {# cameras}}` and `{role, select, …}`; never `count === 1 ? 'camera' : 'cameras'` in code. Each language brings its own plural forms.
+  - **Do:** `t('signIn.tooManyAttemptsSeconds', { seconds })` over `"Too many attempts. Try again in about {seconds, plural, one {# second} other {# seconds}}."`.
+  - **Don't:** `` `Too many attempts. Try again in about ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.` `` (an English literal, glued, with an English plural). `web/src/i18n/untranslated.test.ts` counts the literals still on screens and lets the count only go down.
+
 - **Sentence case** everywhere: "Add camera", "Event types", never Title Case Or CAPS. Product names keep their own case.
 - **Labels are nouns, buttons are verbs.** A button names its result: "Save", "Remove camera", "Send a test e-mail"; never "OK", "Submit", "Yes". A destructive confirm repeats the verb ("Remove").
 - **Short.** A label is a few words; a state or warning one line. Anything longer goes behind an (i) tip.

@@ -1,4 +1,6 @@
+import type { TFunction } from 'i18next';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
@@ -25,21 +27,25 @@ export interface SignInProps {
   onSetupDone: () => void;
 }
 
-function waitWords(seconds: number | undefined): string {
-  if (seconds === undefined || seconds <= 0) return 'Try again later.';
-  if (seconds < 120)
-    return `Try again in about ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
-  return `Try again in about ${Math.ceil(seconds / 60)} minutes.`;
+/** Too many attempts, with the wait the server named: seconds under two minutes, else minutes. */
+function tooManyAttempts(t: TFunction, seconds: number | undefined): string {
+  if (seconds === undefined || seconds <= 0) return t('signIn.tooManyAttempts');
+  if (seconds < 120) return t('signIn.tooManyAttemptsSeconds', { seconds });
+  return t('signIn.tooManyAttemptsMinutes', { minutes: Math.ceil(seconds / 60) });
 }
 
-/** What to tell the user about a refused sign-in or setup. Nothing in it comes from the input. */
-function describeFailure(error: unknown): string {
+/**
+ * What to tell the user about a refused sign-in or setup. Nothing in it comes from the input. A
+ * validation problem and an unreachable server are still told in the server's and the shared
+ * error words: they move to catalog keys with the server's texts (phase 2).
+ */
+function describeFailure(t: TFunction, error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.problem.type) {
       case PROBLEM_SIGN_IN_REFUSED:
-        return 'The user name or password is wrong.';
+        return t('signIn.refused');
       case PROBLEM_TOO_MANY_ATTEMPTS:
-        return `Too many attempts. ${waitWords(error.retryAfterSeconds)}`;
+        return tooManyAttempts(t, error.retryAfterSeconds);
       case PROBLEM_VALIDATION:
         return [
           error.problem.title,
@@ -59,6 +65,7 @@ function describeFailure(error: unknown): string {
  */
 export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProps) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const titleId = useId();
   const mismatchId = useId();
   const username = useRef<HTMLInputElement>(null);
@@ -116,7 +123,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         return;
       }
       setPending(false);
-      setFailure(describeFailure(error));
+      setFailure(describeFailure(t, error));
       if (
         error instanceof ApiError &&
         error.problem.type === PROBLEM_TOO_MANY_ATTEMPTS &&
@@ -135,28 +142,24 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
   const hint =
     firstRun && touched && !pending
       ? mismatch
-        ? 'Create account is unavailable. The two passwords differ.'
+        ? t('signIn.createUnavailableDiffer')
         : filled
           ? null
-          : 'Create account is unavailable. Fill in the user name and both password fields.'
+          : t('signIn.createUnavailableEmpty')
       : null;
 
   return (
     <div className={styles.gate}>
       <form className={styles.signIn} aria-labelledby={titleId} onSubmit={submit} onInput={check}>
         <h1 id={titleId} className={styles.signInTitle}>
-          {firstRun ? 'Create the admin account' : 'Sign in'}
+          {firstRun ? t('signIn.createTitle') : t('signIn.title')}
         </h1>
-        {firstRun && (
-          <p className={styles.signInHelp}>
-            This server has no account yet. The one you make now can do everything on it.
-          </p>
-        )}
+        {firstRun && <p className={styles.signInHelp}>{t('signIn.createHelp')}</p>}
         <Status className={styles.signInNotice}>{notice}</Status>
         <fieldset className={styles.signInFields} disabled={pending}>
           <TextInput
             ref={username}
-            label="Username"
+            label={t('signIn.username')}
             name="username"
             autoComplete="username"
             autoCapitalize="none"
@@ -165,7 +168,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           />
           <TextInput
             ref={password}
-            label="Password"
+            label={t('signIn.password')}
             name="password"
             type="password"
             autoComplete={firstRun ? 'new-password' : 'current-password'}
@@ -174,7 +177,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           {firstRun && (
             <TextInput
               ref={repeat}
-              label="Repeat the password"
+              label={t('signIn.repeatPassword')}
               name="repeat"
               type="password"
               autoComplete="new-password"
@@ -185,7 +188,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           )}
           {mismatch && (
             <p id={mismatchId} className={styles.signInMismatch}>
-              The two passwords differ.
+              {t('signIn.passwordsDiffer')}
             </p>
           )}
           <Button
@@ -193,7 +196,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
             type="submit"
             disabled={pending || locked || (firstRun && (!filled || mismatch))}
           >
-            {firstRun ? 'Create account' : 'Sign in'}
+            {firstRun ? t('signIn.createSubmit') : t('signIn.submit')}
           </Button>
         </fieldset>
         {firstRun && (

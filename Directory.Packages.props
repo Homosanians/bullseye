@@ -11,6 +11,8 @@
     <PackageVersion Include="Grpc.Net.Client" Version="2.84.0" />
     <PackageVersion Include="Grpc.Tools" Version="2.84.0" />
     <PackageVersion Include="MailKit" Version="4.18.1" />
+    <!-- The UI text catalogs: ICU MessageFormat on the server, over the same locales/ JSON the web app reads. -->
+    <PackageVersion Include="MessageFormat" Version="8.0.0" />
     <PackageVersion Include="Intel.ML.OnnxRuntime.EP.OpenVINO" Version="1.8.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />

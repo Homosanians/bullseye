@@ -1145,8 +1145,8 @@ function FindStep({
               label="Network to scan"
               labelAfter={
                 <InfoTip about="scanning" placement="bottom" align="start">
-                  A local network such as 192.0.2.0/24, at most a /16. Several may be separated
-                  by commas.
+                  A local network such as 192.0.2.0/24, at most a /16. Several may be separated by
+                  commas.
                 </InfoTip>
               }
               name="scan-range"

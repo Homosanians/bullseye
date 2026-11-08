@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="MessageFormat" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <!-- MailKit (MimeKit) brings 10.0.0 of this, which has known vulnerabilities; this raises it to a patched version. -->
@@ -22,6 +23,8 @@
     <EmbeddedResource Include="..\Bullseye.Contracts\settings-targets.json" LogicalName="settings-targets.json" />
     <Content Remove="Modules\manifests\*.json" />
     <EmbeddedResource Include="Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
+    <!-- The UI text catalogs, locales/<lang>/<ns>.json at the repository's root, the same files the web app is typed from. -->
+    <EmbeddedResource Include="..\..\locales\**\*.json" LogicalName="locales/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
