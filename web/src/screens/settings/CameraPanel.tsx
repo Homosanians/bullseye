@@ -5,6 +5,7 @@ import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
 import { cameraContributedPaths } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
+import { detectionShown } from '../../modules/detection/detection';
 import { useModules } from '../../modules/useModules';
 import { useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
@@ -24,6 +25,7 @@ import {
   DETECTION_PATHS,
   FACE_PATHS,
   FaceRecognitionRow,
+  useDetectionGroupDrawn,
 } from './DetectionSettings';
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
@@ -86,6 +88,7 @@ export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones';
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
+  const drawn = useDetectionGroupDrawn('camera.detection');
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
     let current = true;
@@ -99,6 +102,7 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
       current = false;
     };
   }, [api, deviceId]);
+  if (!drawn) return null;
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
@@ -191,8 +195,9 @@ export function CameraPanel({
     global.stored('recording.segment_length')?.value ?? settingDefault('recording.segment_length');
   const segmentSeconds = typeof segment === 'number' && segment > 0 ? segment : 60;
   const count = scope.changed().length;
-  // The zones, held here so their edits outlive a change of tab; only an editor gets the tab.
-  const editsZones = usePermissions().has('editDeviceSettings');
+  // The zones, held here so their edits outlive a change of tab; only an editor gets the tab, and
+  // only while detection is on for some camera (Q8): the zones are kept while it is off.
+  const editsZones = usePermissions().has('editDeviceSettings') && detectionShown(modules);
   const zones = useZoneDraft(device.id);
   const unsaved = count + (zones.changed ? 1 : 0);
   // The zone list is a staged change of the panel's save bar, saved before the settings: a

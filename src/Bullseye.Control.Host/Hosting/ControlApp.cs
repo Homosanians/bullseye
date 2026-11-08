@@ -654,7 +654,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
-        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
+        // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
+        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>()));
+        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
+            services.GetServices<IModuleDataOwner>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1f Task 10: the modules' enrichments, identities and lists (Q2), one schema for plates and faces.
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));

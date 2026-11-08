@@ -119,3 +119,13 @@ export function modulesOn(modules: readonly ModuleInfo[]): ReadonlySet<string> {
 export function useModuleOn(id: string): boolean {
   return isModuleOn(useModules(), id);
 }
+
+/**
+ * Whether the box says the module is off everywhere: it lists the module, and its switch is on
+ * nowhere. A module the box does not list (an older box, or the list not read yet), or lists as
+ * failed (a failed manifest says nothing of its switch), is not said to be off: a core module's
+ * screens stay until the box says so.
+ */
+export function isReportedOff(modules: readonly ModuleInfo[], id: string): boolean {
+  return modules.some((module) => module.id === id && !module.on && module.state !== 'failed');
+}

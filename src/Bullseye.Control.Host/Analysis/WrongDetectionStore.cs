@@ -177,13 +177,23 @@ public sealed class WrongDetectionStore
     /// <summary>Empties the dataset: the Intelligence page's "Clear the dataset".</summary>
     public void Clear()
     {
-        _database.Write((connection, transaction) =>
-        {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "DELETE FROM wrong_detections;";
-            return command.ExecuteNonQuery();
-        });
+        _database.Write((connection, transaction) => DeleteRows(connection, transaction));
+        DeleteCopies();
+    }
+
+    /// <summary>Deletes every mark in the caller's transaction (detection's data, 1f Task 4); returns how many went.</summary>
+    public static int DeleteRows(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM wrong_detections;";
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>Deletes the marks' copies, once their rows are gone.</summary>
+    public void DeleteCopies()
+    {
         lock (_files)
         {
             if (Directory.Exists(Folder))

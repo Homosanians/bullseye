@@ -15682,6 +15682,64 @@
       }
     },
     "/api/v1/modules/{id}/data": {
+      "get": {
+        "tags": [
+          "Modules"
+        ],
+        "operationId": "GetModuleData",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleDataModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Modules"
@@ -15701,6 +15759,18 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "dependents",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
             }
           }
         ],
@@ -21813,6 +21883,48 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ModuleSettingsContributionModel"
+            }
+          }
+        }
+      },
+      "ModuleDataDependentModel": {
+        "required": [
+          "module",
+          "moduleName",
+          "what",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "moduleName": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ModuleDataModel": {
+        "required": [
+          "dependents"
+        ],
+        "type": "object",
+        "properties": {
+          "dependents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleDataDependentModel"
             }
           }
         }

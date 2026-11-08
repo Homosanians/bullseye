@@ -109,6 +109,61 @@ public sealed class AnalysisConfigurationPusherTests
     }
 
     [Fact]
+    public async Task The_AI_host_marker_is_set_while_plates_have_queued_work_and_detection_is_off()
+    {
+        // 1f D18, as far as it goes before the tier-2 queue (Task 9): plates on for one camera is plates' work, with detection off
+        // everywhere. The AI host runs and is told which cameras have plates on, so their tier-2 jobs are not refused as module_off.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+
+        settings.SaveCamera("gate", new SettingsLayer { Plates = true });
+        AnalysisConfiguration pushed = await ai.NextAsync(sent => sent.Cameras.Any(camera => camera.Modules.Contains("plates")));
+
+        Assert.True(host.Services.GetRequiredService<AnalysisSupervisorMarker>().IsWanted);
+        Assert.DoesNotContain(pushed.Cameras, camera => camera.Detector);
+        Assert.Equal(["plates"], pushed.Cameras.Single(camera => camera.CameraId == "gate").Modules);
+        Assert.Empty(pushed.Cameras.Single(camera => camera.CameraId == "yard").Modules);
+    }
+
+    [Fact]
+    public void A_failed_module_neither_starts_the_AI_host_nor_is_listed_for_its_cameras()
+    {
+        // 1f Task 4 review: a failed (or unlicensed) module is off everywhere, so its switch starts nothing.
+        System.Text.Json.Nodes.JsonObject broken = Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates();
+        broken["settings"] = new System.Text.Json.Nodes.JsonArray("analysis.plates", "plates.nowhere");
+        var registry = new Bullseye.Control.Host.Modules.ModuleRegistry([("plates.json", broken.ToJsonString())], Bullseye.Control.Host.Modules.ManifestSchema.Builtin());
+        EffectiveSettings plates = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { Plates = true }, null).Settings;
+
+        AnalysisPlan plan = AnalysisConfigurationBuilder.Build("site", plates, [new AnalysisCameraInput("gate", plates, false, [])], AnalysisConfigurationPusher.Working(registry));
+
+        Assert.Single(registry.Failed);
+        Assert.Empty(AnalysisConfigurationPusher.Working(registry));
+        Assert.False(plan.NeedsAiHost);
+    }
+
+    [Fact]
+    public async Task Plates_going_off_with_detection_off_sends_the_final_configuration_and_lets_the_AI_host_go()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        var marker = host.Services.GetRequiredService<AnalysisSupervisorMarker>();
+        MediaLinkTests.AddCamera(host, "gate");
+        settings.SaveCamera("gate", new SettingsLayer { Plates = true });
+        AnalysisConfiguration on = await ai.NextAsync(sent => sent.Cameras.Any(camera => camera.Modules.Count > 0));
+
+        settings.SaveCamera("gate", SettingsLayer.Empty);
+        AnalysisConfiguration off = await ai.NextAsync(sent => sent.Cameras.Count == 0);
+        await ClockRig.UntilAsync(() => !marker.IsWanted);
+
+        Assert.True(off.Version > on.Version);
+        Assert.Equal(2, ai.Applied.Count);
+    }
+
+    [Fact]
     public async Task The_final_push_is_bounded_by_the_short_call_limit_as_it_switches_no_model()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

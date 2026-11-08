@@ -28,6 +28,25 @@ public class ModuleManifestTests
         }
     }
 
+    [Fact]
+    public void Detection_is_a_module_whose_switch_and_settings_are_1ds_unchanged()
+    {
+        // 1f Task 4: the manifest fits 1d's detection without moving a setting path; a manifest that failed would turn its UI off.
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        ModuleManifest detection = registry.Find("detection")!;
+
+        Assert.Empty(registry.Failed);
+        Assert.False(registry.IsFailed(detection));
+        Assert.Equal(SettingPaths.DetectionEnabled, detection.Switch.Setting);
+        Assert.True(detection.Switch.PerCamera);
+        Assert.Equal(
+            SettingCatalog.All.Select(info => info.Path).Where(path => path.StartsWith("detection.", StringComparison.Ordinal)).Order(StringComparer.Ordinal),
+            detection.Settings.Order(StringComparer.Ordinal));
+        Assert.Equal(["detect"], detection.Models);
+        Assert.DoesNotContain("server_analytics.plate", detection.EventKinds);
+        Assert.Null(registry.OwnerOf(new Microsoft.AspNetCore.Http.PathString("/api/v1/cameras/gate/zones")));
+    }
+
     [Theory]
     [InlineData("switch")]
     [InlineData("api")]

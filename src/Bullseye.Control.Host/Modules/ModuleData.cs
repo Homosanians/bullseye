@@ -5,28 +5,86 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Modules;
 
-/// <summary>What a deletion did: the rows gone by <c>database.table</c>, and the database that failed, if one did.</summary>
-public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure);
+/// <summary>
+/// What a deletion did: the rows gone by <c>database.table</c>, and the database that failed, if one did. <see cref="Dependents"/> are the
+/// other modules' rows that went with it, as deleted. <see cref="Refused"/>: those rows were not the ones the confirmation named, so
+/// nothing went, and <see cref="Dependents"/> are the rows as they are now.
+/// </summary>
+public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure)
+{
+    public IReadOnlyList<ModuleDataDependent> Dependents { get; init; } = [];
+
+    public bool Refused { get; init; }
+}
+
+/// <summary>What a data owner deleted: rows by <c>database.table</c>, other modules' rows as deleted, or a refusal (the count changed).</summary>
+public sealed record ModuleDataOwnerDeletion(IReadOnlyDictionary<string, int> Rows, IReadOnlyList<ModuleDataDependent> Dependents, bool Refused);
 
 /// <summary>
-/// Deletes what a module made, by its manifest's <c>tables</c> alone (Q2): in a shared table the rows whose <c>module</c> column names
+/// What a core module made that its manifest's <c>tables</c> cannot name: its rows in the core's tables, told apart by their source
+/// rather than by a <c>module</c> column, and its files. Detection (1d) is one: its objects predate modules (1f Task 4).
+/// </summary>
+public interface IModuleDataOwner
+{
+    /// <summary>The module whose data this is, by its manifest's id.</summary>
+    string ModuleId { get; }
+
+    /// <summary>The tables it deletes rows from, shown with the manifest's on Settings › Modules.</summary>
+    IReadOnlyList<ModuleTable> Tables { get; }
+
+    /// <summary>
+    /// What of other modules goes with its data, by the module whose rows they are and what they are, so the confirmation says so
+    /// before anything is deleted. None when nothing of another module hangs from its rows.
+    /// </summary>
+    IReadOnlyList<ModuleDataDependent> Dependents();
+
+    /// <summary>
+    /// Deletes the module's data and what hangs from it, in one transaction that counts the other modules' rows again first: when they
+    /// are not <paramref name="expectedDependents"/>, nothing goes and the answer is refused with the rows as they are now.
+    /// </summary>
+    ModuleDataOwnerDeletion Delete(int expectedDependents);
+}
+
+/// <summary>Rows of another module that go with a module's data: <paramref name="Count"/> rows of <paramref name="What"/>, <paramref name="Module"/>'s.</summary>
+public sealed record ModuleDataDependent(string Module, string What, int Count);
+
+/// <summary>
+/// Deletes what a module made, by its manifest's <c>tables</c> (Q2): in a shared table the rows whose <c>module</c> column names
 /// it, and every row of a table that is its own. A table its manifest names that is not there yet (its code has not made it) has
 /// nothing to delete. Its settings are kept: they are the box's, not its data. The files its rows name in a <c>crop_ref</c> column
-/// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed.
+/// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed. A core
+/// module's own data owner (<see cref="IModuleDataOwner"/>) deletes the rest.
 /// </summary>
-public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnrichmentCrops? crops = null)
+public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnrichmentCrops? crops = null, IEnumerable<IModuleDataOwner>? owners = null)
 {
+    private readonly IReadOnlyList<IModuleDataOwner> _owners = [.. owners ?? []];
+
     private const string ModuleColumn = "module";
     private const string CropColumn = "crop_ref";
+
+    /// <summary>The tables the module's data is in: its manifest's, then those its data owner deletes from.</summary>
+    public IReadOnlyList<ModuleTable> TablesOf(ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return [.. module.Tables, .. _owners.Where(owner => owner.ModuleId == module.Id).SelectMany(owner => owner.Tables)];
+    }
+
+    /// <summary>What of other modules would go with the module's data (its owner's word); none for a module without an owner.</summary>
+    public IReadOnlyList<ModuleDataDependent> DependentsOf(ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return [.. _owners.Where(owner => owner.ModuleId == module.Id).SelectMany(owner => owner.Dependents()).Where(dependent => dependent.Count > 0)];
+    }
 
     /// <summary>A table name as the schema allows it; checked again here, since the name goes into the statement.</summary>
     private static readonly Regex TableName = new("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// Deletes the module's rows, one transaction per database: all of a database's tables go together or none do. Returns how many
-    /// went, by <c>database.table</c>, and the failure of a database that did not go (the ones before it stay deleted).
+    /// went, by <c>database.table</c>, and the failure of a database that did not go (the ones before it stay deleted). Its data owner
+    /// goes first, so other modules' rows that are not <paramref name="expectedDependents"/> stop it before anything is deleted.
     /// </summary>
-    public ModuleDataDeletion Delete(ModuleManifest module)
+    public ModuleDataDeletion Delete(ModuleManifest module, int expectedDependents = 0)
     {
         ArgumentNullException.ThrowIfNull(module);
         foreach (ModuleTable table in module.Tables.Where(table => !TableName.IsMatch(table.Table)))
@@ -35,6 +93,32 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         }
 
         var deleted = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dependents = new List<ModuleDataDependent>();
+        foreach (IModuleDataOwner owner in _owners.Where(owner => owner.ModuleId == module.Id))
+        {
+            ModuleDataOwnerDeletion done;
+            try
+            {
+                done = owner.Delete(expectedDependents);
+            }
+            catch (SqliteException failure)
+            {
+                return new ModuleDataDeletion(deleted, owner.Tables.Count > 0 ? owner.Tables[0].Database : "logs", failure);
+            }
+
+            if (done.Refused)
+            {
+                return new ModuleDataDeletion(deleted, null, null) { Dependents = done.Dependents, Refused = true };
+            }
+
+            foreach ((string name, int count) in done.Rows)
+            {
+                deleted[name] = count;
+            }
+
+            dependents.AddRange(done.Dependents);
+        }
+
         foreach (IGrouping<string, ModuleTable> database in module.Tables.GroupBy(table => table.Database, StringComparer.Ordinal))
         {
             Func<Func<SqliteConnection, SqliteTransaction, Dictionary<string, int>>, Dictionary<string, int>> write = database.Key switch
@@ -61,7 +145,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             }
             catch (SqliteException failure)
             {
-                return new ModuleDataDeletion(deleted, database.Key, failure);
+                return new ModuleDataDeletion(deleted, database.Key, failure) { Dependents = dependents };
             }
 
             if (files.Count > 0)
@@ -70,7 +154,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             }
         }
 
-        return new ModuleDataDeletion(deleted, null, null);
+        return new ModuleDataDeletion(deleted, null, null) { Dependents = dependents };
     }
 
     private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId, List<string> files)

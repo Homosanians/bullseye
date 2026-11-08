@@ -3,7 +3,13 @@ import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } f
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { Device, ModuleInfo } from '../../api/types';
+import { ApiError } from '../../api/client';
+import {
+  PROBLEM_MODULE_DATA_DEPENDENTS,
+  type Device,
+  type ModuleDataDependent,
+  type ModuleInfo,
+} from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Callout } from '../../components/Callout';
@@ -249,6 +255,8 @@ function ModulePanel({
   const { t, i18n } = useTranslation('core');
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // What other modules lose with this one's data, said in the confirmation before anything goes.
+  const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
   const why = switchWhy(t, i18n.language, module);
   const elsewhere = module.contributes.settings
@@ -261,9 +269,17 @@ function ModulePanel({
     setDeleting(true);
     setDeleteFailure(null);
     try {
-      await api.deleteModuleData(module.id);
+      await api.deleteModuleData(
+        module.id,
+        dependents.list.reduce((sum, one) => sum + one.count, 0),
+      );
       window.dispatchEvent(new Event(MODULES_CHANGED));
+      dependents.reload();
     } catch (error) {
+      // The count changed since it was said: say the new one, and nothing went.
+      if (error instanceof ApiError && error.problem.type === PROBLEM_MODULE_DATA_DEPENDENTS) {
+        dependents.reload();
+      }
       setDeleteFailure(describeError(error).title);
     } finally {
       setDeleting(false);
@@ -409,10 +425,10 @@ function ModulePanel({
                 void deleteData();
               }}
             >
-              <p>
-                Deletes everything {module.name} made: its rows in the shared tables and its own
-                tables. This cannot be undone. Its settings are kept.
-              </p>
+              <p>{t('moduleData.deletes', { module: module.name })}</p>
+              {dependents.list.map((one) => (
+                <p key={`${one.module}-${one.what}`}>{dependentWords(t, one)}</p>
+              ))}
             </ConfirmAction>
             {module.on && <SettingNote>Switch it off on every camera first.</SettingNote>}
             {deleteFailure !== null && <Callout tone="danger">{deleteFailure}</Callout>}
@@ -421,6 +437,45 @@ function ModulePanel({
       </div>
     </SidePanel>
   );
+}
+
+/** The other modules' rows that go with a module's data, read while it is off; reread after a delete. */
+function useDataDependents(module: ModuleInfo): {
+  list: readonly ModuleDataDependent[];
+  reload: () => void;
+} {
+  const api = useApi();
+  const [list, setList] = useState<readonly ModuleDataDependent[]>([]);
+  const [round, setRound] = useState(0);
+  const asks = module.tables.length > 0 && !module.on;
+  useEffect(() => {
+    if (!asks) return;
+    let current = true;
+    api.getModuleData(module.id).then(
+      (data) => {
+        if (current) setList(data.dependents);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, module.id, asks, round]);
+  return {
+    list: asks ? list : [],
+    reload: () => {
+      setRound((was) => was + 1);
+    },
+  };
+}
+
+/** One line of the confirmation: what of another module goes with the data, by what it is. */
+function dependentWords(t: TFunction, one: ModuleDataDependent): string {
+  const values = { count: one.count, module: one.moduleName };
+  if (one.what === 'enrichments') return t('moduleData.alsoResults', values);
+  if (one.what === 'tier2_jobs') return t('moduleData.alsoJobs', values);
+  if (one.what === 'embeddings') return t('moduleData.alsoVectors', values);
+  return t('moduleData.alsoRows', values);
 }
 
 /** What the module contributes to its own panel: its machinery and data settings. */
