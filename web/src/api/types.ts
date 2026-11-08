@@ -3232,6 +3232,8 @@ export const PROBLEM_RULES_PUBLIC_ONLY = 'urn:bullseye:problem:rules-public-only
 export const PROBLEM_AUDIENCE_PUBLIC_ONLY = 'urn:bullseye:problem:audience-public-only';
 /** 429, with `Retry-After`: two filter previews are running already. */
 export const PROBLEM_TOO_MANY_PREVIEWS = 'urn:bullseye:problem:too-many-previews';
+/** 429, with `Retry-After`: a subscription's "Send a test" was asked for again too soon. */
+export const PROBLEM_TOO_MANY_TESTS = 'urn:bullseye:problem:too-many-tests';
 
 /** A zone by its id, or every zone of a name (any case). */
 export interface FilterZonePick {
