@@ -67,7 +67,10 @@ An action in flight disables its button (no double submit) and keeps its label; 
 
 ## Empty
 
-One short line in `text-tertiary-small` where the content would be, saying what is missing, and the action that fills it when there is one: "No users yet." / "No alerts today." / "No camera chosen". No illustration, no paragraph.
+A list with nothing in it is an `EmptyState`: a muted icon, one plain line naming what is empty, built from the filter or the camera and the time the list reads ("Nothing from Dune yet"; "Nothing from Dune yet today" where the list keeps to today), and at most one action that leads to something ("Show all events", left out on All events). No full stop, no paragraph, no "Loading…" (a list still loading is its skeleton; a wait lives on its control).
+
+- **Do:** "Nothing from Dune yet" with Show all events. **Don't:** the bare "No events yet." line: which list, since when, and what now?
+- Today's `EmptyState`s: Live's Feed tab and the timeline column's list (`FeedList`). Bare lines still to move: Logs ("No events yet.", "No audit entries yet."), Live's phone Alerts ("Nothing in Dune today."), Settings › Cameras and Intelligence ("No cameras yet."), Users, Storage per camera, PTZ presets, Cases' clips, the Notifications tab.
 
 ## Error
 

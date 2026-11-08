@@ -361,8 +361,6 @@ test('grouped options stand in labelled groups, a hairline between, the keys wal
     'true',
   );
   await userEvent.keyboard('{ArrowDown}{Enter}');
-  expect(onChange).toHaveBeenLastCalledWith(
-    expect.objectContaining({ target: expect.objectContaining({ value: 'alarms' }) }),
-  );
+  expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ target: { value: 'alarms' } });
   expect(await violations(container)).toEqual([]);
 });
