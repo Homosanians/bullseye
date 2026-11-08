@@ -10,7 +10,6 @@ import { chooseOption } from '../../test/chooseOption';
 import { NoticeLogCard, NotificationsList, OthersSubscriptionsCard } from './NotificationsTab';
 import {
   activityText,
-  filterGroupOf,
   groupsByCamera,
   groupsByKind,
   lastFiredText,
@@ -111,9 +110,19 @@ test('the groups: the box first, then System, Mine, Shared; built-ins first in S
   ]);
   // Someone else's private filter can never notify me: not listed.
   expect(rows.some((row) => row.filter.id === 'theirs')).toBe(false);
-  expect(filterGroupOf(filter({ ownerUserId: 'ed' }), 'you')).toBe('other');
-  // The server's own group, once it sends one, wins.
-  expect(filterGroupOf({ ...filter({}), group: 'shared' }, 'you')).toBe('shared');
+  // The box's own group and order are the filter lists' (filterSections): a module's group too.
+  const theirs = noticeRows(
+    [filter({ id: 'plates', name: 'Plates', group: 'plates' }), filter({ id: 'mine' })],
+    'you',
+    new Map(),
+    new Map(),
+  );
+  expect(
+    groupsByKind(theirs, [
+      { id: 'plates', label: 'Plates', order: 50 },
+      { id: 'mine', label: 'Mine', order: 100 },
+    ]).map((group) => group.label),
+  ).toEqual(['Plates', 'Mine']);
 });
 
 test('plain names: the box notices by their words, a camera event by its kind and source, never a raw id', () => {

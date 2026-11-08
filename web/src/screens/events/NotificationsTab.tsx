@@ -1,4 +1,4 @@
-import { HardDrive, PowerOff, Search, ServerCrash, Video, VideoOff } from 'lucide-react';
+import { BellOff, HardDrive, PowerOff, Search, ServerCrash, Video, VideoOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -13,6 +13,7 @@ import type {
 } from '../../api/types';
 import { PHONE_QUERY } from '../../breakpoints';
 import { Button, useConfirmation } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { IconTile, type IconTileTone } from '../../components/IconTile';
 import { SearchField } from '../../components/SearchField';
@@ -248,7 +249,10 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
     () => (mine === null ? [] : noticeRows(filters.filters, me?.id, mine, activity)),
     [filters.filters, me?.id, mine, activity],
   );
-  const grouped = view === 'filters' ? groupsByKind(rows) : groupsByCamera(rows, devices ?? []);
+  const grouped =
+    view === 'filters'
+      ? groupsByKind(rows, filters.lists.groups)
+      : groupsByCamera(rows, devices ?? [], filters.lists.groups);
   const shown = searching ? searched(grouped, words) : grouped;
   const open = rows.find((row) => row.filter.id === openId) ?? null;
   const ready = filters.loaded && mine !== null;
@@ -325,11 +329,11 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
         />
       )}
       {ready && shown.length === 0 && (
-        <p className={tab.empty}>
+        <EmptyState icon={searching ? Search : BellOff}>
           {searching && words.trim() !== ''
-            ? 'Nothing has these words.'
-            : 'Nothing can notify you yet.'}
-        </p>
+            ? 'Nothing with these words'
+            : 'Nothing can notify you yet'}
+        </EmptyState>
       )}
       {shown.map((group) => (
         <div key={group.key} className={tab.group}>

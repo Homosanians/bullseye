@@ -67,11 +67,6 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
-.empty {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
 /* The panel: the notices line, the subscription's fields, the two text buttons, the plain link. */
 .panel {
   display: flex;

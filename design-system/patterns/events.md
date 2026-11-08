@@ -64,7 +64,7 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 On the flat "What notifies me" list: "looks terrible". The approved design (`screens/events/NotificationsTab.tsx`, `notificationRows.ts`):
 
 - **The head:** the title "Notifications"; at its right a search icon button, shown only past ten rows (it opens a `SearchField` under the head), and a `SegmentedControl` "Filters | Cameras".
-- **Groups,** each a small secondary heading over one bordered list with hairlines between its rows: "The box" (the box's own notices: camera offline, back online, the recorder not answering, Bullseye offline, storage) first, then the filter groups System, Mine, Shared and Other people's (the filters list's grouping; `filterGroupOf` takes the server's `group` when it sends one). Someone else's private filter can never notify me, so it is not listed. An empty group is left out.
+- **Groups,** each a small secondary heading over one bordered list with hairlines between its rows: "The box" (the box's own notices: camera offline, back online, the recorder not answering, Bullseye offline, storage) first, then the filter groups as every filter list draws them (`filters/filterGroups` `filterSections`: the box's `group` and `groups`, System, Mine, Shared, Other people's and any a module adds). Someone else's private filter can never notify me, so it is not listed. An empty group is left out.
 - **"Cameras":** the same rows under each camera's name, everything that can notify from it (a filter with no camera condition under every camera); the box-wide notices (recorder, Bullseye, storage) stay in "The box" at the top.
 - **A row** is `SwitchRow`'s list form (52 px; 64 on touch):
   - an `IconTile` before the name for the box's own notices only; a user's filter never has an icon;
@@ -73,7 +73,7 @@ On the flat "What notifies me" list: "looks terrible". The approved design (`scr
   - at the right the last time it fired, small and muted ("22:14" today, "12 d" before, nothing when never), then the switch (subscribed or not; on is Normal by the level's channels in Settings);
   - a row that is off is quieter: its name secondary, its tile grey.
 - **A press on a row opens its `SidePanel`:** docked on a wide screen, the whole screen on a phone. The name as its title, "3 today, last at 14:02" under it, the subscription's fields (`SubscriptionForm`: urgency, channels "As in Settings" or "Custom for this filter", "At most once every"), then two plain text buttons, "Send a test" (`POST subscriptions/{id}/test`, to me only, marked as a test) and "Pause 1 h" ("Resume" while paused), no icons; their state on the button itself (busy, "Sent", a refused one's ring and reason). Last a plain link "Edit the filter", no "›".
-- **No status text:** nothing while the list is read, no "Loading…"; an empty list is one quiet line.
+- **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
 - "Notices sent" and, for an administrator, "Subscriptions of others" follow the list as before.
 
 **Do:** groups, plain names, the urgency under the name, a muted time and a switch at the right. **Don't:** one flat list under "What notifies me" with raw names (`server_analytics.person`), "Push, normal" on every row and "Change" or "Notify me" links.

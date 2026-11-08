@@ -3,6 +3,7 @@ import {
   SYSTEM_TRIGGERS,
   type Device,
   type FilterCondition,
+  type FilterListGroup,
   type FilterSubscription,
   type NoticeLevel,
   type SavedFilter,
@@ -10,6 +11,7 @@ import {
   type SubscriptionChannel,
 } from '../../api/types';
 import { cameraPartWords, CAMERA_SOURCES, kindLabel, plainWords } from '../../events/eventWords';
+import { CORE_GROUPS, filterSections, groupOf } from '../../filters/filterGroups';
 import { formatClock } from '../../time/boxTime';
 
 /*
@@ -21,35 +23,9 @@ import { formatClock } from '../../time/boxTime';
 /** The box's own notices: "The box" at the top, each with its icon tile. */
 export type BoxTrigger = (typeof SYSTEM_TRIGGERS)[number];
 
-/** The filter groups (fix/filter-groups-and-feed's System, Mine, Shared, Other people's), and the box's notices above them. */
-export type NoticeGroup = 'box' | 'system' | 'mine' | 'shared' | 'other';
-
-export const GROUP_ORDER: readonly NoticeGroup[] = ['box', 'system', 'mine', 'shared', 'other'];
-
-export const GROUP_LABELS: Readonly<Record<NoticeGroup, string>> = {
-  box: 'The box',
-  system: 'System',
-  mine: 'Mine',
-  shared: 'Shared',
-  other: "Other people's",
-};
-
-/**
- * The group a filter is listed under for me: the built-ins under System, a public filter under
- * Shared, my own private one under Mine and anyone else's under Other people's. The server's own
- * `group` (fix/filter-groups-and-feed, not on main yet) replaces this when it lands: the one place
- * to switch.
- */
-export function filterGroupOf(
-  filter: Pick<SavedFilter, 'builtIn' | 'visibility' | 'ownerUserId'> & { group?: string },
-  meId: string | undefined,
-): Exclude<NoticeGroup, 'box'> {
-  const sent = filter.group;
-  if (sent === 'system' || sent === 'mine' || sent === 'shared' || sent === 'other') return sent;
-  if (filter.builtIn !== null) return 'system';
-  if (filter.visibility === 'public') return 'shared';
-  return filter.ownerUserId === meId ? 'mine' : 'other';
-}
+/** "The box": the box's own notices, above the filter groups. */
+export const BOX_GROUP = 'box';
+export const BOX_LABEL = 'The box';
 
 /** The trigger of a system filter's `builtIn`; null for any other filter. */
 export function systemTriggerOf(filter: Pick<SavedFilter, 'builtIn'>): string | null {
@@ -161,7 +137,8 @@ export function activityText(activity: SubscriptionActivity | undefined, now: nu
 export interface NoticeRow {
   filter: SavedFilter;
   name: string;
-  group: NoticeGroup;
+  /** `box` for the box's own notices; else the filter's group (`filters/filterGroups`). */
+  group: string;
   box: BoxTrigger | null;
   subscription: FilterSubscription | null;
   activity: SubscriptionActivity | undefined;
@@ -188,7 +165,7 @@ export function noticeRows(
       return {
         filter,
         name: plainFilterName(filter),
-        group: box !== null ? 'box' : filterGroupOf(filter, meId),
+        group: box !== null ? BOX_GROUP : groupOf(filter, meId ?? null),
         box,
         subscription: subscriptions.get(filter.id) ?? null,
         activity: activity.get(filter.id),
@@ -196,27 +173,43 @@ export function noticeRows(
     });
 }
 
-/** Within a group: the box's notices in their own order, the built-ins first, then as the server lists them. */
-function rank(row: NoticeRow): number {
-  if (row.box !== null) return SYSTEM_TRIGGERS.indexOf(row.box);
-  if (row.filter.builtIn === 'all_events') return 0;
-  if (row.filter.builtIn === 'detections') return 1;
-  return 2;
+/** The box's notices in their own order. */
+const boxSorted = (rows: readonly NoticeRow[]) =>
+  [...rows].sort(
+    (a, b) =>
+      SYSTEM_TRIGGERS.indexOf(a.box ?? 'camera_offline') -
+      SYSTEM_TRIGGERS.indexOf(b.box ?? 'camera_offline'),
+  );
+
+/**
+ * The filters' rows in the filter lists' one grouping (`filterSections`: the box's groups in its
+ * order, System's built-ins first, never an empty group), each under its group's label.
+ */
+function sectioned(rows: readonly NoticeRow[], groups: readonly FilterListGroup[]): RowGroup[] {
+  const byId = new Map(rows.map((row) => [row.filter.id, row]));
+  return filterSections(
+    rows.map((row) => row.filter),
+    groups,
+  ).map((section) => ({
+    key: section.id,
+    label: section.label ?? groups.find((group) => group.id === section.id)?.label ?? 'System',
+    rows: section.filters.flatMap((filter) => byId.get(filter.id) ?? []),
+  }));
 }
 
-const sorted = (rows: readonly NoticeRow[]) =>
-  rows
-    .map((row, at) => ({ row, at }))
-    .sort((a, b) => rank(a.row) - rank(b.row) || a.at - b.at)
-    .map(({ row }) => row);
-
-/** The Filters view: the box's notices, then System, Mine, Shared, Other people's; empty groups left out. */
-export function groupsByKind(rows: readonly NoticeRow[]): RowGroup[] {
-  return GROUP_ORDER.map((group) => ({
-    key: group,
-    label: GROUP_LABELS[group],
-    rows: sorted(rows.filter((row) => row.group === group)),
-  })).filter((group) => group.rows.length > 0);
+/** The Filters view: "The box" first, then the filter groups as every filter list draws them. */
+export function groupsByKind(
+  rows: readonly NoticeRow[],
+  groups: readonly FilterListGroup[] = CORE_GROUPS,
+): RowGroup[] {
+  const box = boxSorted(rows.filter((row) => row.box !== null));
+  return [
+    ...(box.length > 0 ? [{ key: BOX_GROUP, label: BOX_LABEL, rows: box }] : []),
+    ...sectioned(
+      rows.filter((row) => row.box === null),
+      groups,
+    ),
+  ];
 }
 
 /** True when a filter's conditions let an event of this camera through (no camera condition: every camera). */
@@ -240,22 +233,27 @@ const BOX_WIDE: readonly BoxTrigger[] = [
  * The Cameras view: the box-wide notices first ("The box"), then under each camera's name
  * everything that can notify from it (a filter with no camera condition under every one).
  */
-export function groupsByCamera(rows: readonly NoticeRow[], devices: readonly Device[]): RowGroup[] {
+export function groupsByCamera(
+  rows: readonly NoticeRow[],
+  devices: readonly Device[],
+  groups: readonly FilterListGroup[] = CORE_GROUPS,
+): RowGroup[] {
   const boxWide = rows.filter((row) => row.box !== null && BOX_WIDE.includes(row.box));
   const perCamera = rows.filter((row) => !boxWide.includes(row));
-  const groups: RowGroup[] = [];
+  const result: RowGroup[] = [];
   if (boxWide.length > 0)
-    groups.push({ key: 'box', label: GROUP_LABELS.box, rows: sorted(boxWide) });
+    result.push({ key: BOX_GROUP, label: BOX_LABEL, rows: boxSorted(boxWide) });
   for (const device of devices) {
     const from = perCamera.filter((row) => firesFrom(row.filter, device.id));
     if (from.length > 0)
-      groups.push({
+      result.push({
         key: `camera:${device.id}`,
         label: device.name,
-        rows: GROUP_ORDER.flatMap((group) => sorted(from.filter((row) => row.group === group))),
+        // In the same order as the Filters view: the box's notices, then each filter group's.
+        rows: groupsByKind(from, groups).flatMap((group) => group.rows),
       });
   }
-  return groups;
+  return result;
 }
 
 /** Rows whose name has these words (the search field), the groups that keep none left out. */
