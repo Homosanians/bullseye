@@ -245,9 +245,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE s(source) AS (
-              SELECT (SELECT MIN(source) FROM events)
+              SELECT (SELECT MIN(source) FROM events INDEXED BY events_kinds WHERE weak = 0)
               UNION ALL
-              SELECT (SELECT MIN(source) FROM events WHERE source > s.source) FROM s WHERE s.source IS NOT NULL
+              SELECT (SELECT MIN(source) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source > s.source) FROM s WHERE s.source IS NOT NULL
             )
             SELECT source FROM s;
             """;
@@ -263,9 +263,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE k(kind) AS (
-              SELECT (SELECT MIN(kind) FROM events WHERE source = $source)
+              SELECT (SELECT MIN(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = $source)
               UNION ALL
-              SELECT (SELECT MIN(kind) FROM events WHERE source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
+              SELECT (SELECT MIN(kind) FROM events INDEXED BY events_kinds WHERE weak = 0 AND source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
             )
             SELECT kind FROM k;
             """;
@@ -281,9 +281,9 @@ public sealed class EventSearchStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             WITH RECURSIVE k(camera) AS (
-              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL)
+              SELECT (SELECT MIN(camera_id) FROM events INDEXED BY events_cameras WHERE weak = 0 AND camera_id IS NOT NULL)
               UNION ALL
-              SELECT (SELECT MIN(camera_id) FROM events WHERE camera_id IS NOT NULL AND camera_id > k.camera) FROM k WHERE k.camera IS NOT NULL
+              SELECT (SELECT MIN(camera_id) FROM events INDEXED BY events_cameras WHERE weak = 0 AND camera_id IS NOT NULL AND camera_id > k.camera) FROM k WHERE k.camera IS NOT NULL
             )
             SELECT camera FROM k;
             """;

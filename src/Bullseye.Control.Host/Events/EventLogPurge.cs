@@ -22,7 +22,10 @@ namespace Bullseye.Control.Host.Events;
 public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null,
     Alerts.CameraAlarmsState? alarms = null) : IHostedService, IDisposable
 {
-    /// <summary>The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it.</summary>
+    /// <summary>
+    /// The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it. Weak
+    /// detections (F7) are not counted: <c>detection.weak_days</c> bounds them.
+    /// </summary>
     public const int RowCap = 500_000;
 
     public static readonly TimeSpan FirstRunAfter = TimeSpan.FromMinutes(10);
@@ -53,7 +56,10 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
             StoredSettings snapshot = settings.Snapshot();
             DateTimeOffset now = time.GetUtcNow();
             int days = snapshot.ResolveGlobal().Settings.LogsEventDays;
-            int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now));
+            EffectiveSettings global = snapshot.ResolveGlobal().Settings;
+
+            // F7: weak detections age out after their own days, and never count toward the row cap.
+            int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now), now - TimeSpan.FromDays(global.DetectionWeakDays));
             ControlLog.LogPurged(_logger, "event", removed, days, RowCap);
         }
         catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)

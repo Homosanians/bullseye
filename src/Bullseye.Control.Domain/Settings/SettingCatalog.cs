@@ -105,6 +105,7 @@ public static class SettingPaths
     public const string EventLeadIn = "playback.event_lead_in";
     public const string DetectionKeepWeak = "detection.keep_weak";
     public const string DetectionWeakFloor = "detection.weak_floor";
+    public const string DetectionWeakDays = "detection.weak_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -398,10 +399,14 @@ public static class SettingCatalog
 
     // Weaker detections (filters rework F7; owner: "An admin setting; by default only what is most likely really there, as now"): off by default, so only what passes the camera's threshold is kept, as before.
     public static SettingInfo DetectionKeepWeak { get; } = new(
-        SettingPaths.DetectionKeepWeak, GlobalOnly, "on/off", "Also keep detections the detector is less sure of, down to the weak floor, marked weak. Every screen still shows only what passes the camera's threshold; only a filter whose label condition asks for a lower confidence finds them.");
+        SettingPaths.DetectionKeepWeak, GlobalOnly, "on/off", "Also keep detections below a camera's least score (detection.min_score), down to the weak floor, marked weak. Every screen still shows only detections at or above the least score; only a filter whose label condition asks for a lower confidence finds weak ones. The camera's own detections are the same whether this is on or off.");
 
     public static SettingInfo DetectionWeakFloor { get; } = new(
-        SettingPaths.DetectionWeakFloor, GlobalOnly, "score", "With weaker detections kept, the least confidence a detection is kept at, 0.1 to 0.3.");
+        SettingPaths.DetectionWeakFloor, GlobalOnly, "score", "With weaker detections kept, the least confidence a detection below the least score is kept at, 0.1 to 0.3.");
+
+    // F7: weak detections age out sooner than the event log (like logs.event_days, but their own); they never count toward its row cap.
+    public static SettingInfo DetectionWeakDays { get; } = new(
+        SettingPaths.DetectionWeakDays, GlobalOnly, "days", "How long weak detections are kept, 1 to 3650 days; they never count toward the event log's limit.");
 
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
@@ -498,6 +503,7 @@ public static class SettingCatalog
         EventLeadIn,
         DetectionKeepWeak,
         DetectionWeakFloor,
+        DetectionWeakDays,
     ];
 }
 

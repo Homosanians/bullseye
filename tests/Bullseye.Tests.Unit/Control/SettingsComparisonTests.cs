@@ -95,6 +95,7 @@ public class SettingsComparisonTests
         [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
         [SettingPaths.DetectionKeepWeak] = s => s with { DetectionKeepWeak = true },
         [SettingPaths.DetectionWeakFloor] = s => s with { DetectionWeakFloor = 0.15 },
+        [SettingPaths.DetectionWeakDays] = s => s with { DetectionWeakDays = 3 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

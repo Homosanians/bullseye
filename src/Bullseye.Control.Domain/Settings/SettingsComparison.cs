@@ -147,6 +147,9 @@ public static class SettingsComparison
         Live(SettingPaths.DetectionKeepWeak, before.DetectionKeepWeak == after.DetectionKeepWeak);
         Live(SettingPaths.DetectionWeakFloor, before.DetectionWeakFloor == after.DetectionWeakFloor);
 
+        // The purge reads it at each run.
+        Live(SettingPaths.DetectionWeakDays, before.DetectionWeakDays == after.DetectionWeakDays);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

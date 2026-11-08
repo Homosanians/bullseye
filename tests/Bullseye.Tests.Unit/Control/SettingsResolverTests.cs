@@ -134,6 +134,7 @@ public class SettingsResolverTests
         new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
         new(SettingCatalog.DetectionKeepWeak, (l, n) => l with { DetectionKeepWeak = n != 2 }, s => s.DetectionKeepWeak, n => n != 2),
         new(SettingCatalog.DetectionWeakFloor, (l, n) => l with { DetectionWeakFloor = 0.1 + (n * 0.05) }, s => s.DetectionWeakFloor, n => 0.1 + (n * 0.05)),
+        new(SettingCatalog.DetectionWeakDays, (l, n) => l with { DetectionWeakDays = 3 + n }, s => s.DetectionWeakDays, n => 3 + n),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination

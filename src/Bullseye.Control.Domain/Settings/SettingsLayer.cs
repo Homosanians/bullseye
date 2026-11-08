@@ -279,6 +279,9 @@ public sealed record SettingsLayer
     /// <summary><c>detection.weak_floor</c>: 0.1 to 0.3. Global only.</summary>
     public double? DetectionWeakFloor { get; init; }
 
+    /// <summary><c>detection.weak_days</c>: how long weak detections are kept, 1 to 3650 days. Global only.</summary>
+    public int? DetectionWeakDays { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -492,6 +495,9 @@ public sealed record EffectiveSettings
     /// <summary>The least confidence a weak detection is kept at (<c>detection.weak_floor</c>).</summary>
     public required double DetectionWeakFloor { get; init; }
 
+    /// <summary>How long weak detections are kept (<c>detection.weak_days</c>).</summary>
+    public required int DetectionWeakDays { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -627,6 +633,7 @@ public sealed record EffectiveSettings
         EventLeadIn = EventLeadIn,
         DetectionKeepWeak = DetectionKeepWeak,
         DetectionWeakFloor = DetectionWeakFloor,
+        DetectionWeakDays = DetectionWeakDays,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -755,5 +762,6 @@ public static class BuiltInDefaults
         // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
         DetectionKeepWeak = false,
         DetectionWeakFloor = 0.2,
+        DetectionWeakDays = 7,
     };
 }

@@ -866,7 +866,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.keep_weak'] ?? null,
     unit: 'on/off',
     description:
-      "Also keep detections the detector is less sure of, down to the weak floor, marked weak. Every screen still shows only what passes the camera's threshold; only a filter whose label condition asks for a lower confidence finds them.",
+      "Also keep detections below a camera's least score (detection.min_score), down to the weak floor, marked weak. Every screen still shows only detections at or above the least score; only a filter whose label condition asks for a lower confidence finds weak ones. The camera's own detections are the same whether this is on or off.",
     check: onOff,
   },
   {
@@ -875,8 +875,17 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['detection.weak_floor'] ?? null,
     unit: 'score',
     description:
-      'With weaker detections kept, the least confidence a detection is kept at, 0.1 to 0.3.',
+      'With weaker detections kept, the least confidence a detection below the least score is kept at, 0.1 to 0.3.',
     check: between(0.1, 0.3, false),
+  },
+  {
+    path: 'detection.weak_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.weak_days'] ?? null,
+    unit: 'days',
+    description:
+      "How long weak detections are kept, 1 to 3650 days; they never count toward the event log's limit.",
+    check: logDays(1),
   },
 ];
 

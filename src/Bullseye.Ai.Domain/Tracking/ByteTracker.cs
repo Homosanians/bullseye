@@ -50,6 +50,7 @@ public sealed class ByteTracker
     private readonly List<int> _lowDetections = [];
     private readonly List<(int Row, int Column)> _pairs = [];
     private readonly List<int> _leftHigh = [];
+    private readonly HashSet<int> _taken = [];
     private float[,] _cost = new float[8, 8];
 
     public ByteTracker(Options options, Func<long> nextTrackNumber)
@@ -84,11 +85,18 @@ public sealed class ByteTracker
         Require(remove >= lost, nameof(o.RemoveAfter), o.RemoveAfter);
     }
 
+    /// <summary>
+    /// Whether the last <see cref="Step"/> took the detection at <paramref name="index"/>: it fed a track or started one. Read only: the
+    /// pipeline hands what was not taken to the weak tracker (F7).
+    /// </summary>
+    public bool Took(int index) => _taken.Contains(index);
+
     /// <summary>One step at <paramref name="at"/>; returns every track changed by it.</summary>
     public IReadOnlyList<TrackUpdate> Step(DateTimeOffset at, IReadOnlyList<Detection.Detection> detections)
     {
         ArgumentNullException.ThrowIfNull(detections);
         List<TrackUpdate>? changes = null;
+        _taken.Clear();
 
         foreach (Track track in _tracks)
         {
@@ -135,6 +143,7 @@ public sealed class ByteTracker
             Detection.Detection detection = detections[index];
             if (detection.Score >= _options.NewTrack)
             {
+                _taken.Add(index);
                 var track = new Track(detection, at);
                 _tracks.Add(track);
                 track.MatchedNow = true;
@@ -238,6 +247,7 @@ public sealed class ByteTracker
         {
             Track track = rows[row];
             Detection.Detection detection = detections[columns[column]];
+            _taken.Add(columns[column]);
             track.MatchedNow = true;
             Feed(track, detection, at, ref changes);
         }
@@ -361,25 +371,17 @@ public sealed class ByteTracker
         }
 
         /// <summary>
-        /// F7, <c>detection.keep_weak</c>: tracks start from the floor (0.1 to 0.3) instead of <see cref="FromMinScore"/>'s new-track
-        /// threshold, so a track the camera's threshold would never have started is kept too; <see cref="Strong"/> of
-        /// <see cref="FromMinScore"/> says which tracks it would have. High is the floor too, as a new track only starts from a high detection.
+        /// F7, <c>detection.keep_weak</c>: the second tracker's, fed only the detections below the camera's threshold that the camera's own
+        /// tracker (<see cref="FromMinScore"/>, unchanged) did not take. A track starts from the floor (0.1 to 0.3).
         /// </summary>
-        public static Options KeepingWeak(float minScore, float floor)
+        public static Options Weak(float floor)
         {
-            Options strong = FromMinScore(minScore);
-            if (float.IsNaN(floor) || floor < strong.Low || floor > MinScoreFloor)
+            if (float.IsNaN(floor) || floor < 0.1f || floor > MinScoreFloor)
             {
                 throw new ArgumentOutOfRangeException(nameof(floor), floor, "The weak floor must be between 0.1 and 0.3.");
             }
 
-            return strong with { High = floor, NewTrack = floor };
+            return new Options(High: floor, Low: 0.1f, NewTrack: floor);
         }
-
-        /// <summary>
-        /// Whether a track with this best score is one these options start: every track of <see cref="FromMinScore"/> has a best score of
-        /// at least its new-track threshold, so below it a track is weak (F7).
-        /// </summary>
-        public bool Strong(float maxScore) => maxScore >= NewTrack;
     }
 }

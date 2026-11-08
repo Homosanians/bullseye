@@ -43,8 +43,8 @@ message CameraAnalysis {
   bool wake_camera_events = 15;      // the camera's motion and object events, sent as triggers
   bool wake_sound = 16;              // the camera's audio alarm, sent as triggers
   bool measure_motion = 17;          // the box measures its motion: wake_motion, or wake_always with its motion events recorded
-  // F7, detection.keep_weak: keep tracks down to this score (0.1-0.3), marked weak until they pass the camera's threshold. 0 = off: only
-  // what passes min_score is tracked, as before.
+  // F7, detection.keep_weak: a second tracker keeps tracks of the detections below min_score that the camera's tracker did not take,
+  // down to this score (0.1-0.3), marked weak. The camera's tracks are the same as with 0 = off.
   double weak_floor = 18;
 }
 message Zone {
@@ -89,8 +89,8 @@ message TrackChange {
   string model = 15;
   string model_version = 16;
   bool ptz_away = 17;                // seen while the PTZ camera was away from home (D26)
-  // F7: the track never passed the camera's threshold (only with weak_floor). It stays weak for its life: a weak track that passes the
-  // threshold ends, and goes on as a new track that is not weak.
+  // F7: a track of the weak tracker: every detection of it was below min_score (only with weak_floor). Its best frame is one small
+  // thumbnail.
   bool weak = 18;
 }
 message ZoneVisit { string zone_id = 1; int64 in_unix_ms = 2; int64 out_unix_ms = 3; }

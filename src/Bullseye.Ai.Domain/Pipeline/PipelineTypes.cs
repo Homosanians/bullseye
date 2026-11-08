@@ -27,8 +27,8 @@ public enum MotionSource
 /// <param name="Ptz">The camera has PTZ: its zones apply only at home and still (D26).</param>
 /// <param name="Always">The detector runs at <paramref name="RateFps"/> all the time, with no motion gate (<c>detection.wake</c> always).
 /// <paramref name="MotionSource"/> then says only whether the box measures its motion, for its events: server if it does, camera if not.</param>
-/// <param name="WeakFloor">F7, <c>detection.keep_weak</c>: tracks are kept down to this score (0.1 to 0.3), marked weak until they pass the
-/// camera's threshold; 0 keeps nothing weak, as before.</param>
+/// <param name="WeakFloor">F7, <c>detection.keep_weak</c>: a second tracker keeps the detections below <paramref name="MinScore"/> that the
+/// camera's tracker did not take, down to this score (0.1 to 0.3), as weak tracks; 0 keeps none. The camera's tracks are the same either way.</param>
 public sealed record CameraSettings(
     string CameraId,
     MotionSource MotionSource,
@@ -80,8 +80,7 @@ public enum TrackReportPhase
 /// <param name="BestFrameAt">The exact time of the best frame so far (D15).</param>
 /// <param name="BestFrameJpeg">The best frame's JPEG when it changed since the previous change; empty otherwise.</param>
 /// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26).</param>
-/// <param name="Weak">F7: the track never passed the camera's threshold. Weak for its whole life: one that passes it ends, and goes on as a
-/// new track that is not weak.</param>
+/// <param name="Weak">F7: a track of the weak tracker, every detection of it below the camera's least score.</param>
 public sealed record TrackReport(
     string CameraId,
     long Number,

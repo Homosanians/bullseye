@@ -365,6 +365,8 @@ public static class SettingsValidator
         check.Level(SettingCatalog.DetectionKeepWeak, layer.DetectionKeepWeak is not null);
         check.Level(SettingCatalog.DetectionWeakFloor, layer.DetectionWeakFloor is not null);
         check.Number(SettingPaths.DetectionWeakFloor, layer.DetectionWeakFloor, SettingLimits.MinWeakFloor, SettingLimits.MaxWeakFloor, string.Empty);
+        check.Level(SettingCatalog.DetectionWeakDays, layer.DetectionWeakDays is not null);
+        check.LogDays(SettingPaths.DetectionWeakDays, layer.DetectionWeakDays, 1);
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.

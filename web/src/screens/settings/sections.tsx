@@ -1896,6 +1896,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   [FACE_PATH]: { label: FACE_LABEL, ...INTELLIGENCE_WHERE },
   'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
+  'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
 };
 
 /** The settings of the Notifications page. */

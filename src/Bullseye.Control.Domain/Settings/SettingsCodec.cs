@@ -125,6 +125,7 @@ public static class SettingsCodec
         new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
         new Plain<bool>(SettingPaths.DetectionKeepWeak, layer => layer.DetectionKeepWeak, (layer, value) => layer with { DetectionKeepWeak = value }, Kinds.Boolean, settings => settings.DetectionKeepWeak),
         new Plain<double>(SettingPaths.DetectionWeakFloor, layer => layer.DetectionWeakFloor, (layer, value) => layer with { DetectionWeakFloor = value }, Kinds.Number, settings => settings.DetectionWeakFloor),
+        new Plain<int>(SettingPaths.DetectionWeakDays, layer => layer.DetectionWeakDays, (layer, value) => layer with { DetectionWeakDays = value }, Kinds.Int, settings => settings.DetectionWeakDays),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

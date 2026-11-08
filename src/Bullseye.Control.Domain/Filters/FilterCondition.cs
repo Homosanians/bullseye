@@ -235,10 +235,16 @@ internal static class FilterGroup
     public static bool AdmitsWeak(IReadOnlyList<FilterCondition> group) =>
         group.Any(condition => condition is LabelCondition { MinConfidence: not null } or AnyOfCondition);
 
-    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context)
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context) => Passes(group, e, context, AdmitsWeak(group));
+
+    /// <summary>
+    /// The in-memory form of a part of a group: <paramref name="admitsWeak"/> is the whole group's <see cref="AdmitsWeak"/>, so a part that
+    /// leaves some conditions aside (the live filters' wake) agrees with the query form on weak detections.
+    /// </summary>
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context, bool admitsWeak)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (e.Weak && !AdmitsWeak(group))
+        if (e.Weak && !admitsWeak)
         {
             return false;
         }

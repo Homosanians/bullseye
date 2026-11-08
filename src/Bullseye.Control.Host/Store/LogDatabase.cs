@@ -278,6 +278,12 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE events ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
         ALTER TABLE objects ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
+
+        -- The filter lists (kinds, sources, cameras) offer only what was seen at or above a camera's least score: their loose index scans read
+        -- these, which hold no weak row.
+        DROP INDEX events_kinds;
+        CREATE INDEX events_kinds ON events (source, kind, camera_id) WHERE weak = 0;
+        CREATE INDEX events_cameras ON events (camera_id) WHERE weak = 0 AND camera_id IS NOT NULL;
         """,
     ];
 

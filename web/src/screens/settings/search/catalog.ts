@@ -1074,6 +1074,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: english.core.detectionWeak.floorInfo,
     keywords: ['weak', 'floor', 'low confidence', 'threshold'],
   },
+  {
+    key: 'detection.weak_days',
+    card: 'intelligence.detection',
+    label: english.core.detectionWeak.days,
+    help: english.core.detectionWeak.daysInfo,
+    keywords: ['weak', 'keep', 'days', 'retention', 'purge'],
+  },
   // Drawn and found only while the faces module is on (1h brings it).
   {
     key: FACE_PATH,

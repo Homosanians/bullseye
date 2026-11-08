@@ -136,6 +136,7 @@ public static class SettingsResolver
             EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
             DetectionKeepWeak = pass.Value(SettingCatalog.DetectionKeepWeak, layer => layer.DetectionKeepWeak, defaults.DetectionKeepWeak),
             DetectionWeakFloor = pass.Value(SettingCatalog.DetectionWeakFloor, layer => layer.DetectionWeakFloor, defaults.DetectionWeakFloor),
+            DetectionWeakDays = pass.Value(SettingCatalog.DetectionWeakDays, layer => layer.DetectionWeakDays, defaults.DetectionWeakDays),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

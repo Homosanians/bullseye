@@ -99,6 +99,7 @@ public class SettingsCodecTests
         [SettingPaths.EventLeadIn] = "7",
         [SettingPaths.DetectionKeepWeak] = "true",
         [SettingPaths.DetectionWeakFloor] = "0.15",
+        [SettingPaths.DetectionWeakDays] = "3",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

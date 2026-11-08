@@ -11,9 +11,12 @@
   },
   "detectionWeak": {
     "keep": "Keep weaker detections",
-    "keepInfo": "Also keep what the detector is less sure of, marked weak. Every screen still shows only what passes each camera's least score. A filter finds weaker detections only when its label condition asks for a lower confidence. Off keeps the database as it is; on, it grows with every weak detection kept.",
+    "keepInfo": "Also keep detections below a camera's least score, marked weak, each with one small picture. Every screen still shows only detections at or above the least score, the same whether this is on or off. A filter finds weak detections only when its label condition asks for a confidence below the least score.",
     "floor": "Keep down to",
-    "floorInfo": "The least confidence a weaker detection is kept at, 0.1 to 0.3. Lower keeps more, and more of it is not really there."
+    "floorInfo": "The least confidence a detection below the least score is kept at, 0.1 to 0.3. Lower keeps more, and more of it is not really there.",
+    "days": "Keep weak detections for",
+    "daysInfo": "How long detections below the least score are kept, 1 to 3650 days. They never count toward the event log's limit.",
+    "daysUnit": "days"
   },
   "signIn": {
     "title": "Sign in",

@@ -213,7 +213,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         // Named, because migration 4's events_by_camera_type holds the same three columns and would draw the planner into a sort.
-        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
+        // F7: a kind or camera seen only in weak detections is not offered (the index holds no weak row).
+        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds WHERE weak = 0 ORDER BY source, kind, camera_id;";
         var kinds = new List<(string, string, string?)>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -307,7 +308,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// (1d Task 13): the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The best frames of
     /// the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
     /// </remarks>
-    public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
+    /// <param name="weakOlderThan">F7: weak detections that started before this go too, unless a rule kept their footage; they never count
+    /// toward <paramref name="keepAtMost"/>. Null keeps them as long as any other row.</param>
+    public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null, DateTimeOffset? weakOlderThan = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
         kept ??= [];
@@ -325,6 +328,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 ReadIds(byAge, removed);
             }
 
+            if (weakOlderThan is { } weakBefore)
+            {
+                using SqliteCommand weak = connection.CreateCommand();
+                weak.Transaction = transaction;
+                weak.CommandText = "DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL AND weak = 1 AND id NOT IN (SELECT event_id FROM event_verdicts WHERE keeps = 1) RETURNING id;";
+                weak.Parameters.AddWithValue("$before", EventIds.Prefix(weakBefore));
+                ReadIds(weak, removed);
+            }
+
             using SqliteCommand byCount = connection.CreateCommand();
             byCount.Transaction = transaction;
             string notKept = NotKept(kept);
@@ -332,8 +344,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             string isKept = kept.Count == 0 ? string.Empty : $" OR (end_ms IS NOT NULL AND {KeptRow})";
             byCount.CommandText = $"""
                 {KeptTable(byCount, kept)}DELETE FROM events WHERE end_ms IS NOT NULL{notKept} AND id IN (
-                    SELECT id FROM events WHERE end_ms IS NOT NULL{notKept} ORDER BY id DESC
-                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL{isKept})))
+                    SELECT id FROM events WHERE end_ms IS NOT NULL AND weak = 0{notKept} ORDER BY id DESC
+                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE weak = 0 AND (end_ms IS NULL{isKept}))))
                 RETURNING id;
                 """;
             byCount.Parameters.AddWithValue("$keep", keepAtMost);

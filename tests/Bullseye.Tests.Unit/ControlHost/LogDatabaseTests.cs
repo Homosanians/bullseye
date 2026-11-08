@@ -101,7 +101,7 @@ public sealed class LogDatabaseTests
                 "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_priority", "alert_matches_by_rule", "alert_matches_by_time",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "event_verdicts", "event_verdicts_urgent",
-                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
+                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_cameras", "events_kinds", "events_open",
                 "meta",
                 "notice_log", "notice_log_by_subscription", "notice_log_by_time", "notice_log_by_user",
                 "object_links", "object_links_by_b",

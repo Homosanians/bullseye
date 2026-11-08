@@ -5,7 +5,7 @@ namespace Bullseye.Tests.Unit.Control;
 /// <summary>The eleven settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
 public class DetectionSettingsTests
 {
-    private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel, SettingPaths.DetectionKeepWeak, SettingPaths.DetectionWeakFloor];
+    private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel, SettingPaths.DetectionKeepWeak, SettingPaths.DetectionWeakFloor, SettingPaths.DetectionWeakDays];
 
     private static readonly string[] Detection =
     [
@@ -22,6 +22,7 @@ public class DetectionSettingsTests
         SettingPaths.DetectionModel,
         SettingPaths.DetectionKeepWeak,
         SettingPaths.DetectionWeakFloor,
+        SettingPaths.DetectionWeakDays,
     ];
 
     private static IReadOnlyList<SettingProblem> Global(SettingsLayer layer) => SettingsValidator.Validate(layer, SettingLayer.Global);
@@ -58,6 +59,7 @@ public class DetectionSettingsTests
             DetectionModel = "dfine-n",
             DetectionKeepWeak = true,
             DetectionWeakFloor = 0.2,
+            DetectionWeakDays = 3,
         };
         Assert.Equal(GlobalOnly.Order(StringComparer.Ordinal), SettingsValidator.Validate(camera, SettingLayer.Camera).Select(problem => problem.Path).Order(StringComparer.Ordinal));
 
