@@ -25,7 +25,8 @@ public static class TopLevelBoxes
     public static readonly uint Skip = FourCc("skip");
 
     // A moof is read whole to find its traf; a real one is a few kilobytes.
-    private const long MaxMoofSize = 16 * 1024 * 1024;
+    /// <summary>The largest moof box a reader of segments takes; one larger is a damaged file.</summary>
+    public const long MaxMoofSize = 16 * 1024 * 1024;
 
     private static readonly uint Traf = FourCc("traf");
     private static readonly uint Tfhd = FourCc("tfhd");

@@ -84,6 +84,9 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
     /// <inheritdoc cref="Gone"/>
     public const string Busy = "busy";
 
+    /// <inheritdoc cref="Gone"/>
+    public const string StartGone = "start_gone";
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, int> _cameras = new(StringComparer.Ordinal);
     private readonly ReadPace _pace = new(BytesPerSecond, MaxBatchBytes, time);
@@ -101,14 +104,11 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
         }
     }
 
-    /// <summary>Answers one read: every batch goes to <paramref name="send"/> in order, the last with <c>end</c> set.</summary>
+    /// <summary>Checks a request before it is read: the service answers what this throws as INVALID_ARGUMENT, and nothing deeper.</summary>
     /// <exception cref="ArgumentException">The request cannot be used.</exception>
-    /// <exception cref="IOException">A file could not be read.</exception>
-    /// <exception cref="SegmentStoreException">A segment could not be opened.</exception>
-    public async Task ReadAsync(Wire.RecordedRead request, Func<Wire.RecordedBatch, Task> send, CancellationToken cancellation)
+    public static StreamRole Validate(Wire.RecordedRead request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(send);
         StreamRole stream = WireMapping.ToDomain(request.Role) ?? throw new ArgumentException("The stream is main or sub.", nameof(request));
         if (string.IsNullOrEmpty(request.CameraId))
         {
@@ -120,6 +120,17 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
             throw new ArgumentException("The window starts at a moment that is not negative and ends after it.", nameof(request));
         }
 
+        return stream;
+    }
+
+    /// <summary>Answers one read: every batch goes to <paramref name="send"/> in order, the last with <c>end</c> set.</summary>
+    /// <exception cref="ArgumentException">The request cannot be used (<see cref="Validate"/>).</exception>
+    /// <exception cref="IOException">A file could not be read.</exception>
+    /// <exception cref="SegmentStoreException">A segment could not be opened.</exception>
+    public async Task ReadAsync(Wire.RecordedRead request, Func<Wire.RecordedBatch, Task> send, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(send);
+        StreamRole stream = Validate(request);
         if (!TryEnter(request.CameraId))
         {
             await send(new Wire.RecordedBatch { End = true, Reason = Busy }).ConfigureAwait(false);
@@ -183,6 +194,9 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
         private int _batchBytes;
         private RecordedVideoTrack? _sent;
         private DateTimeOffset? _last;
+        private int _skipped;
+        private bool _startGone;
+        private bool _looked;
 
         public async Task RunAsync(CancellationToken cancellation)
         {
@@ -192,6 +206,13 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
             {
                 // What the index says is written is read before the files: every byte it reports is in the file by then.
                 (DateTimeOffset Oldest, DateTimeOffset Newest)? extent = owner.Footage.Extent(cameraId, stream);
+                if (!_looked)
+                {
+                    // Once, at the start: footage older than the oldest kept may have been there; what is newer is read.
+                    _startGone = extent is { } atStart && _from < atStart.Oldest;
+                    _looked = true;
+                }
+
                 if ((extent is { } kept && _to <= kept.Oldest) || (extent is null && _last is null && _to <= owner.Time.GetUtcNow()))
                 {
                     await EndAsync(Gone).ConfigureAwait(false);
@@ -253,7 +274,19 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
                         return Pass.Gone;
                     }
 
-                    cursor = Cursor.Open(file, segment, first && segment.Id.StartUtc <= _from ? _from : null, owner.Footage.Keyframes(segment.Id));
+                    try
+                    {
+                        cursor = Cursor.Open(file, segment, first && segment.Id.StartUtc <= _from ? _from : null, owner.Footage.Keyframes(segment.Id));
+                    }
+                    catch (InvalidDataException)
+                    {
+                        // A header this media core cannot read: the segment is passed over and its fragments counted, never asked for again.
+                        _skipped += Cursor.CountFragments(file);
+                        _finished.Add(segment.Id);
+                        file.Dispose();
+                        continue;
+                    }
+
                     if (cursor is null)
                     {
                         // Not even the header is whole yet: looked at again on the next pass.
@@ -299,16 +332,38 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
                 byte[] bytes = new byte[box.Size];
                 cursor.File.Position = box.Offset;
                 cursor.File.ReadExactly(bytes);
-                RecordedFragment fragment = RecordedSamples.Read(bytes, box.Offset, cursor.Track)
-                    ?? throw new InvalidDataException("A fragment of the recording could not be read.");
-                if (cursor.TimeOf(fragment.BaseDecodeTime) >= _to)
+                (DateTimeOffset Start, List<(DateTimeOffset At, RecordedSample Sample)> Units)? read;
+                try
+                {
+                    read = Units(cursor, bytes, box.Offset);
+                }
+                catch (InvalidDataException)
+                {
+                    read = null;
+                }
+
+                if (read is not { } fragment)
+                {
+                    // A fragment that cannot be read is passed over and counted: asking again would meet the same bytes.
+                    _skipped++;
+                    cursor.Position += box.Size;
+                    continue;
+                }
+
+                if (fragment.Start >= _to)
                 {
                     return true;
                 }
 
-                foreach (RecordedSample sample in fragment.Samples)
+                cursor.Position += box.Size;
+                if (_last is { } last && fragment.Start <= last)
                 {
-                    DateTimeOffset at = cursor.TimeOf(sample.DecodeTime);
+                    // The segment overlaps the one before (a clock step at a reconnect): the times sent never go back.
+                    continue;
+                }
+
+                foreach ((DateTimeOffset at, RecordedSample sample) in fragment.Units)
+                {
                     if (at >= _to)
                     {
                         return true;
@@ -316,11 +371,32 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
 
                     await AddAsync(cursor.Track, at, sample).ConfigureAwait(false);
                 }
-
-                cursor.Position += box.Size;
             }
 
             return false;
+        }
+
+        /// <summary>The fragment's start and its units with their moments; null when it is not a fragment of the track or holds a unit over the limit.</summary>
+        /// <exception cref="InvalidDataException">The fragment is damaged.</exception>
+        private static (DateTimeOffset Start, List<(DateTimeOffset At, RecordedSample Sample)> Units)? Units(Cursor cursor, byte[] bytes, long offset)
+        {
+            if (RecordedSamples.Read(bytes, offset, cursor.Track) is not { } fragment || fragment.TrackId != cursor.Track.TrackId)
+            {
+                return null;
+            }
+
+            var units = new List<(DateTimeOffset, RecordedSample)>(fragment.Samples.Count);
+            foreach (RecordedSample sample in fragment.Samples)
+            {
+                if (sample.AnnexB.Length > Wire.RecordedReadLimits.MaxUnitBytes)
+                {
+                    return null;
+                }
+
+                units.Add((cursor.TimeOf(sample.DecodeTime), sample));
+            }
+
+            return (cursor.TimeOf(fragment.BaseDecodeTime), units);
         }
 
         private async Task AddAsync(RecordedVideoTrack track, DateTimeOffset at, RecordedSample sample)
@@ -359,7 +435,8 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
         private Task EndAsync(string reason)
         {
             _batch.End = true;
-            _batch.Reason = reason;
+            _batch.Reason = reason.Length == 0 && _startGone ? StartGone : reason;
+            _batch.FragmentsSkipped = _skipped;
             Wire.RecordedBatch last = _batch;
             _batch = new Wire.RecordedBatch();
             return send(last);
@@ -406,8 +483,27 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
         public long FirstDecodeTime { get; }
 
         /// <summary>The moment of a decode time of this segment, in the recorder's 90 kHz clock.</summary>
-        public DateTimeOffset TimeOf(long decodeTime) =>
-            Segment.Id.StartUtc.AddTicks(decodeTime <= FirstDecodeTime ? 0 : (decodeTime - FirstDecodeTime) * 1000 / 9);
+        /// <exception cref="InvalidDataException">The time cannot be one of the segment's (more than a day past its start): a damaged fragment.</exception>
+        public DateTimeOffset TimeOf(long decodeTime)
+        {
+            Int128 ticks = decodeTime <= FirstDecodeTime ? 0 : (Int128)(decodeTime - FirstDecodeTime) * 1000 / 9;
+            return ticks <= TimeSpan.TicksPerDay
+                ? Segment.Id.StartUtc.AddTicks((long)ticks)
+                : throw new InvalidDataException("A fragment's time is outside its segment.");
+        }
+
+        /// <summary>How many fragments a segment's file holds now, counted by their box headers; at least one.</summary>
+        public static int CountFragments(Stream file)
+        {
+            try
+            {
+                return Math.Max(1, TopLevelBoxes.Walk(file).Count(box => box.Type == TopLevelBoxes.Moof));
+            }
+            catch (InvalidDataException)
+            {
+                return 1;
+            }
+        }
 
         /// <summary>
         /// A cursor at the fragment of the keyframe at or before <paramref name="seekTo"/> (null: the first fragment).
@@ -509,7 +605,7 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
             }
 
             uint size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(header);
-            if (size < 8 || size > 1024 * 1024)
+            if (size < 8 || size > TopLevelBoxes.MaxMoofSize)
             {
                 return null;
             }
@@ -529,18 +625,38 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
         private readonly Lock _gate = new();
         private double _paidUntil;
 
-        public Task TakeAsync(long bytes, CancellationToken cancellation)
+        public async Task TakeAsync(long bytes, CancellationToken cancellation)
         {
             double wait;
+            double cost;
             lock (_gate)
             {
                 double now = time.GetTimestamp();
                 double perByte = time.TimestampFrequency / (double)bytesPerSecond;
-                _paidUntil = Math.Max(_paidUntil, now) + (bytes * perByte);
+                cost = bytes * perByte;
+                _paidUntil = Math.Max(_paidUntil, now) + cost;
                 wait = _paidUntil - now - (burstBytes * perByte);
             }
 
-            return wait <= 0 ? Task.CompletedTask : Task.Delay(TimeSpan.FromSeconds(wait / time.TimestampFrequency), time, cancellation);
+            if (wait <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait / time.TimestampFrequency), time, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The bytes are not read: what they would have cost is given back to the reads that go on.
+                lock (_gate)
+                {
+                    _paidUntil -= cost;
+                }
+
+                throw;
+            }
         }
     }
 }

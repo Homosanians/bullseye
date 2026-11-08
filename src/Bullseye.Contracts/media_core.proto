@@ -1254,7 +1254,11 @@ message RecordedRead {
 }
 
 // Part of the answer to ReadRecorded, in order. A batch holds whole access units only, at most about a
-// mebibyte of them (one larger unit goes alone), so no batch nears gRPC's default message limit.
+// mebibyte of them; one larger unit goes alone. No unit is larger than 15 MiB and no batch larger than
+// 16 MiB (RecordedReadLimits in the C# project): above gRPC's default 4 MB, so a client raises its
+// receive limit to 16 MiB. pts_unix_ms never goes back across the whole answer, segment changes
+// included: where two segments of the stream overlap (a clock step at a reconnect), the fragments of
+// the later one that do not start after the last unit sent are left out.
 message RecordedBatch {
   // "h264" or "h265". On the first batch that carries units and on every change.
   string codec = 1;
@@ -1266,12 +1270,18 @@ message RecordedBatch {
   repeated RecordedUnit units = 3;
   // True on the last batch of the answer, and only on it.
   bool end = 4;
-  // On the last batch, why the answer ends short of to_unix_ms. Empty: every unit of the window that
+  // On the last batch, why the answer ends short of the window. Empty: every unit of the window that
   // was recorded was sent (a window that falls in a gap has none). "gone": the footage is not there
-  // any more (retention removed it, or the window ends before the oldest footage kept). "not_written":
-  // the footage up to to_unix_ms was not written by the end of the wait; the units written were sent.
-  // "busy": two reads run on the box already, or one for this camera; nothing was read.
+  // any more (retention removed it, or the window ends before the oldest footage kept); the units sent
+  // before it went stand. "start_gone": the window starts before the oldest footage kept; every unit
+  // from that footage on was sent. "not_written": the footage up to to_unix_ms was not written by the
+  // end of the wait; the units written were sent. "busy": two reads run on the box already, or one for
+  // this camera; nothing was read. Only "busy" and "not_written" are worth asking again.
   string reason = 5;
+  // On the last batch: the fragments (GOPs) of the window passed over because they cannot be read (a
+  // damaged box, a unit over 15 MiB, a segment whose header names no video track this media core
+  // reads). Their units are missing; asking again does not bring them back. Absent: none.
+  int32 fragments_skipped = 6;
 }
 
 // One recorded access unit.

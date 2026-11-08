@@ -28,11 +28,17 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
 
         try
         {
-            await recorded.ReadAsync(request, batch => responseStream.WriteAsync(batch, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
+            RecordedReads.Validate(request);
         }
         catch (ArgumentException error)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, error.Message));
+        }
+
+        // Only the request's own check is INVALID_ARGUMENT: an ArgumentException from deeper is a fault, left to gRPC.
+        try
+        {
+            await recorded.ReadAsync(request, batch => responseStream.WriteAsync(batch, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SegmentStoreException or SegmentIndexException or Microsoft.Data.Sqlite.SqliteException)
         {

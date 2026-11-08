@@ -439,6 +439,7 @@ public partial class MediaCoreContractShapeTests
           3 units repeated RecordedUnit
           4 end bool
           5 reason string
+          6 fragments_skipped int32
         message RecordedUnit
           1 pts_unix_ms int64
           2 keyframe bool
@@ -487,7 +488,7 @@ public partial class MediaCoreContractShapeTests
         // seconds from milliseconds. Counts and ids are listed here by name, once, as what they are.
         string[] counts =
         [
-            "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
+            "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision", "fragments_skipped",
             "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];

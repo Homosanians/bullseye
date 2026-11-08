@@ -335,6 +335,181 @@ public sealed class RecordedReadsTests : IDisposable
         Assert.True(appends.Max() < TimeSpan.FromMilliseconds(250), $"the slowest append took {appends.Max().TotalMilliseconds} ms under reads");
     }
 
+    [Fact]
+    public async Task Parameter_sets_are_sent_again_when_the_next_segment_changes_them()
+    {
+        using (Segment first = Begin(T0))
+        {
+            first.Gops(0, 2);
+            first.Close();
+        }
+
+        using (Segment second = Begin(T0.AddSeconds(2), otherSets: true))
+        {
+            second.Gops(0, 2);
+            second.Close();
+        }
+
+        Answer answer = await ReadAsync(Window(0, 4));
+
+        Wire.RecordedBatch[] withSets = [.. answer.Batches.Where(batch => !batch.ParameterSets.IsEmpty)];
+        Assert.Equal(2, withSets.Length);
+        Assert.Equal(TestStreams.AnnexB(TestStreams.Sps264, TestStreams.Pps264), withSets[0].ParameterSets.ToByteArray());
+        Assert.Equal(TestStreams.AnnexB(TestStreams.OtherSps264, TestStreams.OtherPps264), withSets[1].ParameterSets.ToByteArray());
+        Assert.Equal(T0.AddSeconds(2).ToUnixTimeMilliseconds(), withSets[1].Units[0].PtsUnixMs);
+        Assert.Equal(Times(0, 3.8), answer.Times);
+    }
+
+    [Fact]
+    public async Task A_cancelled_read_frees_its_slot_and_gives_back_the_rate_it_did_not_use()
+    {
+        using Segment segment = Begin(T0);
+        segment.Gops(0, 1);
+        using (var stop = new CancellationTokenSource())
+        {
+            Task waiting = Waiting("gate", stop.Token);
+            await _time.UntilAsync(_ => _reads.Running == 1 && _time.ActiveTimers == 1);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+
+        Assert.Equal(0, _reads.Running);
+        Assert.NotEqual(RecordedReads.Busy, (await ReadAsync(Window(0, 1))).Reason);
+
+        // A read cancelled while it waits on the rate gives its bytes back: the next one waits for the burst's worth only.
+        var pace = new RecordedReads.ReadPace(RecordedReads.BytesPerSecond, RecordedReads.MaxBatchBytes, _time);
+        await pace.TakeAsync(RecordedReads.MaxBatchBytes, CancellationToken.None);
+        using var cancel = new CancellationTokenSource();
+        Task held = pace.TakeAsync(RecordedReads.BytesPerSecond, cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => held);
+        Task next = pace.TakeAsync(RecordedReads.MaxBatchBytes, CancellationToken.None);
+        _time.Advance(TimeSpan.FromMilliseconds(126));
+        await next.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task A_segment_retention_deletes_while_the_read_runs_ends_it_with_gone()
+    {
+        SegmentId later;
+        using (Segment first = Begin(T0))
+        {
+            first.Gops(0, 2);
+            first.Close();
+        }
+
+        using (Segment second = Begin(T0.AddSeconds(2)))
+        {
+            second.Gops(0, 2);
+            second.Close();
+            later = second.Id;
+        }
+
+        // Retention removes the second file while the first is being read.
+        var reads = new RecordedReads(new DeletesOnOpen(new IndexedRecordings(_index, _store), _store, later), _time);
+        Answer answer = await ReadAsync(Window(0, 4), reads);
+
+        Assert.Equal(RecordedReads.Gone, answer.Reason);
+        Assert.Equal(Times(0, 1.8), answer.Times);
+    }
+
+    [Fact]
+    public async Task A_window_that_starts_before_the_oldest_footage_kept_says_so()
+    {
+        using (Segment segment = Begin(T0.AddSeconds(10)))
+        {
+            segment.Gops(0, 4);
+            segment.Close();
+        }
+
+        Answer answer = await ReadAsync(Window(5, 12));
+
+        Assert.Equal(RecordedReads.StartGone, answer.Reason);
+        Assert.Equal(Times(10, 11.8), answer.Times);
+    }
+
+    [Fact]
+    public async Task The_read_goes_on_into_the_next_segment_when_the_open_one_closes_during_the_wait()
+    {
+        Segment first = Begin(T0);
+        first.Gops(0, 2);
+        var batches = new List<Wire.RecordedBatch>();
+        Wire.RecordedRead request = Window(1, 4);
+        request.WaitMs = 5000;
+        Task read = _reads.ReadAsync(request, batch => Add(batches, batch), CancellationToken.None);
+        await _time.UntilAsync(time => time.ActiveTimers > 0);
+
+        first.Close();
+        first.Dispose();
+        using Segment second = Begin(T0.AddSeconds(2));
+        second.Gops(0, 2);
+        _time.Advance(RecordedReads.PollEvery);
+        await read.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(string.Empty, batches[^1].Reason);
+        Assert.Equal(Times(1, 3.8), Units(batches).Select(unit => unit.PtsUnixMs));
+    }
+
+    [Fact]
+    public async Task Times_never_go_back_where_segments_overlap()
+    {
+        using (Segment first = Begin(T0))
+        {
+            first.Gops(0, 4);
+            first.Close();
+        }
+
+        // A clock step at a reconnect: the next segment starts a second and a half before the last one ended.
+        using (Segment second = Begin(T0.AddMilliseconds(2500)))
+        {
+            second.Gops(0, 4);
+            second.Close();
+        }
+
+        Answer answer = await ReadAsync(Window(0, 7));
+
+        Assert.Equal(answer.Times.Order(), answer.Times);
+        Assert.Equal(answer.Times.Distinct().Count(), answer.Times.Count);
+        Assert.Equal(T0.AddMilliseconds(4500).ToUnixTimeMilliseconds(), answer.Times[20]);
+    }
+
+    [Fact]
+    public async Task A_damaged_fragment_is_passed_over_and_counted()
+    {
+        using (Segment segment = Begin(T0))
+        {
+            segment.Gops(0, 2);
+            segment.DamagedGop(2);
+            segment.Gops(3, 2);
+            segment.Close();
+        }
+
+        Answer answer = await ReadAsync(Window(0, 5));
+
+        Assert.Equal((string.Empty, 1), (answer.Reason, answer.Batches[^1].FragmentsSkipped));
+        Assert.Equal([.. Times(0, 1.8), .. Times(3, 4.8)], answer.Times);
+    }
+
+    /// <summary>Retention at work while a read runs: opening one segment removes another's file.</summary>
+    private sealed class DeletesOnOpen(IRecordedFootage inner, ISegmentStore store, SegmentId victim) : IRecordedFootage
+    {
+        public IReadOnlyList<IndexedSegment> Segments(string cameraId, StreamRole stream, DateTimeOffset start, DateTimeOffset until) => inner.Segments(cameraId, stream, start, until);
+
+        public IReadOnlyList<KeyframeEntry>? Keyframes(SegmentId id) => inner.Keyframes(id);
+
+        public (DateTimeOffset Oldest, DateTimeOffset Newest)? Extent(string cameraId, StreamRole stream) => inner.Extent(cameraId, stream);
+
+        public Stream? OpenRead(SegmentId id)
+        {
+            if (id != victim)
+            {
+                store.Delete(victim);
+            }
+
+            return inner.OpenRead(id);
+        }
+    }
+
     private static IEnumerable<long> Times(double first, double last)
     {
         for (long ms = (long)(first * 1000); ms <= (long)(last * 1000); ms += 200)
@@ -383,7 +558,7 @@ public sealed class RecordedReadsTests : IDisposable
         return new Answer(batches);
     }
 
-    private Segment Begin(DateTimeOffset start, string camera = "gate", int sliceBytes = 40) => new(this, new SegmentId(camera, StreamRole.Main, start), sliceBytes);
+    private Segment Begin(DateTimeOffset start, string camera = "gate", int sliceBytes = 40, bool otherSets = false) => new(this, new SegmentId(camera, StreamRole.Main, start), sliceBytes, otherSets);
 
     private sealed record Answer(List<Wire.RecordedBatch> Batches)
     {
@@ -418,12 +593,15 @@ public sealed class RecordedReadsTests : IDisposable
         private long _size;
         private bool _closed;
 
-        public Segment(RecordedReadsTests test, SegmentId id, int sliceBytes)
+        private readonly bool _otherSets;
+
+        public Segment(RecordedReadsTests test, SegmentId id, int sliceBytes, bool otherSets)
         {
+            _otherSets = otherSets;
             _test = test;
             _sliceBytes = sliceBytes;
             Id = id;
-            _mp4 = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(VideoCodec.H264, TestStreams.Keyframe264(sliceBytes)));
+            _mp4 = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(VideoCodec.H264, Key(sliceBytes)));
             ReadOnlyMemory<byte> init = _mp4.CreateInitSegment();
             _writer = test._store.Begin(id, init);
             _size = init.Length;
@@ -478,12 +656,29 @@ public sealed class RecordedReadsTests : IDisposable
             }
         }
 
+        /// <summary>Appends the GOP of one second with its first NAL length running past its sample: a damaged fragment whose boxes are whole.</summary>
+        public void DamagedGop(int second)
+        {
+            byte[] fragment = Fragment(second);
+            int moof = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(fragment);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(fragment.AsSpan(moof + 8), 0x7FFFFFFF);
+            long offset = _size;
+            _writer.Append(fragment);
+            _size += fragment.Length;
+            long start = second * MediaTime.ClockRate;
+            _test._index.Grown(Id, _size, start + MediaTime.ClockRate, new KeyframeEntry((uint)start, (uint)offset));
+        }
+
+        private byte[] Key(int sliceBytes) => _otherSets
+            ? TestStreams.AnnexB(TestStreams.OtherSps264, TestStreams.OtherPps264, TestStreams.Slice264(idr: true, sliceBytes))
+            : TestStreams.Keyframe264(sliceBytes);
+
         private byte[] Fragment(int second)
         {
             long start = second * MediaTime.ClockRate;
             AccessUnit[] units =
             [
-                new(new MediaTime(start), true, TestStreams.Keyframe264(_sliceBytes)),
+                new(new MediaTime(start), true, Key(_sliceBytes)),
                 .. Enumerable.Range(1, 4).Select(i => new AccessUnit(new MediaTime(start + (i * Frame)), false, TestStreams.Delta264(_sliceBytes))),
             ];
             return _mp4.WriteFragment(units, new MediaTime(start + MediaTime.ClockRate), allowDeltaStart: false).ToArray();
