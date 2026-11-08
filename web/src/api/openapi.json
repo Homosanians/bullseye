@@ -16498,11 +16498,6 @@
                 "type": "object",
                 "properties": {
                   "channels": {
-                    "required": [
-                      "normal",
-                      "important",
-                      "critical"
-                    ],
                     "type": "object",
                     "properties": {
                       "normal": {

@@ -65,9 +65,8 @@ public static class DeliveryPolicies
     public static IReadOnlyList<string> BaseChannels(DeliveryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return request.Subscription.FollowsLevel
-            ? [.. request.Channels.Where(channel => request.Settings.Delivers(request.Level, channel))]
-            : [.. request.Channels.Where(request.Subscription.On)];
+        // The one place that decides a subscription's channels (Subscription.Resolved), kept to the channels the box sends by.
+        return [.. request.Subscription.Resolved(request.Settings, request.Channels).Where(channel => request.Channels.Contains(channel, StringComparer.Ordinal))];
     }
 
     /// <summary>
@@ -79,7 +78,7 @@ public static class DeliveryPolicies
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(request);
         var plan = new DeliveryPlan([], NoticeDelivery.Sent);
-        foreach ((_, IDeliveryPolicy step) in steps)
+        foreach ((_, IDeliveryPolicy step) in steps.OrderBy(step => step.Order))
         {
             try
             {
@@ -123,7 +122,8 @@ public static class DeliveryPolicies
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(plan);
-            return plan with { Channels = [.. request.Channels.Where(channel => request.Settings.Delivers(request.Level, channel))] };
+            // The level's row, for every subscription (an override replaces it at slot 200), read the one way Subscription.Resolved reads it.
+            return plan with { Channels = BaseChannels(request with { Subscription = request.Subscription with { FollowsLevel = true } }) };
         }
     }
 
@@ -136,7 +136,7 @@ public static class DeliveryPolicies
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(plan);
-            return request.Subscription.FollowsLevel ? plan : plan with { Channels = [.. request.Channels.Where(request.Subscription.On)] };
+            return request.Subscription.FollowsLevel ? plan : plan with { Channels = BaseChannels(request) };
         }
     }
 

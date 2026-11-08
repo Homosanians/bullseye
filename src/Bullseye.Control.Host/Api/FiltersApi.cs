@@ -86,9 +86,8 @@ public sealed record FilterPreviewRequest(JsonElement? Conditions);
 public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<FilterPreviewRowModel> Rows);
 
 /// <summary>
-/// A subscription (R4). <paramref name="Channels"/>: <c>push</c>, <c>email</c> (or a channel added later); with
-/// <paramref name="FollowsLevel"/> they are the user's channels for the level in Settings as they were at its last save, else its own, a
-/// visible override. <paramref name="Level"/>: <c>normal</c>,
+/// A subscription (R4). <paramref name="Channels"/>: its own, a visible override (<c>push</c>, <c>email</c>, or a channel added
+/// later); empty while <paramref name="FollowsLevel"/>, when the channels the user's Settings give its level apply. <paramref name="Level"/>: <c>normal</c>,
 /// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is deprecated,
 /// kept readable for one release: the quiet hours stored before the delivery settings (<c>notifications/delivery</c>) took them over, read by
 /// nothing that sends; a write takes it and ignores it. <paramref name="SetBy"/>: <c>self</c> or

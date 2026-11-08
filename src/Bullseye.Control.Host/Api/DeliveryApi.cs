@@ -24,7 +24,14 @@ public sealed record DeliverySettingsModel(
     DeliveryChannelsModel Channels, IReadOnlyList<string>? QuietHours, string? TimeZone, string BoxTimeZone, DateTimeOffset? PausedUntil, IReadOnlyList<string> Available);
 
 /// <summary>The channels each level uses, as sent. A level left out keeps what is stored.</summary>
-public sealed record DeliveryChannelsRequest(IReadOnlyList<string?>? Normal, IReadOnlyList<string?>? Important, IReadOnlyList<string?>? Critical);
+public sealed record DeliveryChannelsRequest
+{
+    public IReadOnlyList<string?>? Normal { get; init; }
+
+    public IReadOnlyList<string?>? Important { get; init; }
+
+    public IReadOnlyList<string?>? Critical { get; init; }
+}
 
 /// <summary>
 /// The body of <c>PUT notifications/delivery</c>, typed. What is left out keeps what is stored: a level left out of <see cref="Channels"/>,

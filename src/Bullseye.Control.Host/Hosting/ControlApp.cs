@@ -509,7 +509,8 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
-            services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix));
+            services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix,
+            DeliveryApi.ChannelsOf(services.GetServices<INotificationChannel>())));
         builder.Services.AddHostedService(services => services.GetRequiredService<CameraAlarmsMigration>());
         builder.Services.AddSingleton(services => services.GetRequiredService<FilterPaths>().Alarms);
 
