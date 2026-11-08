@@ -67,19 +67,23 @@ public sealed class ModuleStoresTests : IDisposable
         var identities = new IdentityStore(_control, _logs.Time);
         var lists = new ListStore(_control, _logs.Time);
         var enrichments = new EnrichmentStore(_logs.Database, _logs.Time);
+        AnObject("o");
         foreach (string module in new[] { "plates", "faces" })
         {
             Identity known = identities.Create(module, module == "plates" ? "plate" : "person", "Known", "admin");
-            identities.AddMember(known.Id, "plate_text", "A123BC45", "A123BC45");
+            identities.AddMember(module, known.Id, "plate_text", "A123BC45", "A123BC45");
             IdentityList list = lists.Create(module, "Watch")!;
-            Assert.True(lists.AddMember(list.Id, known.Id, "admin"));
-            enrichments.Add(Read(enrichments, "o", module));
+            Assert.True(lists.AddMember(module, list.Id, known.Id, "admin"));
+            Assert.True(enrichments.Add(Read(enrichments, "o", module, crop: $"{module}.jpg")));
         }
 
         var registry = ModuleRegistry.Builtin();
-        ModuleDataDeletion deletion = new ModuleData(_control, _logs.Database).Delete(registry.Find("plates")!);
+        var crops = new Crops();
+        ModuleDataDeletion deletion = new ModuleData(_control, _logs.Database, crops).Delete(registry.Find("plates")!);
 
         Assert.Null(deletion.Failure);
+        // The crops of its enrichments go with them, after the commit; the other module's stay.
+        Assert.Equal(["plates.jpg"], crops.Deleted);
         // The manifest names the children first, so each table counts its own rows and none is taken by a cascade before it.
         Assert.All(["control.identities", "control.identity_members", "control.lists", "control.list_members", "logs.enrichments"],
             table => Assert.Equal(1, deletion.Deleted[table]));
@@ -109,7 +113,7 @@ public sealed class ModuleStoresTests : IDisposable
         Identity face = identities.Create("faces", "person", "Ann", "admin");
         IdentityList plates = lists.Create("plates", "Banned", TimeSpan.FromSeconds(30))!;
 
-        Assert.False(lists.AddMember(plates.Id, face.Id, "admin"));
+        Assert.False(lists.AddMember("plates", plates.Id, face.Id, "admin"));
         Assert.Null(lists.Create("plates", "Banned"));
         Assert.NotNull(lists.Create("faces", "Banned"));
         Assert.Equal(TimeSpan.FromSeconds(30), lists.Get(plates.Id)!.Cooldown);
@@ -122,11 +126,11 @@ public sealed class ModuleStoresTests : IDisposable
         var identities = new IdentityStore(_control, _logs.Time);
         var lists = new ListStore(_control, _logs.Time);
         Identity car = identities.Create("plates", "plate", "Mum's car", "admin");
-        identities.AddMember(car.Id, "plate_text", "A123BC45", "A123BC45");
+        identities.AddMember("plates", car.Id, "plate_text", "A123BC45", "A123BC45");
         Identity van = identities.Create("plates", "plate", null, "admin");
         IdentityList family = lists.Create("plates", "Family")!;
-        lists.AddMember(family.Id, car.Id, "admin");
-        lists.AddMember(family.Id, van.Id, "admin");
+        lists.AddMember("plates", family.Id, car.Id, "admin");
+        lists.AddMember("plates", family.Id, van.Id, "admin");
         Run(_control, $"INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('{family.Id}', '{car.Id}', 'gate', 'plates', 1);");
 
         Assert.Equal([car.Id], identities.FindByKey("plates", "A123BC45").Select(identity => identity.Id));
@@ -144,6 +148,7 @@ public sealed class ModuleStoresTests : IDisposable
     public void Replacing_an_objects_enrichments_of_a_module_and_kind_keeps_the_rest_and_returns_the_crops_no_longer_named()
     {
         var enrichments = new EnrichmentStore(_logs.Database, _logs.Time);
+        AnObject("o");
         enrichments.Add(Read(enrichments, "o", "plates", crop: "old.jpg"));
         enrichments.Add(Read(enrichments, "o", "plates", crop: "kept.jpg"));
         enrichments.Add(Read(enrichments, "o", "faces", crop: "face.jpg"));
@@ -155,6 +160,56 @@ public sealed class ModuleStoresTests : IDisposable
         Assert.Single(enrichments.ForObject("o", "faces"));
         Assert.Throws<ArgumentException>(() => enrichments.Replace("o", "plates", "plate", [Read(enrichments, "p", "plates")]));
     }
+
+    [Fact]
+    public void A_result_that_lands_after_its_object_was_purged_writes_no_row_and_its_crop_is_deleted()
+    {
+        var crops = new Crops();
+        var enrichments = new EnrichmentStore(_logs.Database, _logs.Time, crops);
+        AnObject("gone");
+        Run(_logs.Database, "DELETE FROM objects WHERE id = 'gone';");
+
+        Assert.False(enrichments.Add(Read(enrichments, "gone", "plates", crop: "late.jpg")));
+        IReadOnlyList<string> orphans = enrichments.Replace("gone", "plates", "plate", [Read(enrichments, "gone", "plates", crop: "later.jpg")]);
+
+        Assert.Equal("0", Scalar(_logs.Database, "SELECT count(*) FROM enrichments;"));
+        Assert.Equal(["late.jpg"], crops.Deleted);
+        Assert.Equal(["later.jpg"], orphans);
+    }
+
+    [Fact]
+    public void A_child_row_cannot_hang_from_a_parent_of_another_module()
+    {
+        var identities = new IdentityStore(_control, _logs.Time);
+        var lists = new ListStore(_control, _logs.Time);
+        Identity face = identities.Create("faces", "person", "Ann", "admin");
+        IdentityList plates = lists.Create("plates", "Banned")!;
+
+        Assert.Null(identities.AddMember("plates", face.Id, "plate_text", "A1", "A1"));
+        Assert.False(lists.AddMember("faces", plates.Id, face.Id, "admin"));
+        Assert.Throws<SqliteException>(() => Run(_control, $"INSERT INTO identity_members (id, identity_id, module, member_kind, value, created_ms) VALUES ('m', '{face.Id}', 'plates', 'plate_text', 'A1', 1);"));
+        Assert.Throws<SqliteException>(() => Run(_control, $"INSERT INTO list_members (list_id, identity_id, module, added_ms, added_by) VALUES ('{plates.Id}', '{face.Id}', 'plates', 1, 'a');"));
+        Assert.Throws<SqliteException>(() => Run(_control, $"INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('{plates.Id}', '{face.Id}', 'gate', 'faces', 1);"));
+    }
+
+    [Fact]
+    public void The_cores_module_value_is_no_module_id()
+    {
+        Assert.DoesNotMatch("^[a-z][a-z0-9_]{0,31}$", Bullseye.Control.Domain.Modules.ModuleTableRules.Core);
+    }
+
+    [Fact(Skip = "Task 9 owns tier2_usage: it sweeps the hours older than the budget and the Intelligence page read, and turns this on.")]
+    public void Tier2_usage_hours_past_what_is_shown_are_swept()
+    {
+    }
+
+    [Fact(Skip = "Task 15 owns reindex_runs: it sweeps finished and cancelled runs, and turns this on.")]
+    public void Finished_reindex_runs_are_swept()
+    {
+    }
+
+    private void AnObject(string id) =>
+        Run(_logs.Database, $"INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) VALUES ('{id}', 'gate', 'server_analytics', 'vehicle', 1, 1);");
 
     [Fact]
     public void The_logs_migration_runs_on_a_1d_database_and_keeps_its_rows()

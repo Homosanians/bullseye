@@ -682,8 +682,9 @@ public sealed class ControlDatabase : IDisposable
         // per-list cooldowns, the re-index runs, and the sub-to-main offset of each camera (Task 8). Every table but the offsets carries
         // the module that made its rows, so "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared); a child
         // row also goes with its parent (ON DELETE CASCADE), and the manifests name the children first so the audited counts are each
-        // table's own. The offsets are the camera's, measured for every tier-2 module, and are the core's. A list with no cooldown of its own follows
-        // notifications.break_time.
+        // table's own. A child's keys name its parent and its module together, so a row can only hang from a parent of its own module and
+        // no cascade of one module reaches another's rows. The offsets are the camera's, measured for every tier-2 module, and are the
+        // core's. A list with no cooldown of its own follows notifications.break_time. The re-index runs are swept by their task (Task 15).
         """
         CREATE TABLE identities (
             id TEXT PRIMARY KEY,
@@ -692,18 +693,20 @@ public sealed class ControlDatabase : IDisposable
             name TEXT,
             created_ms INTEGER NOT NULL,
             created_by TEXT NOT NULL,
-            updated_ms INTEGER NOT NULL) WITHOUT ROWID;
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (id, module)) WITHOUT ROWID;
         CREATE INDEX identities_by_module ON identities (module, kind);
         CREATE TABLE identity_members (
             id TEXT PRIMARY KEY,
-            identity_id TEXT NOT NULL REFERENCES identities (id) ON DELETE CASCADE,
+            identity_id TEXT NOT NULL,
             module TEXT NOT NULL,
             member_kind TEXT NOT NULL,
             value TEXT NOT NULL,
             search_key TEXT,
-            created_ms INTEGER NOT NULL) WITHOUT ROWID;
+            created_ms INTEGER NOT NULL,
+            FOREIGN KEY (identity_id, module) REFERENCES identities (id, module) ON DELETE CASCADE) WITHOUT ROWID;
         CREATE INDEX identity_members_by_key ON identity_members (module, search_key);
-        CREATE INDEX identity_members_by_identity ON identity_members (identity_id);
+        CREATE INDEX identity_members_by_identity ON identity_members (identity_id, module);
         CREATE TABLE lists (
             id TEXT PRIMARY KEY,
             module TEXT NOT NULL,
@@ -711,25 +714,32 @@ public sealed class ControlDatabase : IDisposable
             rule_id TEXT,
             cooldown_s INTEGER CHECK (cooldown_s IS NULL OR cooldown_s >= 0),
             created_ms INTEGER NOT NULL,
-            UNIQUE (module, name)) WITHOUT ROWID;
+            UNIQUE (module, name),
+            UNIQUE (id, module)) WITHOUT ROWID;
         CREATE TABLE list_members (
-            list_id TEXT NOT NULL REFERENCES lists (id) ON DELETE CASCADE,
-            identity_id TEXT NOT NULL REFERENCES identities (id) ON DELETE CASCADE,
+            list_id TEXT NOT NULL,
+            identity_id TEXT NOT NULL,
             module TEXT NOT NULL,
             added_ms INTEGER NOT NULL,
             added_by TEXT NOT NULL,
-            PRIMARY KEY (list_id, identity_id)) WITHOUT ROWID;
-        CREATE INDEX list_members_by_identity ON list_members (identity_id);
+            PRIMARY KEY (list_id, identity_id),
+            FOREIGN KEY (list_id, module) REFERENCES lists (id, module) ON DELETE CASCADE,
+            FOREIGN KEY (identity_id, module) REFERENCES identities (id, module) ON DELETE CASCADE) WITHOUT ROWID;
+        CREATE INDEX list_members_by_list ON list_members (list_id, module);
+        CREATE INDEX list_members_by_identity ON list_members (identity_id, module);
         CREATE INDEX list_members_by_module ON list_members (module);
         CREATE TABLE list_cooldowns (
-            list_id TEXT NOT NULL REFERENCES lists (id) ON DELETE CASCADE,
-            identity_id TEXT NOT NULL REFERENCES identities (id) ON DELETE CASCADE,
+            list_id TEXT NOT NULL,
+            identity_id TEXT NOT NULL,
             camera_id TEXT NOT NULL,
             module TEXT NOT NULL,
             last_push_ms INTEGER NOT NULL,
             held INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (list_id, identity_id, camera_id)) WITHOUT ROWID;
-        CREATE INDEX list_cooldowns_by_identity ON list_cooldowns (identity_id);
+            PRIMARY KEY (list_id, identity_id, camera_id),
+            FOREIGN KEY (list_id, module) REFERENCES lists (id, module) ON DELETE CASCADE,
+            FOREIGN KEY (identity_id, module) REFERENCES identities (id, module) ON DELETE CASCADE) WITHOUT ROWID;
+        CREATE INDEX list_cooldowns_by_list ON list_cooldowns (list_id, module);
+        CREATE INDEX list_cooldowns_by_identity ON list_cooldowns (identity_id, module);
         CREATE INDEX list_cooldowns_by_module ON list_cooldowns (module);
         CREATE TABLE camera_stream_offsets (
             camera_id TEXT PRIMARY KEY,

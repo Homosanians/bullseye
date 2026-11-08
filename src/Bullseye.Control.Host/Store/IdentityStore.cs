@@ -95,9 +95,10 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         });
     }
 
-    /// <summary>Adds a member to an identity, of the identity's module. Null when there is no such identity.</summary>
-    public IdentityMember? AddMember(string identityId, string memberKind, string value, string? searchKey)
+    /// <summary>Adds a member to an identity of <paramref name="module"/>. Null when there is no such identity of that module.</summary>
+    public IdentityMember? AddMember(string module, string identityId, string memberKind, string value, string? searchKey)
     {
+        ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(identityId);
         ArgumentException.ThrowIfNullOrEmpty(memberKind);
         ArgumentNullException.ThrowIfNull(value);
@@ -109,11 +110,12 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
             command.Transaction = transaction;
             command.CommandText = $"""
                 INSERT INTO identity_members ({MemberColumns})
-                SELECT $id, id, module, $kind, $value, $key, $at FROM identities WHERE id = $identity
+                SELECT $id, id, module, $kind, $value, $key, $at FROM identities WHERE id = $identity AND module = $module
                 RETURNING {MemberColumns};
                 """;
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$identity", identityId);
+            command.Parameters.AddWithValue("$module", module);
             command.Parameters.AddWithValue("$kind", memberKind);
             command.Parameters.AddWithValue("$value", value);
             command.Parameters.AddWithValue("$key", (object?)searchKey ?? DBNull.Value);

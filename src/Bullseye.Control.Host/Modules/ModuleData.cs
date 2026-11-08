@@ -11,11 +11,13 @@ public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted
 /// <summary>
 /// Deletes what a module made, by its manifest's <c>tables</c> alone (Q2): in a shared table the rows whose <c>module</c> column names
 /// it, and every row of a table that is its own. A table its manifest names that is not there yet (its code has not made it) has
-/// nothing to delete. Its settings are kept: they are the box's, not its data.
+/// nothing to delete. Its settings are kept: they are the box's, not its data. The files its rows name in a <c>crop_ref</c> column
+/// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed.
 /// </summary>
-public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
+public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnrichmentCrops? crops = null)
 {
     private const string ModuleColumn = "module";
+    private const string CropColumn = "crop_ref";
 
     /// <summary>A table name as the schema allows it; checked again here, since the name goes into the statement.</summary>
     private static readonly Regex TableName = new("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -41,12 +43,17 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
                 "logs" => logs.Write,
                 _ => throw new InvalidOperationException($"The module {module.Id} names the database {database.Key}, which is not known."),
             };
+            var files = new List<string>();
             try
             {
-                Dictionary<string, int> counts = write((connection, transaction) => database.ToDictionary(
-                    table => $"{table.Database}.{table.Table}",
-                    table => DeleteFrom(connection, transaction, table, module.Id),
-                    StringComparer.Ordinal));
+                Dictionary<string, int> counts = write((connection, transaction) =>
+                {
+                    files.Clear();
+                    return database.ToDictionary(
+                        table => $"{table.Database}.{table.Table}",
+                        table => DeleteFrom(connection, transaction, table, module.Id, files),
+                        StringComparer.Ordinal);
+                });
                 foreach ((string name, int count) in counts)
                 {
                     deleted[name] = count;
@@ -56,12 +63,17 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
             {
                 return new ModuleDataDeletion(deleted, database.Key, failure);
             }
+
+            if (files.Count > 0)
+            {
+                crops?.Delete(files);
+            }
         }
 
         return new ModuleDataDeletion(deleted, null, null);
     }
 
-    private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId)
+    private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId, List<string> files)
     {
         string[] columns = Columns(connection, transaction, table.Table);
         if (columns.Length == 0)
@@ -71,6 +83,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
 
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
+        string returning = columns.Contains(CropColumn, StringComparer.Ordinal) ? $" RETURNING \"{CropColumn}\"" : string.Empty;
         if (table.Shared)
         {
             // A shared table without the module column has no row that is the module's.
@@ -80,18 +93,34 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
             }
 
 #pragma warning disable CA2100 // The table name is checked against TableName above; the module id is a parameter.
-            command.CommandText = $"DELETE FROM \"{table.Table}\" WHERE \"{ModuleColumn}\" = $module";
+            command.CommandText = $"DELETE FROM \"{table.Table}\" WHERE \"{ModuleColumn}\" = $module{returning}";
 #pragma warning restore CA2100
             command.Parameters.AddWithValue("$module", moduleId);
         }
         else
         {
 #pragma warning disable CA2100 // The table name is checked against TableName above.
-            command.CommandText = $"DELETE FROM \"{table.Table}\"";
+            command.CommandText = $"DELETE FROM \"{table.Table}\"{returning}";
 #pragma warning restore CA2100
         }
 
-        return command.ExecuteNonQuery();
+        if (returning.Length == 0)
+        {
+            return command.ExecuteNonQuery();
+        }
+
+        int rows = 0;
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows++;
+            if (!reader.IsDBNull(0))
+            {
+                files.Add(reader.GetString(0));
+            }
+        }
+
+        return rows;
     }
 
     /// <summary>The columns of a table, or none when there is no such table.</summary>

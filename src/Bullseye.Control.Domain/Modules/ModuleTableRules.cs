@@ -9,6 +9,12 @@ namespace Bullseye.Control.Domain.Modules;
 public static class ModuleTableRules
 {
     /// <summary>
+    /// The <c>module</c> value of the core's own rows in a shared table, such as the sub-to-main offset jobs of the tier-2 queue: a
+    /// manifest id starts with a letter, so no module's data delete can match it.
+    /// </summary>
+    public const string Core = "_core";
+
+    /// <summary>
     /// The core tables a module may share, each with a <c>module</c> column naming whose a row is: the enrichments, the tier-2 queue, its
     /// use and the re-index runs, and the identities and lists with their cooldowns, of 1f (plates now, faces later). A table not listed
     /// here is never shared. The cameras' sub-to-main offsets (<c>camera_stream_offsets</c>) are the core's, never a module's.

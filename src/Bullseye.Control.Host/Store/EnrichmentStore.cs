@@ -34,9 +34,11 @@ public interface IEnrichmentCrops
 /// <summary>
 /// The enrichments of our objects: <c>enrichments</c> in <c>logs.sqlite</c> (1f Task 10). Every row carries the module that made it
 /// (Q2), so a module's data is deleted by its manifest (<see cref="Modules.ModuleData"/>). Rows go with their objects in the events
-/// purge (<see cref="EventStore.Purge"/>), so a read follows event retention (Q5). May be used from several threads at once.
+/// purge (<see cref="EventStore.Purge"/>), so a read follows event retention (Q5). A row is written only while its object is there,
+/// in the same writer as the purge, so a result that lands after its object was purged leaves no row the purge would never see; its
+/// crop goes to <paramref name="crops"/>. May be used from several threads at once.
 /// </summary>
-public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
+public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEnrichmentCrops? crops = null)
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -45,20 +47,26 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
     /// <summary>A new enrichment id: a global id (1d D30) that sorts by when it was made.</summary>
     public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
 
-    /// <summary>Adds one enrichment.</summary>
-    public void Add(Enrichment enrichment)
+    /// <summary>
+    /// Adds one enrichment while its object is there. False when the object is gone (purged while the result was on its way): nothing
+    /// is written and its crop is deleted.
+    /// </summary>
+    public bool Add(Enrichment enrichment)
     {
         ArgumentNullException.ThrowIfNull(enrichment);
-        database.Write((connection, transaction) =>
+        bool added = database.Write((connection, transaction) => Insert(connection, transaction, enrichment));
+        if (!added && enrichment.CropRef is { } crop)
         {
-            Insert(connection, transaction, enrichment);
-            return 0;
-        });
+            crops?.Delete([crop]);
+        }
+
+        return added;
     }
 
     /// <summary>
     /// Replaces the object's enrichments of one module and kind by <paramref name="fresh"/> in one transaction (D15: a re-index, or a
     /// later pass that read better). Returns the crops the old rows named and the new ones do not, for the caller to delete after.
+    /// When the object is gone nothing is written, and every crop of <paramref name="fresh"/> is returned with them.
     /// </summary>
     public IReadOnlyList<string> Replace(string objectId, string module, string kind, IReadOnlyList<Enrichment> fresh)
     {
@@ -91,12 +99,19 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
                 }
             }
 
+            var kept = new HashSet<string>(StringComparer.Ordinal);
             foreach (Enrichment row in fresh)
             {
-                Insert(connection, transaction, row);
+                if (Insert(connection, transaction, row) && row.CropRef is { } crop)
+                {
+                    kept.Add(crop);
+                }
+                else if (row.CropRef is { } orphan)
+                {
+                    gone.Add(orphan);
+                }
             }
 
-            var kept = fresh.Select(row => row.CropRef).OfType<string>().ToHashSet(StringComparer.Ordinal);
             return (IReadOnlyList<string>)[.. gone.Where(crop => !kept.Contains(crop)).Distinct(StringComparer.Ordinal)];
         });
     }
@@ -128,13 +143,15 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
         return Read(command);
     }
 
-    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row)
+    /// <summary>Writes the row if its object is there; false when it is not.</summary>
+    private static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO enrichments ({Columns})
-            VALUES ($id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created);
+            SELECT $id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created
+            WHERE EXISTS (SELECT 1 FROM objects WHERE id = $object);
             """;
         command.Parameters.AddWithValue("$id", row.Id);
         command.Parameters.AddWithValue("$object", row.ObjectId);
@@ -149,7 +166,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$crop", (object?)row.CropRef ?? DBNull.Value);
         command.Parameters.AddWithValue("$at", (object?)row.At?.ToUnixTimeMilliseconds() ?? DBNull.Value);
         command.Parameters.AddWithValue("$created", row.Created.ToUnixTimeMilliseconds());
-        command.ExecuteNonQuery();
+        return command.ExecuteNonQuery() == 1;
     }
 
     private static List<Enrichment> Read(SqliteCommand command)

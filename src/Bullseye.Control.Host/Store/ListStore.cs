@@ -106,11 +106,12 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// Puts an identity on a list. False when the list or the identity is missing, or they are of different modules; true when it is
-    /// on the list after (already being there is fine).
+    /// Puts an identity on a list, both of <paramref name="module"/>. False when the list or the identity is missing or of another
+    /// module; true when it is on the list after (already being there is fine).
     /// </summary>
-    public bool AddMember(string listId, string identityId, string addedBy)
+    public bool AddMember(string module, string listId, string identityId, string addedBy)
     {
+        ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(listId);
         ArgumentNullException.ThrowIfNull(identityId);
         ArgumentNullException.ThrowIfNull(addedBy);
@@ -121,12 +122,13 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
             command.CommandText = $"""
                 INSERT INTO list_members ({MemberColumns})
                 SELECT lists.id, identities.id, lists.module, $at, $by FROM lists JOIN identities ON identities.module = lists.module
-                WHERE lists.id = $list AND identities.id = $identity
+                WHERE lists.id = $list AND identities.id = $identity AND lists.module = $module
                 ON CONFLICT (list_id, identity_id) DO NOTHING;
-                SELECT count(*) FROM list_members WHERE list_id = $list AND identity_id = $identity;
+                SELECT count(*) FROM list_members WHERE list_id = $list AND identity_id = $identity AND module = $module;
                 """;
             command.Parameters.AddWithValue("$list", listId);
             command.Parameters.AddWithValue("$identity", identityId);
+            command.Parameters.AddWithValue("$module", module);
             command.Parameters.AddWithValue("$by", addedBy);
             command.Parameters.AddWithValue("$at", time.GetUtcNow().ToUnixTimeMilliseconds());
             return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
