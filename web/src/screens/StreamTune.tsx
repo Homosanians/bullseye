@@ -635,7 +635,7 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
               disabled={!tuner.canApply && !tuner.applying}
               waiting={tuner.applying}
               onClick={() => {
-                if (!tuner.applying) void tuner.apply();
+                void tuner.apply();
               }}
             >
               Apply
@@ -993,7 +993,6 @@ export function StreamTunePanel({
             variant="link"
             waiting={loading || busy}
             onClick={() => {
-              if (loading || busy) return;
               if (applyWanted === null) {
                 readAgain();
                 return;
@@ -1101,7 +1100,7 @@ export function StreamTuneStep({ owner, roles, onSkip, onDone }: StreamTuneStepP
               disabled={!ready || !changed || wrong}
               waiting={busy}
               onClick={() => {
-                if (!busy) void applyAndContinue();
+                void applyAndContinue();
               }}
             >
               Apply and continue

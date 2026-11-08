@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../App';
@@ -37,7 +37,11 @@ interface Sent {
 
 function renderShared(
   token: string,
-  options: { box?: ReturnType<typeof createMockControlPlane>; hold?: Promise<void> } = {},
+  options: {
+    box?: ReturnType<typeof createMockControlPlane>;
+    hold?: Promise<void>;
+    bytes?: FetchBytes;
+  } = {},
 ) {
   const box = options.box ?? createMockControlPlane(Date.now(), {});
   const sent: Sent[] = [];
@@ -49,7 +53,7 @@ function renderShared(
   };
   const fetchBytes: FetchBytes = (url, init) => {
     sent.push({ method: 'GET', url, share: init.headers?.[SHARE_HEADER] ?? null });
-    return Promise.resolve(recordedFile([0, 2]));
+    return options.bytes ? options.bytes(url, init) : Promise.resolve(recordedFile([0, 2]));
   };
   const follow = vi.fn<(url: string) => void>();
   if (window.location.hash !== `#/share/${token}`) window.location.hash = `#/share/${token}`;
@@ -105,6 +109,33 @@ test('the shared page shows the case and plays a clip with the share header on e
 
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.filter((request) => request.share !== 'good')).toEqual([]);
+});
+
+test('the play toggle always answers while the clip loads; the wait is the spinner over the picture', async () => {
+  // The recording never comes: the player waits on the box for the whole test.
+  renderShared('good', { bytes: () => new Promise(() => undefined) });
+  await screen.findByRole('heading', { level: 1, name: 'Shed break-in' });
+  const toggle = () => screen.getByRole('button', { name: /^(Play|Pause)$/ });
+  const mark = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[data-picture-busy]');
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  // --motion-busy-delay runs out (jsdom has no AnimationEvent; React hears the prefixed name).
+  act(() => {
+    fireEvent(mark, new Event('webkitAnimationEnd', { bubbles: true }));
+  });
+  expect(mark.parentElement).toHaveAttribute('aria-busy', 'true');
+  expect(mark.querySelector('[data-spinner]')).not.toBeNull();
+  // Never on the toggle: it is not busy, and a click goes through, both ways.
+  expect(toggle()).not.toHaveAttribute('aria-busy');
+  const before = toggle().getAttribute('aria-label');
+  const user = userEvent.setup();
+  await user.click(toggle());
+  expect(toggle().getAttribute('aria-label')).not.toBe(before);
+  await user.click(toggle());
+  expect(toggle().getAttribute('aria-label')).toBe(before);
+  expect(screen.queryByText(/Loading|Waiting for footage/)).toBeNull();
 });
 
 test('an expired link says so', async () => {

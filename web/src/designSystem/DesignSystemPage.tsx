@@ -11,8 +11,8 @@ import {
   HardDrive,
   Info,
   Mail,
+  Pause,
   Pencil,
-  Play,
   Save,
   Search,
   SlidersHorizontal,
@@ -49,6 +49,7 @@ import { FlowPath, type FlowStage } from '../components/FlowPath';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
+import { usePictureBusy } from '../components/PictureBusy';
 import { PressureStrip } from '../components/PressureStrip';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
@@ -2130,6 +2131,16 @@ function FeedbackPattern() {
 const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
 
 /** One of the filter rules on the shared `DoDont`: its title over the pair, the Don't's why in the owner's words. */
+/** A player's picture waiting on the box: the last frame (here a dark box), the spinner over it. */
+function PictureBusySpecimen() {
+  const { busy, mark } = usePictureBusy(true);
+  return (
+    <span className={styles.doDontPicture} aria-busy={busy || undefined}>
+      {mark}
+    </span>
+  );
+}
+
 function FilterDoDont({
   title,
   why,
@@ -2526,10 +2537,8 @@ function FiltersDoDontPattern() {
         good={
           <span className={styles.doDontSpecimen}>
             <span className={styles.doDontSpecimenRow}>
-              <Button variant="primary" icon busy aria-label="Play" title="Play (Space)">
-                <Icon icon={Play} />
-              </Button>
-              <span>The last frame stays; the play button is busy.</span>
+              <PictureBusySpecimen />
+              <span>The last frame stays, the spinner over it.</span>
             </span>
             <Collapsible variant="link" title="Why is this here?" open waiting>
               {null}
@@ -2537,6 +2546,30 @@ function FiltersDoDontPattern() {
           </span>
         }
         bad={bad([<span key="a">[ the picture ]</span>, <span key="b">Loading…</span>])}
+      />
+      <FilterDoDont
+        title="A playback toggle always answers"
+        why="The play button turned busy while the player waited, and a busy button drops its clicks: the viewer could not pause or play until the box answered (review, 2026-11-08)."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button variant="primary" icon aria-label="Pause" title="Pause (Space)">
+                <Icon icon={Pause} />
+              </Button>
+              <span>Pause works while the picture waits.</span>
+            </span>
+          </span>
+        }
+        bad={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button variant="primary" icon busy aria-label="Pause" title="Pause (Space)">
+                <Icon icon={Pause} />
+              </Button>
+              <span>A busy play button that refuses Pause.</span>
+            </span>
+          </span>
+        }
       />
       <FilterDoDont
         title="A waiting button keeps its words"

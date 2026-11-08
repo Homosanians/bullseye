@@ -13,6 +13,7 @@ import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
+import { usePictureBusy } from '../components/PictureBusy';
 import { replaceAddress } from '../navigation';
 import { FetchBytesContext } from '../video/context';
 import { fetchWhole, RecordedPlayer, type PlaybackState } from '../video/recordedPlayer';
@@ -229,14 +230,17 @@ function OpenCase({
   );
 }
 
-/** What the player says. A wait says nothing: the play button turns busy (README rule 24). */
+/** What the player says. A wait says nothing: the spinner over the last frame (README rule 24). */
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   nothing: 'No footage in this clip.',
   ended: 'End of the clip.',
   unsupported: 'This browser cannot play this recording.',
 };
 
-/** The states that wait for the box: the play button's spinner over the last frame. */
+/**
+ * The states that wait for the box: the busy spinner over the last frame (`usePictureBusy`).
+ * Never on the play button: a playback toggle always answers.
+ */
 const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading', 'caughtUp']);
 
 /** "1:05": a place in a clip, from its start. */
@@ -346,18 +350,22 @@ function SharedPlayer({
         ? 'End of the clip.'
         : (STATE_WORDS[shown.state] ?? null);
   const shownMs = dragMs ?? timeMs;
+  const pictureBusy = usePictureBusy(!atEnd && WAITING_STATES.has(shown.state));
   const title = `${clip.cameraName}, ${formatMoment(clip.start)}`;
 
   return (
     <div className={styles.sharedPlayer}>
-      <video
-        ref={videoRef}
-        className={styles.sharedVideo}
-        aria-label={`Recording of ${title}`}
-        muted
-        playsInline
-        disableRemotePlayback
-      />
+      <div className={styles.sharedPicture} aria-busy={pictureBusy.busy || undefined}>
+        <video
+          ref={videoRef}
+          className={styles.sharedVideo}
+          aria-label={`Recording of ${title}`}
+          muted
+          playsInline
+          disableRemotePlayback
+        />
+        {pictureBusy.mark}
+      </div>
       <div className={styles.sharedScrub}>
         <ScrubBar
           clip={{ fromMs: startMs, toMs: endMs, span: null }}
@@ -378,7 +386,6 @@ function SharedPlayer({
         <Button
           variant="secondary"
           onClick={toggle}
-          waiting={!atEnd && WAITING_STATES.has(shown.state)}
           aria-label={atEnd ? 'Play again' : paused ? 'Play' : 'Pause'}
         >
           <Icon icon={atEnd ? RotateCcw : paused ? Play : Pause} size="sm" />

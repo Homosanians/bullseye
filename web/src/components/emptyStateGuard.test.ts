@@ -12,31 +12,72 @@ import { expect, test } from 'vitest';
 const SRC = resolve(import.meta.dirname, '..');
 
 /**
- * Where a bare line is still allowed: by file (relative to `src/`), how many (never more), and
- * why. Not a place to add to.
+ * Where a bare line is still allowed: by file (relative to `src/`) and the exact line (its spaces
+ * run together), with why. Any other line, in that file or another, fails. Not a place to add to.
  */
-const ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
+const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'designSystem/DesignSystemPage.tsx': {
-    count: 1,
-    why: 'the "Don\'t" specimen of the empty rule: the bare line drawn to show what not to do',
+    'No events yet.':
+      'the "Don\'t" specimen of the empty rule: the bare line drawn to show what not to do',
   },
   'screens/events/NotificationsTab.tsx': {
-    count: 3,
-    why: 'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
+    'No filter notifies you yet.':
+      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
+    'None yet.':
+      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
+    'No notice has been sent yet.':
+      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
   },
   // A picture box's words are not a list: why the zone editor has no picture, as "No footage" is.
   'screens/zones/useHomePicture.ts': {
-    count: 1,
-    why: 'no picture recorded at home yet: a state, with Refresh',
+    'No picture recorded at home yet. Refresh in a minute.':
+      'no picture recorded at home yet: a state, with Refresh',
   },
   'screens/zones/ZoneEditor.tsx': {
-    count: 1,
-    why: 'no picture recorded yet: a state, with Refresh',
+    'No picture recorded yet. Refresh in a minute.':
+      'no picture recorded yet: a state, with Refresh',
+  },
+  'screens/devices/CameraEventsCard.tsx': {
+    'None yet': "a fact's value (Last event: None yet), not a list",
+  },
+  'screens/devices/DeviceOverview.tsx': {
+    'No events yet': "a fact's value (a camera's last event), not a list",
+  },
+  'screens/devices/RelativeTime.tsx': {
+    'No events yet': "a fact's value (a camera's last event), not a list",
+  },
+  // The words of an EmptyState, worked out before it (they depend on the filter or the camera).
+  'feed/FeedPanel.tsx': {
+    'Nothing from X yet': "the Feed's EmptyState words (feedEmptyWords)",
+    'No detections yet': "the Feed's EmptyState words (feedEmptyWords)",
+    'No detections from X yet': "the Feed's EmptyState words (feedEmptyWords)",
+    'No events from these cameras yet': "the Feed's EmptyState words (feedEmptyWords)",
+  },
+  'screens/Logs.tsx': {
+    'No events yet': "the Logs EmptyState's words (emptyText)",
+    'No audit entries yet': "the Logs EmptyState's words (emptyText)",
+  },
+  // A filter group's own empty line (FilterGroup `empty`): no choices to filter by, not a list.
+  'screens/search/SearchFilters.tsx': {
+    'No events recorded yet': 'the Event type filter group with no types to choose from',
+  },
+  'screens/SettingsGallery.tsx': {
+    'No tags yet': "a FilterGroup's empty line, in the gallery",
+    'No events yet': "a camera's reading (Readings), in the gallery: not a list",
+  },
+  'filters/NotifyMe.tsx': {
+    'No one yet': "a fact's value (who a filter notifies), not a list",
   },
 };
 
-/** "No events yet.", "Nothing in Gate today.": a "no" line with a full stop after its time. */
-const BARE = /^\s*(No|Nothing|None)\b[^.]*\b(yet|today)\.(\s|$)/;
+/**
+ * "No events yet.", "Nothing in Gate today", "No cameras yet": a "no" line that ends at its time,
+ * with or without a full stop.
+ */
+const BARE = /^\s*(No|Nothing|None)\b[^.]*\b(yet|today)(\.(\s|$)|\s*$)/;
+
+/** A text as the allow-list keys it: its spaces run together, trimmed. */
+const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 function insideEmptyState(node: ts.Node, file: ts.SourceFile): boolean {
   for (let up = node.parent as ts.Node | undefined; up !== undefined; up = up.parent) {
@@ -46,8 +87,8 @@ function insideEmptyState(node: ts.Node, file: ts.SourceFile): boolean {
   return false;
 }
 
-/** The lines (1-based) of every bare empty line a source renders outside an `EmptyState`. */
-export function bareEmptyLinesIn(source: string): number[] {
+/** Every bare empty line (1-based line, text) a source renders outside an `EmptyState`. */
+export function bareEmptyTextsIn(source: string): { line: number; text: string }[] {
   const file = ts.createSourceFile(
     'x.tsx',
     source,
@@ -55,7 +96,7 @@ export function bareEmptyLinesIn(source: string): number[] {
     true,
     ts.ScriptKind.TSX,
   );
-  const lines: number[] = [];
+  const found: { line: number; text: string }[] = [];
   const visit = (node: ts.Node) => {
     let text: string | null = null;
     if (ts.isJsxText(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
@@ -63,11 +104,19 @@ export function bareEmptyLinesIn(source: string): number[] {
     else if (ts.isTemplateExpression(node))
       text = node.head.text + node.templateSpans.map((span) => `X${span.literal.text}`).join('');
     if (text !== null && BARE.test(text) && !insideEmptyState(node, file))
-      lines.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1);
+      found.push({
+        line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
+        text: squeezed(text),
+      });
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return lines;
+  return found;
+}
+
+/** The lines (1-based) of every bare empty line a source renders outside an `EmptyState`. */
+export function bareEmptyLinesIn(source: string): number[] {
+  return bareEmptyTextsIn(source).map(({ line }) => line);
 }
 
 function sources(dir: string): string[] {
@@ -84,23 +133,36 @@ test('the guard finds a bare empty line (the old Logs and phone Alerts lines)', 
   const old = `
     const emptyText = tab === 'events' ? 'No events yet.' : 'No audit entries yet.';
     const strip = <p>{saved ? \`Nothing in \${savedName} today.\` : 'No alerts today.'}</p>;
-    const clips = <p>No clips yet. Open a camera in Recordings.</p>;`;
-  expect(bareEmptyLinesIn(old)).toEqual([2, 2, 3, 3, 4]);
-  // A value with no full stop, and a line in an EmptyState, are not bare lines.
+    const clips = <p>No clips yet. Open a camera in Recordings.</p>;
+    const bare = <p>No cameras yet</p>;`;
+  expect(bareEmptyLinesIn(old)).toEqual([2, 2, 3, 3, 4, 5]);
+  // A line in an EmptyState, and a "no" that does not end at its time, are not bare lines.
   expect(
     bareEmptyLinesIn(`
-      const reading = 'No events yet';
-      const a = <EmptyState>{saved ? 'Nothing in Gate today' : 'No alerts today.'}</EmptyState>;`),
+      const a = <EmptyState>{saved ? 'Nothing in Gate today' : 'No alerts today.'}</EmptyState>;
+      const b = 'No events yet from this camera, ask again later';`),
   ).toEqual([]);
 });
 
 test('no list says it is empty in a bare line: an empty list is an EmptyState', () => {
-  const found = sources(SRC)
-    .map((path) => ({
-      file: relative(SRC, path).replaceAll('\\', '/'),
-      lines: bareEmptyLinesIn(readFileSync(path, 'utf8')),
-    }))
-    .filter(({ file, lines }) => lines.length > (ALLOWED[file]?.count ?? 0))
-    .map(({ file, lines }) => `${file}:${lines.join(',')}`);
+  const found = sources(SRC).flatMap((path) => {
+    const file = relative(SRC, path).replaceAll('\\', '/');
+    const allowed = ALLOWED[file] ?? {};
+    return bareEmptyTextsIn(readFileSync(path, 'utf8'))
+      .filter(({ text }) => !Object.hasOwn(allowed, text))
+      .map(({ line, text }) => `${file}:${String(line)} ${text}`);
+  });
   expect(found, 'use EmptyState: an icon, one line with no full stop, one action').toEqual([]);
+});
+
+test('every allowed line is still there: a fixed one leaves the list', () => {
+  const stale = Object.entries(ALLOWED).flatMap(([file, lines]) => {
+    const texts = new Set(
+      bareEmptyTextsIn(readFileSync(join(SRC, file), 'utf8')).map(({ text }) => text),
+    );
+    return Object.keys(lines)
+      .filter((text) => !texts.has(text))
+      .map((text) => `${file}: ${text}`);
+  });
+  expect(stale, 'remove the entry of a line that is gone').toEqual([]);
 });

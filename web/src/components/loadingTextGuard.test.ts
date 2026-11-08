@@ -13,52 +13,82 @@ import { expect, test } from 'vitest';
 const SRC = resolve(import.meta.dirname, '..');
 
 /**
- * Where such words are still allowed: by file (relative to `src/`), how many (never more), and
- * why. Not a place to add to. Each is a named state of a stream, a camera or a procedure that
- * can last, not a wait for an answer; the owner may overrule any of them.
+ * Where such words are still allowed: by file (relative to `src/`) and the exact text (its spaces
+ * run together), with why. Any other text, in that file or another, fails. Not a place to add to.
+ * Each is a named state of a stream, a camera or a procedure that can last, not a wait for an
+ * answer; the owner may overrule any of them.
  */
-const ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
+const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'designSystem/DesignSystemPage.tsx': {
-    count: 7,
-    why: 'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    "Bare paragraphs, one under another ('Camera Dune: yes.'), a sentence of the filter that cannot say what did not match, and 'Working it out…' while it loads (the approved panel).":
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    'Working it out…':
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    'Loading lives on the control':
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    "'Loading…' under the player's picture each time the event, the quality or the position changed.":
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    'Loading…':
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    "The button's words swapped for what it is doing ('Exporting…', 'Applying…', 'Loading more events…'): the button changes width and says a wait in words.":
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
+    '[ Exporting… ]':
+      'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
   },
   'screens/AdoptMany.tsx': {
-    count: 2,
-    why: "the status column of a batch adoption (Checking, Connecting): each camera's step in a job of many, beside Waiting, Adopted and Failed",
-  },
-  'screens/ptz/PtzSelfTest.tsx': {
-    count: 1,
-    why: 'the PTZ test the person started, in its own dialog, which says how long it runs (up to a minute)',
+    'Checking…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",
+    'Connecting…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",
   },
   'screens/LiveTile.tsx': {
-    count: 4,
-    why: "the live picture's state badge (Catching up, Reconnecting, Waiting for camera, Connecting): the stream's health, which can last, not a wait on the page",
+    'Catching up…':
+      "the live picture's state badge: the stream's health, which can last, not a wait on the page",
+    'Reconnecting…':
+      "the live picture's state badge: the stream's health, which can last, not a wait on the page",
+    'Waiting for camera':
+      "the live picture's state badge: the stream's health, which can last, not a wait on the page",
+    'Connecting…':
+      "the live picture's state badge: the stream's health, which can last, not a wait on the page",
   },
-  'screens/liveOptions.ts': { count: 1, why: 'the help text quoting the "Catching up…" badge' },
+  'screens/liveOptions.ts': {
+    'Dim the picture while a picture is catching up or holding a frame, so that a frozen frame is not taken for the present. Off: the picture keeps its full brightness and only the status label says "Catching up…".':
+      'the help text quoting the "Catching up…" badge',
+  },
   'screens/devices/CameraEventsCard.tsx': {
-    count: 2,
-    why: "the camera's event path state (checking, reconnecting): a reading of the camera that can last",
+    'Reconnecting…':
+      "the camera's event path once found, failing and subscribing again: a reading that can last",
   },
   'screens/devices/DeviceOverview.tsx': {
-    count: 1,
-    why: '"Waiting for its login": the camera\'s state until someone gives its login',
+    'Waiting for its login': "the camera's state until someone gives its login",
   },
   'screens/settings/Intelligence.tsx': {
-    count: 1,
-    why: '"Waiting for the stream": a camera\'s detection state, which can last',
+    'Waiting for the stream': "a camera's detection state, which can last",
   },
   'screens/ptz/PtzCalibrationPanel.tsx': {
-    count: 5,
-    why: 'the steps of a calibration the person started, which runs for minutes and says where it is',
+    'Getting the camera ready…':
+      'a step of a calibration the person started, which runs for minutes and says where it is',
+    'Measuring the turn from the video…':
+      'a step of a calibration the person started, which runs for minutes and says where it is',
+    'Fine measurement, turning X…':
+      'a step of a calibration the person started, which runs for minutes and says where it is',
+    'Turning the camera back…':
+      'a step of a calibration the person started, which runs for minutes and says where it is',
   },
   'screens/events/NotificationsTab.tsx': {
-    count: 2,
-    why: 'TODO: owned by the Notifications tab work (2026-11-08); it moves its two "Loading…" lines there',
+    'Loading…':
+      'TODO: owned by the Notifications tab work (2026-11-08); it moves its "Loading…" lines there',
   },
 };
 
-/** "Loading", "Counting the last 24 h…", "Waiting for footage…": an -ing word with an ellipsis. */
-const LOADING = /^\s*Loading\b|\bWaiting for\b|\b[A-Za-z]+ing\b[^…]*…/;
+/**
+ * A wait in words: "Loading", "Waiting for footage", "Please wait", or an -ing word with an
+ * ellipsis after it, one character or three dots ("Counting the last 24 h…", "Exporting...").
+ * Three dots right after a letter, never a spread (`...rest`); a menu's "Add…" has no -ing word.
+ */
+const LOADING =
+  /^\s*Loading\b|\bWaiting for\b|\bPlease wait\b|\bOne moment\b|\b[A-Za-z]+ing\b[^…]*(?:…|(?<=[A-Za-z])\.\.\.(?=\s|$))/;
+
+/** A text as the allow-list keys it: its spaces run together, trimmed. */
+const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** Every piece of text a source can render, with its line: JSX text, strings and templates. */
 export function textsIn(source: string): { line: number; text: string }[] {
@@ -89,10 +119,15 @@ export function textsIn(source: string): { line: number; text: string }[] {
   return texts;
 }
 
-export function loadingTextsIn(source: string): number[] {
+/** Every loading text (1-based line, text with its spaces run together) a source renders. */
+export function loadingTextsWithWordsIn(source: string): { line: number; text: string }[] {
   return textsIn(source)
     .filter(({ text }) => LOADING.test(text))
-    .map(({ line }) => line);
+    .map(({ line, text }) => ({ line, text: squeezed(text) }));
+}
+
+export function loadingTextsIn(source: string): number[] {
+  return loadingTextsWithWordsIn(source).map(({ line }) => line);
 }
 
 function sources(dir: string): string[] {
@@ -110,25 +145,40 @@ test('the guard finds a loading text (the old Events pane and filter preview)', 
     const words = loading ? 'Counting the last 24 h…' : null;
     export const Pane = () => <p>{search.status === 'loading' ? 'Loading…' : 'Choose an event to play it.'}</p>;
     const more = <Button>{busy ? \`Loading more \${noun}…\` : 'Load more'}</Button>;
-    const label = 'Waiting for footage';`;
-  expect(loadingTextsIn(old)).toEqual([2, 3, 4, 5]);
-  // A menu's ellipsis, a comment and a name are not loading texts.
+    const label = 'Waiting for footage';
+    const run = <Status>Testing the camera...</Status>;
+    const hold = 'Please wait';`;
+  expect(loadingTextsIn(old)).toEqual([2, 3, 4, 5, 6, 7]);
+  // A menu's ellipsis, a spread, a comment and a name are not loading texts.
   expect(
     loadingTextsIn(`
       // Loading lives on the control.
       const a = [{ label: 'Add…' }, { label: 'Custom…' }, { label: 'All presets…' }];
       const isLoading = 'vendor/ObjectLeftNearTheLoadingBay';
-      const b = <p>Show events that…</p>;`),
+      const b = <p>Show events that…</p>;
+      const c = \`const known = [...TRIGGERS, ...RULES];\`;`),
   ).toEqual([]);
 });
 
 test('no screen says it is loading: the wait lives on the control (rule 24)', () => {
-  const found = sources(SRC)
-    .map((path) => ({
-      file: relative(SRC, path).replaceAll('\\', '/'),
-      lines: loadingTextsIn(readFileSync(path, 'utf8')),
-    }))
-    .filter(({ file, lines }) => lines.length > (ALLOWED[file]?.count ?? 0))
-    .map(({ file, lines }) => `${file}:${lines.join(',')}`);
+  const found = sources(SRC).flatMap((path) => {
+    const file = relative(SRC, path).replaceAll('\\', '/');
+    const allowed = ALLOWED[file] ?? {};
+    return loadingTextsWithWordsIn(readFileSync(path, 'utf8'))
+      .filter(({ text }) => !Object.hasOwn(allowed, text))
+      .map(({ line, text }) => `${file}:${String(line)} ${text}`);
+  });
   expect(found, 'keep what is on screen; Button `waiting`, a skeleton or nothing').toEqual([]);
+});
+
+test('every allowed text is still there: a fixed one leaves the list', () => {
+  const stale = Object.entries(ALLOWED).flatMap(([file, texts]) => {
+    const there = new Set(
+      loadingTextsWithWordsIn(readFileSync(join(SRC, file), 'utf8')).map(({ text }) => text),
+    );
+    return Object.keys(texts)
+      .filter((text) => !there.has(text))
+      .map((text) => `${file}: ${text}`);
+  });
+  expect(stale, 'remove the entry of a text that is gone').toEqual([]);
 });

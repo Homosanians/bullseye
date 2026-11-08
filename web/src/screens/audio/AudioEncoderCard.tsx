@@ -327,7 +327,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
             <Button
               waiting={tuner.applying}
               onClick={() => {
-                if (!tuner.applying) void tuner.send({});
+                void tuner.send({});
               }}
             >
               Turn on audio
@@ -399,7 +399,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
             disabled={!hasChange}
             waiting={tuner.applying}
             onClick={() => {
-              if (!tuner.applying) void tuner.send(tuner.change);
+              void tuner.send(tuner.change);
             }}
           >
             Apply

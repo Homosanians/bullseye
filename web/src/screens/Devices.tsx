@@ -7,6 +7,7 @@ import type { Device, Health, HealthAlert } from '../api/types';
 import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EmptyState } from '../components/EmptyState';
 import { FilterColumn, FilterGroup } from '../components/FilterColumn';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
@@ -695,17 +696,13 @@ export function Devices({
         )}
 
         {empty && (
-          <div className={styles.empty}>
-            <Icon icon={DEVICE_KIND.camera.icon} size="rail" />
-            <p className={styles.emptyTitle}>No cameras yet</p>
-            <p className={styles.emptyText}>
-              Add a camera to see it live and start recording. The wizard finds cameras on this
-              network, or takes a camera by its stream addresses.
-            </p>
-            <Button variant="primary" onClick={openWizard}>
-              Add a camera
-            </Button>
-          </div>
+          // An empty list is an EmptyState (README, patterns/feedback.md, Empty): one line, one way on.
+          <EmptyState
+            icon={DEVICE_KIND.camera.icon}
+            action={{ label: 'Add a camera', onClick: openWizard }}
+          >
+            No cameras yet
+          </EmptyState>
         )}
 
         {load.status === 'ready' && !empty && shown.view === 'list' && phone && (

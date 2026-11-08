@@ -6,7 +6,6 @@ import { PROBLEM_FORBIDDEN, type PtzCapabilities, type PtzSelfTest } from '../..
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
-import { Status } from '../../components/Status';
 import { describeError } from '../errors';
 import styles from './ptz.module.css';
 
@@ -117,17 +116,21 @@ export function PtzSelfTestDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase.name, api, deviceId]);
 
-  if (phase.name === 'consent') {
+  // While it runs the consent stays, its Run button busy past --motion-busy-delay (README rule 24):
+  // no "Testing the camera…" line; the result follows in its place.
+  if (phase.name === 'consent' || phase.name === 'running') {
+    const running = phase.name === 'running';
     return (
-      <Modal title="Run PTZ self-test" onClose={onClose} compact>
+      <Modal title="Run PTZ self-test" onClose={running ? () => undefined : onClose} compact>
         <p className={styles.ptzConsent}>{SELF_TEST_CONSENT}</p>
         <ModalActions>
-          <Button block onClick={onClose}>
+          <Button block onClick={onClose} disabled={running}>
             Cancel
           </Button>
           <Button
             block
             variant="primary"
+            waiting={running}
             onClick={() => {
               setPhase({ name: 'running' });
             }}
@@ -135,16 +138,6 @@ export function PtzSelfTestDialog({
             Run the test
           </Button>
         </ModalActions>
-      </Modal>
-    );
-  }
-  if (phase.name === 'running') {
-    return (
-      <Modal title="Testing PTZ" onClose={() => undefined} initialFocus="title" compact>
-        <Status className={styles.ptzProgress}>
-          Testing the camera. This takes about ten seconds, up to a minute on a slow camera…
-        </Status>
-        <p className={styles.ptzHint}>Moving the camera, saving and removing a test preset.</p>
       </Modal>
     );
   }

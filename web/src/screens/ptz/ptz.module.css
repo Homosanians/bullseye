@@ -648,8 +648,7 @@
 
 /* ---------- the self-test ---------- */
 
-.ptzConsent,
-.ptzProgress {
+.ptzConsent {
   margin: var(--space-4) 0 0;
 }
 

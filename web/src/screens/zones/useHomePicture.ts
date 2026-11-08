@@ -49,6 +49,8 @@ export interface HomePicture {
   go: () => void;
   /** True once a picture recorded at home is shown (the last wait ended with one). */
   taken: boolean;
+  /** The longest the wait can take, in seconds: said on the go home button's tooltip and name. */
+  waitSeconds: number;
 }
 
 /**
@@ -181,6 +183,7 @@ export function useHomePicture({
     busy: state.phase !== 'idle',
     message: state.phase === 'idle' ? state.message : null,
     taken: state.phase === 'idle' && state.taken === true,
+    waitSeconds,
     go,
   };
 }

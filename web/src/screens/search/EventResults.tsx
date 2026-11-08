@@ -349,13 +349,7 @@ export function EventResults({
           </p>
         )}
         {hasMore && (
-          <Button
-            className={styles.touch}
-            onClick={() => {
-              if (!loadingMore) more();
-            }}
-            waiting={loadingMore}
-          >
+          <Button className={styles.touch} onClick={more} waiting={loadingMore}>
             {moreError !== null ? 'Try again' : 'Load more'}
           </Button>
         )}

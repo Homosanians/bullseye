@@ -34,8 +34,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    */
   busy?: boolean;
   /**
-   * The answer to what it started is still to come (README rule 24): the button turns `busy` once
-   * the wait has run past --motion-busy-delay, never before, so a quick answer flickers nothing.
+   * The answer to what it started is still to come (README rule 24): its clicks are ignored from
+   * the first moment, and it turns `busy` once the wait has run past --motion-busy-delay, never
+   * before, so a quick answer flickers nothing. Never on a playback toggle, which always answers
+   * (`usePictureBusy` shows a player's wait over its picture).
    */
   waiting?: boolean;
   /**
@@ -86,7 +88,7 @@ export function Button({
         failed.onAnimationEnd?.(event);
       }}
       onClick={(event) => {
-        if (busy) {
+        if (busy || waiting) {
           event.preventDefault();
           return;
         }

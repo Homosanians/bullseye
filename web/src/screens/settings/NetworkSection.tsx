@@ -312,14 +312,7 @@ export function ConnectivityCard() {
       title="Connectivity"
       info="Whether this server reaches the services that deliver push notifications, and your mail server. Each is given 5 seconds."
       action={
-        <Button
-          variant="link"
-          className={styles.touchLink}
-          waiting={running}
-          onClick={() => {
-            if (!running) run();
-          }}
-        >
+        <Button variant="link" className={styles.touchLink} waiting={running} onClick={run}>
           Check connections
         </Button>
       }

@@ -219,12 +219,7 @@ export function FeedList({
             <Button onClick={onMore}>Try again</Button>
           </>
         ) : count > 0 && !done ? (
-          <Button
-            onClick={() => {
-              if (!loading) onMore();
-            }}
-            waiting={loading}
-          >
+          <Button onClick={onMore} waiting={loading}>
             Load more
           </Button>
         ) : count > 0 && done ? (

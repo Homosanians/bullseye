@@ -513,7 +513,7 @@ test.describe('Why is this here? at 1280 px, dark', () => {
     }
   });
 
-  test('a slow answer turns the play button busy over the last frame, never a loading line', async ({
+  test('a slow answer shows the spinner over the last frame, the play button still answering, never a loading line', async ({
     page,
   }) => {
     // The demo box lists footage slowly (?footageDelay): the next event waits on it.
@@ -525,7 +525,10 @@ test.describe('Why is this here? at 1280 px, dark', () => {
     const play = pane
       .getByRole('toolbar', { name: 'Player' })
       .getByRole('button', { name: /^(Play|Pause)$/ });
-    await expect(play).toHaveAttribute('aria-busy', 'true');
+    await expect(pane.locator('[data-zoomable]')).toHaveAttribute('aria-busy', 'true');
+    await expect(pane.locator('[data-picture-busy] [data-spinner]')).toBeVisible();
+    await expect(play).not.toHaveAttribute('aria-busy');
+    await expect(play).toBeEnabled();
     await expect(pane.getByText(/Loading|Waiting for footage/)).toHaveCount(0);
     const shots = process.env.SHOTS_DIR;
     if (shots) await pane.screenshot({ path: `${shots}/player-busy-1280-dark.png` });

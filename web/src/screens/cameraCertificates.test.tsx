@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -155,10 +155,18 @@ test('while a picked HTTPS camera is checked the wizard says so, and a second pi
   const loft = await within(find).findByRole('button', { name: /Loft/ }, { timeout: 8000 });
 
   await user.click(loft);
-  // The picked row is off while its certificate is checked; no words say so (README rule 24).
+  // The wait is on the picked row (README rule 24): past --motion-busy-delay its spinner over its
+  // kept words, aria-busy; the other rows are off meanwhile; no words say so.
   await waitFor(() => {
-    expect(loft).toBeDisabled();
+    expect(within(find).getByRole('button', { name: /Barn/ })).toBeDisabled();
   });
+  expect(loft).toBeEnabled();
+  expect(loft).not.toHaveAttribute('aria-busy');
+  act(() => {
+    fireEvent(loft, new Event('webkitAnimationEnd', { bubbles: true }));
+  });
+  expect(loft).toHaveAttribute('aria-busy', 'true');
+  expect(loft.querySelector('[data-spinner]')).not.toBeNull();
   expect(within(find).queryByText(/Checking/)).toBeNull();
   await user.click(loft);
   await user.click(within(find).getByRole('button', { name: /Barn/ }));

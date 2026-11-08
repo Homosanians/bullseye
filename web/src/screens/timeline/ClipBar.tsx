@@ -197,7 +197,6 @@ export function ClipBar({
                 disabled={!mayExport}
                 waiting={busy}
                 onClick={() => {
-                  if (busy) return;
                   download.start({ cameraId, fromMs: range.startMs, toMs: range.endMs });
                 }}
               >

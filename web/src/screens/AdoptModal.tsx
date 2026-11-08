@@ -36,6 +36,7 @@ import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
 import { Select } from '../components/Select';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Status } from '../components/Status';
 import { Group, Groups } from '../components/Grouping';
 import { TextInput } from '../components/TextInput';
@@ -527,6 +528,9 @@ type ScanView =
   | { status: 'running' | 'ended'; scan: Scan }
   | { status: 'failed'; error: unknown };
 
+/** The rows of discovery's skeleton while it looks: about what a small network brings. */
+const LOOKING_ROWS = 3;
+
 /** What the find step says when multicast discovery found nothing. */
 export const NO_MULTICAST =
   "Automatic discovery needs the server on the cameras' network (host networking on Linux). Scan your network instead.";
@@ -933,9 +937,17 @@ function FindStep({
         <h3 id={foundHeading} className={styles.wizardHeading}>
           Found
         </h3>
-        <div className={styles.lookingRow}>
-          {discovery.status === 'looking' && <span className={styles.spinner} aria-hidden="true" />}
-        </div>
+        {/* A first load nobody started (it starts with the window): the rows' skeleton (README rule 24). */}
+        {discovery.status === 'looking' && (
+          <SkeletonGroup label="Cameras found">
+            {Array.from({ length: LOOKING_ROWS }, (_, index) => (
+              <div key={index} className={styles.cameraBoneRow}>
+                <Skeleton width="10em" />
+                <Skeleton width="7em" />
+              </div>
+            ))}
+          </SkeletonGroup>
+        )}
         {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
         {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
         {noneByMulticast && (
@@ -978,11 +990,12 @@ function FindStep({
                       });
                     }}
                   />
-                  <button
-                    type="button"
+                  {/* The wait of a certificate's check is on the row it started from (README rule 24). */}
+                  <Button
+                    variant="text"
                     className={styles.cameraRow}
-                    disabled={checking !== null}
-                    aria-busy={checking === camera.id}
+                    disabled={checking !== null && checking !== camera.id}
+                    waiting={checking === camera.id}
                     onClick={() => {
                       onPick(camera);
                     }}
@@ -994,7 +1007,7 @@ function FindStep({
                         ? `${camera.address}:${String(camera.port)}`
                         : camera.address}
                     </span>
-                  </button>
+                  </Button>
                   {ticked.has(camera.id) && (
                     <div className={styles.cameraItemName}>
                       <TextInput

@@ -95,27 +95,27 @@
   width: auto;
 }
 
-.cameraRow {
-  display: flex;
-  align-items: center;
+/* A found camera: the shared `Button` (text), laid out as a row; the row's look over the button's. */
+.cameraItem > .cameraRow {
+  justify-content: flex-start;
   gap: var(--space-2);
-  width: 100%;
-  height: var(--size-control);
   padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
   color: var(--color-text-primary);
   text-align: left;
-  cursor: pointer;
 }
 
-.cameraRow:hover {
+.cameraItem > .cameraRow:hover:not(:disabled) {
   background: var(--color-surface-hover);
 }
 
-.cameraRow svg {
+.cameraItem > .cameraRow svg {
   color: var(--color-text-tertiary);
+}
+
+/* Its words kept (faded) under the spinner while its certificate is checked: still a row. */
+.cameraItem > .cameraRow > [data-busy-label] {
+  flex: 1;
+  min-width: 0;
 }
 
 .cameraRowEnd {
@@ -940,34 +940,13 @@
   font-size: var(--font-size-sm);
 }
 
-.lookingRow {
+/* Discovery's first look, in the shape of the rows it brings (README rule 24): no spinner. */
+.cameraBoneRow {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-}
-
-.spinner {
-  flex: none;
-  box-sizing: border-box;
-  width: var(--size-icon);
-  height: var(--size-icon);
-  border: var(--space-0-5) solid var(--color-border);
-  border-top-color: var(--color-text-accent);
-  border-radius: var(--radius-round);
-  /* One turn in --motion-spin reads as "working"; slower for people who ask for less motion (below). */
-  animation: spin var(--motion-spin) linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: calc(var(--motion-spin) * 4);
-  }
+  justify-content: space-between;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
 }
 
 /* ---------- The bulk adoption window ---------- */
@@ -4797,6 +4776,11 @@ a.cardStorage:hover {
 .sharedScrub {
   margin-top: calc(var(--space-1) - var(--size-touch) / 2 - var(--space-row));
   margin-bottom: calc(var(--space-1) - var(--size-touch) / 2);
+}
+
+/* The picture's box: the busy spinner of a wait sits over its middle (`usePictureBusy`). */
+.sharedPicture {
+  position: relative;
 }
 
 .sharedVideo {
