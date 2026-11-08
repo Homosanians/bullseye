@@ -131,7 +131,9 @@ service MediaCoreControl {
   // of the open one written so far. Files only: nothing is decoded and the writer is never waited on.
   // At most two reads run at once on a box and one per camera; one past that is answered at once with
   // a single batch that ends with reason "busy". The reads of a box share a bounded rate. Served on
-  // the analysis feed's socket to the AI host's identity only (D21), never on the control endpoint.
+  // the analysis feed's socket to the AI host's identity only (D21), never on the control endpoint,
+  // and only for cameras the applied configuration marks with CameraSettings.tier2_reads; any other
+  // camera, or one no longer configured, is answered at once with a single batch ending "not_allowed".
   rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch);
 }
 
@@ -337,6 +339,10 @@ message CameraSettings {
   // How the voice of a talk reaches this camera (Phase 1e, talk). Absent: the camera takes no
   // talk. A change of it alone restarts no stream.
   TalkTarget talk = 6;
+  // True: a tier-2 module reads this camera's recordings (analysis.plates or analysis.face_recognition
+  // on for it), so ReadRecorded serves it (Phase 1f, the interim scope until signed grants). Absent or
+  // false: ReadRecorded refuses it with "not_allowed". A change of it alone restarts no stream.
+  bool tier2_reads = 7;
 }
 
 // A span of one camera's footage that retention must keep (a clip in a case). Both streams are kept.
@@ -1276,7 +1282,9 @@ message RecordedBatch {
   // before it went stand. "start_gone": the window starts before the oldest footage kept; every unit
   // from that footage on was sent. "not_written": the footage up to to_unix_ms was not written by the
   // end of the wait; the units written were sent. "busy": two reads run on the box already, or one for
-  // this camera; nothing was read. Only "busy" and "not_written" are worth asking again.
+  // this camera; nothing was read. "not_allowed": the camera is not marked for tier-2 reads in the
+  // applied configuration (or not in it at all); nothing was read. Only "busy" and "not_written" are
+  // worth asking again; "not_allowed" is, after the configuration marks the camera.
   string reason = 5;
   // On the last batch: the fragments (GOPs) of the window passed over because they cannot be read (a
   // damaged box, a unit over 15 MiB, a segment whose header names no video track this media core

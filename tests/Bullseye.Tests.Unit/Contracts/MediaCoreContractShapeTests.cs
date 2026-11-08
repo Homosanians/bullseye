@@ -137,6 +137,7 @@ public partial class MediaCoreContractShapeTests
           4 streams repeated StreamSettings
           5 retention RetentionSettings
           6 talk TalkTarget
+          7 tier2_reads bool
         message LockedRange
           1 camera_id string
           2 start_unix_ms int64

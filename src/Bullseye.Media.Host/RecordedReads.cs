@@ -26,6 +26,26 @@ public interface IRecordedFootage
     Stream? OpenRead(SegmentId id);
 }
 
+/// <summary>
+/// Which cameras' recordings may be read. Today the cameras the applied configuration marks for tier 2
+/// (<see cref="Tier2CameraPolicy"/>); signed grants from the control host (1f Task 9) replace it behind this interface.
+/// </summary>
+public interface IRecordedReadPolicy
+{
+    /// <summary>True when the request may be read; checked before the read takes a slot.</summary>
+    bool Allows(Wire.RecordedRead request);
+}
+
+/// <summary>The interim scope: a camera of the applied configuration with <c>tier2_reads</c> set. Read at each request, so a push applies at once.</summary>
+public sealed class Tier2CameraPolicy(Func<CoreConfiguration> configuration) : IRecordedReadPolicy
+{
+    public bool Allows(Wire.RecordedRead request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return configuration().Tier2Cameras.Contains(request.CameraId);
+    }
+}
+
 /// <summary>The footage of the per-segment files and their index.</summary>
 public sealed class IndexedRecordings(SegmentIndex index, ISegmentStore store) : IRecordedFootage
 {
@@ -55,7 +75,7 @@ public sealed class IndexedRecordings(SegmentIndex index, ISegmentStore store) :
 /// them on the box; no setting holds them).
 /// </para>
 /// </summary>
-public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
+public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy policy, TimeProvider time)
 {
     /// <summary>The most reads at once on the box.</summary>
     public const int AtOnce = 2;
@@ -86,6 +106,9 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
 
     /// <inheritdoc cref="Gone"/>
     public const string StartGone = "start_gone";
+
+    /// <inheritdoc cref="Gone"/>
+    public const string NotAllowed = "not_allowed";
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, int> _cameras = new(StringComparer.Ordinal);
@@ -131,6 +154,12 @@ public sealed class RecordedReads(IRecordedFootage footage, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(send);
         StreamRole stream = Validate(request);
+        if (!policy.Allows(request))
+        {
+            await send(new Wire.RecordedBatch { End = true, Reason = NotAllowed }).ConfigureAwait(false);
+            return;
+        }
+
         if (!TryEnter(request.CameraId))
         {
             await send(new Wire.RecordedBatch { End = true, Reason = Busy }).ConfigureAwait(false);

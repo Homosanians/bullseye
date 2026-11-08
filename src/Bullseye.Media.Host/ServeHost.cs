@@ -511,6 +511,7 @@ public static class ServeHost
         });
         builder.Services.AddSingleton(services => new RecordedReads(
             new IndexedRecordings(services.GetRequiredService<SegmentIndex>(), services.GetRequiredService<ISegmentStore>()),
+            new Tier2CameraPolicy(() => services.GetRequiredService<MediaCore>().Configuration),
             services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new MediaControlService(
             services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>(), services.GetRequiredService<RecordedReads>()));

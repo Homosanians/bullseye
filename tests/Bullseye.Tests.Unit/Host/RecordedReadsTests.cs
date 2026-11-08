@@ -25,11 +25,14 @@ public sealed class RecordedReadsTests : IDisposable
     private readonly ManualTimeProvider _time = new(T0.AddHours(1));
     private readonly RecordedReads _reads;
 
+    // The applied configuration as the policy reads it: these cameras are marked for tier-2 reads.
+    private CoreConfiguration _configuration = CoreConfiguration.Empty with { Tier2Cameras = new HashSet<string>(["gate", "yard", "porch"], StringComparer.Ordinal) };
+
     public RecordedReadsTests()
     {
         _store = new FileSegmentStore(Path.Combine(_directory.Path, "volume"));
         _index = SegmentIndex.OpenOrRebuild(Path.Combine(_directory.Path, SegmentIndex.FileName), _store, _time, out _, fill: false, verify: false);
-        _reads = new RecordedReads(new IndexedRecordings(_index, _store), _time);
+        _reads = new RecordedReads(new IndexedRecordings(_index, _store), new Tier2CameraPolicy(() => _configuration), _time);
     }
 
     public void Dispose()
@@ -70,7 +73,7 @@ public sealed class RecordedReadsTests : IDisposable
             segment.Close();
         }
 
-        var reads = new RecordedReads(new NoKeyframes(new IndexedRecordings(_index, _store)), _time);
+        var reads = new RecordedReads(new NoKeyframes(new IndexedRecordings(_index, _store)), new Tier2CameraPolicy(() => _configuration), _time);
         Answer answer = await ReadAsync(Window(3.5, 5.5), reads);
 
         Assert.Equal(string.Empty, answer.Reason);
@@ -300,7 +303,7 @@ public sealed class RecordedReadsTests : IDisposable
     public async Task Reading_never_blocks_the_writer()
     {
         // Real time and real files: the writer appends a fragment every 20 ms while two reads go over the open segment again and again.
-        var reads = new RecordedReads(new IndexedRecordings(_index, _store), TimeProvider.System);
+        var reads = new RecordedReads(new IndexedRecordings(_index, _store), new Tier2CameraPolicy(() => _configuration), TimeProvider.System);
         using Segment gate = Begin(T0, "gate", sliceBytes: 32 * 1024);
         using Segment yard = Begin(T0, "yard", sliceBytes: 32 * 1024);
         gate.Gops(0, 1);
@@ -406,7 +409,7 @@ public sealed class RecordedReadsTests : IDisposable
         }
 
         // Retention removes the second file while the first is being read.
-        var reads = new RecordedReads(new DeletesOnOpen(new IndexedRecordings(_index, _store), _store, later), _time);
+        var reads = new RecordedReads(new DeletesOnOpen(new IndexedRecordings(_index, _store), _store, later), new Tier2CameraPolicy(() => _configuration), _time);
         Answer answer = await ReadAsync(Window(0, 4), reads);
 
         Assert.Equal(RecordedReads.Gone, answer.Reason);
@@ -508,6 +511,51 @@ public sealed class RecordedReadsTests : IDisposable
 
             return inner.OpenRead(id);
         }
+    }
+
+    [Fact]
+    public async Task A_camera_not_marked_for_tier_two_is_refused_before_anything_is_read()
+    {
+        using (Segment segment = Begin(T0, "drive"))
+        {
+            segment.Gops(0, 2);
+            segment.Close();
+        }
+
+        Answer answer = await ReadAsync(Window(0, 2, "drive"));
+
+        Assert.Equal((RecordedReads.NotAllowed, 0, 1), (answer.Reason, answer.Units.Count, answer.Batches.Count));
+        Assert.Equal(0, _reads.Running);
+    }
+
+    [Fact]
+    public async Task A_camera_the_next_configuration_removes_is_refused_from_then_on()
+    {
+        using (Segment segment = Begin(T0))
+        {
+            segment.Gops(0, 2);
+            segment.Close();
+        }
+
+        Assert.Equal(string.Empty, (await ReadAsync(Window(0, 2))).Reason);
+
+        // Pushed again without the camera (removed, or its plates and faces switched off): its footage stays and is not served.
+        _configuration = CoreConfiguration.Empty with { Version = 2, Tier2Cameras = new HashSet<string>(["yard"], StringComparer.Ordinal) };
+        Answer answer = await ReadAsync(Window(0, 2));
+
+        Assert.Equal((RecordedReads.NotAllowed, 0), (answer.Reason, answer.Units.Count));
+    }
+
+    [Fact]
+    public void The_pushed_configuration_marks_the_cameras_for_tier_two_reads()
+    {
+        var desired = new Wire.DesiredConfiguration { Version = 3 };
+        desired.Cameras.Add(new Wire.CameraSettings { Id = "gate", Tier2Reads = true, Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.10/main", Recorded = true } } });
+        desired.Cameras.Add(new Wire.CameraSettings { Id = "yard", Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.11/main", Recorded = true } } });
+
+        CoreConfiguration core = WireMapping.ToCore(desired, 0, out _, out _);
+
+        Assert.Equal(["gate"], core.Tier2Cameras);
     }
 
     private static IEnumerable<long> Times(double first, double last)
