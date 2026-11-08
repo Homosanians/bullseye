@@ -114,7 +114,21 @@ test('the page says where detection runs, the model and whether it is loaded', a
   expect(await within(status).findByText('Intel GPU (OpenVINO)')).toBeInTheDocument();
   expect(within(status).getByText(/yolo11n, version 1/)).toBeInTheDocument();
   expect(within(status).getByText(/Apache-2\.0/)).toBeInTheDocument();
+  expect(within(status).getByText('Trained on')).toBeInTheDocument();
+  expect(within(status).getByText('COCO 2017')).toBeInTheDocument();
   expect(within(status).getByText('Model unloaded (loads on the next motion)')).toBeInTheDocument();
+});
+
+test("the loaded model's licence and training data say so when the registry has none", async () => {
+  renderPage((status) => ({
+    ...status,
+    models: status.models.map((model) =>
+      model.name === status.model ? { ...model, licence: '', trainingData: '' } : model,
+    ),
+  }));
+  const status = await page();
+  await within(status).findByText('Trained on');
+  expect(within(status).getAllByText('Not recorded')).toHaveLength(2);
 });
 
 /** The Save that is on: with a camera's panel open, the page's own Save is there too, off. */
@@ -421,7 +435,7 @@ test('the camera table and the camera panel write the same override', async () =
   expect(within(woken).getByRole('checkbox', { name: 'Camera events' })).toBeChecked();
 });
 
-test('the model select writes detection model after one confirmation and shows each licence as recorded', async () => {
+test('the model select writes detection model after one confirmation; only a refused entry has an (i), with its reason', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage((status) => ({
     ...status,
@@ -439,21 +453,23 @@ test('the model select writes detection model after one confirmation and shows e
   }));
   const models = await screen.findByRole('region', { name: 'Model' });
   await within(models).findByRole('radio', { name: /dfine-n/ });
-  // Each entry has its own (i), on its own line beside its radio.
+  // A refused entry is greyed, its reason in its own (i) beside its radio; an entry that is fine
+  // has no (i), and no licence is said in the picker (it is the Detection status card's).
   const tipOf = (name: RegExp) => {
     const radio = within(models).getByRole('radio', { name });
+    // An option with an (i) is wrapped with it; one without sits straight in the radio group.
     const option = radio.closest('label')?.parentElement;
-    return option ? within(option).getByRole('tooltip', { hidden: true }) : null;
+    return option && option.getAttribute('role') !== 'radiogroup'
+      ? within(option).getByRole('tooltip', { hidden: true })
+      : null;
   };
-  expect(tipOf(/yolo11n/)).toHaveTextContent('yolo11n: licence Apache-2.0; trained on COCO 2017.');
-  expect(tipOf(/dfine-n/)).toHaveTextContent(
-    'dfine-n: licence Apache-2.0; trained on Objects365 and COCO.',
-  );
-  // A refused entry is greyed, with its reason.
+  expect(tipOf(/yolo11n/)).toBeNull();
+  expect(tipOf(/dfine-n/)).toBeNull();
   expect(within(models).getByRole('radio', { name: /mock-large/ })).toBeDisabled();
-  expect(
-    within(models).getByText(/The file does not match its pinned SHA-256/),
-  ).toBeInTheDocument();
+  expect(tipOf(/mock-large/)).toHaveTextContent('The file does not match its pinned SHA-256.');
+  // No note line under the radios restates it.
+  expect(within(models).queryByText(/is refused/)).toBeNull();
+  expect(models).not.toHaveTextContent(/licen[cs]e|trained on/i);
 
   await user.click(within(models).getByRole('radio', { name: /dfine-n/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Switch the model to dfine-n?' });

@@ -83,7 +83,7 @@ import notificationsTabStyles from '../screens/events/notificationsTab.module.cs
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
-import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Checklist, SettingCell } from '../screens/settings/fields';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
@@ -1658,6 +1658,43 @@ function CheckboxListsPattern() {
   );
 }
 
+/** A radio list with a refused choice: its why in its (i), or (the Don't) a note line under the row. */
+function ModelChoice({ explained }: { explained: boolean }) {
+  const [model, setModel] = useState('yolo11n');
+  const reason = 'The file does not match its pinned SHA-256.';
+  return (
+    <SettingGroup title="Model">
+      <SettingRow label="Detector model" labelFor="group" wide>
+        {() => (
+          <RadioGroup
+            label="Detector model"
+            options={[
+              { value: 'yolo11n', label: 'yolo11n (yolo, version 1)' },
+              {
+                value: 'mock-large',
+                label: 'mock-large (yolo, version 0.9), refused',
+                disabled: true,
+                ...(explained
+                  ? {
+                      after: (
+                        <InfoTip about="mock-large" placement="bottom" align="start">
+                          {reason}
+                        </InfoTip>
+                      ),
+                    }
+                  : {}),
+              },
+            ]}
+            value={model}
+            onChange={setModel}
+          />
+        )}
+      </SettingRow>
+      {!explained && <SettingNote>mock-large is refused: {reason}</SettingNote>}
+    </SettingGroup>
+  );
+}
+
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
@@ -1777,6 +1814,16 @@ function SettingsPattern() {
           <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
         </SettingRow>
       </SettingGroup>
+      <DoDont
+        good={{
+          example: <ModelChoice explained />,
+          why: 'a refused choice says so on its line; why is in its own (i), and a choice that is fine has none.',
+        }}
+        bad={{
+          example: <ModelChoice explained={false} />,
+          why: "a separate note line restating what a choice's own mark and (i) already say, at the card's edge, away from the radios.",
+        }}
+      />
     </Block>
   );
 }
