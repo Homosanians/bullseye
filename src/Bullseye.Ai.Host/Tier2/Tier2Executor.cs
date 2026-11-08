@@ -34,6 +34,7 @@ public sealed class Tier2Executor
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Tier2Metrics? _metrics;
+    private int _offsetRunning;
 
     /// <param name="reader">The recorded reads; null when the AI host has no feed socket: every job is refused <c>unavailable</c>.</param>
     /// <param name="decoders">A decoder for <c>analysis.hw_decode</c>'s value; null without FFmpeg: every job is refused <c>unavailable</c>.</param>
@@ -61,6 +62,13 @@ public sealed class Tier2Executor
         if (job.JobId.Length == 0 || job.Module.Length == 0 || job.CameraId.Length == 0 || job.ToUnixMs <= job.FromUnixMs)
         {
             return Refuse(job, Tier2Reasons.Invalid);
+        }
+
+        if (job.Module == StreamOffsetJob.Module || job.Klass == StreamOffsetJob.Klass)
+        {
+            return job.Module == StreamOffsetJob.Module && job.Klass == StreamOffsetJob.Klass
+                ? await RunOffsetAsync(job, cancellation).ConfigureAwait(false)
+                : Refuse(job, Tier2Reasons.Invalid);
         }
 
         if (_pool.Family(job.Module) is null)
@@ -144,6 +152,75 @@ public sealed class Tier2Executor
         reply.AcceleratorSeconds = outcome.InModels.TotalSeconds;
         reply.WallSeconds = wall.TotalSeconds;
         _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
+        return reply;
+    }
+
+    /// <summary>
+    /// The core's offset job (1f Task 8): for a camera with some module on, one at a time, within the job's time limit. It takes no
+    /// module slot and no models, and its failures are never a module's.
+    /// </summary>
+    private async Task<Tier2Reply> RunOffsetAsync(Tier2Job job, CancellationToken cancellation)
+    {
+        if (job.ToUnixMs - job.FromUnixMs > (long)StreamOffset.MaxWindow.TotalMilliseconds)
+        {
+            return Refuse(job, Tier2Reasons.Invalid);
+        }
+
+        AnalysisConfiguration? configuration = _configuration();
+        CameraAnalysis? camera = configuration?.Cameras.FirstOrDefault(c => c.CameraId == job.CameraId);
+        if (camera is null || camera.Modules.Count == 0)
+        {
+            return Refuse(job, Tier2Reasons.ModuleOff);
+        }
+
+        if (_reader is null || _decoders is null)
+        {
+            return Refuse(job, Tier2Reasons.Unavailable);
+        }
+
+        if (Interlocked.CompareExchange(ref _offsetRunning, 1, 0) != 0)
+        {
+            return Refuse(job, Tier2Reasons.Busy);
+        }
+
+        long started = _time.GetTimestamp();
+        string state, reason, kind = nameof(TimeoutException);
+        StreamOffsetReading? reading = null;
+        try
+        {
+            using var bound = new CancellationTokenSource(_limits.JobBound, _time);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation, bound.Token);
+            try
+            {
+                (state, reason, reading) = await StreamOffsetJob.MeasureAsync(job, _reader, _decoders, configuration!.HwDecode, _time, stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (bound.IsCancellationRequested && !cancellation.IsCancellationRequested)
+            {
+                (state, reason) = (Tier2States.Failed, Tier2Reasons.Timeout);
+            }
+            catch (Exception error) when (error is NotSupportedException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                (state, reason, kind) = (Tier2States.Failed, Tier2Reasons.Decoder, error.GetType().Name);
+            }
+            catch (Exception error) when (error is Grpc.Core.RpcException or IOException)
+            {
+                (state, reason, kind) = (Tier2States.Failed, Tier2Reasons.Read, error.GetType().Name);
+            }
+
+            if (state == Tier2States.Failed)
+            {
+                AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, reason, kind);
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _offsetRunning, 0);
+        }
+
+        Tier2Reply reply = Answer(job, state, reason);
+        reply.StreamOffset = reading;
+        reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
+        _metrics?.Job(job.Module, reply.State, 0, reply.WallSeconds);
         return reply;
     }
 
