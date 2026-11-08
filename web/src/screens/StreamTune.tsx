@@ -537,9 +537,9 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
   if (load.status === 'absent') return null;
   if (load.status === 'loading') {
     return (
-      <SettingGroup title={title}>
-        <Status>{`Reading the ${title.toLowerCase()} from the camera…`}</Status>
-      </SettingGroup>
+      // A first read says nothing (README rule 24): the card's title alone, the same card the
+      // answer fills.
+      <SettingGroup title={title}>{null}</SettingGroup>
     );
   }
   if (load.status === 'failed') {
@@ -632,12 +632,13 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
           <>
             <Button
               variant="primary"
-              disabled={!tuner.canApply}
+              disabled={!tuner.canApply && !tuner.applying}
+              waiting={tuner.applying}
               onClick={() => {
-                void tuner.apply();
+                if (!tuner.applying) void tuner.apply();
               }}
             >
-              {tuner.applying ? 'Applying…' : 'Apply'}
+              Apply
             </Button>
             <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
               Revert
@@ -981,16 +982,18 @@ export function StreamTunePanel({
       <div className={styles.cards}>
         <div className={styles.readLine}>
           <SettingNote>
-            {loading
-              ? 'Reading the camera…'
-              : readAt === null
-                ? 'Not read from the camera.'
-                : `Read from the camera at ${formatClock(readAt)}.`}
+            {/* While it reads, the last words stay and Refresh turns busy (README rule 24). */}
+            {readAt === null
+              ? loading
+                ? null
+                : 'Not read from the camera.'
+              : `Read from the camera at ${formatClock(readAt)}.`}
           </SettingNote>
           <Button
             variant="link"
-            disabled={loading || busy}
+            waiting={loading || busy}
             onClick={() => {
+              if (loading || busy) return;
               if (applyWanted === null) {
                 readAgain();
                 return;
@@ -1095,12 +1098,13 @@ export function StreamTuneStep({ owner, roles, onSkip, onDone }: StreamTuneStepP
               Skip
             </Button>
             <Button
-              disabled={!ready || !changed || wrong || busy}
+              disabled={!ready || !changed || wrong}
+              waiting={busy}
               onClick={() => {
-                void applyAndContinue();
+                if (!busy) void applyAndContinue();
               }}
             >
-              {busy ? 'Applying…' : 'Apply and continue'}
+              Apply and continue
             </Button>
           </>
         )}

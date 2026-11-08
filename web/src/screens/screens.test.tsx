@@ -133,14 +133,12 @@ test('Devices lists the cameras', async () => {
   renderApp();
 
   expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByText('Loading devices…')).toHaveRole('status');
+  // A first load says nothing (README rule 24).
+  expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
 
   const table = await screen.findByRole('table', { name: 'Devices' });
   expect(within(table).getAllByRole('row')).toHaveLength(11);
   expect(within(table).getByRole('button', { name: 'Gate' })).toBeInTheDocument();
-  await waitFor(() => {
-    expect(screen.queryByText('Loading devices…')).not.toBeInTheDocument();
-  });
 });
 
 test('the component gallery is not part of a build that does not ask for it', async () => {

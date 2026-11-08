@@ -135,7 +135,6 @@ export function InviteAccept() {
       <main className={styles.publicCard}>
         <h1 className="sr-only">Invitation</h1>
         <Card title="Invitation" icon={UserPlus}>
-          {inspected.state === 'loading' && <p role="status">Checking the invite…</p>}
           {inspected.state === 'invalid' && (
             <>
               <p>{NOT_VALID}</p>

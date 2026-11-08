@@ -61,13 +61,11 @@ export function PreviewStrip({
   const hits = (preview?.rows ?? []).slice(0, STRIP_MAX).map(hitOfPreviewRow);
   const nameOf = (hit: EventHit) =>
     hit.event.cameraId === null ? 'The server' : cameraName(hit.event.cameraId);
-  const line =
-    state.status === 'ready' && state.preview.count === 0
-      ? 'No matches in the last 24 h'
-      : previewWords(state);
+  const line = previewWords(state);
+  const counting = state.status === 'loading' || undefined;
   if (compact) {
     return (
-      <p className={styles.filtersPreviewLine}>
+      <p className={styles.filtersPreviewLine} aria-busy={counting}>
         <span role="status">{line}</span>
         {onOpen !== undefined && hits.length > 0 && (
           <Button variant="link" onClick={onOpen}>
@@ -78,11 +76,9 @@ export function PreviewStrip({
     );
   }
   return (
-    <section className={styles.filtersPreviewStrip} aria-label="Preview">
+    <section className={styles.filtersPreviewStrip} aria-label="Preview" aria-busy={counting}>
       <p role="status" className={styles.filtersPreview}>
-        {state.status === 'ready' && state.preview.count === 0
-          ? 'No matches in the last 24 h'
-          : previewWords(state)}
+        {line}
       </p>
       {state.status === 'loading' && preview === null ? (
         <ul className={styles.filtersStrip} aria-hidden="true">

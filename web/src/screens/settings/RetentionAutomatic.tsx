@@ -91,7 +91,7 @@ function Estimates({ preview }: { preview: HistoryPreview | null }) {
               </>
             ) : (
               <>
-                <span className={styles.estimateValue}>Estimating…</span>
+                <span className={styles.estimateValue}>Not estimated yet</span>
                 <span className={styles.estimateHint}>
                   Measuring what the cameras record (about 1 h)
                 </span>
@@ -174,7 +174,7 @@ function BalanceSetting({
             <p className={styles.estimateLine}>
               {preview.high !== null && preview.low !== null
                 ? `High quality ≈ ${formatHistory(preview.high)}, low quality ≈ ${formatHistory(preview.low)}`
-                : 'Estimating…'}
+                : 'Not estimated yet'}
             </p>
           )}
         </div>

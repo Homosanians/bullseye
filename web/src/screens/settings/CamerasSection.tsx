@@ -1,6 +1,8 @@
+import { Camera } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Device } from '../../api/types';
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
+import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
@@ -147,6 +149,22 @@ export function CamerasSection({
     }
   }, [open]);
 
+  // A first load shows nothing; no cameras is an EmptyState with the way to add one.
+  const noCameras =
+    devices === null ? null : (
+      <EmptyState
+        icon={Camera}
+        action={{
+          label: 'Add a camera',
+          onClick: () => {
+            navigate(areaHref('devices'));
+          },
+        }}
+      >
+        No cameras yet
+      </EmptyState>
+    );
+
   return (
     <div className={open && !phone ? styles.dockedRoom : undefined}>
       <div className={styles.stack}>
@@ -166,7 +184,7 @@ export function CamerasSection({
           {phone ? (
             // Cards, not a table, on a phone (as on the Devices screen).
             (devices ?? []).length === 0 ? (
-              <SettingNote>{devices === null ? 'Loading cameras…' : 'No cameras yet.'}</SettingNote>
+              noCameras
             ) : (
               <DeviceCards
                 label="Cameras"
@@ -184,7 +202,7 @@ export function CamerasSection({
               columns={COLUMNS}
               rows={devices ?? []}
               rowKey={(device) => device.id}
-              empty={devices === null ? 'Loading cameras…' : 'No cameras yet.'}
+              empty={noCameras}
               selection={{
                 columnKey: 'name',
                 selectedKey: open?.id ?? null,

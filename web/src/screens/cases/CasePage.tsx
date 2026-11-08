@@ -1,4 +1,4 @@
-import { Cctv, Download, Info, LoaderCircle, Trash2, X } from 'lucide-react';
+import { Cctv, Download, Film, LoaderCircle, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
@@ -10,9 +10,11 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { navigate } from '../../navigation';
+import { AREAS, areaHref } from '../areas';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
@@ -54,9 +56,7 @@ function ClipRow({
     ? 'You may not download footage.'
     : tooLong
       ? 'A clip over 30 minutes is downloaded with the case: use Download beside the summary.'
-      : downloading
-        ? 'Preparing the clip…'
-        : 'Download this clip as MP4';
+      : 'Download this clip as MP4';
   return (
     <li className={styles.clip}>
       <span className={styles.clipDot} aria-hidden="true" />
@@ -87,7 +87,7 @@ function ClipRow({
             <button
               type="button"
               className={styles.iconButton}
-              aria-label={downloading ? `Preparing ${named}` : `Download ${named}`}
+              aria-label={`Download ${named}`}
               aria-busy={downloading || undefined}
               disabled={!mayDownload || tooLong}
               onClick={() => {
@@ -196,9 +196,8 @@ export function CasePage({ caseId }: { caseId: string }) {
   }
   if (data === null) {
     return (
-      <div className={styles.page}>
-        <Status className={styles.message}>Loading the case…</Status>
-      </div>
+      // Nothing while the case is read (README rule 24).
+      <div className={styles.page} aria-busy="true" />
     );
   }
 
@@ -290,10 +289,18 @@ export function CasePage({ caseId }: { caseId: string }) {
       <div className={styles.columns}>
         <section className={styles.clips} aria-label="Clips">
           {data.clips.length === 0 ? (
-            <p className={styles.empty}>
-              <Icon icon={Info} size="sm" /> No clips yet. Open a camera in Recordings and use
-              &ldquo;Add to case&rdquo;.
-            </p>
+            // A clip is added from a camera in Recordings, with Add to case.
+            <EmptyState
+              icon={Film}
+              action={{
+                label: `Open ${AREAS.find((area) => area.id === 'timeline')?.label ?? 'Recordings'}`,
+                onClick: () => {
+                  navigate(areaHref('timeline'));
+                },
+              }}
+            >
+              No clips yet
+            </EmptyState>
           ) : (
             <ol className={styles.clipList}>
               {data.clips.map((clip) => (

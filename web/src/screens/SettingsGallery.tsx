@@ -326,12 +326,7 @@ export function SettingsGallery() {
                 );
               }}
             />
-            <FilterGroup
-              title="Tags"
-              options={[]}
-              onToggle={() => undefined}
-              empty="No tags yet."
-            />
+            <FilterGroup title="Tags" options={[]} onToggle={() => undefined} empty="No tags yet" />
           </FilterColumn>
           <div style={{ width: 'var(--size-side-panel)' }}>
             <Readings

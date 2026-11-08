@@ -14,7 +14,6 @@ import {
   SettingRow,
   SettingSubheading,
 } from '../../components/SettingRow';
-import { Status } from '../../components/Status';
 import { caption, choiceText, current } from './fields';
 import {
   BASE_PATH_INFO,
@@ -149,7 +148,6 @@ export function NetworkFactsView({
   const wait = '…';
   return (
     <>
-      <Status>{facts === null && !failed ? 'Loading the network…' : null}</Status>
       {failed && (
         <div role="alert" className={styles.notice}>
           <p>The network facts could not be read.</p>
@@ -314,12 +312,18 @@ export function ConnectivityCard() {
       title="Connectivity"
       info="Whether this server reaches the services that deliver push notifications, and your mail server. Each is given 5 seconds."
       action={
-        <Button variant="link" className={styles.touchLink} disabled={running} onClick={run}>
+        <Button
+          variant="link"
+          className={styles.touchLink}
+          waiting={running}
+          onClick={() => {
+            if (!running) run();
+          }}
+        >
           Check connections
         </Button>
       }
     >
-      <Status>{running ? 'Checking the connections…' : null}</Status>
       {failure && (
         <div role="alert" className={styles.notice}>
           <p>{failure}</p>

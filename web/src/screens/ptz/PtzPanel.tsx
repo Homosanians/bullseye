@@ -1,4 +1,4 @@
-import { House, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { Bookmark, House, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -24,6 +24,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal, ModalActions } from '../../components/Modal';
+import { EmptyState } from '../../components/EmptyState';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
@@ -668,7 +669,7 @@ export function PtzPresets({
           </p>
         )}
         {presets === null && loadError === null && (
-          <SkeletonGroup label="Reading presets…">
+          <SkeletonGroup label="Presets">
             {SKELETON_ROWS.map((width) => (
               <div key={width} className={styles.ptzPresetSkeleton}>
                 <Skeleton width={width} />
@@ -677,7 +678,7 @@ export function PtzPresets({
           </SkeletonGroup>
         )}
         {presets !== null && presets.length === 0 && (
-          <p className={styles.ptzEmpty}>This camera has no presets yet.</p>
+          <EmptyState icon={Bookmark}>No presets yet</EmptyState>
         )}
         {presets !== null && presets.length > 0 && (
           <ul

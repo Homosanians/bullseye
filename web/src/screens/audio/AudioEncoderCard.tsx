@@ -300,9 +300,9 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
   if (load.status === 'hidden') return null;
   if (load.status === 'loading') {
     return (
-      <SettingGroup title={title}>
-        <Status>{`Reading the ${title.toLowerCase()} from the camera…`}</Status>
-      </SettingGroup>
+      // A first read says nothing (README rule 24): the card's title alone, the same card the
+      // answer fills.
+      <SettingGroup title={title}>{null}</SettingGroup>
     );
   }
   if (load.status === 'failed') {
@@ -325,12 +325,12 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
         footer={
           encoder.canTurnOn ? (
             <Button
-              disabled={tuner.applying}
+              waiting={tuner.applying}
               onClick={() => {
-                void tuner.send({});
+                if (!tuner.applying) void tuner.send({});
               }}
             >
-              {tuner.applying ? 'Turning on…' : 'Turn on audio'}
+              Turn on audio
             </Button>
           ) : undefined
         }
@@ -396,12 +396,13 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
         <>
           <Button
             variant="primary"
-            disabled={!hasChange || tuner.applying}
+            disabled={!hasChange}
+            waiting={tuner.applying}
             onClick={() => {
-              void tuner.send(tuner.change);
+              if (!tuner.applying) void tuner.send(tuner.change);
             }}
           >
-            {tuner.applying ? 'Applying…' : 'Apply'}
+            Apply
           </Button>
           <Button disabled={!hasChange || tuner.applying} onClick={tuner.revert}>
             Revert

@@ -23,13 +23,7 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { formatClock } from '../../time/boxTime';
 import { CameraPanel } from '../settings/CameraPanel';
 import { useSettingsScope } from '../settings/useSettingsScope';
-import {
-  PICTURE_LATE,
-  PICTURE_LOADING,
-  pictureWords,
-  wakeText,
-  ZONE_PICTURE_WAIT_MS,
-} from './ZoneEditor';
+import { PICTURE_LATE, pictureWords, wakeText, ZONE_PICTURE_WAIT_MS } from './ZoneEditor';
 
 /*
  * The zone editor in a camera's side panel. The mocked box gives `gate` an alert zone "Gate"
@@ -359,7 +353,8 @@ function picturesAt(frame: { at: number }) {
 }
 
 /** The waiting line, which says how long it can take: one segment (60 s by default) and 30 s. */
-const TAKING = 'Taking the picture at home… It can take up to 90 s.';
+/** The old waiting line: the wait is the go home button's spinner now (README rule 24). */
+const TAKING = /Taking the picture/;
 
 /** Has the box's clock run `offsetMs` ahead of this browser's (behind when negative). */
 function boxClock(client: ApiClient, offsetMs: number) {
@@ -398,7 +393,7 @@ test.each([
       await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
     );
     expect(goHome).toHaveBeenCalledWith('yard');
-    expect(await within(zones).findByText(TAKING)).toBeInTheDocument();
+    expect(within(zones).queryByText(TAKING)).toBeNull();
     expect(
       within(zones).getByRole('button', { name: 'Go home and take the picture' }),
     ).toHaveAttribute('aria-disabled', 'true');
@@ -417,7 +412,9 @@ test.each([
     await waitFor(() => {
       expect(asked.length).toBeGreaterThan(before);
     });
-    expect(within(zones).getByText(TAKING)).toBeInTheDocument();
+    expect(
+      within(zones).getByRole('button', { name: 'Go home and take the picture' }),
+    ).toHaveAttribute('aria-disabled', 'true');
 
     // A segment recorded at home has closed: its picture is shown, and its time is said.
     frame.at = boxNow() + 1_000;
@@ -560,7 +557,8 @@ test('a picture that never comes ends its loading with words, on a camera with n
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const silent = new StillLoader({ fetch: () => new Promise<never>(() => undefined) });
   const { picture } = await openZones('yard', { stills: silent });
-  expect(within(picture).getByText(PICTURE_LOADING)).toBeInTheDocument();
+  // While it comes the box says nothing (README rule 24).
+  expect(within(picture).queryByText(/Loading/)).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ZONE_PICTURE_WAIT_MS);
   });

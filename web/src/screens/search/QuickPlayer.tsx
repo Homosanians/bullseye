@@ -558,9 +558,7 @@ function PlayerBody({
       ? 'You may not download footage of this camera.'
       : tooLong
         ? tooLongWords
-        : busy
-          ? 'Preparing the clip…'
-          : 'Download the clip as MP4';
+        : 'Download the clip as MP4';
   const startDownload = () => {
     if (!mayDownload || busy) return;
     download.start({
@@ -836,7 +834,7 @@ function PlayerBody({
                 className={styles.playerButton}
                 data-trap-skip=""
                 disabled={!mayDownload}
-                aria-label={busy ? 'Preparing the clip' : 'Download clip'}
+                aria-label="Download clip"
                 aria-busy={busy || undefined}
                 onClick={startDownload}
               >

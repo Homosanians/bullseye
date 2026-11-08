@@ -107,8 +107,11 @@ export function SharedCase({ follow = followLink }: SharedCaseProps) {
         <span className={styles.sharedKind}>Shared case</span>
       </header>
       <main className={styles.sharedMain}>
-        <section aria-label="Shared case" className={styles.sharedBody}>
-          {opened.state === 'loading' && <Status>Opening the shared case…</Status>}
+        <section
+          aria-label="Shared case"
+          className={styles.sharedBody}
+          aria-busy={opened.state === 'loading' || undefined}
+        >
           {opened.state === 'refused' && (
             <Callout tone="warning" className={styles.sharedRefused}>
               {opened.words}
@@ -226,14 +229,15 @@ function OpenCase({
   );
 }
 
+/** What the player says. A wait says nothing: the play button turns busy (README rule 24). */
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
-  idle: 'Loading…',
-  loading: 'Loading…',
   nothing: 'No footage in this clip.',
   ended: 'End of the clip.',
-  caughtUp: 'Waiting for footage…',
   unsupported: 'This browser cannot play this recording.',
 };
+
+/** The states that wait for the box: the play button's spinner over the last frame. */
+const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading', 'caughtUp']);
 
 /** "1:05": a place in a clip, from its start. */
 function clipClock(ms: number): string {
@@ -374,6 +378,7 @@ function SharedPlayer({
         <Button
           variant="secondary"
           onClick={toggle}
+          waiting={!atEnd && WAITING_STATES.has(shown.state)}
           aria-label={atEnd ? 'Play again' : paused ? 'Play' : 'Pause'}
         >
           <Icon icon={atEnd ? RotateCcw : paused ? Play : Pause} size="sm" />

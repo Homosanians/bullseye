@@ -1,9 +1,10 @@
+import { Camera, SearchX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import type { CodecFigures, MetricsRange } from '../api/types';
 import { TABLET_QUERY } from '../breakpoints';
-import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
 import { Chip } from '../components/Chip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
@@ -102,7 +103,7 @@ function SystemPage(): JSX.Element {
       )}
       {data === null ? (
         error === null && (
-          <SkeletonGroup label="Loading the figures">
+          <SkeletonGroup label="The figures">
             <div className={styles.verdicts}>
               <Skeleton shape="block" height={96} />
               <Skeleton shape="block" height={96} />
@@ -130,14 +131,14 @@ function SystemPage(): JSX.Element {
               }
               empty={
                 filter ? (
-                  <>
-                    <span>No camera matches this verdict now.</span>
-                    <Button variant="link" onClick={clearFilter}>
-                      Show every camera
-                    </Button>
-                  </>
+                  <EmptyState
+                    icon={SearchX}
+                    action={{ label: 'Show every camera', onClick: clearFilter }}
+                  >
+                    No camera matches this verdict now
+                  </EmptyState>
                 ) : (
-                  'No camera records yet.'
+                  <EmptyState icon={Camera}>No camera records yet</EmptyState>
                 )
               }
             />
@@ -184,7 +185,7 @@ function CodecsPage(): JSX.Element {
       {failed !== null ? (
         <p role="alert">The codecs could not be loaded. {failed}.</p>
       ) : codecs === null ? (
-        <SkeletonGroup label="Loading codecs">
+        <SkeletonGroup label="Codecs">
           <Skeleton height={160} />
         </SkeletonGroup>
       ) : (

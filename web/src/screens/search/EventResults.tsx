@@ -151,7 +151,7 @@ const SKELETON_RESULTS = 8;
 function ResultsSkeleton({ view }: { view: ResultsView }) {
   const results = Array.from({ length: SKELETON_RESULTS }, (_, at) => at);
   return (
-    <SkeletonGroup label="Searching…">
+    <SkeletonGroup label="Results">
       <Skeleton width={90} className={styles.skeletonCount} />
       <Skeleton width={120} className={styles.skeletonHeading} />
       <ul className={view === 'grid' ? styles.grid : styles.rows}>
@@ -349,8 +349,14 @@ export function EventResults({
           </p>
         )}
         {hasMore && (
-          <Button className={styles.touch} onClick={more} disabled={loadingMore}>
-            {loadingMore ? 'Loading…' : moreError !== null ? 'Try again' : 'Load more'}
+          <Button
+            className={styles.touch}
+            onClick={() => {
+              if (!loadingMore) more();
+            }}
+            waiting={loadingMore}
+          >
+            {moreError !== null ? 'Try again' : 'Load more'}
           </Button>
         )}
         {search.capped && (

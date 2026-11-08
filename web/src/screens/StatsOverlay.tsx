@@ -163,9 +163,8 @@ function Body({
       )}
       <h3 className={styles.group}>Server: from the camera</h3>
       {stats === null ? (
-        <p className={styles.note}>
-          {figures.failed ? 'The server did not answer.' : 'Asking the server…'}
-        </p>
+        // Nothing while the server has not answered yet (README rule 24); its failure is said.
+        figures.failed && <p className={styles.note}>The server did not answer.</p>
       ) : (
         <Rows>
           <Row

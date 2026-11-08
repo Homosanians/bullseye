@@ -9,11 +9,12 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from 'react';
-import { Minimize } from 'lucide-react';
+import { Camera, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
 import type { Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
+import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Status } from '../components/Status';
 import {
@@ -25,7 +26,7 @@ import {
 import { useMediaQuery } from '../components/useMediaQuery';
 import { LiveGridContext, type LiveGridShared } from '../video/context';
 import { ConnectionSlots, PreparedOne, sharedSessionCheck } from '../video/liveGrid';
-import { parseRoute } from '../navigation';
+import { navigate, parseRoute } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
@@ -1429,11 +1430,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           />
         </GridTimelineDock>
       )}
-      <div className={styles.liveMain} data-live-main="">
-        {/* Always mounted, so that its text is a change a screen reader announces. */}
-        <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
-          {load.status === 'loading' ? 'Loading cameras…' : announcement}
-        </Status>
+      <div
+        className={styles.liveMain}
+        data-live-main=""
+        aria-busy={load.status === 'loading' || undefined}
+      >
+        {/* Always mounted, so that its text is a change a screen reader announces. A first load
+            says nothing: the region is busy (README rule 24). */}
+        <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
           <div role="alert" className={`${styles.message} ${styles.messageError}`}>
             <span>The cameras could not be loaded. {describeError(load.error).title}.</span>
@@ -1453,9 +1457,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </p>
         )}
         {load.status === 'ready' && devices.length === 0 && (
-          <p className={styles.message}>
-            No camera is added yet. <a href="#/devices">Add one under Devices</a>
-          </p>
+          <EmptyState
+            icon={Camera}
+            action={{
+              label: 'Add a camera',
+              onClick: () => {
+                navigate('#/devices');
+              },
+            }}
+          >
+            No cameras yet
+          </EmptyState>
         )}
         {devices.length > 0 && !wallOn && (
           // The Live header, in the app's top bar (Task 5a): no toolbar row above the tiles. Full

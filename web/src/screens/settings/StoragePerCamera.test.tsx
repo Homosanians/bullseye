@@ -111,7 +111,7 @@ test('each camera has its sizes with how long they last, and its oldest footage;
   await within(table()).findByRole('cell', { name: /^Gate/ });
   const gate = cells(/^Gate/);
   expect(gate[1]).toBe('30.0 GB, ≈ 10 days');
-  expect(gate[2]).toBe('10.0 GB, estimating…');
+  expect(gate[2]).toBe('10.0 GB, not estimated yet');
   expect(gate[3]).toMatch(/2026/);
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
@@ -132,7 +132,7 @@ test('a size cell is two lines: the size, then how long it lasts or its state', 
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
   expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '≈ 10 days']);
-  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', 'estimating…']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', 'not estimated yet']);
   expect(lines(/^Yard/, 1)).toEqual(['20.0 GB', 'not recording']);
   expect(lines(/^Bakery/, 1)).toEqual(['7.00 GB', 'goes first for space']);
 });

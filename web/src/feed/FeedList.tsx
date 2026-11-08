@@ -163,7 +163,7 @@ export function FeedList({
   return (
     <div ref={list} className={styles.feedList} data-testid="feed-list" data-show={show}>
       {waiting && (
-        <SkeletonGroup label={`Loading ${noun.many}…`}>
+        <SkeletonGroup label={noun.many}>
           <div className={styles.feedRows}>
             {Array.from({ length: SKELETON_ROWS }, (_, index) => (
               <div key={index} className={styles.feedBoneRow}>
@@ -219,8 +219,13 @@ export function FeedList({
             <Button onClick={onMore}>Try again</Button>
           </>
         ) : count > 0 && !done ? (
-          <Button onClick={onMore} disabled={loading}>
-            {loading ? `Loading more ${noun.many}…` : 'Load more'}
+          <Button
+            onClick={() => {
+              if (!loading) onMore();
+            }}
+            waiting={loading}
+          >
+            Load more
           </Button>
         ) : count > 0 && done ? (
           <p className={styles.feedEmpty}>{`No earlier ${noun.many}`}</p>

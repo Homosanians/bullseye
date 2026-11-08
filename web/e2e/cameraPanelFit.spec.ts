@@ -156,7 +156,16 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(
           zones.getByText('This camera has no home position', { exact: false }),
         ).toBeVisible();
-        await expect(zones.getByText('Loading the picture…')).toHaveCount(0, { timeout: 20_000 });
+        // The wait says nothing (README rule 24): it ends with the picture or the words why not.
+        await expect(
+          zones
+            .getByRole('img', { name: 'The picture of Yard' })
+            .or(
+              zones.getByText(
+                /^(The picture did not come|Nothing recorded yet|No picture recorded yet|The box is busy|The picture could not be read)/,
+              ),
+            ),
+        ).toBeVisible({ timeout: 20_000 });
       });
     });
   }

@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './Skeleton.module.css';
-import { Status } from './Status';
 
 export interface SkeletonProps {
   /**
@@ -38,7 +37,7 @@ export function Skeleton({ shape = 'line', width, height, className, style }: Sk
 }
 
 export interface SkeletonGroupProps {
-  /** What is loading, for a screen reader: "Loading events…". */
+  /** The place it stands for, named for a screen reader: "Events". Never "Loading…": the group is `aria-busy` (README rule 24). */
   label: string;
   /** The `Skeleton`s, laid out as the content they stand for, so nothing jumps when it comes. */
   children: ReactNode;
@@ -46,13 +45,18 @@ export interface SkeletonGroupProps {
 }
 
 /**
- * The skeleton of one place (a list, a table, a grid of cards): busy, with its label in a polite
- * status for a screen reader, and its shapes hidden from it.
+ * The skeleton of one place (a list, a table, a grid of cards): a group named by its label and
+ * `aria-busy`, which is all a screen reader hears of the wait, with its shapes hidden from it.
  */
 export function SkeletonGroup({ label, children, className }: SkeletonGroupProps) {
   return (
-    <div className={cx(styles.group, className)} aria-busy="true" data-testid="skeleton-group">
-      <Status className="sr-only">{label}</Status>
+    <div
+      className={cx(styles.group, className)}
+      role="group"
+      aria-label={label}
+      aria-busy="true"
+      data-testid="skeleton-group"
+    >
       <div aria-hidden="true">{children}</div>
     </div>
   );

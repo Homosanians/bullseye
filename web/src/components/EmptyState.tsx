@@ -12,6 +12,8 @@ export interface EmptyStateProps {
   icon?: LucideIcon;
   /** The one way on ("Show all events"); left out where there is none. */
   action?: { label: string; onClick: () => void };
+  /** Tight, for a row of a fixed height (Live's phone Alerts strip): less room around it, centred. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -21,9 +23,19 @@ export interface EmptyStateProps {
  * appears. Never a bare "No events yet." line, and never a loading text: a list still loading is
  * its skeleton.
  */
-export function EmptyState({ children, icon = Inbox, action, className }: EmptyStateProps) {
+export function EmptyState({
+  children,
+  icon = Inbox,
+  action,
+  compact = false,
+  className,
+}: EmptyStateProps) {
   return (
-    <div className={cx(styles.empty, className)} role="status" data-testid="empty-state">
+    <div
+      className={cx(styles.empty, compact && styles.compact, className)}
+      role="status"
+      data-testid="empty-state"
+    >
       <Icon icon={icon} className={styles.icon} />
       <p className={styles.line}>{children}</p>
       {action !== undefined && (

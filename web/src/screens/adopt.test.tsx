@@ -575,7 +575,8 @@ test('while recording starts the button says so', async () => {
 
   await user.click(within(step).getByRole('button', { name: 'Start recording' }));
 
-  expect(within(step).getByRole('button', { name: 'Starting…' })).toBeDisabled();
+  // The button keeps its label and turns busy past the delay (README rule 24).
+  expect(within(step).getByRole('button', { name: 'Start recording' })).not.toHaveTextContent('…');
   expect(within(step).getByRole('button', { name: 'Back' })).toBeDisabled();
 });
 

@@ -35,7 +35,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
   - `round` stands for a pill or a dot, with `--radius-round`.
 - **Neutral, never the accent.** A skeleton can't be taken for footage, a mark or a selection. The time scroller's coverage skeleton follows the same rule.
 - **Reduced motion:** under `prefers-reduced-motion` a bone is a still block in `--color-skeleton`, with no sweep.
-- **A group** (`SkeletonGroup`) holds the bones of one place: a table, a list, a grid of cards. It is `aria-busy`, its bones are hidden from screen readers, and a polite status says what is loading ("Loading events…", "Searching…"). The words a screen used to show while loading move into that status.
+- **A group** (`SkeletonGroup`) holds the bones of one place: a table, a list, a grid of cards. It is a group named by the place ("Events", "Results", "Presets") and `aria-busy`, which is all a screen reader hears of the wait (README rule 24); its bones are hidden from screen readers. No loading words, not even hidden ones.
 - **Laid out as the content.** The bones sit in the rows, cards or lanes of what will come, at their sizes, and about a screen's worth of them (8 rows or cards):
   - The Logs table and its phone cards.
   - The Events page's results (Search's), as rows or as cards depending on the view.
@@ -63,14 +63,21 @@ Search is the Events page now ([events.md](events.md)); this holds for its resul
 
 ## Busy
 
-An action in flight disables its button (no double submit) and keeps its label; a wait over a second shows the `.spinner` (`--motion-spin`) beside it. A whole-screen spinner is never used: skeletons or the last content dimmed.
+A wait lives on the control that started it: [README rule 24](../README.md). Its label stays, its handler ignores a second press, and past `--motion-busy-delay` it turns busy (`Button` `waiting`). A first load nobody started shows nothing, or its skeleton. A whole-screen spinner is never used.
+
+- **Today's buttons that wait**: Load more (Logs, the Events page's results, the Feed), Export video (the clip bar), the shared case's play button, Find, Scan my network, Trust this certificate, Proceed and Start recording (adding a camera), Trust the new certificate (a camera's overview), Turn on audio, Apply and Apply and continue (stream and audio tuning), Refresh (a camera's reads), Check connections (Network), and Go home and take the picture (Zones).
+- **Today's waits that show nothing:** the Events page's player pane, a case and the cases, a shared case, Recordings opening a camera, the session gate, an invite, a scope's settings, the network facts, the Live and Devices first loads, the filter preview's first count (later counts keep the last one), the stats overlay, the PTZ presets menu's first read (only All presets…), the zone picture, and Intelligence's camera settings and AI host status.
+- **Not waits** (states that can last, said in words): a live picture's badge (Connecting, Catching up, Reconnecting, Waiting for camera), a camera's event path and login, a camera's detection state, a batch adoption's per-camera step, a PTZ calibration's or test's step, and "Not estimated yet" for retention.
+- **Do:** Load more keeps its words and turns busy. **Don't:** "Loading…" in its place.
 
 ## Empty
 
 A list with nothing in it is an `EmptyState`: a muted icon, one plain line naming what is empty, built from the filter or the camera and the time the list reads ("Nothing from Dune yet"; "Nothing from Dune yet today" where the list keeps to today), and at most one action that leads to something ("Show all events", left out on All events). No full stop, no paragraph, no "Loading…" (a list still loading is its skeleton; a wait lives on its control).
 
 - **Do:** "Nothing from Dune yet" with Show all events. **Don't:** the bare "No events yet." line: which list, since when, and what now?
-- Today's `EmptyState`s: Live's Feed tab and the timeline column's list (`FeedList`). Bare lines still to move: Logs ("No events yet.", "No audit entries yet."), Live's phone Alerts ("Nothing in Dune today."), Settings › Cameras and Intelligence ("No cameras yet."), Users, Storage per camera, PTZ presets, Cases' clips, the Notifications tab.
+- Today's `EmptyState`s: Live's Feed tab and the timeline column's list (`FeedList`); Logs (Clear filters where the filters emptied it); Live's phone Alerts (`compact`, inside the strip's fixed height); Live with no cameras and Settings, Cameras (Add a camera); Intelligence's cameras; Users; Storage per camera; System's cameras (Show every camera under a verdict); PTZ presets; a case's clips (Open Recordings); Settings, Notifications' devices; a filter's zone picker (`compact`). Bare lines still to move: the Notifications tab (its own work, 2026-11-08).
+- **`compact`** is for a row of a fixed height or a small picker: the same icon, line and action with less room around them.
+- A picture's words ("No picture recorded yet. Refresh in a minute.", "No footage") are not an empty list: they say why a picture is missing, as an error does.
 
 ## Error
 

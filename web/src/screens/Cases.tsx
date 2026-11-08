@@ -6,7 +6,6 @@ import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
-import { Status } from '../components/Status';
 import { Table, type TableColumn } from '../components/Table';
 import { TextInput } from '../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
@@ -163,9 +162,6 @@ function CaseList() {
           <Icon icon={Plus} size="sm" /> New case
         </Button>
       </div>
-      {cases === null && failure === null && (
-        <Status className={styles.message}>Loading the cases…</Status>
-      )}
       {failure !== null && (
         <p role="alert" className={`${styles.message} ${styles.messageError}`}>
           The cases could not be loaded. {failure}.

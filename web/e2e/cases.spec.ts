@@ -222,5 +222,5 @@ test('the case list opens a case and a case can be made from it', async ({ page 
   await page.getByLabel('Title').fill('Parked car');
   await page.getByRole('button', { name: 'Create case' }).click();
   await expect(page).toHaveURL(/#\/cases\/parked-car$/);
-  await expect(page.getByText('No clips yet.')).toBeVisible();
+  await expect(page.getByTestId('empty-state').getByText('No clips yet')).toBeVisible();
 });

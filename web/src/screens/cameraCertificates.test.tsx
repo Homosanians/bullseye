@@ -155,8 +155,11 @@ test('while a picked HTTPS camera is checked the wizard says so, and a second pi
   const loft = await within(find).findByRole('button', { name: /Loft/ }, { timeout: 8000 });
 
   await user.click(loft);
-  expect(await within(find).findByText("Checking the camera's certificate…")).toBeVisible();
-  expect(loft).toBeDisabled();
+  // The picked row is off while its certificate is checked; no words say so (README rule 24).
+  await waitFor(() => {
+    expect(loft).toBeDisabled();
+  });
+  expect(within(find).queryByText(/Checking/)).toBeNull();
   await user.click(loft);
   await user.click(within(find).getByRole('button', { name: /Barn/ }));
   expect(calls.filter((call) => call.path === 'discovery/probe')).toHaveLength(1);

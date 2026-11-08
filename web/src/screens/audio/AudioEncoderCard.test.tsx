@@ -52,9 +52,11 @@ function renderCard(deviceId: string, role: StreamRole = 'main', viewer = false)
 }
 
 /** The card, once the camera has been read. */
+/** The card once the camera answered: a first read says nothing (README rule 24), so wait for its body. */
 async function loaded(name: string): Promise<HTMLElement> {
   await waitFor(() => {
-    expect(screen.queryByText(/^Reading the .* from the camera…$/)).toBeNull();
+    const card = screen.getByRole('region', { name });
+    expect(card.querySelector('[role="combobox"], [role="alert"], p')).not.toBeNull();
   });
   return screen.getByRole('region', { name });
 }

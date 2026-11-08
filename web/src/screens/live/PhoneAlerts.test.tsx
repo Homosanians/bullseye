@@ -86,7 +86,7 @@ test('the strip lists Detections when no choice is given, and says so', () => {
     </ApiContext>,
   );
   expect(screen.getByRole('region', { name: 'Detections today' })).toBeInTheDocument();
-  expect(screen.getByText('No detections today.')).toBeInTheDocument();
+  expect(screen.getByText('No detections today')).toBeInTheDocument();
 });
 
 test('the type chips are named for what the strip lists, never Alerts', () => {
@@ -112,5 +112,5 @@ test('a saved filter chosen is named by its name over the strip and when it is e
     </ApiContext>,
   );
   expect(screen.getByRole('region', { name: 'Gate today' })).toBeInTheDocument();
-  expect(screen.getByText('Nothing in Gate today.')).toBeInTheDocument();
+  expect(screen.getByText('Nothing in Gate today')).toBeInTheDocument();
 });

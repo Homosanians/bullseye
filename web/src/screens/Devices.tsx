@@ -679,9 +679,7 @@ export function Devices({
         )}
 
         {/* Always mounted, so that its text is a change a screen reader announces. */}
-        <Status className={load.status === 'loading' ? styles.message : 'sr-only'}>
-          {load.status === 'loading' ? 'Loading devices…' : announcement}
-        </Status>
+        <Status className="sr-only">{load.status === 'loading' ? null : announcement}</Status>
         {load.status === 'failed' && (
           <div role="alert" className={`${styles.message} ${styles.messageError}`}>
             <span>The devices could not be loaded. {describeError(load.error).title}.</span>

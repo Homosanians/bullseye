@@ -21,11 +21,6 @@ export const HOME_NONE = 'This camera has no home position, so the picture canno
 const HOME_REFUSED = 'The camera did not go home.';
 const HOME_UNANSWERED = 'The camera did not answer the move.';
 
-/** The waiting line: the picture comes with the next closed segment, so it says how long. */
-export function homeTaking(seconds: number): string {
-  return `Taking the picture at home… It can take up to ${String(seconds)} s.`;
-}
-
 /** The line that ends a wait that worked: the picture's own time, on the box's clock. */
 export function homeTaken(keyframeAt: number): string {
   return `Picture taken at home at ${formatClock(keyframeAt, { seconds: true })}.`;
@@ -44,10 +39,11 @@ type State =
   | { phase: 'waiting'; after: After; until: number; note: string | null };
 
 export interface HomePicture {
-  /** True from the press until a picture recorded at home is shown, or the wait ends. */
+  /**
+   * True from the press until a picture recorded at home is shown, or the wait ends: the go home
+   * button's spinner, never a line of words (README rule 24).
+   */
   busy: boolean;
-  /** "Taking the picture at home… It can take up to 90 s." while it works, else null. */
-  progress: string | null;
   /** How it ended: the picture's time, or why there is none. */
   message: string | null;
   go: () => void;
@@ -183,7 +179,6 @@ export function useHomePicture({
 
   return {
     busy: state.phase !== 'idle',
-    progress: state.phase === 'idle' ? null : homeTaking(waitSeconds),
     message: state.phase === 'idle' ? state.message : null,
     taken: state.phase === 'idle' && state.taken === true,
     go,

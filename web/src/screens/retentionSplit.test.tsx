@@ -36,7 +36,7 @@ function renderSettings(fetchOf: (inner: Fetch) => Fetch = (inner) => inner) {
   );
 }
 
-test('in the first hour the cards say Estimating and what is being measured', async () => {
+test('in the first hour the cards say not estimated yet and what is being measured', async () => {
   renderSettings((inner) => async (input, init) => {
     const answer = await inner(input, init);
     if ((init?.method ?? 'GET') !== 'GET' || !input.endsWith('health')) return answer;
@@ -54,7 +54,7 @@ test('in the first hour the cards say Estimating and what is being measured', as
   });
   const form = await retention();
 
-  expect((await within(form).findAllByText('Estimating…')).length).toBeGreaterThanOrEqual(2);
+  expect((await within(form).findAllByText('Not estimated yet')).length).toBeGreaterThanOrEqual(2);
   expect(within(form).getAllByText('Measuring what the cameras record (about 1 h)')).toHaveLength(
     2,
   );

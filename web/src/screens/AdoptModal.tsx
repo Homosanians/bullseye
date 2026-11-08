@@ -504,8 +504,8 @@ function TrustStep({
         <Button block onClick={onBack}>
           Back
         </Button>
-        <Button variant="primary" block disabled={pending} onClick={trust}>
-          {pending ? 'Trusting…' : 'Trust this certificate'}
+        <Button variant="primary" block waiting={pending} onClick={trust}>
+          Trust this certificate
         </Button>
       </ModalActions>
     </Modal>
@@ -543,9 +543,6 @@ export const NETWORK_SCAN_NO_RANGE =
 export const CONTAINER_HINT =
   'The server runs in a container and cannot see your network: give the network of the computer it runs on.';
 
-/** What the find step says while a picked HTTPS camera's certificate is being checked. */
-export const CHECKING_CERTIFICATE = "Checking the camera's certificate…";
-
 /** Two found cameras are one when they have the same host and port. */
 const sameCamera = (one: DiscoveredCamera, other: DiscoveredCamera) =>
   one.address.toLowerCase() === other.address.toLowerCase() &&
@@ -567,10 +564,10 @@ const namesPort = (address: string) =>
 function scanWords(scan: Scan): string {
   if (scan.kind === 'network') {
     const found = scan.cameras.length;
-    return `Scanning the network… ${scan.done.toLocaleString('en')} of ${scan.total.toLocaleString('en')} addresses, ${String(found)} ${found === 1 ? 'camera' : 'cameras'} found`;
+    return `${scan.done.toLocaleString('en')} of ${scan.total.toLocaleString('en')} addresses checked, ${String(found)} ${found === 1 ? 'camera' : 'cameras'} found`;
   }
   const percent = scan.total > 0 ? Math.floor((scan.done / scan.total) * 100) : 0;
-  return `Scanning this camera's ports… ${String(percent)} %`;
+  return `${String(percent)} % of the camera's ports checked`;
 }
 
 function FindStep({
@@ -938,9 +935,6 @@ function FindStep({
         </h3>
         <div className={styles.lookingRow}>
           {discovery.status === 'looking' && <span className={styles.spinner} aria-hidden="true" />}
-          <Status className={styles.message}>
-            {discovery.status === 'looking' ? 'Looking for cameras…' : null}
-          </Status>
         </div>
         {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
         {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
@@ -953,9 +947,6 @@ function FindStep({
         {networks?.networkScan === true && !networks.suggested && (
           <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
         )}
-        <Status className={styles.message}>
-          {checking !== null ? CHECKING_CERTIFICATE : null}
-        </Status>
         {cameras && cameras.length > 0 && (
           <>
             <div className={styles.selectAll}>
@@ -1086,12 +1077,12 @@ function FindStep({
           <Button
             type="submit"
             className={styles.findButton}
-            disabled={address.trim() === '' || probing}
+            disabled={address.trim() === ''}
+            waiting={probing}
           >
             Find
           </Button>
         </form>
-        <Status className={styles.message}>{probing ? 'Trying the camera’s ports…' : null}</Status>
         {probeError !== null && <Problem message={describeError(probeError)} />}
         {unanswered !== null && !busy && (
           <div className={styles.scanOffer}>
@@ -1155,7 +1146,11 @@ function FindStep({
                 setRange(event.target.value);
               }}
             />
-            <Button type="submit" disabled={range.trim() === '' || busy}>
+            <Button
+              type="submit"
+              disabled={range.trim() === '' || scan.status === 'running'}
+              waiting={scan.status === 'starting'}
+            >
               Scan my network
             </Button>
           </form>
@@ -1165,13 +1160,11 @@ function FindStep({
         )}
 
         <Status className={styles.message}>
-          {scan.status === 'starting'
-            ? 'Starting the scan…'
-            : scan.status === 'running'
-              ? scanWords(scan.scan)
-              : scan.status === 'ended'
-                ? scan.scan.message
-                : null}
+          {scan.status === 'running'
+            ? scanWords(scan.scan)
+            : scan.status === 'ended'
+              ? scan.scan.message
+              : null}
         </Status>
         {scan.status === 'running' && (
           <div className={styles.scanOffer}>
@@ -1319,8 +1312,8 @@ function LoginStep({
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" block type="submit" disabled={!complete || pending}>
-            {pending ? 'Connecting…' : 'Proceed'}
+          <Button variant="primary" block type="submit" disabled={!complete} waiting={pending}>
+            Proceed
           </Button>
         </ModalActions>
       </form>
@@ -1573,6 +1566,7 @@ function TestStep({
   const nameError = nameProblem(name, taken);
 
   function confirm() {
+    if (pending) return;
     if (nameError !== null) {
       nameField.current?.focus();
       return;
@@ -1718,9 +1712,10 @@ function TestStep({
             variant="primary"
             block
             onClick={confirm}
-            disabled={testing || pending || result?.passed !== true || nameError !== null}
+            disabled={testing || result?.passed !== true || nameError !== null}
+            waiting={pending}
           >
-            {pending ? 'Starting…' : 'Start recording'}
+            Start recording
           </Button>
         </ModalActions>
       </div>
