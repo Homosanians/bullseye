@@ -138,6 +138,12 @@ public sealed record CoreConfiguration(
     /// </summary>
     public IReadOnlyList<LockedRange> Locked { get; init; } = [];
 
+    /// <summary>
+    /// The cameras whose recordings a tier-2 module may read (<c>CameraSettings.tier2_reads</c>, Phase 1f): the interim scope of
+    /// recorded reads until signed grants. Not a stream setting: a change of these alone restarts nothing.
+    /// </summary>
+    public IReadOnlySet<string> Tier2Cameras { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
     public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null };
 

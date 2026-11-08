@@ -34,6 +34,7 @@ public partial class MediaCoreContractShapeTests
           rpc SetEventFootage(EventFootage) returns (EventFootageReply)
           rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply)
           rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
+          rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -136,6 +137,7 @@ public partial class MediaCoreContractShapeTests
           4 streams repeated StreamSettings
           5 retention RetentionSettings
           6 talk TalkTarget
+          7 tier2_reads bool
         message LockedRange
           1 camera_id string
           2 start_unix_ms int64
@@ -426,6 +428,23 @@ public partial class MediaCoreContractShapeTests
           6 user_name string
           7 password string
           8 volume_percent optional double
+        message RecordedRead
+          1 camera_id string
+          2 role StreamRole
+          3 from_unix_ms int64
+          4 to_unix_ms int64
+          5 wait_ms int32
+        message RecordedBatch
+          1 codec string
+          2 parameter_sets bytes
+          3 units repeated RecordedUnit
+          4 end bool
+          5 reason string
+          6 fragments_skipped int32
+        message RecordedUnit
+          1 pts_unix_ms int64
+          2 keyframe bool
+          3 annex_b bytes
         """;
 
     [Fact]
@@ -470,7 +489,7 @@ public partial class MediaCoreContractShapeTests
         // seconds from milliseconds. Counts and ids are listed here by name, once, as what they are.
         string[] counts =
         [
-            "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
+            "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision", "fragments_skipped",
             "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];

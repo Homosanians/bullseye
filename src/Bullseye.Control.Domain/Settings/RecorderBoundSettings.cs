@@ -49,6 +49,10 @@ public static class RecorderBoundSettings
 
         // How loud a talk reaches the camera's speaker; read at the start of each talk.
         new(SettingPaths.TalkVolume, "TalkTarget.volume_percent"),
+
+        // A tier-2 module on for the camera lets the media core serve its recorded reads (Phase 1f, interim scope).
+        new(SettingPaths.Plates, "CameraSettings.tier2_reads"),
+        new(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads"),
     ];
 
     private static HashSet<string> BoundPaths { get; } = [.. All.Select(binding => binding.Path)];

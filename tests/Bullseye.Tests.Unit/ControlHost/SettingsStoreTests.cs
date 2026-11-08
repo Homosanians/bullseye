@@ -473,7 +473,7 @@ public sealed class SettingsStoreTests : IDisposable
         long version = _database.ConfigVersion;
 
         SettingsSaveResult jurisdiction = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu" });
-        SettingsSaveResult alerts = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu", FaceRecognition = true, LogRules = [new LogRuleSetting(LogSeverity.Debug)] });
+        SettingsSaveResult alerts = _store.SaveGlobal(new SettingsLayer { Jurisdiction = "eu", LogRules = [new LogRuleSetting(LogSeverity.Debug)] });
 
         Assert.True(jurisdiction.IsSaved && alerts.IsSaved);
         Assert.Null(jurisdiction.ConfigVersion);
