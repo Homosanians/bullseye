@@ -171,6 +171,7 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
     'Notifications',
     'Users & Access',
     'Network',
+    'Modules',
     'System',
     'System health',
   ]);

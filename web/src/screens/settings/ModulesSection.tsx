@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { ActionLinks, StatusText, type StatusWordTone } from '../../components/ActionLinks';
@@ -195,12 +195,15 @@ function ModulePanel({
   global,
   devices,
   modal,
+  footer,
   onClose,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
   devices: readonly Device[];
   modal: boolean;
+  /** The Save bar, when the panel is over the page (a phone). */
+  footer?: ReactNode;
   onClose: () => void;
 }) {
   const api = useApi();
@@ -234,7 +237,13 @@ function ModulePanel({
   }
 
   return (
-    <SidePanel title={module.name} mode={modal ? 'modal' : 'docked'} onClose={onClose}>
+    <SidePanel
+      title={module.name}
+      mode={modal ? 'modal' : 'docked'}
+      onClose={onClose}
+      footer={footer}
+      scope={modal ? 'global' : undefined}
+    >
       <div className={styles.stack}>
         {module.problems.length > 0 && (
           <FactList label="Why it failed">
@@ -467,6 +476,19 @@ export function ModulesSection({
     }
   }, [open]);
 
+  const modalBar = open !== null && phone;
+  const saveBar = (variant: 'page' | 'panel') => (
+    <LayersSaveBar
+      scope={scope}
+      names={names}
+      places={settingPlaces(modules)}
+      ownPaths={sectionPaths('modules', modules)}
+      onDirty={onDirty}
+      hidden={searching}
+      variant={variant}
+    />
+  );
+
   const columns: TableColumn<ModuleInfo>[] = [
     { key: 'name', header: 'Module', render: (module) => module.name },
     {
@@ -528,20 +550,15 @@ export function ModulesSection({
             global={scope}
             devices={devices ?? []}
             modal={phone}
+            footer={modalBar ? saveBar('panel') : undefined}
             onClose={() => {
               navigate(moduleHref(), { force: true });
             }}
           />
         )}
       </div>
-      <LayersSaveBar
-        scope={scope}
-        names={names}
-        places={settingPlaces(modules)}
-        ownPaths={sectionPaths('modules', modules)}
-        onDirty={onDirty}
-        hidden={searching}
-      />
+      {/* Over the page on a phone, the panel holds the bar: the page behind it is inert. */}
+      {!modalBar && saveBar('page')}
     </CameraScopesProvider>
   );
 }

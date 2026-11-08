@@ -85,6 +85,7 @@ export function LayersSaveBar({
   ownPaths,
   onDirty,
   hidden,
+  variant = 'page',
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
@@ -94,6 +95,8 @@ export function LayersSaveBar({
   onDirty?: (count: number) => void;
   /** While a settings search shows: the page stays, its edits kept, and the area's bar shows. */
   hidden: boolean;
+  /** `panel`: in a side panel's footer (a modal panel on a phone, over the page's own bar). */
+  variant?: 'page' | 'panel';
 }) {
   const cameras = [...useContext(CameraScopes).entries()].map(([id, camera]) => ({
     scope: camera,
@@ -121,6 +124,7 @@ export function LayersSaveBar({
       places={places}
       isHere={(path) => ownsPath(ownPaths, path)}
       alsoSaves={cameras}
+      variant={variant}
     />
   );
 }
