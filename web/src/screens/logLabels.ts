@@ -40,6 +40,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   filter_changed: 'Changed a filter',
   subscription_changed: "Changed someone's subscription",
   delivery_changed: 'Changed how notices reach them',
+  notice_tested: 'Sent themselves a test notice',
   filter_rule_changed: "Changed a filter's rule",
 };
 

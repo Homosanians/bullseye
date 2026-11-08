@@ -226,6 +226,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ['recorder_unreachable', 'Recorder unreachable'],
         ['storage_problem', 'Storage problem'],
         ['bullseye_offline', 'Bullseye offline'],
+        // A camera event's own row, named by its trigger as the box names it (the screens word it).
+        ['onvif_profile_t.motion', 'onvif_profile_t.motion'],
+        ['server_analytics.person', 'server_analytics.person'],
       ] as const
     ).map(([trigger, name], at) =>
       builtIn(
@@ -233,8 +236,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         name,
         `${FILTER_SYSTEM_PREFIX}${trigger}`,
         [
-          { kind: 'source', include: ['system'], leaveOut: [] },
-          { kind: 'kind', include: [trigger], leaveOut: [] },
+          {
+            kind: 'source',
+            include: [trigger.split('.')[1] ? (trigger.split('.')[0] ?? '') : 'system'],
+            leaveOut: [],
+          },
+          { kind: 'kind', include: [trigger.split('.')[1] ?? trigger], leaveOut: [] },
         ],
       ),
     ),
@@ -248,6 +255,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   /** Filters whose audience is everyone, and who left one ("filter user"): never given it again. */
   const audiences = new Map<string, FilterAudience>();
   const left = new Set<string>();
+  let lastTest: number | null = null;
   let next = 1;
   const newId = (prefix: string) => `${prefix}-${String(next++)}`;
   const at = () => new Date(env.now).toISOString();
@@ -966,6 +974,48 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         })
         .sort((a, b) => b.at.localeCompare(a.at));
       return ok(200, { items });
+    },
+
+    // My notices per filter, from the same log: today's (each event once) and the last one's time.
+    'GET subscriptions/mine/activity': () => {
+      const log = handlers['GET notice-log'](undefined, '', new URLSearchParams());
+      if (log.kind !== 'ok') return ok(200, []);
+      const midnight = new Date(env.now);
+      midnight.setHours(0, 0, 0, 0);
+      const byFilter = new Map<string, { today: Set<string>; lastAt: string }>();
+      for (const row of log.body.items) {
+        if (row.userId !== env.userId()) continue;
+        const one = byFilter.get(row.filterId) ?? { today: new Set<string>(), lastAt: row.at };
+        if (Date.parse(row.at) >= midnight.getTime()) one.today.add(row.eventId);
+        if (row.at > one.lastAt) one.lastAt = row.at;
+        byFilter.set(row.filterId, one);
+      }
+      return ok(
+        200,
+        [...byFilter].map(([filterId, one]) => ({
+          filterId,
+          today: one.today.size,
+          lastAt: one.lastAt,
+        })),
+      );
+    },
+
+    // "Send a test": my own subscription only, one each 10 s, marked as a test (never logged).
+    'POST subscriptions/{id}/test': (_request, id) => {
+      const mine = subscriptions.get(id);
+      if (!mine || mine.userId !== env.userId()) return notFound('The subscription was not found');
+      if (lastTest !== null && env.now - lastTest < 10_000)
+        return problem(429, 'A test was sent a moment ago', {
+          type: 'urn:bullseye:problem:too-many-tests',
+        });
+      lastTest = env.now;
+      if (mine.pausedUntil !== null && Date.parse(mine.pausedUntil) > env.now)
+        return ok(200, { sent: 0, failed: 0, problem: 'Not sent: this notification is paused.' });
+      return ok(200, {
+        sent: mine.followsLevel ? 1 : mine.channels.length,
+        failed: 0,
+        problem: null,
+      });
     },
 
     // The server's re-check, as far as the mock can tell: each condition by the mock's own

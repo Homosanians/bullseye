@@ -1650,6 +1650,7 @@ export const AUDIT_ACTIONS = [
   'subscription_changed',
   'filter_rule_changed',
   'delivery_changed',
+  'notice_tested',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -3556,6 +3557,23 @@ export interface ApiRoutes {
   'GET notice-log': Route<undefined, NoticeLogPage>;
   /** Why the event is in the filter (query `filter`): both must be mine to read, 404 alike; 422 without `filter`. */
   'GET events/{id}/explain': Route<undefined, EventExplain>;
+  /** For each filter that noticed me: how many today (my zone) and when the last was (the Notifications tab). */
+  'GET subscriptions/mine/activity': Route<undefined, SubscriptionActivity[]>;
+  /** One notice of my own subscription, marked as a test, to me only. Audited; 404 anyone else's; 429 too soon. */
+  'POST subscriptions/{id}/test': Route<undefined, SubscriptionTest>;
+}
+
+/** One filter's notices to me: how many today, each event's change once, and when the last was. */
+export interface SubscriptionActivity {
+  filterId: string;
+  today: number;
+  lastAt: string;
+}
+/** What a subscription's test came to: the channels it reached and failed on, and why none, when none. */
+export interface SubscriptionTest {
+  sent: number;
+  failed: number;
+  problem: string | null;
 }
 
 /** The filters routes (F5a). */
@@ -3585,6 +3603,8 @@ export const FILTERS_ROUTES = [
   'DELETE filters/{id}/rules/{ruleId}',
   'GET notice-log',
   'GET events/{id}/explain',
+  'GET subscriptions/mine/activity',
+  'POST subscriptions/{id}/test',
 ] as const satisfies readonly RouteKey[];
 
 export const ROUTES = [

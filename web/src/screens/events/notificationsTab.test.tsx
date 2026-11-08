@@ -4,10 +4,20 @@ import { expect, test, vi } from 'vitest';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { Me } from '../../api/types';
+import type { FilterSubscription, Me, SavedFilter } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
-import { MySubscriptionsCard, NoticeLogCard, OthersSubscriptionsCard } from './NotificationsTab';
+import { NoticeLogCard, NotificationsList, OthersSubscriptionsCard } from './NotificationsTab';
+import {
+  activityText,
+  filterGroupOf,
+  groupsByCamera,
+  groupsByKind,
+  lastFiredText,
+  noticeRows,
+  plainFilterName,
+  valueText,
+} from './notificationRows';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -27,43 +37,255 @@ function show(ui: React.ReactNode, harness: ReturnType<typeof setup>) {
   );
 }
 
-test('my subscriptions: the system filters first, each editable in place, then my filters', async () => {
-  const harness = setup();
-  // A subscription to a public filter, made from its Notify me.
-  const filters = await harness.api.listFilters();
-  const gate = filters.filters.find((filter) => filter.name === 'Gate');
-  if (!gate) throw new Error('no Gate filter');
-  await harness.api.putMyFilterSubscription(gate.id, { channels: ['email'], level: 'important' });
-  const { container } = show(<MySubscriptionsCard />, harness);
-  const user = userEvent.setup();
-
-  const system = await screen.findByRole('list', { name: 'System notices' });
-  const rows = within(system).getAllByRole('listitem');
-  expect(rows[0]).toHaveTextContent('Camera offline');
-  expect(rows[0]).toHaveTextContent('Off');
-  const mine = await screen.findByRole('list', { name: "My filters' subscriptions" });
-  expect(within(mine).getByRole('link', { name: 'Gate' })).toHaveAttribute(
-    'href',
-    `#/events?filter=${gate.id}`,
-  );
-  expect(mine).toHaveTextContent('Important, custom: E-mail');
-  // The system list comes before mine.
-  expect(container.textContent.indexOf('Camera offline')).toBeLessThan(
-    container.textContent.indexOf('Gate'),
-  );
-
-  // Camera offline on, by push, in place.
-  await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Notify me' }));
-  await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Notify me' }));
-  await waitFor(() => {
-    expect(rows[0]).toHaveTextContent('Normal');
-  });
+const filter = (over: Partial<SavedFilter>): SavedFilter => ({
+  id: 'f',
+  name: 'F',
+  visibility: 'private',
+  builtIn: null,
+  ownerUserId: 'you',
+  createdBy: 'you',
+  conditions: { version: 1, all: [] },
+  revision: 1,
+  created: '2026-11-01T00:00:00Z',
+  updated: '2026-11-01T00:00:00Z',
+  hiddenCameras: 0,
+  ...over,
 });
 
-test('no matrix: the old What to notify is gone', async () => {
-  show(<MySubscriptionsCard />, setup());
-  await screen.findByRole('list', { name: 'System notices' });
-  expect(screen.queryByRole('heading', { name: 'What to notify' })).toBeNull();
+const subscription = (over: Partial<FilterSubscription>): FilterSubscription => ({
+  id: 's',
+  userId: 'you',
+  filterId: 'f',
+  channels: ['push'],
+  level: 'normal',
+  breakSeconds: null,
+  quietHours: null,
+  setBy: 'self',
+  setByUserId: null,
+  policy: 'may_leave',
+  pausedUntil: null,
+  mayLeave: true,
+  followsLevel: true,
+  ...over,
+});
+
+const NOW = Date.parse('2026-11-08T15:00:00');
+
+test('the groups: the box first, then System, Mine, Shared; built-ins first in System', () => {
+  const rows = noticeRows(
+    [
+      filter({ id: 'shared', name: 'Gate', visibility: 'public', ownerUserId: null }),
+      filter({ id: 'mine', name: 'My cars' }),
+      filter({ id: 'theirs', name: "Ed's", ownerUserId: 'ed' }),
+      filter({
+        id: 'motion',
+        name: 'onvif_profile_t.motion',
+        builtIn: 'system:onvif_profile_t.motion',
+        ownerUserId: null,
+      }),
+      filter({ id: 'all', name: 'All events', builtIn: 'all_events', ownerUserId: null }),
+      filter({
+        id: 'storage',
+        name: 'Storage problem',
+        builtIn: 'system:storage_problem',
+        ownerUserId: null,
+      }),
+      filter({
+        id: 'offline',
+        name: 'Camera offline',
+        builtIn: 'system:camera_offline',
+        ownerUserId: null,
+      }),
+    ],
+    'you',
+    new Map(),
+    new Map(),
+  );
+  expect(
+    groupsByKind(rows).map((group) => [group.label, group.rows.map((row) => row.filter.id)]),
+  ).toEqual([
+    ['The box', ['offline', 'storage']],
+    ['System', ['all', 'motion']],
+    ['Mine', ['mine']],
+    ['Shared', ['shared']],
+  ]);
+  // Someone else's private filter can never notify me: not listed.
+  expect(rows.some((row) => row.filter.id === 'theirs')).toBe(false);
+  expect(filterGroupOf(filter({ ownerUserId: 'ed' }), 'you')).toBe('other');
+  // The server's own group, once it sends one, wins.
+  expect(filterGroupOf({ ...filter({}), group: 'shared' }, 'you')).toBe('shared');
+});
+
+test('plain names: the box notices by their words, a camera event by its kind and source, never a raw id', () => {
+  expect(
+    plainFilterName(
+      filter({ builtIn: 'system:recorder_unreachable', name: 'Recorder unreachable' }),
+    ),
+  ).toBe('Recorder not answering');
+  expect(
+    plainFilterName(
+      filter({ builtIn: 'system:onvif_profile_t.motion', name: 'onvif_profile_t.motion' }),
+    ),
+  ).toBe('Motion (camera alarms)');
+  expect(
+    plainFilterName(
+      filter({ builtIn: 'system:server_analytics.person', name: 'server_analytics.person' }),
+    ),
+  ).toBe('Person (Bullseye detections)');
+  expect(plainFilterName(filter({ name: 'Front door' }))).toBe('Front door');
+});
+
+test('the value text: the urgency, the channels only for an override, a pause, Off with none', () => {
+  expect(valueText(null, NOW)).toBe('Off');
+  expect(valueText(subscription({}), NOW)).toBe('Normal');
+  expect(valueText(subscription({ followsLevel: false, channels: ['email'] }), NOW)).toBe(
+    'Normal, e-mail only',
+  );
+  expect(
+    valueText(
+      subscription({ level: 'critical', followsLevel: false, channels: ['push', 'email'] }),
+      NOW,
+    ),
+  ).toBe('Critical, push and e-mail');
+  expect(
+    valueText(subscription({ pausedUntil: new Date(NOW + 3_600_000).toISOString() }), NOW),
+  ).toMatch(/^Normal, paused until /);
+  expect(valueText(subscription({}), NOW)).not.toMatch(/·/);
+});
+
+test('last fired: a time today, days before, nothing when never', () => {
+  expect(lastFiredText(new Date(NOW - 60_000).toISOString(), NOW)).toMatch(/^\d{1,2}:\d{2}/);
+  expect(lastFiredText(new Date(NOW - 12 * 86_400_000).toISOString(), NOW)).toBe('12 d');
+  expect(lastFiredText(undefined, NOW)).toBe('');
+  expect(
+    activityText({ filterId: 'f', today: 3, lastAt: new Date(NOW - 60_000).toISOString() }, NOW),
+  ).toMatch(/^3 today, last at \d{1,2}:\d{2}/);
+  expect(activityText(undefined, NOW)).toBe('Not yet');
+});
+
+test('the Cameras view: box-wide notices on top, then under each camera what can notify from it', () => {
+  const rows = noticeRows(
+    [
+      filter({ id: 'storage', builtIn: 'system:storage_problem', ownerUserId: null }),
+      filter({ id: 'offline', builtIn: 'system:camera_offline', ownerUserId: null }),
+      filter({
+        id: 'gate-only',
+        name: 'Gate cars',
+        conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
+      }),
+    ],
+    'you',
+    new Map(),
+    new Map(),
+  );
+  const devices = [
+    { id: 'gate', name: 'Gate' },
+    { id: 'yard', name: 'Yard' },
+  ] as unknown as Parameters<typeof groupsByCamera>[1];
+  expect(
+    groupsByCamera(rows, devices).map((group) => [
+      group.label,
+      group.rows.map((row) => row.filter.id),
+    ]),
+  ).toEqual([
+    ['The box', ['storage']],
+    ['Gate', ['offline', 'gate-only']],
+    ['Yard', ['offline']],
+  ]);
+});
+
+test('the tab: the box first with its tiles, plain names, no icon on a filter row, no raw ids', async () => {
+  const harness = setup();
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  await harness.api.putMyFilterSubscription(gate.id, { channels: ['email'], level: 'normal' });
+  const { container } = show(<NotificationsList devices={[]} />, harness);
+
+  const box = await screen.findByRole('list', { name: 'The box' });
+  expect(within(box).getAllByRole('listitem')[0]).toHaveTextContent('Camera offline');
+  expect(box.querySelectorAll('[data-icon-tile]').length).toBeGreaterThan(0);
+  const shared = await screen.findByRole('list', { name: 'Shared' });
+  const gateRow = within(shared)
+    .getAllByRole('listitem')
+    .find((item) => item.textContent.startsWith('Gate'));
+  expect(gateRow).toHaveTextContent('Normal, e-mail only');
+  for (const name of ['System', 'Shared']) {
+    const list = screen.getByRole('list', { name });
+    expect(list.querySelectorAll('[data-icon-tile], svg').length).toBe(0);
+  }
+  expect(screen.getByRole('list', { name: 'System' })).toHaveTextContent('Motion (camera alarms)');
+  const words = container.textContent;
+  expect(words).not.toMatch(/system:|[a-z]+_[a-z_]+\.[a-z]+/);
+  expect(words).not.toMatch(/[·›]/);
+  expect(words).not.toContain('Loading');
+  // The box's group comes before every filter group.
+  expect(words.indexOf('The box')).toBeLessThan(words.indexOf('System'));
+});
+
+test('the switch subscribes and unsubscribes', async () => {
+  const harness = setup();
+  show(<NotificationsList devices={[]} />, harness);
+  const user = userEvent.setup();
+  const box = await screen.findByRole('list', { name: 'The box' });
+  const offline = within(box).getByRole('switch', { name: 'Camera offline' });
+  expect(offline).toHaveAttribute('aria-checked', 'false');
+
+  await user.click(offline);
+  await waitFor(() => {
+    expect(offline).toHaveAttribute('aria-checked', 'true');
+  });
+  let mine = await harness.api.listMySubscriptions();
+  expect(mine.map((one) => [one.level, one.followsLevel])).toEqual([['normal', true]]);
+  expect(within(box).getAllByRole('listitem')[0]).toHaveTextContent('Normal');
+
+  await user.click(offline);
+  await waitFor(() => {
+    expect(offline).toHaveAttribute('aria-checked', 'false');
+  });
+  mine = await harness.api.listMySubscriptions();
+  expect(mine).toEqual([]);
+});
+
+test('a row opens its panel: the name, the notices, the fields, two text buttons and a plain link; Send a test calls the route', async () => {
+  const harness = setup();
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  const made = await harness.api.putMyFilterSubscription(gate.id, {
+    channels: null,
+    level: 'important',
+  });
+  const sent = vi.spyOn(harness.api, 'testSubscription');
+  show(<NotificationsList devices={[]} />, harness);
+  const user = userEvent.setup();
+
+  const shared = await screen.findByRole('list', { name: 'Shared' });
+  await user.click(within(shared).getByRole('button', { name: /^Gate/ }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
+  expect(within(panel).getByText(/today|Not yet/)).toBeInTheDocument();
+  expect(within(panel).getByRole('radiogroup', { name: 'Level' })).toBeInTheDocument();
+  expect(within(panel).getByText(/As in Settings/)).toBeInTheDocument();
+  expect(within(panel).getByText('At most once every')).toBeInTheDocument();
+  const test = within(panel).getByRole('button', { name: 'Send a test' });
+  const pause = within(panel).getByRole('button', { name: 'Pause 1 h' });
+  for (const button of [test, pause]) expect(button.querySelector('svg')).toBeNull();
+  const edit = within(panel).getByRole('link', { name: 'Edit the filter' });
+  expect(edit).toHaveAttribute('href', `#/events?filter=${gate.id}`);
+  expect(edit.querySelector('svg')).toBeNull();
+  expect(panel.textContent).not.toMatch(/[›·]/);
+
+  await user.click(test);
+  expect(sent).toHaveBeenCalledWith(made.id);
+  await waitFor(() => {
+    expect(within(panel).getByRole('button', { name: /Sent/ })).toBeInTheDocument();
+  });
+
+  // Pause 1 h keeps the rest of the subscription and pauses it.
+  await user.click(pause);
+  await waitFor(async () => {
+    const [kept] = await harness.api.listMySubscriptions();
+    expect(kept?.level).toBe('important');
+    expect(kept?.pausedUntil).not.toBeNull();
+  });
 });
 
 test('an admin sets subscriptions of others, per user', async () => {
@@ -92,7 +314,7 @@ test('a viewer has no subscriptions of others', async () => {
 test('notices sent show the filter, its revision, the channel, the level and the result', async () => {
   const harness = setup();
   const filters = await harness.api.listFilters();
-  const all = filters.filters.find((filter) => filter.builtIn === 'all_events');
+  const all = filters.filters.find((one) => one.builtIn === 'all_events');
   if (!all) throw new Error('no All events');
   await harness.api.putMyFilterSubscription(all.id, { channels: ['push'], level: 'critical' });
   show(<NoticeLogCard />, harness);
