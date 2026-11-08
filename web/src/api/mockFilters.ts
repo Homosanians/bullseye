@@ -25,6 +25,7 @@ import {
   PROBLEM_FILTER_IN_USE,
   PROBLEM_RULES_PUBLIC_ONLY,
   PROBLEM_RULE_EXISTS,
+  PROBLEM_TOO_MANY_TESTS,
   SUBSCRIPTION_BREAK_MAX_S,
   SUBSCRIPTION_CHANNELS,
   type AlertRule,
@@ -1023,7 +1024,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!mine || mine.userId !== env.userId()) return notFound('The subscription was not found');
       if (lastTest !== null && env.now - lastTest < 10_000)
         return problem(429, 'A test was sent a moment ago', {
-          type: 'urn:bullseye:problem:too-many-tests',
+          type: PROBLEM_TOO_MANY_TESTS,
         });
       lastTest = env.now;
       if (mine.pausedUntil !== null && Date.parse(mine.pausedUntil) > env.now)
