@@ -39,8 +39,12 @@ export interface SelectProps {
   label: string;
   hideLabel?: boolean;
   options: readonly SelectOption[];
-  /** White with a border (default) or filled grey. */
-  variant?: 'outline' | 'filled';
+  /**
+   * White with a border (default), filled grey, or `quiet`: no edge and no fill, as wide as its
+   * words, the chevron after them (a property of the thing on its title line: a filter's
+   * "Everyone" beside its name). Never a form field's look in a row of settings.
+   */
+  variant?: 'outline' | 'filled' | 'quiet';
   /** A 16 px icon before the value, such as a magnifier on a long list of choices. */
   leadingIcon?: LucideIcon;
   /** Marks the select as refused (a setting row's error). */
@@ -394,6 +398,7 @@ export function Select({
         className={cx(
           styles.select,
           variant === 'filled' && styles.filled,
+          variant === 'quiet' && styles.quiet,
           leadingIcon && styles.withLeading,
           (invalid || saveFailure !== null) && fieldStyles.invalid,
         )}

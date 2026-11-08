@@ -39,6 +39,8 @@ export interface DurationFieldProps {
   emptyMeans?: string;
   disabled?: boolean;
   invalid?: boolean;
+  /** The label is read out only: a settings row's label names the field. */
+  hideLabel?: boolean;
 }
 
 /**
@@ -55,6 +57,7 @@ export function DurationField({
   emptyMeans,
   disabled,
   invalid,
+  hideLabel = false,
 }: DurationFieldProps) {
   const [unit, setUnit] = useState<DurationUnit>(() =>
     seconds === null || seconds === 0 ? DURATION_UNITS[1] : durationUnitOf(seconds),
@@ -69,7 +72,10 @@ export function DurationField({
     );
   };
   return (
-    <div className={styles.durationField}>
+    <div
+      className={styles.durationField}
+      data-empty-means={emptyMeans === undefined ? undefined : ''}
+    >
       <NumberField
         label={label}
         min={Math.max(0, Math.ceil(min / unit.seconds))}
@@ -78,6 +84,7 @@ export function DurationField({
         value={text}
         disabled={disabled}
         invalid={invalid}
+        hideLabel={hideLabel}
         placeholder={emptyMeans}
         onChange={(next) => {
           set(next, unit);

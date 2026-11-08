@@ -79,7 +79,7 @@ export interface SubscriptionFormProps {
 }
 
 /** My channels for each level and every channel the box has, once read; null before or without a box. */
-function useMyDelivery(enabled: boolean): DeliverySettings | null {
+export function useMyDelivery(enabled: boolean): DeliverySettings | null {
   const api = useContext(ApiContext);
   const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
   useEffect(() => {

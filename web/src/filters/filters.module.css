@@ -245,15 +245,16 @@
   margin: var(--space-1) var(--space-3) 0;
 }
 
+/*
+ * The editor is a settings page: no frame of its own; its head, then sections
+ * of setting cards (Groups, Section, SettingGroup), then one foot.
+ */
 .filtersEditor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-row);
+  gap: var(--space-group);
+  min-width: 0;
   margin: var(--space-2) 0 var(--space-group);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
 }
 
 .filtersFields {
@@ -505,9 +506,10 @@
   gap: var(--space-group);
 }
 
+/* The name and who sees it on one line, top-aligned: never centred between the name and the preview's line. */
 .filtersTitleRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -535,7 +537,11 @@
 }
 
 .filtersVisibilityWords {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -708,13 +714,16 @@ button.filtersSettingRow:focus-visible,
   flex: 1;
 }
 
+/* One foot, kept in sight while the page scrolls: a hairline over it, the page's surface. It reaches
+   down over the scrolling pane's own bottom padding (--space-4), so no row shows under it. */
 .filtersEditorFoot {
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--space-4));
   z-index: 1;
-  margin-top: var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface-raised);
+  padding: var(--space-3) 0 calc(var(--space-3) + var(--space-4));
+  margin-bottom: calc(-1 * var(--space-4));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
 }
 
 /* The editor's fold: its toggle over the editor, the column's width, never a row. */
@@ -893,4 +902,44 @@ button.filtersSettingRow:focus-visible,
 .fieldsKind > :first-child {
   margin-right: var(--space-1);
   vertical-align: middle;
+}
+
+/* What: the objects as a row of chips, wrapping. */
+.filtersChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+/* A card's title line: Only | All except, then Remove. */
+.filtersGroupActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Notify others: the chosen people as avatars, then Edit. */
+.filtersPeople {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.filtersAvatars {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+
+.filtersAvatarsMore {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* The people to tick, under the People row, indented as a row's own list. */
+.filtersPeopleList {
+  padding-left: var(--space-4);
 }
