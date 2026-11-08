@@ -18,3 +18,8 @@
   background: var(--color-accent-subtle);
   color: var(--color-text-accent);
 }
+
+.warning {
+  background: var(--color-surface-warning);
+  color: var(--color-text-warning);
+}

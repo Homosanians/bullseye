@@ -173,7 +173,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     id: 'sub-door',
     userId: 'u1',
     filterId: 'rule-door',
-    channels: ['push'],
+    channels: [] as string[],
     level: 'normal',
     breakSeconds: null,
     quietHours: null,
@@ -182,6 +182,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     policy: 'may_leave',
     pausedUntil: null as string | null,
     mayLeave: true,
+    followsLevel: true,
   };
   let nextView = views.length + 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -218,7 +219,13 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
         json({ subscription: subscriptionOf === 'rule-door' ? doorSubscription : null }),
       );
     if (subscriptionOf !== undefined && method === 'PUT') {
-      doorSubscription = { ...doorSubscription, ...(body as object) };
+      const sent = body as { channels?: string[] | null };
+      doorSubscription = {
+        ...doorSubscription,
+        ...(body as object),
+        channels: sent.channels ?? [],
+        followsLevel: !sent.channels,
+      };
       return Promise.resolve(json(doorSubscription));
     }
     if (route === 'GET filters/summary')

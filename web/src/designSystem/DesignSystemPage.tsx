@@ -66,6 +66,8 @@ import { CameraPlaces } from '../filters/CameraPlaces';
 import type { Places } from '../filters/places';
 import { FilterEditor } from '../filters/FilterEditor';
 import { DoDont } from './DoDont';
+import { PushUnavailable } from '../screens/settings/NotificationsSection';
+import notificationStyles from '../screens/settings/notifications.module.css';
 import { SortableList } from '../components/SortableList';
 import { DurationField } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
@@ -674,6 +676,7 @@ export function DesignSystemPage() {
         <FeedPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
+        <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
         <StreamFallbackPattern />
         <TalkPattern />
@@ -2119,6 +2122,125 @@ function FilterDoDont({
         bad={{ example: bad, why }}
       />
     </>
+  );
+}
+
+/**
+ * Settings › Notifications: HOW notices reach me, beside the
+ * Events page's WHAT; the level by channel grid, quiet hours and pause; why push cannot work, in a
+ * short line and a callout; a device row with commas and a warning badge.
+ */
+function NotificationsDeliveryPattern() {
+  const [grid, setGrid] = useState<Record<string, boolean>>({});
+  const levels = [
+    ['Normal', 'Held back in quiet hours and while paused.'],
+    ['Important', 'Sent without a sound in quiet hours; held while paused.'],
+    ['Critical', 'Always sent, in quiet hours and while paused.'],
+  ] as const;
+  const bad = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="notifications-delivery"
+      title="Notifications: how notices reach me"
+      rule="Settings › Notifications is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+    >
+      <h3 className={styles.sub}>Channels for each level</h3>
+      <DoDont
+        good={{
+          example: (
+            <div className={notificationStyles.levelGrid}>
+              <div className={notificationStyles.levelRow}>
+                <span className={notificationStyles.levelHead}>Level</span>
+                <span className={notificationStyles.levelHead}>Push</span>
+                <span className={notificationStyles.levelHead}>E-mail</span>
+              </div>
+              {levels.map(([level, info]) => (
+                <div key={level} className={notificationStyles.levelRow}>
+                  <span className={notificationStyles.levelName}>
+                    {level}
+                    <span className={notificationStyles.levelInfo}>{info}</span>
+                  </span>
+                  {['push', 'email'].map((channel) => (
+                    <span key={channel} className={notificationStyles.levelCell}>
+                      <Switch
+                        label={`${level} by ${channel}`}
+                        hideLabel
+                        checked={grid[`${level}.${channel}`] ?? true}
+                        onChange={(on) => {
+                          setGrid((now) => ({ ...now, [`${level}.${channel}`]: on }));
+                        }}
+                      />
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ),
+          why: 'Urgency maps to channels once, in Settings; a filter that goes another way says so in its words ("Important, custom: E-mail").',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">Front door: Important</span>,
+            <span key="b">(it sends by e-mail only, and nothing on screen says so)</span>,
+          ]),
+          why: 'A hidden override: a filter going by other channels than its level\'s row must show it, "Custom for this filter".',
+        }}
+      />
+      <h3 className={styles.sub}>When push cannot work here</h3>
+      <DoDont
+        good={{
+          example: <PushUnavailable state="insecure" onRetry={() => undefined} />,
+          why: 'A short line, then the details and the docs in the info callout; every reason alike.',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">
+              This browser does not trust the server&apos;s address, so it cannot receive push. Open
+              Bullseye by an address with a trusted certificate: on a phone, install the
+              server&apos;s certificate from Settings › Network first (see the docs: Push
+              notifications). A private or incognito window cannot receive push either.
+            </span>,
+          ]),
+          why: 'A wall of text where a short line and a callout would do.',
+        }}
+      />
+      <h3 className={styles.sub}>A device row</h3>
+      <DoDont
+        good={{
+          example: (
+            <div className={notificationStyles.deviceText}>
+              <span className={notificationStyles.deviceNameLine}>
+                <span className={notificationStyles.deviceName}>Safari on iPhone</span>
+                <Badge variant="subtle" tone="warning">
+                  Not getting through
+                </Badge>
+              </span>
+              <span className={notificationStyles.deviceFacts}>
+                Added 31 Oct, last sent 7 Nov 17:54
+              </span>
+            </div>
+          ),
+          why: 'The name, a warning badge beside it, and a muted second line joined by commas.',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">Safari on iPhone</span>,
+            <span key="b">
+              {'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through'}
+            </span>,
+          ]),
+          why: "Middle dots between facts, and a state hidden in the line.",
+        }}
+      />
+    </Block>
   );
 }
 

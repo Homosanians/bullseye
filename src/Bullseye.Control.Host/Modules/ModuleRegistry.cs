@@ -109,7 +109,12 @@ public sealed class ModuleRegistry
                 Texts(root, "models"),
                 Budget(root.GetProperty("budget")),
                 new ModulePlacementNeeds(Texts(root.GetProperty("placement"), "requires"), Texts(root.GetProperty("placement"), "prefers")),
-                [.. root.GetProperty("permissions").EnumerateArray().Select(permission => new ModulePermission(Text(permission, "name"), Text(permission, "level")))]);
+                [.. root.GetProperty("permissions").EnumerateArray().Select(permission => new ModulePermission(Text(permission, "name"), Text(permission, "level")))])
+            {
+                DeliverySteps = root.TryGetProperty("deliverySteps", out JsonElement steps)
+                    ? [.. steps.EnumerateArray().Select(step => new ModuleDeliveryStep(Text(step, "id"), step.GetProperty("order").GetInt32(), Text(step, "permission")))]
+                    : [],
+            };
         }
     }
 

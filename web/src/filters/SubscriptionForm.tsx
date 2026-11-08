@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { ApiContext } from '../api/context';
 import {
   NOTICE_LEVELS,
   SUBSCRIPTION_BREAK_MAX_S,
+  type DeliverySettings,
   type FilterSubscription,
   type FilterSubscriptionDraft,
   type NoticeLevel,
@@ -12,6 +14,7 @@ import { Checkbox } from '../components/Checkbox';
 import { DurationField } from '../components/DurationField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf, refusalWords } from './problems';
 import styles from './filters.module.css';
 
@@ -24,6 +27,13 @@ export const CHANNEL_WORDS: Record<SubscriptionChannel, string> = { push: 'Push'
 /** The owner's model: a browser has no critical mode. */
 export const CRITICAL_NOTE = 'Critical arrives as important in the browser.';
 export const MAY_NOT_LEAVE = 'An administrator set this subscription and it may not be left.';
+/** Why the last channel of a critical override cannot be unticked. */
+export const CRITICAL_KEEPS_ONE = 'Critical notices keep at least one channel.';
+
+/** A channel's name in words: the known ones, and one added later by its name. */
+export const channelWords = (channel: string) =>
+  (CHANNEL_WORDS as Record<string, string | undefined>)[channel] ??
+  channel.charAt(0).toUpperCase() + channel.slice(1);
 
 const PAUSES = [
   { value: 'none', label: 'Not paused' },
@@ -33,14 +43,19 @@ const PAUSES = [
   { value: '168', label: 'For 7 days' },
 ];
 
-/** "Push, critical", "E-mail, normal, paused": a subscription in a line. */
+/**
+ * "Critical", "Normal, custom: E-mail", "Important, paused": a subscription in a line. A filter's
+ * own channels are always said (an override is visible).
+ */
 export function subscriptionWords(subscription: FilterSubscription, now = Date.now()): string {
-  const channels = subscription.channels.map((one) => CHANNEL_WORDS[one]).join(' and ');
+  const custom = subscription.followsLevel
+    ? ''
+    : `, custom: ${subscription.channels.map(channelWords).join(' and ')}`;
   const paused =
     subscription.pausedUntil !== null && Date.parse(subscription.pausedUntil) > now
       ? ', paused'
       : '';
-  return `${channels}, ${LEVEL_WORDS[subscription.level].toLowerCase()}${paused}`;
+  return `${LEVEL_WORDS[subscription.level]}${custom}${paused}`;
 }
 
 export interface SubscriptionFormProps {
@@ -56,17 +71,39 @@ export interface SubscriptionFormProps {
   note?: ReactNode;
   /** Pause until: a user's own pause; an admin setting it for someone has none. */
   pause?: boolean;
+  /** Whose Settings the channels follow: mine (read and named), or another user's (an admin's form). */
+  whose?: 'mine' | 'theirs';
   /** The save button's words for a new one. */
   newLabel?: string;
   onCancel?: () => void;
 }
 
+/** My channels for each level and every channel the box has, once read; null before or without a box. */
+function useMyDelivery(enabled: boolean): DeliverySettings | null {
+  const api = useContext(ApiContext);
+  const [delivery, setDelivery] = useState<DeliverySettings | null>(null);
+  useEffect(() => {
+    if (!enabled || api === null) return;
+    let current = true;
+    api.getDelivery().then(
+      (settings) => {
+        if (current) setDelivery(settings);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, enabled]);
+  return delivery;
+}
+
 /**
- * A subscription's fields (R4): the level, "at most
- * once every" (the break), the pause, and under More the channels, an override of Settings'
- * channels per level. Quiet hours are the user's own, in Settings: the subscription's stored ones
- * are sent back as they were, never edited here. One form for Notify me, the Notifications tab and
- * an administrator's for others.
+ * A subscription's fields (R4: urgency plus visible exceptions):
+ * the level, its channels (as in Settings for the level, or custom for this filter, said either
+ * way), "at most once every" (the break) and the pause. Quiet hours are the user's own, in
+ * Settings: the subscription's stored ones are kept by the server, never edited here. One form for
+ * Notify me, the Notifications tab and an administrator's for others.
  */
 export function SubscriptionForm({
   value,
@@ -75,13 +112,18 @@ export function SubscriptionForm({
   leaveLabel = 'Stop notifying me',
   note,
   pause = true,
+  whose = 'mine',
   newLabel = 'Notify me',
   onCancel,
 }: SubscriptionFormProps) {
-  const [channels, setChannels] = useState<SubscriptionChannel[]>(value?.channels ?? ['push']);
+  const delivery = useMyDelivery(whose === 'mine');
+  const available = delivery?.available ?? ['push', 'email'];
+  const [custom, setCustom] = useState(value !== null && !value.followsLevel);
+  const [channels, setChannels] = useState<string[]>(
+    value !== null && !value.followsLevel ? value.channels : ['push'],
+  );
   const [level, setLevel] = useState<NoticeLevel>(value?.level ?? 'normal');
   const [breakSeconds, setBreakSeconds] = useState<number | null>(value?.breakSeconds ?? null);
-  const [more, setMore] = useState(false);
   const [pauseChoice, setPauseChoice] = useState('keep');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -89,8 +131,13 @@ export function SubscriptionForm({
   const [openedAt] = useState(() => Date.now());
   const pausedUntil = value?.pausedUntil ?? null;
   const pausedNow = pausedUntil !== null && Date.parse(pausedUntil) > openedAt;
+  const levelChannels = delivery?.channels[level] ?? null;
+  const asInSettings =
+    whose === 'theirs'
+      ? 'As in their Settings'
+      : `As in Settings (${levelChannels === null ? '…' : levelChannels.length === 0 ? 'none' : levelChannels.map(channelWords).join(', ')})`;
 
-  const toggle = (channel: SubscriptionChannel) => {
+  const toggle = (channel: string) => {
     setChannels((was) =>
       was.includes(channel) ? was.filter((one) => one !== channel) : [...was, channel],
     );
@@ -98,11 +145,9 @@ export function SubscriptionForm({
 
   const save = () => {
     const draft: FilterSubscriptionDraft = {
-      channels,
+      channels: custom ? (channels as SubscriptionChannel[]) : null,
       level,
       breakSeconds,
-      // Kept as stored: quiet hours are the user's, in Settings.
-      quietHours: value?.quietHours ?? null,
       ...(pause
         ? {
             pausedUntil:
@@ -149,6 +194,39 @@ export function SubscriptionForm({
           </p>
         )}
       </div>
+      <fieldset className={styles.filtersFieldset}>
+        <legend className={styles.filtersLegend}>Channels</legend>
+        <Switch
+          label="Custom for this filter"
+          checked={custom}
+          onChange={setCustom}
+          invalid={errors.channels !== undefined}
+        />
+        {!custom && <p className={styles.filtersNote}>{asInSettings}</p>}
+        {custom &&
+          available.map((channel) => {
+            const on = channels.includes(channel);
+            // A critical override keeps at least one channel: its last tick stays, and says why.
+            const last = level === 'critical' && on && channels.length === 1;
+            return (
+              <span key={channel} title={last ? CRITICAL_KEEPS_ONE : undefined}>
+                <Checkbox
+                  label={channelWords(channel)}
+                  checked={on}
+                  disabled={last}
+                  onChange={() => {
+                    toggle(channel);
+                  }}
+                />
+              </span>
+            );
+          })}
+        {errors.channels !== undefined && (
+          <p role="alert" className={styles.filtersError}>
+            {errors.channels}
+          </p>
+        )}
+      </fieldset>
       <div className={styles.filtersField}>
         <DurationField
           label="At most once every"
@@ -190,48 +268,18 @@ export function SubscriptionForm({
           )}
         </div>
       )}
-      <Button
-        variant="link"
-        className={styles.filtersMore}
-        aria-expanded={more || errors.channels !== undefined}
-        onClick={() => {
-          setMore((was) => !was);
-        }}
-      >
-        More
-      </Button>
-      {(more || errors.channels !== undefined) && (
-        <>
-          <p className={styles.filtersNote}>
-            Channels for this filter only, in place of those Settings gives its level.
-          </p>
-          <fieldset className={styles.filtersFieldset}>
-            <legend className={styles.filtersLegend}>Channels</legend>
-            {(['push', 'email'] as const).map((channel) => (
-              <Checkbox
-                key={channel}
-                label={CHANNEL_WORDS[channel]}
-                checked={channels.includes(channel)}
-                onChange={() => {
-                  toggle(channel);
-                }}
-              />
-            ))}
-            {errors.channels !== undefined && (
-              <p role="alert" className={styles.filtersError}>
-                {errors.channels}
-              </p>
-            )}
-          </fieldset>
-        </>
-      )}
       {refusal !== null && (
         <p role="alert" className={styles.filtersError}>
           {refusal}
         </p>
       )}
       <div className={styles.filtersActions}>
-        <Button variant="primary" disabled={channels.length === 0} busy={busy} onClick={save}>
+        <Button
+          variant="primary"
+          disabled={custom && channels.length === 0}
+          busy={busy}
+          onClick={save}
+        >
           {value === null ? newLabel : 'Save'}
         </Button>
         {onCancel !== undefined && <Button onClick={onCancel}>Cancel</Button>}

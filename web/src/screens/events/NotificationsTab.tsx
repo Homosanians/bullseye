@@ -72,6 +72,7 @@ function SubscriptionRow({
         <SubscriptionForm
           value={subscription}
           pause={pause}
+          whose={pause ? 'mine' : 'theirs'}
           leaveLabel={leaveLabel}
           onCancel={() => {
             setOpen(false);
@@ -323,6 +324,7 @@ export function OthersSubscriptionsCard() {
           value={null}
           pause={false}
           newLabel="Subscribe them"
+          whose="theirs"
           onCancel={() => {
             setAdding('');
           }}
@@ -350,7 +352,16 @@ const RESULT_WORDS: Record<string, string> = {
   pending: 'Waiting',
   failed: 'Failed',
   skipped: 'Skipped',
+  no_channel: 'No channel reached you',
 };
+
+/** A row's result in words: what the delivery settings did first (held, paused), then the send's own state. */
+export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>): string {
+  if (row.delivery === 'held') return 'Held in quiet hours';
+  if (row.delivery === 'paused') return 'Paused';
+  const words = RESULT_WORDS[row.result] ?? row.result;
+  return row.delivery === 'silent' && row.result === 'sent' ? 'Sent silently' : words;
+}
 
 /**
  * Notices sent (R6): mine, and everyone's for an administrator: the filter, its
@@ -439,10 +450,10 @@ export function NoticeLogCard() {
                   <td>{row.filterRevision}</td>
                   <td>
                     {(CHANNEL_WORDS as Record<string, string | undefined>)[row.channel] ??
-                      row.channel}
+                      (row.channel === 'no_channel' ? 'None' : row.channel)}
                   </td>
                   <td>{LEVEL_WORDS[row.level]}</td>
-                  <td>{RESULT_WORDS[row.result] ?? row.result}</td>
+                  <td>{noticeResultWords(row)}</td>
                 </tr>
               ))}
             </tbody>

@@ -75,8 +75,10 @@ public sealed class PushSubscriptionStore(ControlDatabase database, TimeProvider
             command.CommandText = """
                 INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label, created_ms, last_delivered_ms, failures)
                 VALUES ($id, $user, $endpoint, $p256dh, $auth, $label, $created, NULL, 0)
-                ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-                    label = excluded.label, failures = 0;
+                ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
+                    label = CASE WHEN push_subscriptions.named = 1 AND push_subscriptions.user_id = excluded.user_id THEN push_subscriptions.label ELSE excluded.label END,
+                    named = CASE WHEN push_subscriptions.user_id = excluded.user_id THEN push_subscriptions.named ELSE 0 END,
+                    user_id = excluded.user_id, failures = 0;
                 """;
             command.Parameters.AddWithValue("$id", Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)));
             command.Parameters.AddWithValue("$user", userId);
@@ -95,6 +97,26 @@ public sealed class PushSubscriptionStore(ControlDatabase database, TimeProvider
             reader.Read();
             return Read(reader);
         });
+    }
+
+    /// <summary>Names one of the user's own devices; the name is kept when the browser subscribes again.</summary>
+    /// <returns>The device as named; null when the user has no such device (another user's is not theirs to name).</returns>
+    public PushSubscriptionRecord? Rename(string userId, string subscriptionId, string label)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(subscriptionId);
+        ArgumentNullException.ThrowIfNull(label);
+        bool renamed = database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE push_subscriptions SET label = $label, named = 1 WHERE id = $id AND user_id = $user;";
+            command.Parameters.AddWithValue("$label", label);
+            command.Parameters.AddWithValue("$id", subscriptionId);
+            command.Parameters.AddWithValue("$user", userId);
+            return command.ExecuteNonQuery() > 0;
+        });
+        return renamed ? Find(subscriptionId) : null;
     }
 
     /// <summary>Forgets one of the user's own devices.</summary>

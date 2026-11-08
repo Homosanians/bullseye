@@ -1649,6 +1649,7 @@ export const AUDIT_ACTIONS = [
   'filter_changed',
   'subscription_changed',
   'filter_rule_changed',
+  'delivery_changed',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -1728,6 +1729,33 @@ export interface PushDevice {
   createdAt: string;
   lastDeliveredAt: string | null;
   failing: boolean;
+}
+/** The channels each level uses (how notices reach a person), by name. */
+export type DeliveryChannels = Record<NoticeLevel, string[]>;
+/**
+ * A user's delivery settings. `quietHours`: an hour '1' is quiet, on `timeZone`'s clock (null: the
+ * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
+ * `pausedUntil` is ahead only critical goes.
+ */
+export interface DeliverySettings {
+  channels: DeliveryChannels;
+  quietHours: WeekSchedule | null;
+  timeZone: string | null;
+  boxTimeZone: string;
+  pausedUntil: string | null;
+  /** Every channel the box sends by, in the grid's order: push, email, then any added later. */
+  available: string[];
+}
+export interface DeliverySettingsRequest {
+  channels?: Partial<DeliveryChannels>;
+  quietHours?: WeekSchedule | null;
+  timeZone?: string | null;
+  pausedUntil?: string | null;
+}
+export interface UserDelivery {
+  delivery: DeliverySettings;
+  devices: PushDevice[];
+  email: string | null;
 }
 export interface PushSubscriptionRequest {
   endpoint: string;
@@ -2355,6 +2383,15 @@ export interface ApiRoutes {
   'POST notifications/push/subscriptions': Route<PushSubscriptionRequest, PushDevice>;
   /** 204; another user's is 404. */
   'DELETE notifications/push/subscriptions/{subscriptionId}': Route<undefined, undefined>;
+  /** The device's new name, kept when the browser subscribes again; another user's is 404. */
+  'PATCH notifications/push/subscriptions/{subscriptionId}': Route<{ label: string }, PushDevice>;
+  'GET notifications/delivery': Route<undefined, DeliverySettings>;
+  /** The whole settings; 422 by field (`channels.normal`, `quietHours`, `timeZone`). */
+  'PUT notifications/delivery': Route<DeliverySettingsRequest, DeliverySettings>;
+  /** The signed-in user's own address; null removes it. 422 `email` as in Users. */
+  'PUT notifications/email': Route<{ email: string | null }, { email: string | null }>;
+  /** An admin's read of another user's delivery. */
+  'GET users/{userId}/delivery': Route<undefined, UserDelivery>;
   'GET notifications/mail': Route<undefined, MailServer>;
   'PUT notifications/mail': Route<MailServerRequest, MailServer>;
   'DELETE notifications/mail': Route<undefined, undefined>;
@@ -3052,6 +3089,11 @@ export const PHASE_1B_ROUTES = [
   'GET notifications/push/subscriptions',
   'POST notifications/push/subscriptions',
   'DELETE notifications/push/subscriptions/{subscriptionId}',
+  'PATCH notifications/push/subscriptions/{subscriptionId}',
+  'GET notifications/delivery',
+  'PUT notifications/delivery',
+  'PUT notifications/email',
+  'GET users/{userId}/delivery',
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
@@ -3337,7 +3379,10 @@ export const SUBSCRIPTION_SET_BY = ['self', 'admin'] as const;
 export const SUBSCRIPTION_POLICIES = ['may_leave', 'mandatory'] as const;
 /** A break at most, in seconds (`notifications.break_time`'s range). */
 export const SUBSCRIPTION_BREAK_MAX_S = 3600;
-/** One user's "notify me about this filter". `breakSeconds` null: the camera's break. `quietHours`: an hour '1' is quiet. */
+/**
+ * One user's "notify me about this filter". `breakSeconds` null: the camera's break. `quietHours` is
+ * deprecated (the user's `DeliverySettings` hold them): kept readable for one release, never sent.
+ */
 export interface FilterSubscription {
   id: string;
   userId: string;
@@ -3351,12 +3396,18 @@ export interface FilterSubscription {
   policy: (typeof SUBSCRIPTION_POLICIES)[number];
   pausedUntil: string | null;
   mayLeave: boolean;
+  /**
+   * True: it goes by the channels my Settings give its level (`channels` is that as at its last
+   * save). False: `channels` are its own, a visible override.
+   */
+  followsLevel: boolean;
 }
 export interface MyFilterSubscription {
   subscription: FilterSubscription | null;
 }
 export interface FilterSubscriptionDraft {
-  channels: SubscriptionChannel[];
+  /** Null: follow the level's channels in Settings; a list: this filter's own (at least one). */
+  channels: SubscriptionChannel[] | null;
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3366,7 +3417,7 @@ export interface FilterSubscriptionDraft {
 export interface AdminSubscriptionDraft {
   userId: string;
   filterId: string;
-  channels: SubscriptionChannel[];
+  channels: SubscriptionChannel[] | null;
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3382,7 +3433,7 @@ export interface FilterAudience {
   level: NoticeLevel | null;
 }
 export type FilterAudienceDraft =
-  | { audience: 'everyone'; channels: SubscriptionChannel[]; level?: NoticeLevel }
+  | { audience: 'everyone'; channels: SubscriptionChannel[] | null; level?: NoticeLevel }
   | { audience: 'chosen' };
 export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
@@ -3442,7 +3493,11 @@ export interface NoticeLogRow {
   channel: string;
   level: NoticeLevel;
   result: string; // sending | sent | pending | failed | skipped
+  /** What the user's delivery settings did with it: held and paused were not sent. */
+  delivery: NoticeDelivery;
 }
+export const NOTICE_DELIVERIES = ['sent', 'silent', 'held', 'paused'] as const;
+export type NoticeDelivery = (typeof NOTICE_DELIVERIES)[number];
 /** Newest first; `next` is the id to give as `before`. */
 export interface NoticeLogPage {
   items: NoticeLogRow[];

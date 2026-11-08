@@ -52,8 +52,10 @@ public sealed record NotificationPathChoice(NotificationPath Path);
 /// <item><b>Once per track per subscription</b> (the notice log), and at most once per event, phase, user and channel (the delivery log), so a
 /// track two filters match is told once, by the first in the rules' push order.</item>
 /// <item>The same gates as today: an active user who may receive it, inside their own camera filter; a public filter tells each subscriber only
-/// about cameras in their scope, a private one only its owner. Then the subscription's pause, its quiet hours, its channels, its break (or the
-/// camera's), the five-minute window and the hourly cap. There is no Armed (removed): a rule that pushed only while armed now always does.</item>
+/// about cameras in their scope, a private one only its owner. Then the subscription's pause, the user's delivery settings
+/// (<see cref="DeliverySettings"/>: pause all, quiet hours, each level's channels, read on the subscription's own level; a held or paused notice
+/// is logged with its outcome and never sent, and counts as the track's one notice), its channels, its break (or the camera's), the five-minute
+/// window and the hourly cap. There is no Armed (removed): a rule that pushed only while armed now always does.</item>
 /// <item><b>The level</b> is mapped per channel (<see cref="NoticeLevels.ForChannel"/>) and kept in the notice log with the filter's revision.</item>
 /// </list>
 /// </summary>
@@ -69,6 +71,15 @@ public sealed partial class NotificationDispatcher
     private readonly FilterCache? _cache;
     private readonly Alerts.EventRules? _eventRules;
     private int _armedOnlyAsked;
+
+    private readonly DeliverySettingsStore? _delivery;
+    private readonly DeliveryPipeline _pipeline;
+
+    /// <summary>Every channel the box sends by, in the grid's order: what the pipeline chooses among.</summary>
+    private IReadOnlyList<string> ChannelNames => Api.DeliveryApi.ChannelsOf(_channels.Values);
+
+    /// <summary>The user's delivery settings (channels per level, quiet hours, pause all); the defaults, today's behaviour, without a store.</summary>
+    private DeliverySettings DeliveryOf(string userId) => _delivery?.Of(userId) ?? DeliverySettings.Default;
 
     /// <summary>The path notices go by now: the configured one, taken by the box only once the switch's re-run ran.</summary>
     public NotificationPath Path => _paths?.Notifications ?? _path;
@@ -201,13 +212,53 @@ public sealed partial class NotificationDispatcher
         foreach (UserRecord user in _accounts.ListUsers())
         {
             cancellation.ThrowIfCancellationRequested();
+            DeliverySettings delivery = DeliveryOf(user.Id);
+            TimeZoneInfo? userZone = SettingTimeZones.Find(delivery.TimeZone);
+
+            // The delivery pipeline plans each subscription's notice by its own level: the level's channels in the user's
+            // Settings or the subscription's visible override, quiet hours and pause, any module's steps, and the critical guarantee. The ones
+            // that go are told first, in the rules' push order, so a held or paused notice never takes the channel from one that goes.
+            var mine = new List<(Subscription Subscription, DeliveryPlan Plan)>();
             foreach (Subscription subscription in subscriptions.Where(subscription => subscription.UserId == user.Id && noticing.ContainsKey(subscription.FilterId)).OrderBy(Rank))
+            {
+                Filter filter = filters[subscription.FilterId];
+                if (MayTell(user, filter, noticing[subscription.FilterId].Trigger, e.CameraId) && !subscription.Paused(now) && !_notices!.Noticed(e.Id, subscription.Id))
+                {
+                    mine.Add((subscription, _pipeline.Plan(new DeliveryRequest(user.Id, subscription, filter, subscription.Level, e, now, delivery, userZone, boxZone, ChannelNames))));
+                }
+            }
+
+            foreach ((Subscription subscription, DeliveryPlan plan) in mine.OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1))
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
                 string trigger = found.Trigger;
-                if (!MayTell(user, filter, trigger, e.CameraId) || subscription.Paused(now) || subscription.Quiet(now, boxZone) || _notices!.Noticed(e.Id, subscription.Id))
+                NoticeDelivery decided = plan.Outcome;
+                bool Wanted(INotificationChannel channel) =>
+                    plan.Channels.Contains(channel.Name, StringComparer.Ordinal) && channel.UnavailableReason(user) is null;
+
+                if (!_channels.Values.Any(Wanted))
                 {
+                    // No channel of the level can reach the user (none on, no device, no address): the notice never vanishes, it is
+                    // logged as reaching no one, once per track.
+                    _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, DeliveryStates.NoChannel,
+                        subscription.Level, DeliveryStates.NoChannel, NoticeDelivery.NoChannel));
+                    continue;
+                }
+
+                if (!NoticeDeliveries.Goes(decided))
+                {
+                    // Held (a normal notice in quiet hours) or paused (all paused): logged, never sent; one notice per track as ever.
+                    foreach (INotificationChannel channel in _channels.Values.Where(Wanted))
+                    {
+                        if (_store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now))
+                        {
+                            _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
+                            _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, channel.Name,
+                                NoticeLevels.ForChannel(subscription.Level, channel.Name), DeliveryStates.Skipped, decided));
+                        }
+                    }
+
                     continue;
                 }
 
@@ -231,11 +282,11 @@ public sealed partial class NotificationDispatcher
                 var taken = new List<INotificationChannel>();
                 foreach (INotificationChannel channel in _channels.Values)
                 {
-                    if (subscription.On(channel.Name) && channel.UnavailableReason(user) is null && _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now))
+                    if (Wanted(channel) && _store.TryBeginDelivery(e.Id, phase, user.Id, channel.Name, now))
                     {
                         taken.Add(channel);
-                        _notices.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, channel.Name,
-                            NoticeLevels.ForChannel(subscription.Level, channel.Name), DeliveryStates.Sending));
+                        _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, channel.Name,
+                            NoticeLevels.ForChannel(subscription.Level, channel.Name), DeliveryStates.Sending, decided));
                     }
                 }
 
@@ -254,7 +305,7 @@ public sealed partial class NotificationDispatcher
                     foreach (INotificationChannel channel in taken)
                     {
                         _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
-                        _notices.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now);
+                        _notices!.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now);
                         _held.Add(1);
                     }
 
@@ -275,11 +326,11 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId));
+                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
                 foreach (INotificationChannel channel in taken)
                 {
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
-                    _notices.Finish(e.Id, phase, user.Id, channel.Name, state, _time.GetUtcNow());
+                    _notices!.Finish(e.Id, phase, user.Id, channel.Name, state, _time.GetUtcNow());
                     if (state == DeliveryStates.Sent)
                     {
                         pushed = true;
@@ -321,7 +372,6 @@ public sealed partial class NotificationDispatcher
                 || !MayAlert(e)
                 || !MayTell(user, filter, row.Trigger, e.CameraId)
                 || subscription.Paused(now)
-                || !subscription.On(channel.Name)
                 || channel.UnavailableReason(user) is not null)
             {
                 _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
@@ -329,10 +379,23 @@ public sealed partial class NotificationDispatcher
                 continue;
             }
 
-            Notice notice = await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false);
+            // The pipeline as it is now: a retry that falls in quiet hours or a pause, or whose channel is no longer chosen, is held as a new
+            // notice would be.
+            DeliverySettings delivery = DeliveryOf(user.Id);
+            DeliveryPlan plan = _pipeline.Plan(new DeliveryRequest(user.Id, subscription, filter, subscription.Level, e, now, delivery,
+                SettingTimeZones.Find(delivery.TimeZone), _settings.ResolveGlobal().Settings.TimeZone, ChannelNames));
+            NoticeDelivery decided = plan.Outcome;
+            if (!plan.Channels.Contains(channel.Name, StringComparer.Ordinal) || !NoticeDeliveries.Goes(decided))
+            {
+                _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
+                _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, now, NoticeDeliveries.Goes(decided) ? null : decided);
+                continue;
+            }
+
+            Notice notice = await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false) with { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
             string state = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
-            _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, state, _time.GetUtcNow());
+            _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, state, _time.GetUtcNow(), decided);
         }
     }
 

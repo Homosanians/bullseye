@@ -14,7 +14,7 @@ public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Chann
 /// </summary>
 public sealed class SubscriptionStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms";
+    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms, follows_level";
 
     /// <summary>Every subscription, in the order they were made.</summary>
     public IReadOnlyList<Subscription> All()
@@ -67,7 +67,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO subscriptions ({Columns}, created_ms, updated_ms)
-            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $now, $now);
+            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $follows, $now, $now);
             """;
         command.Parameters.AddWithValue("$id", subscription.Id);
         command.Parameters.AddWithValue("$user", subscription.UserId);
@@ -80,6 +80,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         command.Parameters.AddWithValue("$setByUser", (object?)subscription.SetByUserId ?? DBNull.Value);
         command.Parameters.AddWithValue("$policy", subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave");
         command.Parameters.AddWithValue("$paused", subscription.PausedUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$follows", subscription.FollowsLevel ? 1 : 0);
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
         return command.ExecuteNonQuery() > 0;
     }
@@ -251,7 +252,11 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         }
 
         return Insert(connection, transaction, new Subscription(Bullseye.Security.GlobalIds.New(now, AudienceIds), userId, audience.FilterId, audience.Channels,
-            audience.Level, null, null, SubscriptionSetBy.Admin, audience.SetByUserId, SubscriptionPolicy.MayLeave, null), now);
+            audience.Level, null, null, SubscriptionSetBy.Admin, audience.SetByUserId, SubscriptionPolicy.MayLeave, null)
+        {
+            // An audience with no channels of its own gives subscriptions that follow each user's channels for the level.
+            FollowsLevel = audience.Channels.Count == 0,
+        }, now);
     }
 
     private static readonly System.Security.Cryptography.RandomNumberGenerator AudienceIds = System.Security.Cryptography.RandomNumberGenerator.Create();
@@ -311,7 +316,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 command.Transaction = transaction;
                 command.CommandText = """
                     UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, quiet_hours = $quiet, set_by = $setBy,
-                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, updated_ms = $now
+                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, follows_level = $follows, updated_ms = $now
                     WHERE user_id = $user AND filter_id = $filter;
                     """;
                 command.Parameters.AddWithValue("$user", subscription.UserId);
@@ -324,6 +329,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 command.Parameters.AddWithValue("$setByUser", (object?)subscription.SetByUserId ?? DBNull.Value);
                 command.Parameters.AddWithValue("$policy", subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave");
                 command.Parameters.AddWithValue("$paused", subscription.PausedUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+                command.Parameters.AddWithValue("$follows", subscription.FollowsLevel ? 1 : 0);
                 command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
                 bool made = command.ExecuteNonQuery() == 0 && Insert(connection, transaction, subscription, now);
                 Notifications.SubscriptionSync.Matrix(connection, transaction, subscription.UserId, subscription.FilterId);
@@ -487,6 +493,9 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 reader.GetString(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.GetString(9) == "mandatory" ? SubscriptionPolicy.Mandatory : SubscriptionPolicy.MayLeave,
-                reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)));
+                reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)))
+            {
+                FollowsLevel = reader.GetInt64(11) == 1,
+            };
     }
 }
