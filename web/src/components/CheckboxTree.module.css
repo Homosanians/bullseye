@@ -4,7 +4,7 @@
   min-width: 0;
 }
 
-/* Rows 28 px apart (the list-row token); a child list indented by a checkbox and its gap. */
+/* Compact rows, the dense list-row token (36 px on touch); a child list indented by a checkbox and its gap. */
 .list {
   display: flex;
   flex-direction: column;
@@ -20,13 +20,45 @@
   min-width: 0;
 }
 
-/* The checkbox takes the row; a fold chevron, when there is one, sits at its right edge. */
+/*
+ * The checkbox takes the row; at its right edge, in this order: a count, a trailing control, a
+ * fold chevron. Compact: the dense filter-list row.
+ */
 .row {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  min-height: var(--size-list-row);
+  min-height: var(--size-list-row-dense);
+}
+
+/* A count: small, in the tertiary tone for small text, figures of one width so counts line up. */
+.count {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-sm);
+}
+
+/* A row's own small control: never shrinks; the label gives up its room first. */
+.trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+}
+
+.count + .trailing {
+  margin-left: 0;
+}
+
+/* What a row's control opens, under it: indented as a child list, `--space-row` from the row. */
+.below {
+  min-width: 0;
+  padding: var(--space-row) 0 var(--space-2)
+    calc(var(--size-check) + var(--space-2) + var(--space-1));
 }
 
 /* A long label ends in an ellipsis inside the column (its `title` holds it whole), never past it. */

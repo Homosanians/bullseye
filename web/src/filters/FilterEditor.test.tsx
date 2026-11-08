@@ -340,6 +340,104 @@ test('the 422s are shown at their fields: the name, a condition, the conditions'
   expect(within(dwell).getByRole('alert')).toHaveTextContent('Porch has 8 dwell thresholds in use');
 });
 
+const ZONE_OF_GATE = {
+  id: 'drive',
+  name: 'Dune',
+  kind: 'alert',
+  points: [],
+  labels: [],
+  schedule: null,
+  minBoxHeight: null,
+  color: 'zone-1',
+};
+const withGateZones = (sent: Sent): Answer | undefined =>
+  sent.method === 'GET' && sent.path === 'devices/gate/zones'
+    ? { status: 200, body: [ZONE_OF_GATE] }
+    : undefined;
+
+test('cameras: a row each in one tree, its choice at the row end; the hidden cameras are kept on save', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(DOOR, box);
+  await openPanel(user, 'Cameras');
+  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  const tree = within(cameras).getByRole('group', { name: 'Cameras' });
+  expect(within(tree).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
+  // The choice is a small control on the ticked row, never a wide strip under it.
+  expect(within(cameras).queryByRole('radiogroup')).toBeNull();
+  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
+  expect(within(cameras).getByRole('radiogroup', { name: 'Gate: where' })).toBeInTheDocument();
+  // Yard ticked: on its whole picture, beside Gate; the 2 cameras I can't see go back as read.
+  await user.click(within(tree).getByRole('checkbox', { name: 'Yard' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; include?: string[]; hidden?: number }[] };
+  };
+  expect(put.conditions.all[0]).toMatchObject({
+    kind: 'camera',
+    include: ['gate', 'yard'],
+    hidden: 2,
+  });
+});
+
+test('cameras: a camera in some zones is written as its own group; "1 zone" on its row', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(DOOR, box);
+  await openPanel(user, 'Cameras');
+  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
+  await user.click(within(cameras).getByRole('radio', { name: 'In zones' }));
+  await user.click(
+    within(within(cameras).getByRole('group', { name: 'Gate: zones, any of' })).getByRole(
+      'checkbox',
+      { name: 'Dune' },
+    ),
+  );
+  expect(within(cameras).getByRole('button', { name: 'Gate: 1 zone' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; groups?: unknown }[] };
+  };
+  expect(put.conditions.all[0]).toEqual({
+    kind: 'any_of',
+    groups: [
+      [
+        { kind: 'camera', include: ['gate'], leaveOut: [] },
+        { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+      ],
+    ],
+  });
+});
+
+test('a 422 at the cameras opens the Cameras panel, its error there', async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'PUT' && sent.path === 'filters/door'
+      ? {
+          status: 422,
+          body: {
+            type: 'urn:bullseye:problem:validation',
+            title: 'The filter was not saved',
+            status: 422,
+            errors: [{ path: 'conditions.all[0]', message: 'A camera here is gone.' }],
+          },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const cameras = await screen.findByRole('region', { name: 'Cameras' });
+  expect(within(cameras.parentElement as HTMLElement).getByRole('alert')).toHaveTextContent(
+    'A camera here is gone.',
+  );
+});
+
 test('a filter that is still an alert rule or a view says editing comes with the switch-over', async () => {
   const box = stubBox((sent) =>
     sent.method === 'PUT' && sent.path === 'filters/door'
