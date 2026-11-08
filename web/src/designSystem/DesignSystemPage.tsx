@@ -911,6 +911,7 @@ function Atoms() {
           <Badge>Labs</Badge>
           <Badge variant="subtle">New</Badge>
           <Badge tone="warning">Needs models</Badge>
+          <Badge tone="warning">No worker can run this</Badge>
           <Badge tone="danger">Failed</Badge>
           <Chip label="Ada" avatar onRemove={() => undefined} />
           <Avatar name="Ada Lovelace" size="sm" />

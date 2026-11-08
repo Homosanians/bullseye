@@ -138,6 +138,13 @@ const runsOn = (t: TFunction, module: ModuleInfo) =>
     ? t('modulePlacement.noWorker')
     : (module.worker ?? t('modulePlacement.thisBox'));
 
+/**
+ * Whether its switch is disabled: not licensed, failed, or no worker can run it while it is off. A
+ * module that is on can always be switched off.
+ */
+const switchBlocked = (module: ModuleInfo) =>
+  !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
+
 /** Why no worker can run it: the hardware its manifest requires that no worker has. */
 function noWorkerWhy(t: TFunction, language: string, module: ModuleInfo): string {
   const words: Readonly<Record<string, string>> = {
@@ -231,9 +238,7 @@ function ModulePanel({
   const { t, i18n } = useTranslation('core');
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // A module no worker can run is not switched on; one already on can still be switched off.
-  const blocked =
-    !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
+  const blocked = switchBlocked(module);
   const why = !module.licensed
     ? 'Not licensed'
     : module.state === 'failed'
@@ -451,7 +456,7 @@ export function ModuleSwitchesCard({
           layer="global"
           path={module.switch}
           label={module.name}
-          disabled={!module.licensed || module.state === 'failed'}
+          disabled={switchBlocked(module)}
           note={module.licensed ? null : 'Not licensed'}
         />
       ))}
