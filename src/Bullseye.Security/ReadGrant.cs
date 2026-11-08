@@ -386,7 +386,15 @@ public sealed class ReadGrantVerifier
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _signers = Signers(load());
+        try
+        {
+            _signers = Signers(load());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Keys that cannot be read now never stop the host: every grant is refused until the first one has the files read again.
+            _signers = [];
+        }
     }
 
     /// <summary>How many times the keys were read again for an unknown key id.</summary>

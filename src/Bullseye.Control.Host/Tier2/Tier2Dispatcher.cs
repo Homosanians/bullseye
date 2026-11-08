@@ -44,6 +44,15 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     /// <summary>The clock the passes are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by the loop; a test of the loop sets its own.</summary>
     public TimeProvider Pace { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// The control host's own word on whether a module is on for a camera (its switch, and not failed). A <c>module_off</c> answer drops
+    /// the job only when this agrees; without it, or when it says on, the job waits <see cref="ModuleOffAfter"/> and is asked again.
+    /// </summary>
+    public Func<string, string, bool>? ModuleOn { get; init; }
+
+    /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
+    public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
     private readonly ILogger _logger;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
@@ -311,6 +320,19 @@ public sealed class Tier2Dispatcher : BackgroundService
         {
             ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
         }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Anything else (a bug): the job is queued again without counting, never left running, and the loop goes on.
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            try
+            {
+                _queue.Retry(job, countAttempt: false, _time.GetUtcNow() + RetryAfter);
+            }
+            catch (Exception again) when (again is Microsoft.Data.Sqlite.SqliteException or IOException)
+            {
+                ControlLog.Tier2PassFailed(_logger, again.GetType().Name);
+            }
+        }
     }
 
     /// <summary>What the answer does to the job (the reasons of <c>Tier2Reply.reason</c>).</summary>
@@ -330,7 +352,16 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _queue.Retry(job, countAttempt: true, now + NotWrittenAfter);
                 break;
             case ("refused", "module_off" or "unknown_module"):
-                _queue.Drop(job, Tier2JobStore.ModuleOff);
+                // The AI host's view lags (it restarted, its configuration is not pushed yet): dropped only when ours agrees.
+                if (ModuleOn is { } on && !on(job.CameraId, job.Module))
+                {
+                    _queue.Drop(job, Tier2JobStore.ModuleOff);
+                }
+                else
+                {
+                    _queue.Retry(job, countAttempt: false, now + ModuleOffAfter);
+                }
+
                 break;
             case ("refused", "invalid"):
                 _queue.Drop(job, Tier2JobStore.Invalid);

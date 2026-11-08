@@ -685,7 +685,20 @@ public static class ControlApp
             services.GetRequiredService<ILogger<Tier2.Tier2Dispatcher>>(),
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<Tier2.StreamOffsetRecorder>(),
-            services.GetRequiredService<AnalysisSupervisorMarker>()));
+            services.GetRequiredService<AnalysisSupervisorMarker>())
+        {
+            ModuleOn = (camera, module) =>
+            {
+                if (module == Bullseye.Control.Domain.Modules.ModuleTableRules.Core)
+                {
+                    return true;
+                }
+
+                ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+                return registry.Find(module) is { } manifest && !registry.IsFailed(manifest)
+                    && Bullseye.Control.Domain.Modules.ModuleState.IsOnIn(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings);
+            },
+        });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.

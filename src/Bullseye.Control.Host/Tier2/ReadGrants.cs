@@ -145,7 +145,18 @@ public sealed class ReadGrants
 
     private ReadGrantSigner Load()
     {
-        byte[] key = ReadGrantKeys.LoadOrCreate(_keys);
+        byte[] key;
+        try
+        {
+            key = ReadGrantKeys.LoadOrCreate(_keys);
+        }
+        catch (InvalidDataException)
+        {
+            // A file that holds no key is replaced, under the key file's lock: grants live minutes, so nothing but those is lost.
+            ReadGrantKeys.Rotate(_keys);
+            key = ReadGrantKeys.LoadOrCreate(_keys);
+        }
+
         try
         {
             return new ReadGrantSigner(key);

@@ -181,12 +181,22 @@ public sealed class Tier2QueueTests : IDisposable
     [Fact]
     public async Task The_queue_survives_a_control_host_restart()
     {
-        Tier2QueuedJob waiting = Enqueue(Tier2Classes.Detection);
-        Tier2QueuedJob running = Enqueue(Tier2Classes.Alert, module: "faces");
-        Assert.NotNull(_jobs.Claim(running.Id));
+        string path = Path.Combine(_directory.Path, "restart", LogDatabase.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Tier2QueuedJob waiting;
+        Tier2QueuedJob running;
+        using (LogDatabase before = LogDatabase.Open(path, _logs.Time, NullLogger.Instance))
+        {
+            var jobs = new Tier2JobStore(before, _logs.Time);
+            DateTimeOffset start = Start.AddMinutes(-2);
+            waiting = jobs.Enqueue(null, "gate", "plates", Tier2Classes.Detection, start, start.AddSeconds(10));
+            running = jobs.Enqueue(null, "gate", "faces", Tier2Classes.Alert, start, start.AddSeconds(10));
+            Assert.NotNull(jobs.Claim(running.Id));
+        }
 
-        // A new process: a new store over the same file; what was running is queued again, its attempt not counted.
-        var after = new Tier2JobStore(_logs.Database, _logs.Time);
+        // A new process: the file opened again by a new database and store; what was running is queued again, its attempt not counted.
+        using LogDatabase reopened = LogDatabase.Open(path, _logs.Time, NullLogger.Instance);
+        var after = new Tier2JobStore(reopened, _logs.Time);
         Assert.Equal(1, after.RequeueRunning());
         using Tier2Dispatcher dispatcher = NewDispatcher(after);
         await dispatcher.PassAsync(CancellationToken.None);
@@ -194,6 +204,40 @@ public sealed class Tier2QueueTests : IDisposable
 
         Assert.Equal(new[] { running.Id, waiting.Id }.Order(StringComparer.Ordinal), _runner.Ran.Select(job => job.JobId).Order(StringComparer.Ordinal));
         Assert.All(_runner.Ran, job => Assert.NotEmpty(job.ReadGrant));
+    }
+
+    [Fact]
+    public async Task A_module_off_answer_drops_the_job_only_when_the_control_host_has_the_module_off_too()
+    {
+        bool on = true;
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance) { ModuleOn = (_, _) => on };
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "module_off" };
+        Enqueue(Tier2Classes.Detection);
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+        Assert.Equal(1, Assert.Single(_jobs.Backlog()).Count);
+
+        on = false;
+        _logs.Time.Advance(Tier2Dispatcher.ModuleOffAfter);
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+        Assert.Empty(_jobs.Backlog());
+        Assert.Equal(1, Assert.Single(_jobs.Usage(Start)).Skipped[Tier2JobStore.ModuleOff]);
+    }
+
+    [Fact]
+    public void A_damaged_grant_key_is_replaced_and_stops_neither_host()
+    {
+        string keys = Path.Combine(_directory.Path, "damaged");
+        Directory.CreateDirectory(keys);
+        File.WriteAllBytes(Path.Combine(keys, ReadGrantKeys.FileName), [1, 2, 3]);
+
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(keys), _logs.Time);
+        var grants = new ReadGrants(keys, _logs.Time, _audit, _logs.Meter);
+        string grant = grants.ForJob(new Tier2Job { JobId = "j", CameraId = "gate", Klass = Tier2Classes.Detection, FromUnixMs = 1_000, ToUnixMs = 2_000 });
+
+        Assert.True(verifier.TryRead(grant, out _));
     }
 
     [Fact]
