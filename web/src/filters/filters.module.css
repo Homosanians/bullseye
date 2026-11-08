@@ -850,7 +850,7 @@ button.filtersSettingRow:focus-visible,
   gap: var(--space-row);
 }
 
-/* A section's title left, its "Only these | Leave out" right (label left, control right). */
+/* A section's title left, its "Only | All except" right (label left, control right). */
 .fieldsHead {
   display: flex;
   flex-wrap: wrap;

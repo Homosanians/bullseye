@@ -31,7 +31,7 @@ const NO_PICK: RulePick = { include: [], leaveOut: [] };
 
 /**
  * How a section combines: nothing ticked limits nothing
- * ("Any"); ticks under Only these are any of them; under Leave out, none of them.
+ * ("Any"); ticks under Only are any of them; under All except, none of them.
  */
 export function combineWords(pick: RulePick<unknown>, mode: Mode): string {
   if (pick.include.length === 0 && pick.leaveOut.length === 0) return 'Any';
@@ -53,7 +53,7 @@ function toggled<T>(
   return { ...pick, [mode]: has ? list.filter((one) => !same(one, value)) : [...list, value] };
 }
 
-/** The ticked values moved to the other list: "Only these" ticks become "Leave out" ticks. */
+/** The ticked values moved to the other list: "Only" ticks become "All except" ticks. */
 function moved<T>(pick: RulePick<T>, mode: Mode): RulePick<T> {
   const ticked = [...pick.include, ...pick.leaveOut];
   return mode === 'include' ? { include: ticked, leaveOut: [] } : { include: [], leaveOut: ticked };
@@ -78,7 +78,7 @@ export interface FilterFieldsProps {
 
 /**
  * A rule's object, source and kind conditions in the filter editor: labels,
- * sources and kinds, each "Only these" or "Leave out".
+ * sources and kinds, each "Only" or "All except".
  */
 export function FilterFields({ filter, onChange, between }: FilterFieldsProps) {
   const { kinds: boxKinds, classes } = useEventKinds();
@@ -152,7 +152,7 @@ export function FilterFields({ filter, onChange, between }: FilterFieldsProps) {
   );
 }
 
-/** A list of ticks under a title, its "Only these" or "Leave out" beside the title. */
+/** A list of ticks under a title, its "Only" or "All except" beside the title. */
 function PickSection({
   title,
   pick,
