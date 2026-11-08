@@ -97,4 +97,19 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 32, Level = LogLevel.Debug, Message = "The VA-API codec probe found no hardware decoding of {Codec}: {Reason}")]
     public static partial void CodecNotHardware(ILogger logger, string codec, string reason);
+
+    [LoggerMessage(EventId = 33, Level = LogLevel.Information, Message = "Tier-2 module {Module} loaded {Model} on {Device}")]
+    public static partial void Tier2Loaded(ILogger logger, string module, string model, string device);
+
+    [LoggerMessage(EventId = 34, Level = LogLevel.Information, Message = "Tier-2 module {Module} unloaded its models ({Why})")]
+    public static partial void Tier2Unloaded(ILogger logger, string module, string why);
+
+    [LoggerMessage(EventId = 35, Level = LogLevel.Warning, Message = "Tier-2 module {Module} failed {Failures} jobs in a row and is cut off for a while; other modules run on")]
+    public static partial void Tier2CutOff(ILogger logger, string module, int failures);
+
+    [LoggerMessage(EventId = 36, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module} failed ({Reason}): {Kind}")]
+    public static partial void Tier2JobFailed(ILogger logger, string jobId, string module, string reason, string kind);
+
+    [LoggerMessage(EventId = 37, Level = LogLevel.Error, Message = "A tier-2 job of module {Module} outlived its {Seconds} s limit and its work has not returned; the module is off until it does")]
+    public static partial void Tier2Stuck(ILogger logger, string module, double seconds);
 }

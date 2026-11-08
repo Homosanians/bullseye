@@ -101,6 +101,7 @@ public static class AiComposition
         builder.Services.AddSingleton(services => new StartId(GlobalIds.New(services.GetRequiredService<TimeProvider>().GetUtcNow(), RandomNumberGenerator.Create())));
         builder.Services.AddSingleton(services => GpuFigures.ForThisProcess(services.GetRequiredService<TimeProvider>()));
         AddAnalysis(builder.Services, options);
+        AddTier2(builder.Services, options);
         builder.Services.AddSingleton(services => new AiHostService(
             options.DataDirectory,
             services.GetRequiredService<ResultQueue>(),
@@ -108,9 +109,8 @@ public static class AiComposition
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
             services.GetRequiredService<AnalysisRuntime>(),
             services.GetRequiredService<GpuFigures>(),
-            Tier2.WorkerInfoProbe.ForThisMachine(
-                options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Tier2.WorkerInfoProbe.RemoteWorkerId(options.DataDirectory, options.WorkerName),
-                DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable).OpenVinoLibrary)));
+            Worker(options, services.GetRequiredService<Tier2.Tier2ModelPool>()),
+            services.GetRequiredService<Tier2.Tier2Executor>()));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -224,6 +224,60 @@ public static class AiComposition
                 services.GetRequiredService<GpuFigures>(),
                 codecs,
                 new CpuMeter(services.GetRequiredService<TimeProvider>()));
+        });
+    }
+
+    /// <summary>What this worker has (1f D17), with the modules whose families it holds.</summary>
+    private static WorkerInfo Worker(AiHostOptions options, Tier2.Tier2ModelPool pool)
+    {
+        WorkerInfo worker = Tier2.WorkerInfoProbe.ForThisMachine(
+            options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Tier2.WorkerInfoProbe.RemoteWorkerId(options.DataDirectory, options.WorkerName),
+            DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable).OpenVinoLibrary);
+        worker.Modules.AddRange(pool.Modules);
+        return worker;
+    }
+
+    /// <summary>
+    /// The tier-2 executor (1f Task 7): the families (none in a release build until a module's family lands; a fake in e2e builds), the
+    /// model pool, the recorded reads on the feed's channel (none when the feed is off), full-resolution decoders and the pictures'
+    /// encoder. The applied configuration is read from the service at every job.
+    /// </summary>
+    private static void AddTier2(IServiceCollection services, AiHostOptions options)
+    {
+        services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(_ =>
+        {
+            var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
+#if BULLSEYE_E2E
+            families.Add(new Bullseye.Ai.Testing.FakeTier2Family());
+#endif
+            return families;
+        });
+        services.AddSingleton(services => new Tier2.Tier2Metrics(services.GetRequiredService<AiMetrics>().Meter));
+        services.AddSingleton(services => new Tier2.Tier2ModelPool(
+            services.GetRequiredService<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(),
+            new Tier2.Tier2Limits(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
+            services.GetRequiredService<Tier2.Tier2Metrics>()));
+        services.AddSingleton(services =>
+        {
+            FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();
+            Tier2.IRecordedReader? reader = options.FeedOff
+                ? null
+                : new Tier2.RecordedReader(new Bullseye.Contracts.Media.MediaCoreControl.MediaCoreControlClient(services.GetRequiredService<GrpcChannel>()), AiIdentity.LoadOrCreate(options.Keys).Token);
+            Func<string, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available
+                ? hw => new FfmpegDecoder(hw switch { "software" => HardwareDecode.Software, "vaapi" => HardwareDecode.Vaapi, _ => HardwareDecode.Auto })
+                : null;
+            return new Tier2.Tier2Executor(
+                services.GetRequiredService<Tier2.Tier2ModelPool>(),
+                reader,
+                decoders,
+                ffmpeg.Available ? Tier2.FfmpegCropEncoder.Create() : null,
+                () => services.GetRequiredService<AiHostService>().Configuration,
+                new Tier2.Tier2Limits(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
+                services.GetRequiredService<Tier2.Tier2Metrics>());
         });
     }
 

@@ -14,6 +14,9 @@ service AiHostControl {
   rpc Trigger(TriggerRequest) returns (TriggerReply);
   // Task 12c: whether a PTZ camera is at its home preset, and whether it is moving (D26).
   rpc SetPtzState(PtzStateRequest) returns (PtzStateReply);
+  // 1f Task 7: one tier-2 job over the recorded main stream (D5). The control host's queue keeps one job in flight per module and
+  // worker; a second call for a module that runs one is refused "busy" at once, never queued here.
+  rpc RunTier2(Tier2Job) returns (Tier2Reply);
 }
 
 message AnalysisConfiguration {
@@ -46,6 +49,9 @@ message CameraAnalysis {
   // F7, detection.keep_weak: a second tracker keeps tracks of the detections below min_score that the camera's tracker did not take,
   // down to this score (0.1-0.3), marked weak. The camera's tracks are the same as with 0 = off.
   double weak_floor = 18;
+  // 1f: the modules switched on for this camera, by manifest id. RunTier2 refuses a job for a module not listed ("module_off").
+  // Empty from a control host before it: every tier-2 job for the camera is refused.
+  repeated string modules = 19;
 }
 message Zone {
   string id = 1;
@@ -128,11 +134,58 @@ message Accelerator { string vendor = 1; string model = 2; int64 memory_bytes = 
 message ModuleStatus {
   string module = 1;
   string state = 2;                  // idle | loaded | running | failed
-  int64 resident_bytes = 3;
-  double cpu_seconds_hour = 4;
+  int64 resident_bytes = 3;          // the process's growth when the models loaded; 0 while unloaded
+  double cpu_seconds_hour = 4;       // the jobs' time outside the models in the last hour: reading, decoding, cutting out
   double accelerator_seconds_hour = 5;
   int32 restarts = 6;
+  // 1f Task 7: when a job of the module outlived its time limit and its work has not returned since (a native call that does not
+  // come back); 0 when none. While set the module refuses every job; the control host raises a health alarm.
+  int64 stuck_since_unix_ms = 7;
 }
+// One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
+message Tier2Job {
+  string job_id = 1;
+  string module = 2;                 // a manifest id
+  string camera_id = 3;
+  string object_id = 4;
+  string klass = 5;                  // alert | detection | catchup | reindex
+  // The window on the sub stream's timeline. A window ending ahead of now is read with RecordedRead.wait_ms (at most 10 s): the
+  // control host's queue holds it until not_before = to - wait.
+  int64 from_unix_ms = 6;
+  int64 to_unix_ms = 7;
+  repeated int64 moments_unix_ms = 8;  // the track's best moments; only these are run (each decoded from its GOP's keyframe). Empty: scan the window
+  bytes box_path = 9;                // the sub-stream box path (1d D8): the search area. Empty: the whole frame
+  float sub_width = 10;              // the probe's sub-stream size, for the aspect mapping
+  float sub_height = 11;
+  // How much later the main stream shows a moment than the sub stream (main = sub + offset). 0 until measured (Task 8).
+  int32 sub_to_main_offset_ms = 12;
+  int64 path_start_unix_ms = 13;     // what box_path's milliseconds count from: the track's start
+  // The control host's grant for the recorded reads of this job (spec "Recorded reads by the AI host"; 1f Task 9). Passed through to
+  // the media core untouched; the AI host cannot mint or widen one. Empty until grants land.
+  string read_grant = 14;
+}
+message Tier2Reply {
+  string job_id = 1;
+  string state = 2;                  // done | no_footage | failed | refused
+  repeated Enrichment enrichments = 3;
+  double accelerator_seconds = 4;    // inside the module's models
+  double wall_seconds = 5;           // the whole job, reading and decoding included (the hourly cap counts this; Task 1)
+  // Why, when not done. refused: busy | read_busy (worth asking again), module_off | module_failed | unknown_module | invalid |
+  // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
+  // module_failed (anything else that went wrong in the job; it counts against the module).
+  string reason = 6;
+}
+message Enrichment {
+  string kind = 1;                   // plate (1f); face, ... later
+  string model = 2;
+  string model_version = 3;
+  string value_json = 4;
+  double confidence = 5;
+  bytes crop_jpeg = 6;               // the finding (the plate); the control host owns the files (VMS-1)
+  bytes context_jpeg = 7;            // the cut-out around the object (the vehicle)
+  int64 at_unix_ms = 8;              // on the sub stream's timeline, like the job's window
+}
+
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
 message CodecSupport { string codec = 1; bool hardware = 2; }
 message ModelInfo { string name = 1; string version = 2; string family = 3; string licence = 4; string training_data = 5; string refused = 6; }

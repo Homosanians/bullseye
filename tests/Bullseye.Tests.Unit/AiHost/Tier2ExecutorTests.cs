@@ -1,0 +1,357 @@
+using System.Runtime.CompilerServices;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Tier2;
+using Bullseye.Ai.Host;
+using Bullseye.Ai.Host.Tier2;
+using Bullseye.Ai.Testing;
+using Bullseye.Contracts.Ai;
+using Bullseye.Tests.Unit.Ai;
+using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Storage;
+using Google.Protobuf;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bullseye.Tests.Unit.AiHost;
+
+public sealed class Tier2ExecutorTests : IDisposable
+{
+    /// <summary>The recording's first frame; the clock stands an hour later, so no window waits.</summary>
+    private static readonly DateTimeOffset T0 = new(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly ManualTimeProvider _time = new(T0.AddHours(1));
+    private readonly FakeRecording _recording = new();
+    private readonly List<FakeDecoder> _decoders = [];
+    private readonly FakeTier2Family _plates = new("plates");
+    private readonly FakeTier2Family _faces = new("faces", "face");
+    private readonly Tier2ModelPool _pool;
+    private readonly Tier2Executor _executor;
+    private AnalysisConfiguration _configuration = new()
+    {
+        HwDecode = "software",
+        Cameras =
+        {
+            new CameraAnalysis { CameraId = "gate", Modules = { "plates", "faces" } },
+            new CameraAnalysis { CameraId = "yard" },
+        },
+    };
+
+    public Tier2ExecutorTests()
+    {
+        _pool = new Tier2ModelPool([_plates, _faces], new Tier2Limits(), _time, NullLogger.Instance, residentBytes: () => 0);
+        _executor = new Tier2Executor(_pool, _recording, _ => Decoder(), new FakeJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+    }
+
+    public void Dispose() => _pool.Dispose();
+
+    [Fact]
+    public async Task A_job_decodes_only_the_moments_it_asks_for_plus_their_GOP()
+    {
+        // 10 fps, a keyframe every second. 1.25 s needs frames 10-12; 5.0 s is a keyframe and needs only itself.
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: [1250, 5000]), default);
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Equal(["decode 10", "decode 11", "decode 12", "decode 50"], _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal)));
+        Assert.Equal(2, _plates.Runs);
+        Assert.Equal([T0.AddMilliseconds(1250).ToUnixTimeMilliseconds(), T0.AddMilliseconds(5000).ToUnixTimeMilliseconds()], reply.Enrichments.Select(e => e.AtUnixMs));
+        Enrichment first = reply.Enrichments[0];
+        Assert.Equal("plate", first.Kind);
+        Assert.Equal("fake-plates", first.Model);
+        Assert.False(first.CropJpeg.IsEmpty);
+        Assert.False(first.ContextJpeg.IsEmpty);
+    }
+
+    [Fact]
+    public async Task The_main_stream_is_read_at_the_moment_plus_the_offset_with_the_grant_passed_through()
+    {
+        Tier2Job job = Job(moments: [2000]);
+        job.SubToMainOffsetMs = 300;
+        job.ReadGrant = "grant-1";
+
+        Tier2Reply reply = await _executor.RunAsync(job, default);
+
+        RecordedWindow window = Assert.Single(_recording.Windows);
+        Assert.Equal(T0.AddMilliseconds(2300), window.From);
+        Assert.Equal("grant-1", window.Grant);
+        Assert.Equal(T0.AddMilliseconds(2000).ToUnixTimeMilliseconds(), Assert.Single(reply.Enrichments).AtUnixMs);
+    }
+
+    [Fact]
+    public async Task Without_moments_the_window_is_run_every_scan_step()
+    {
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: []), default);
+
+        // 1.0 to 3.0 s: frames every 100 ms, run every 500 ms: 1.0, 1.5, 2.0, 2.5.
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Equal(4, _plates.Runs);
+    }
+
+    [Fact]
+    public async Task Models_unload_after_120_seconds_without_a_job()
+    {
+        await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(1, _plates.Loads);
+        Assert.Equal("loaded", Status("plates").State);
+
+        _time.Advance(TimeSpan.FromSeconds(119));
+        Assert.Equal(0, _plates.Unloads);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, _plates.Unloads);
+        Assert.Equal("idle", Status("plates").State);
+
+        await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(2, _plates.Loads);
+    }
+
+    [Fact]
+    public async Task An_idle_unload_never_disposes_the_models_a_job_that_starts_meanwhile_runs_on()
+    {
+        await _executor.RunAsync(Job(moments: [1000]), default);
+        Tier2Reply? meanwhile = null;
+
+        // A job starts between the idle check and the dispose: the seam runs it right there.
+        _pool.OnIdleUnloading = _ => meanwhile = _executor.RunAsync(Job(moments: [1000]), default).GetAwaiter().GetResult();
+        _time.Advance(TimeSpan.FromSeconds(120));
+        _pool.OnIdleUnloading = null;
+
+        Assert.Equal(Tier2States.Done, meanwhile?.State);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
+        Assert.Equal(2, _plates.Loads);
+        Assert.Equal(1, _plates.Unloads);
+        Assert.Equal(0, _plates.RunsOnDisposed);
+    }
+
+    [Fact]
+    public async Task Anything_else_that_throws_in_a_job_fails_it_as_the_modules_and_never_the_call()
+    {
+        var executor = new Tier2Executor(_pool, _recording, _ => Decoder(), new ThrowingJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+
+        Tier2Reply reply = await executor.RunAsync(Job(moments: [1000]), default);
+
+        Assert.Equal(Tier2States.Failed, reply.State);
+        Assert.Equal(Tier2Reasons.ModuleFailed, reply.Reason);
+        Assert.Equal(1, Status("plates").Restarts);
+    }
+
+    [Fact]
+    public async Task A_family_that_throws_fails_the_job_and_counts_a_restart()
+    {
+        _plates.Throws = new InvalidOperationException("broken");
+
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: [1000]), default);
+
+        Assert.Equal(Tier2States.Failed, reply.State);
+        Assert.Equal(Tier2Reasons.Model, reply.Reason);
+        Assert.Equal(1, Status("plates").Restarts);
+        Assert.Equal(1, _plates.Unloads);
+    }
+
+    [Fact]
+    public async Task A_job_for_a_module_off_on_the_camera_is_refused()
+    {
+        Tier2Job job = Job(moments: [1000]);
+        job.CameraId = "yard";
+
+        Tier2Reply reply = await _executor.RunAsync(job, default);
+
+        Assert.Equal(Tier2States.Refused, reply.State);
+        Assert.Equal(Tier2Reasons.ModuleOff, reply.Reason);
+        Assert.Empty(_recording.Windows);
+        Assert.Equal(0, _plates.Loads);
+    }
+
+    [Fact]
+    public async Task A_configuration_from_a_control_host_before_modules_parses_and_refuses_every_job()
+    {
+        byte[] old = new AnalysisConfiguration { Version = 3, Cameras = { new CameraAnalysis { CameraId = "gate", Detector = true } } }.ToByteArray();
+        _configuration = AnalysisConfiguration.Parser.ParseFrom(old);
+
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: [1000]), default);
+
+        Assert.Equal(Tier2Reasons.ModuleOff, reply.Reason);
+    }
+
+    [Fact]
+    public async Task A_module_that_keeps_failing_is_cut_off_alone_and_tried_again_later()
+    {
+        _plates.Throws = new InvalidOperationException("broken");
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(Tier2States.Failed, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
+        }
+
+        Tier2Reply cut = await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(Tier2States.Refused, cut.State);
+        Assert.Equal(Tier2Reasons.ModuleFailed, cut.Reason);
+        Assert.Equal("failed", Status("plates").State);
+
+        // The other module runs on.
+        Tier2Reply faces = await _executor.RunAsync(Job(moments: [1000], module: "faces"), default);
+        Assert.Equal(Tier2States.Done, faces.State);
+
+        // After the breaker's time one job is let through; it goes, and the module is back.
+        _plates.Throws = null;
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
+        Assert.Equal("loaded", Status("plates").State);
+    }
+
+    [Fact]
+    public async Task A_job_past_its_time_limit_fails_and_its_slot_frees_only_when_the_work_ends()
+    {
+        using var running = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _plates.OnRun = _ =>
+        {
+            running.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+        };
+
+        Task<Tier2Reply> stuck = _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.True(running.Wait(TimeSpan.FromSeconds(30)));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Tier2Reply timedOut = await stuck.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(Tier2States.Failed, timedOut.State);
+        Assert.Equal(Tier2Reasons.Timeout, timedOut.Reason);
+
+        // Its work has not returned: the module is cut off and says since when; the other module runs on.
+        Tier2Reply refused = await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(Tier2Reasons.ModuleFailed, refused.Reason);
+        Assert.Equal("failed", Status("plates").State);
+        Assert.Equal(_time.GetUtcNow().ToUnixTimeMilliseconds(), Status("plates").StuckSinceUnixMs);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000], module: "faces"), default)).State);
+
+        // Past the breaker's time it stays off while the work is out, and runs again once the work returns.
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(Tier2Reasons.ModuleFailed, (await _executor.RunAsync(Job(moments: [1000]), default)).Reason);
+        _plates.OnRun = null;
+        release.Set();
+        await _time.UntilAsync(_ => Status("plates").StuckSinceUnixMs == 0);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
+    }
+
+    [Fact]
+    public async Task Footage_answers_are_the_jobs_and_never_count_against_the_module()
+    {
+        _recording.Reason = "busy";
+        _recording.Empty = true;
+        Tier2Reply busy = await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(Tier2States.Refused, busy.State);
+        Assert.Equal(Tier2Reasons.ReadBusy, busy.Reason);
+
+        _recording.Reason = "gone";
+        for (int i = 0; i < 4; i++)
+        {
+            Tier2Reply gone = await _executor.RunAsync(Job(moments: [1000]), default);
+            Assert.Equal(Tier2States.NoFootage, gone.State);
+            Assert.Equal("gone", gone.Reason);
+        }
+
+        Assert.NotEqual("failed", Status("plates").State);
+        Assert.Equal(0, Status("plates").Restarts);
+    }
+
+    [Fact]
+    public async Task An_unknown_module_or_an_empty_window_is_refused()
+    {
+        Assert.Equal(Tier2Reasons.UnknownModule, (await _executor.RunAsync(Job(moments: [1000], module: "lpr-x"), default)).Reason);
+        Tier2Job empty = Job(moments: [1000]);
+        empty.ToUnixMs = empty.FromUnixMs;
+        Assert.Equal(Tier2Reasons.Invalid, (await _executor.RunAsync(empty, default)).Reason);
+    }
+
+    [Fact]
+    public async Task The_status_and_the_worker_name_the_modules_this_worker_runs()
+    {
+        using var directory = new TempDirectory();
+        using var queue = new ResultQueue();
+        var service = new AiHostService(directory.Path, queue, "0000000000010123456789abcdef0123", NullLogger.Instance, tier2: _executor);
+
+        AiStatusReply status = await service.GetStatus(new AiStatusRequest(), new AiHostServiceTests.FakeCallContext());
+
+        Assert.Equal(["faces", "plates"], status.Modules.Select(m => m.Module));
+        Assert.All(status.Modules, m => Assert.Equal("idle", m.State));
+        Assert.Equal(["faces", "plates"], _pool.Modules);
+    }
+
+    [Fact]
+    public async Task Without_an_executor_a_job_is_refused_unavailable()
+    {
+        using var directory = new TempDirectory();
+        using var queue = new ResultQueue();
+        var service = new AiHostService(directory.Path, queue, "0000000000010123456789abcdef0123", NullLogger.Instance);
+
+        Tier2Reply reply = await service.RunTier2(Job(moments: [1000]), new AiHostServiceTests.FakeCallContext());
+
+        Assert.Equal(Tier2States.Refused, reply.State);
+        Assert.Equal(Tier2Reasons.Unavailable, reply.Reason);
+    }
+
+    private ModuleStatus Status(string module) => _pool.Status().Single(m => m.Module == module);
+
+    private FakeDecoder Decoder()
+    {
+        var decoder = new FakeDecoder();
+        _decoders.Add(decoder);
+        return decoder;
+    }
+
+    private static Tier2Job Job(long[] moments, string module = "plates")
+    {
+        var job = new Tier2Job
+        {
+            JobId = "job-1",
+            Module = module,
+            CameraId = "gate",
+            ObjectId = "obj-1",
+            Klass = "detection",
+            FromUnixMs = T0.AddSeconds(1).ToUnixTimeMilliseconds(),
+            ToUnixMs = T0.AddSeconds(3).ToUnixTimeMilliseconds(),
+            SubWidth = 640,
+            SubHeight = 360,
+            PathStartUnixMs = T0.ToUnixTimeMilliseconds(),
+            BoxPath = Google.Protobuf.ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, new Bullseye.Ai.Domain.Detection.Box(0.4f, 0.4f, 0.6f, 0.6f))])),
+        };
+        job.MomentsUnixMs.AddRange(moments.Select(ms => T0.AddMilliseconds(ms).ToUnixTimeMilliseconds()));
+        return job;
+    }
+
+    /// <summary>A recorded main stream: 10 fps from <see cref="T0"/> for 10 s, a keyframe every 10 frames, read as the media core reads.</summary>
+    private sealed class FakeRecording : IRecordedReader
+    {
+        public List<RecordedWindow> Windows { get; } = [];
+
+        public string Reason { get; set; } = string.Empty;
+
+        public bool Empty { get; set; }
+
+        public async IAsyncEnumerable<RecordedPart> ReadAsync(RecordedWindow window, [EnumeratorCancellation] CancellationToken cancellation)
+        {
+            await Task.Yield();
+            lock (Windows)
+            {
+                Windows.Add(window);
+            }
+
+            int first = (int)((window.From - T0).TotalMilliseconds / 100) / 10 * 10;
+            var units = new List<EncodedUnit>();
+            for (int i = Math.Max(0, first); !Empty && i < 100 && T0.AddMilliseconds(i * 100) < window.To; i++)
+            {
+                units.Add(new EncodedUnit((ulong)i, T0.AddMilliseconds(i * 100), i % 10 == 0, false, new byte[] { 0, 0, 1, 0x65 }));
+            }
+
+            var format = new StreamFormat(StreamFormat.H264, 1920, 1080, ReadOnlyMemory<byte>.Empty, [new byte[] { 0, 0, 1, 0x67 }]);
+            yield return new RecordedPart(units.Count > 0 ? format : null, units, End: true, Reason, 0);
+        }
+    }
+
+    private sealed class ThrowingJpeg : ICropEncoder
+    {
+        public byte[] Encode(DecodedFrame frame, PixelRect area) => throw new KeyNotFoundException("a bug");
+    }
+
+    private sealed class FakeJpeg : ICropEncoder
+    {
+        public byte[] Encode(DecodedFrame frame, PixelRect area) => [0xFF, 0xD8, (byte)area.Width];
+    }
+}
