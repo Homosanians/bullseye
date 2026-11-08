@@ -55,7 +55,7 @@ import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
 import { usePictureBusy } from '../components/PictureBusy';
 import { PressureStrip } from '../components/PressureStrip';
-import { RadioGroup } from '../components/Radio';
+import { Radio, RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ApiContext } from '../api/context';
@@ -1695,6 +1695,39 @@ function ModelChoice({ explained }: { explained: boolean }) {
   );
 }
 
+const DS_CLOCK_MODES = [
+  { value: 'box', label: 'Sync from the server' },
+  { value: 'ntp', label: 'Use NTP server' },
+  { value: 'off', label: 'Off' },
+];
+
+/** Three radios: stacked by `RadioGroup`, or (the Don't) hand-flowed in a wrapping row. */
+function ClockModes({ stacked }: { stacked: boolean }) {
+  const [mode, setMode] = useState('box');
+  return stacked ? (
+    <RadioGroup
+      label="Keep cameras on time"
+      options={DS_CLOCK_MODES}
+      value={mode}
+      onChange={setMode}
+    />
+  ) : (
+    <div className={styles.row} role="radiogroup" aria-label="Keep cameras on time">
+      {DS_CLOCK_MODES.map((choice) => (
+        <Radio
+          key={choice.value}
+          name="ds-clock-modes-dont"
+          label={choice.label}
+          checked={mode === choice.value}
+          onChange={() => {
+            setMode(choice.value);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
@@ -1822,6 +1855,16 @@ function SettingsPattern() {
         bad={{
           example: <ModelChoice explained={false} />,
           why: "a separate note line restating what a choice's own mark and (i) already say, at the card's edge, away from the radios.",
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ClockModes stacked />,
+          why: 'three choices, or any long label or (i), one per line (RadioGroup decides); only two short words sit side by side.',
+        }}
+        bad={{
+          example: <ClockModes stacked={false} />,
+          why: 'radios that flow inline and wrap, so where a choice lands depends on how long the labels are.',
         }}
       />
     </Block>
