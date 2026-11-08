@@ -76,7 +76,7 @@ export function useWake(): {
   shape: AloneOrSomeShape;
   /** "Always", "Motion, camera events, sound", "Not woken": a caption, an advice line, a title. */
   words: (value: unknown) => string;
-  /** "Always", "Motion, sound", "All sources", "Not woken": one line of a table cell. */
+  /** "Always", "Camera events", "2 sources", "All sources", "Not woken": one line of a table cell. */
   short: (value: unknown) => string;
   /** What wakes the detector, and what each choice costs (the cost difference is the point). */
   info: string;
@@ -102,7 +102,7 @@ export function useWake(): {
         aloneOrSomeShort(value, shape, {
           none: t('detectionWake.notWoken'),
           all: t('detectionWake.allSources'),
-          pair: (first, second) => t('detectionWake.pair', { first, second }),
+          count: (count) => t('detectionWake.sources', { count }),
         }),
       info: t('detectionWake.info'),
     };

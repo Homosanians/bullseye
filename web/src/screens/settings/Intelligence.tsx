@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Camera } from 'lucide-react';
 import { useApi } from '../../api/context';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
@@ -267,8 +268,71 @@ const feedText = (camera: CameraStatus) =>
     .filter(Boolean)
     .join(', ');
 
+type FeedWord =
+  | 'receiving'
+  | 'away'
+  | 'off'
+  | 'idle'
+  | 'subStream'
+  | 'waiting'
+  | 'starting'
+  | 'failed'
+  | 'ended'
+  | 'refused'
+  | 'error';
+
+const FEED_SHORT: Readonly<Record<string, FeedWord>> = {
+  open: 'receiving',
+  sub: 'subStream',
+  waiting: 'waiting',
+  starting: 'starting',
+  off: 'off',
+  'decoder failed': 'failed',
+};
+
+/**
+ * The feed in one short word (the core catalog's `detectionFeed`), so a table row keeps its
+ * height: away from home first (it is why the zones pause), a decode error
+ * next. An unknown state is null, said in its own words.
+ */
+export function feedShort(camera: CameraStatus): FeedWord | null {
+  if (camera.ptzAway) return 'away';
+  if (camera.feed === null) return camera.enabled ? 'idle' : 'off';
+  const [state = '', error] = camera.feed.split('; last decode error: ');
+  if (error !== undefined) return 'error';
+  if (state.startsWith('ended: ')) return 'ended';
+  if (state.startsWith('refused: ')) return 'refused';
+  return FEED_SHORT[state] ?? null;
+}
+
+/** The Feed cell: one short word on one line, the whole state in its title and read out. */
+function FeedCell({ camera }: { camera: CameraStatus }) {
+  const { t } = useTranslation('core');
+  const full = feedText(camera);
+  const word = feedShort(camera);
+  const words: Readonly<Record<FeedWord, string>> = {
+    receiving: t('detectionFeed.receiving'),
+    away: t('detectionFeed.away'),
+    off: t('detectionFeed.off'),
+    idle: t('detectionFeed.idle'),
+    subStream: t('detectionFeed.subStream'),
+    waiting: t('detectionFeed.waiting'),
+    starting: t('detectionFeed.starting'),
+    failed: t('detectionFeed.failed'),
+    ended: t('detectionFeed.ended'),
+    refused: t('detectionFeed.refused'),
+    error: t('detectionFeed.error'),
+  };
+  return (
+    <span title={full}>
+      <span aria-hidden="true">{word === null ? full : words[word]}</span>
+      <span className="sr-only">{full}</span>
+    </span>
+  );
+}
+
 const COLUMNS: readonly TableColumn<CellRow>[] = [
-  { key: 'name', header: 'Camera', minWidth: 88, render: (row) => row.name },
+  { key: 'name', header: 'Camera', minWidth: 64, render: (row) => row.name },
   {
     key: 'enabled',
     header: 'Detection',
@@ -342,9 +406,9 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     header: 'Woken by',
     info: <WakeInfo />,
     // The mark, a field of one line and the reset: short words, the whole in the field's title, so
-    // the row keeps the table's height. At 1280 "Always", "Motion", "Sound",
-    // "All sources" fit whole; "Camera events" and two sources ("Motion, sound") end in an ellipsis.
-    width: 156,
+    // the row keeps the table's height. At 1280 its longest
+    // words, "Camera events", fit whole beside the mark and the reset; Camera takes what is left.
+    width: 178,
     render: (row) => <WakeCell row={row} />,
   },
   {
@@ -380,16 +444,10 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'feed',
     header: 'Feed',
-    // A state in words: it takes two lines where it needs them ("Away from home" at 1280), and a
-    // longer one gives way to an ellipsis, the whole in its title.
+    // One short word on one line ("Receiving", "Away", "Off"), the whole state in its title and
+    // read out, so every row keeps the table's height.
     minWidth: 80,
-    wrap: true,
-    // A PTZ camera away from home says that first: it is why its zones pause. The whole state is in the title.
-    render: (row) => (
-      <span title={feedText(row.status)}>
-        {row.status.ptzAway ? 'Away from home' : feedText(row.status)}
-      </span>
-    ),
+    render: (row) => <FeedCell camera={row.status} />,
   },
 ];
 

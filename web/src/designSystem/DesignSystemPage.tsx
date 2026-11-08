@@ -1902,7 +1902,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <WakeCellExample right start={['motion', 'camera_events', 'sound']} />,
-          why: 'a field\'s value is one line: short words ("All sources", "Motion, sound"), the whole in its title, so the row keeps the table\'s 32 px.',
+          why: 'a field\'s value is one line: short words ("Camera events", "2 sources", "All sources"), the whole in its title, so the row keeps the table\'s 32 px.',
         }}
         bad={{
           example: (

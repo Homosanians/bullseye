@@ -31,12 +31,14 @@ test('the shed and feed columns are read in full at 1280', async ({ page }) => {
   await expect(header).toBeVisible();
   const cell = table.getByRole('cell', { name: '120 frames' });
   await expect(cell).toBeVisible();
-  // The feed's longest state on the page: a PTZ camera away from home, on two lines.
-  const feed = table.getByRole('cell', { name: 'Away from home' });
+  // The feed's longest state on the page: a PTZ camera away from home, one word on one line.
+  const feed = table.getByRole('cell', { name: 'Receiving, away from home' });
   await expect(feed).toBeVisible();
   // No words give way to an ellipsis: no box that clips them holds more than it shows.
   const clipped = (element: Element) =>
     [element, ...element.querySelectorAll('*')].some((one) => {
+      // The words read out to a screen reader only are clipped on purpose.
+      if (one.closest('.sr-only')) return false;
       const style = getComputedStyle(one);
       return (
         (style.overflowX !== 'visible' && one.scrollWidth > one.clientWidth) ||

@@ -673,26 +673,25 @@ export function aloneOrSomeWords(value: unknown, shape: AloneOrSomeShape, none: 
 
 /**
  * The value of an `AloneOrSome` setting in words that fit one line of a table cell: one source by
- * its name ("Motion"), two joined (`pair`: "Motion, sound"), every one of three or more `all`
- * ("All sources"), the alone choice ("Always") or `none`. The whole is `aloneOrSomeWords`, for the
+ * its name ("Motion"), every one `all` ("All sources"), some of them a count (`count`: "2 sources"),
+ * the alone choice ("Always") or `none`. Never cut short. The whole is `aloneOrSomeWords`, for the
  * cell's title and its name.
  */
 export function aloneOrSomeShort(
   value: unknown,
   shape: AloneOrSomeShape,
-  words: { none: string; all: string; pair: (first: string, second: string) => string },
+  words: { none: string; all: string; count: (count: number) => string },
 ): string {
   const read = readAloneOrSome(value, shape.rule);
   if (read.alone) return shape.aloneLabel;
   const labels = shape.choices
     .filter((choice) => read.some.includes(choice.value))
     .map((choice) => choice.label);
-  const [first, second] = labels;
+  const [first] = labels;
   if (first === undefined) return words.none;
-  if (second === undefined) return first;
-  if (labels.length === shape.choices.length && labels.length > 2) return words.all;
-  if (labels.length === 2) return words.pair(first, second.toLowerCase());
-  return aloneOrSomeWords(value, shape, words.none);
+  if (labels.length === 1) return first;
+  if (labels.length === shape.choices.length) return words.all;
+  return words.count(labels.length);
 }
 
 /** One choice alone or a set of the others, as a settings row: `AloneOrSome` as its control, stacked. */
