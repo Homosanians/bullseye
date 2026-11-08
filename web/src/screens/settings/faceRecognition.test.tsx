@@ -74,7 +74,7 @@ async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
     .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
-  await within(group).findByRole('group', { name: 'Woken by' });
+  await within(group).findByRole('radiogroup', { name: 'Woken by' });
   return { panel, group };
 }
 
@@ -85,7 +85,7 @@ beforeEach(() => {
 test('the face rows stay hidden until a faces module is on', async () => {
   renderPage({ faces: false });
   const card = await screen.findByRole('region', { name: 'Detection' });
-  await within(card).findByRole('group', { name: 'Woken by' });
+  await within(card).findByRole('radiogroup', { name: 'Woken by' });
   expect(within(card).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
 
   document.body.innerHTML = '';

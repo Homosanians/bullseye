@@ -5,10 +5,8 @@ import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { choiceLocked, toggleChoice } from '../../components/checklistRules';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
-import { Select } from '../../components/Select';
 import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Switch } from '../../components/Switch';
@@ -25,14 +23,13 @@ import {
   MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
-  WAKE_ALWAYS,
-  WAKE_CHOICES,
-  WAKE_INFO,
-  wakeWords,
+  useWake,
+  WAKE_VALUES,
 } from './DetectionSettings';
 import {
+  AloneOrSomeCell,
+  AloneOrSomeSetting,
   caption,
-  ChecklistSetting,
   ChoiceSetting,
   choiceText,
   current,
@@ -64,47 +61,47 @@ type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.wake';
 /** A wake value as a list of strings in the choices' order, whatever order it was stored in. */
 export const wakeOf = (value: unknown): string[] => {
   const values = Array.isArray(value) ? value.map(String) : [];
-  return WAKE_CHOICES.map((choice) => choice.value).filter((one) => values.includes(one));
+  return WAKE_VALUES.filter((one) => values.includes(one));
 };
 
 /**
- * "Woken by" in a table cell: a dropdown with a checkbox per choice, ticked by the same rules as the settings row.
+ * "Woken by" in a table cell: the value in words on a field that opens the settings row's own
+ * control in a popover, Always or "When woken by" and the sources ticked under it (owner,
+ * 2026-11-09; the checkbox list of 2026-11-02 is the sources' boxes).
  */
-function WakeSelect({
-  scope,
-  named,
-  describedBy,
-}: {
-  scope: SettingsScope;
-  named: string;
-  describedBy: string | undefined;
-}) {
-  const ticked = new Set(wakeOf(current(scope, 'detection.wake')));
-  const rules = { exclusive: WAKE_ALWAYS, keepOne: true };
+function WakeCell({ row }: { row: CellRow }) {
+  const wake = useWake();
   return (
-    <Select
-      label={named}
-      hideLabel
-      multiple
-      options={WAKE_CHOICES.map((choice) => ({
-        ...choice,
-        disabled: choiceLocked(choice.value, ticked, rules),
-      }))}
-      values={[...ticked]}
-      invalid={scope.errors['detection.wake'] !== undefined}
-      describedBy={describedBy}
-      onToggle={(choice, on) => {
-        const next = toggleChoice(
-          WAKE_CHOICES.map((one) => one.value),
-          ticked,
-          choice,
-          on,
-          rules,
+    <CameraSettingCell
+      camera={row.status.camera}
+      name={row.name}
+      path="detection.wake"
+      label={DETECTION_LABELS['detection.wake']}
+      format={wake.words}
+    >
+      {(scope, named, describedBy) => {
+        const value = current(scope, 'detection.wake');
+        return (
+          <AloneOrSomeCell
+            shape={wake.shape}
+            label={named}
+            value={value}
+            words={wake.words(value)}
+            invalid={scope.errors['detection.wake'] !== undefined}
+            describedBy={describedBy}
+            onChange={(wire) => {
+              scope.setDraft('detection.wake', { wire, complete: true });
+            }}
+          />
         );
-        if (next !== null) scope.setDraft('detection.wake', { wire: next, complete: true });
       }}
-    />
+    </CameraSettingCell>
   );
+}
+
+/** The (i) of the Woken by column, in the catalog's words. */
+function WakeInfo() {
+  return <>{useWake().info}</>;
 }
 
 /** What the "use the camera's own events" suggestion sets: camera events in place of motion or always, sound kept. */
@@ -336,27 +333,19 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'source',
     header: 'Woken by',
-    info: WAKE_INFO,
-    width: 116,
-    render: (row) => (
-      <CameraSettingCell
-        camera={row.status.camera}
-        name={row.name}
-        path="detection.wake"
-        label={DETECTION_LABELS['detection.wake']}
-        format={wakeWords}
-      >
-        {(scope, named, describedBy) => (
-          <WakeSelect scope={scope} named={named} describedBy={describedBy} />
-        )}
-      </CameraSettingCell>
-    ),
+    info: <WakeInfo />,
+    // The mark, a field whose words wrap at their spaces, and the reset: the value takes two
+    // or three lines where it needs them ("Motion, camera events, sound"), never an ellipsis.
+    width: 140,
+    wrap: true,
+    render: (row) => <WakeCell row={row} />,
   },
   {
     key: 'decode',
     header: 'Decode',
     info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    width: 116,
+    // "4.2 ms at 5 fps" and its header fit; the 8 px it gave up let Woken by hold "Motion," on a line at 1280.
+    width: 108,
     render: (row) => <Figure text={decodeText(row.status)} />,
   },
   {
@@ -395,6 +384,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
 /** The cameras on a phone: a card each, with the same settings as rows and the figures under them. */
 function CameraCard({ row }: { row: CellRow }) {
   const scope = useCameraScope(row.status.camera);
+  const wake = useWake();
   const { status } = row;
   return (
     <SettingGroup title={row.name}>
@@ -417,15 +407,14 @@ function CameraCard({ row }: { row: CellRow }) {
               min={1}
               max={10}
             />
-            <ChecklistSetting
+            <AloneOrSomeSetting
               scope={scope}
               layer="camera"
               path="detection.wake"
               label={DETECTION_LABELS['detection.wake']}
-              info={WAKE_INFO}
-              choices={WAKE_CHOICES}
-              exclusive={WAKE_ALWAYS}
-              keepOne
+              info={wake.info}
+              shape={wake.shape}
+              format={wake.words}
             />
           </CompactRows>
         ) : null /* A first load shows nothing (README rule 24). */

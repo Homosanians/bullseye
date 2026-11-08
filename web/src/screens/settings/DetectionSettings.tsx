@@ -1,7 +1,18 @@
 import { FlaskConical } from 'lucide-react';
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '../../components/Badge';
+import type { AloneOrSomeRule } from '../../components/checklistRules';
 import { useModuleOn } from '../../modules/useModules';
-import { ChecklistSetting, NumberSetting, OnOffSetting, type Layer } from './fields';
+import {
+  aloneOrSomeWords,
+  AloneOrSomeSetting,
+  ChecklistSetting,
+  NumberSetting,
+  OnOffSetting,
+  type AloneOrSomeShape,
+  type Layer,
+} from './fields';
 import type { SettingsScope } from './useSettingsScope';
 
 /**
@@ -45,28 +56,49 @@ export const DETECTOR_LABEL_CHOICES = [
   { value: 'animal', label: 'Animal' },
 ];
 
-/** `detection.wake`: Always alone, or any of the three others with at least one ticked. */
-export const WAKE_CHOICES = [
-  { value: 'always', label: 'Always' },
-  { value: 'motion', label: 'Motion' },
-  { value: 'camera_events', label: 'Camera events' },
-  { value: 'sound', label: 'Sound' },
-];
+/**
+ * `detection.wake` on the wire: one list of words, `["always"]` alone or some of the sources
+ * (the server refuses always with any other). The screen shows it as two choices, Always or
+ * "When woken by", the sources ticked under the second; `AloneOrSome` maps it.
+ */
+export const WAKE_RULE: AloneOrSomeRule = {
+  alone: 'always',
+  otherwise: ['motion'],
+  order: ['motion', 'camera_events', 'sound'],
+};
 
-/** The choice that stands alone, and what unticking it goes back to (the starting value). */
-export const WAKE_ALWAYS = { value: 'always', otherwise: ['motion'] } as const;
+/** Every wake value on the wire, Always first: the order a stored value is read in. */
+export const WAKE_VALUES: readonly string[] = [WAKE_RULE.alone, ...WAKE_RULE.order];
 
-/** A wake value in words, for a table cell, a caption or an advice line: "Motion, Camera events". */
-export function wakeWords(value: unknown): string {
-  const values = Array.isArray(value) ? value.map(String) : [];
-  return WAKE_CHOICES.filter((choice) => values.includes(choice.value))
-    .map((choice) => choice.label)
-    .join(', ');
+/** The words of `detection.wake` (the core catalog's `detectionWake`), and its value in words. */
+export function useWake(): {
+  shape: AloneOrSomeShape;
+  /** "Always", "Motion, camera events", "Not woken": for a table cell, a caption or an advice line. */
+  words: (value: unknown) => string;
+  /** What wakes the detector, and what each choice costs (the cost difference is the point). */
+  info: string;
+} {
+  const { t } = useTranslation('core');
+  return useMemo(() => {
+    const shape: AloneOrSomeShape = {
+      rule: WAKE_RULE,
+      aloneLabel: t('detectionWake.always'),
+      someLabel: t('detectionWake.whenWokenBy'),
+      choices: [
+        { value: 'motion', label: t('detectionWake.motion') },
+        { value: 'camera_events', label: t('detectionWake.cameraEvents') },
+        { value: 'sound', label: t('detectionWake.sound') },
+      ],
+      keepOne: true,
+      keepOneReason: t('detectionWake.keepOne'),
+    };
+    return {
+      shape,
+      words: (value: unknown) => aloneOrSomeWords(value, shape, t('detectionWake.notWoken')),
+      info: t('detectionWake.info'),
+    };
+  }, [t]);
 }
-
-/** What wakes the detector, and what each choice costs (the cost difference is the point). */
-export const WAKE_INFO =
-  "What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Any of the last three can be ticked together.";
 
 export const RATE_INFO =
   'The most frames a second the detector looks at on a camera, 1 to 10. Each frame costs one inference: a lower cap lets the server analyse more cameras.';
@@ -102,6 +134,7 @@ export function DetectionRows({
   ptz?: boolean;
 }) {
   const label = DETECTION_LABELS;
+  const wake = useWake();
   return (
     <>
       <OnOffSetting
@@ -118,15 +151,14 @@ export function DetectionRows({
         info={LABELS_INFO}
         choices={DETECTOR_LABEL_CHOICES}
       />
-      <ChecklistSetting
+      <AloneOrSomeSetting
         scope={scope}
         layer={layer}
         path="detection.wake"
         label={label['detection.wake']}
-        info={WAKE_INFO}
-        choices={WAKE_CHOICES}
-        exclusive={WAKE_ALWAYS}
-        keepOne
+        info={wake.info}
+        shape={wake.shape}
+        format={wake.words}
       />
       <NumberSetting
         scope={scope}

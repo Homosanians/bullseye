@@ -22,7 +22,7 @@ const ROOT = join(__dirname, '..');
 const BASELINE = join(__dirname, 'untranslated-baseline.json');
 
 /** Lower this as screens move to the catalogs; raising it is the owner's decision. */
-const KNOWN_AT_MOST = 1885;
+const KNOWN_AT_MOST = 1884;
 
 /** Props whose string is words the user reads. */
 const TEXT_PROP =
