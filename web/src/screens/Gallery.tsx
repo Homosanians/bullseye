@@ -187,7 +187,6 @@ function BaseGallery() {
             />
             <SegmentedControl
               label="Schedule"
-              variant="track"
               options={[
                 { value: 'always', label: 'Always' },
                 { value: 'predefined', label: 'Predefined' },

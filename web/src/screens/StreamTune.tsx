@@ -806,7 +806,6 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
         >
           <SegmentedControl
             label={`${title} rate control`}
-            variant="track"
             value={(draft.rateControl || modes[0]) as RateControl}
             options={modes.map((mode) => ({ value: mode, label: mode.toUpperCase() }))}
             onChange={(value) => {

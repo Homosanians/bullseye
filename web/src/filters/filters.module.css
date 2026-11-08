@@ -57,8 +57,7 @@
   color: var(--color-text-primary);
 }
 
-.filtersListButton:focus-visible,
-.filtersGroupToggle:focus-visible {
+.filtersListButton:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
@@ -225,68 +224,22 @@
   font-weight: var(--font-weight-bold);
 }
 
-.filtersGroupToggle {
-  align-self: flex-start;
-  min-height: var(--size-menu-item);
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
 /* ---------- The editor, under the selected filter ---------- */
 .filtersEditToggle {
   align-self: flex-start;
   margin: var(--space-1) var(--space-3) 0;
 }
 
+/*
+ * The editor is a settings page: no frame of its own; its head, then sections
+ * of setting cards (Groups, Section, SettingGroup), then one foot.
+ */
 .filtersEditor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-row);
-  margin: var(--space-2) 0 var(--space-group);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
-}
-
-.filtersFields {
-  display: flex;
-  flex-direction: column;
+  gap: var(--space-group);
   min-width: 0;
-}
-
-/* Between two parts of a filter, one form everywhere: a thin rule with AND at its middle
-  . */
-.filtersAnd {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-1) 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-}
-
-.filtersAnd::before,
-.filtersAnd::after {
-  content: '';
-  flex: 1;
-  border-top: var(--border-width) solid var(--color-border);
-}
-
-/* The filter in one plain line, under its conditions. */
-.filtersSummary {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
+  margin: var(--space-2) 0 var(--space-group);
 }
 
 .filtersField,
@@ -295,28 +248,6 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.filtersCard,
-.filtersRuleCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-control);
-}
-
-.filtersCardTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-}
-
-.filtersChecks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 .filtersKept {
@@ -367,8 +298,7 @@
   font-size: var(--font-size-sm);
 }
 
-.filtersActions,
-.filtersRow {
+.filtersActions {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -413,22 +343,6 @@
   gap: var(--space-1);
 }
 
-/* ---------- Notify me, Rules ---------- */
-.filtersSection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: var(--border-width) solid var(--color-border);
-}
-
-.filtersSectionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 .filtersSectionTitle {
   display: inline-flex;
   align-items: center;
@@ -436,17 +350,6 @@
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
-}
-
-.filtersRule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.filtersMore {
-  align-self: flex-start;
 }
 
 .filtersFieldset {
@@ -464,33 +367,15 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* The row being edited in the middle column. */
-.filtersEditing {
-  margin: 0 var(--space-3);
-  color: var(--color-text-accent);
-  font-size: var(--font-size-sm);
-}
-
 /* The editor: its head (the name, who sees it, the preview's
    quiet line), then When and Then as one-line rows, or a row's panel in their place; the foot (the
    actions) held at the bottom. */
 .filtersEditorHead,
-.filtersEditorBody,
 .filtersEditorFoot {
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
   min-width: 0;
-}
-
-/* The footer's quiet links: secondary text with an icon, never red (the confirmation is). */
-.filtersFooter .filtersQuietLink {
-  gap: var(--space-1);
-  color: var(--color-text-secondary);
-}
-
-.filtersFooter .filtersQuietLink:hover {
-  color: var(--color-text-primary);
 }
 
 /* A phone keeps Discard and Save while a writable filter is edited; Save as copy waits until the edit
@@ -501,13 +386,10 @@
   }
 }
 
-.filtersEditorBody {
-  gap: var(--space-group);
-}
-
+/* The name and who sees it on one line, top-aligned: never centred between the name and the preview's line. */
 .filtersTitleRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -535,7 +417,11 @@
 }
 
 .filtersVisibilityWords {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control);
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
@@ -548,13 +434,6 @@
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-}
-
-.filtersWhen,
-.filtersThen {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 
 /* A row of When or Then: its label, then its value, on one line; a press opens its panel. */
@@ -591,35 +470,6 @@ button.filtersSettingRow:focus-visible,
 .filtersSettingLabel {
   flex: none;
   color: var(--color-text-secondary);
-}
-
-/* When and Then: each one bordered group, hairlines between its rows (the approved mockup). The
-   group clips the first row's hairline, so only the lines between rows show. */
-.filtersGroup {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
-}
-
-.filtersGroup > :first-child {
-  margin-top: calc(-1 * var(--border-width));
-}
-
-.filtersGroup .filtersSettingRow,
-.filtersGroupNote {
-  border-top: var(--border-width) solid var(--color-border);
-  border-radius: 0;
-}
-
-.filtersGroupNote {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
 }
 
 .filtersMuted {
@@ -671,31 +521,6 @@ button.filtersSettingRow:focus-visible,
   color: var(--color-text-primary);
 }
 
-.filtersAdd {
-  align-self: flex-start;
-  gap: var(--space-1);
-}
-
-.filtersAddList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* A panel's head: Back, its title, Done. */
-.filtersPanelHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.filtersPanelTitle {
-  flex: 1;
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-}
-
 /* Delete at the left; Save as copy and Save, the primary, at the right; held at the bottom. */
 .filtersFooter {
   display: flex;
@@ -708,13 +533,16 @@ button.filtersSettingRow:focus-visible,
   flex: 1;
 }
 
+/* One foot, kept in sight while the page scrolls: a hairline over it, the page's surface. It reaches
+   down over the scrolling pane's own bottom padding (--space-4), so no row shows under it. */
 .filtersEditorFoot {
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--space-4));
   z-index: 1;
-  margin-top: var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface-raised);
+  padding: var(--space-3) 0 calc(var(--space-3) + var(--space-4));
+  margin-bottom: calc(-1 * var(--space-4));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-page);
 }
 
 /* The editor's fold: its toggle over the editor, the column's width, never a row. */
@@ -741,58 +569,6 @@ button.filtersSettingRow:focus-visible,
   font-weight: var(--font-weight-regular);
 }
 
-/*
- * A ticked camera's choice, at its row's end (CheckboxTree `trailing`): small words and a chevron,
- * a quiet control that opens the zone choice under the row. The camera's name gives up its room first.
- */
-.filtersPlaceChoice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-0-5);
-  min-height: var(--size-list-row-dense);
-  padding: 0 var(--space-1);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.filtersPlaceChoice:hover {
-  color: var(--color-text-primary);
-}
-
-/* "No zone": the camera counts nowhere until one is picked. */
-.filtersPlaceWarn {
-  color: var(--color-text-warning);
-}
-
-/* On touch the choice is a finger's target, as the tree's fold chevron is. */
-@media (pointer: coarse) {
-  .filtersPlaceChoice {
-    min-height: var(--size-control);
-  }
-}
-
-.filtersPlaceChevron {
-  color: var(--color-text-tertiary);
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-
-.filtersPlaceChevronOpen {
-  transform: rotate(180deg);
-}
-
-/* A camera without zones: its whole picture, said quietly where the choice would be; "Draw zones" after it. */
-.filtersPlaceNoZones {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .filtersPlaceWhere {
   color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);
@@ -800,97 +576,55 @@ button.filtersSettingRow:focus-visible,
   white-space: nowrap;
 }
 
-/* Under a ticked camera's row (CheckboxTree `below`): its choice, then its zones. */
-.filtersPlaceZones {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-row);
-  min-width: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .filtersPlaceChevron {
-    transition: none;
-  }
-}
-
-.filtersQuietLink {
-  color: var(--color-text-accent);
-  font-size: var(--font-size-sm);
-}
-
 /* Nothing in the editor is wider than its column (README rule 15). */
-.filtersEditor > *,
-.filtersPlaceZones > * {
+.filtersEditor > * {
   max-width: 100%;
 }
 
 /* ---------- Phone: 44 px targets ---------- */
 @media (max-width: 599px) {
   .filtersListButton,
-  .filtersGroupToggle,
-  .filtersEditToggle,
-  .filtersMore {
+  .filtersEditToggle {
     min-height: var(--size-touch);
   }
 }
 
-/* A card's current value, in one line under its title: "Everyone (including people added later)". */
-.filtersCardValue {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-}
-
-/* ---------- A rule's object, source and kind lists (`FilterFields`) ---------- */
-.fieldsSection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-}
-
-/* A section's title left, its "Only | All except" right (label left, control right). */
-.fieldsHead {
+/* What: the objects as a row of chips, wrapping. */
+.filtersChips {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
+  padding: var(--space-2) 0;
 }
 
-/* How a section combines, after its title: "Any", "Any of these", "None of these". */
-.fieldsCombine {
-  margin-left: var(--space-2);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-}
-
-.fieldsAllNone {
-  display: flex;
+/* A card's title line: Only | All except, then Remove. */
+.filtersGroupActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
 }
 
-.fieldsTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
+/* Notify others: the chosen people as avatars, then Edit. */
+.filtersPeople {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.fieldsGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
+.filtersAvatars {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
 }
 
-/* A kind's tick: its pictogram, then its name (one label for both). */
-/* Inline, so that a long kind's words end in the tick's ellipsis; its title says them whole. */
-.fieldsKind {
-  display: inline;
+.filtersAvatarsMore {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
-.fieldsKind > :first-child {
-  margin-right: var(--space-1);
-  vertical-align: middle;
+/* The people to tick, under the People row, indented as a row's own list. */
+.filtersPeopleList {
+  padding-left: var(--space-4);
 }

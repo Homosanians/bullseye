@@ -1,33 +1,36 @@
-import { ArrowLeft, Copy, Plus, Shapes, Trash2 } from 'lucide-react';
+import { Lock, Shapes, Users } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
   FILTER_NAME_MAX,
   RULE_STAYS_MAX_SECONDS,
+  type FeedFilter,
   type FilterCondition,
   type FilterConditions,
   type FilterVisibility,
+  type RulePick,
   type SavedFilter,
   type Zone,
 } from '../api/types';
 import { Button } from '../components/Button';
-import { Checkbox } from '../components/Checkbox';
-import { EmptyState } from '../components/EmptyState';
+import { Callout } from '../components/Callout';
+import { CheckboxTree } from '../components/CheckboxTree';
+import { ConfirmAction, ConfirmDialog } from '../components/ConfirmDialog';
 import { DurationField } from '../components/DurationField';
+import { EmptyState } from '../components/EmptyState';
+import { Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
-import { InfoTip } from '../components/InfoTip';
-import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
-import { ConfirmDialog } from '../components/ConfirmDialog';
+import { MenuButton } from '../components/MenuButton';
 import { Modal, ModalActions } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { useSaveFailures } from '../components/saveFailure';
-import { Switch } from '../components/Switch';
 import { TextInput } from '../components/TextInput';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
-import { FilterFields } from './FilterFields';
 import type { EventSearchState } from '../screens/search/searchAddress';
 import {
   COUNTED_FROM_CREATION,
@@ -51,18 +54,19 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
-import { CameraPlaces, type SheetCamera } from './CameraPlaces';
-import { conditionWords, impliedCameraNotes, orWords, sameObjectHint } from './conditionWords';
+import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
+import { orWords, sameObjectHint } from './conditionWords';
 import {
-  convertZones,
-  isPlacesGroup,
-  placesOf,
-  placesSummary,
-  withPlaces,
-  type Places,
-} from './places';
+  NO_PICK,
+  ObjectsGroup,
+  PickGroup,
+  SOURCES,
+  sourceName,
+  useKindOptions,
+} from './FilterFields';
+import { convertZones, isPlacesGroup, placesOf, withPlaces, type Places } from './places';
 import { FilterRules } from './FilterRules';
-import { NotifyMe } from './NotifyMe';
+import { NotifyMeGroup, NotifyOthersGroup, ThenRefused, useThen } from './NotifyMe';
 import {
   SWITCH_OVER_DETAIL,
   SWITCH_OVER_WORDS,
@@ -72,21 +76,13 @@ import {
   refusalWords,
 } from './problems';
 import { PreviewStrip } from './PreviewStrip';
-import { PanelRow } from './SettingRows';
 import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 
 /** The longest dwell a filter asks for: the old Stays rule's bound (`RULE_STAYS_MAX_SECONDS`). */
 const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
-
-/** Between two parts of a filter: one thin divider with AND at its middle (every part must pass). */
-function AndDivider() {
-  return (
-    <div role="separator" className={styles.filtersAnd}>
-      <span>AND</span>
-    </div>
-  );
-}
+const FIRST_STEP_INFO = 'The first step a track is confirmed on, in any zone.';
+const DIRECTION_INFO = 'A crossing whose direction the camera does not say matches no direction.';
 
 /** "+ New filter"'s draft: not on the box until Save. */
 export const NEW_FILTER_ID = '';
@@ -123,10 +119,8 @@ export interface FilterEditorProps {
   cameras: readonly SheetCamera[];
   /** The page's search over the filter: "Save as copy" keeps its cameras and kinds too. */
   search: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>;
-  /** Drawn in the middle column of a wide screen (its parts in two columns where they fit). */
+  /** Drawn in the middle column of a wide screen, in place of the results. */
   wide?: boolean;
-  /** Already a full-screen sheet (a phone's editor): a row's panel opens inside it, not as a second sheet. */
-  inSheet?: boolean;
   /** A filter was saved as new (Save as copy): the page shows it. */
   onSavedAs: (filter: SavedFilter) => void;
   /** The filter was saved or deleted: the list is read again. */
@@ -134,12 +128,17 @@ export interface FilterEditorProps {
   onDeleted: () => void;
 }
 
+/** The list conditions "Add condition" can show as their own cards. */
+type ListKind = 'source' | 'kind';
+
 /**
- * The filter editor, "When… Then…": the name with who sees it
- * and the preview's quiet line; When, a row a condition; Then, Notify me, Notify others, Priority
- * and Keep footage; a row's panel in their place (a sheet on a phone), with today's controls; and
- * Delete, Save as copy and Save in the foot. Edits not saved are a draft: the results follow the
- * filter as saved, and the preview follows the draft.
+ * The filter editor, one page: the name as
+ * the title with who sees it beside it and the preview's quiet line under it; then Where (the
+ * cameras), What (the objects and every added condition, each its own card) and Then (Notify me,
+ * Notify others, the rules), each a section of setting cards; one foot, Delete filter, Save as
+ * copy and Save. No panels and no Done: everything is on the page, and the one Save writes the
+ * conditions and my notifications. Edits not saved are a draft: the results follow the filter as
+ * saved, and the preview follows the draft.
  */
 export function FilterEditor({
   filter,
@@ -149,8 +148,8 @@ export function FilterEditor({
   onChanged,
   onDeleted,
   wide = false,
-  inSheet = false,
 }: FilterEditorProps) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const { me, isAdmin } = usePermissions();
   const isNew = filter.id === NEW_FILTER_ID;
@@ -181,9 +180,6 @@ export function FilterEditor({
   const draft = current?.conditions ?? saved;
   const name = current?.name ?? filter.name;
   const visibility = current?.visibility ?? filter.visibility;
-  const setVisibility = (next: FilterVisibility) => {
-    setHeld({ key: savedKey, conditions: draft, name, visibility: next });
-  };
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
   // A refused save or delete is a mark on its button, never a red line (README rule 23).
   const refusals = useSaveFailures();
@@ -192,21 +188,27 @@ export function FilterEditor({
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  // A row's panel, in place of When and Then (a sheet on a phone).
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const [adding, setAdding] = useState(false);
-  const phone = useMediaQuery(PHONE_QUERY) && !inSheet;
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // Bumped by Discard: the cards that keep a state of their own are drawn afresh.
+  const [round, setRound] = useState(0);
+  // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
+  const [created, setCreated] = useState<SavedFilter | null>(null);
+  // "Draw zones…" asked for while there is a draft: the camera it would go to.
+  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  // Sources and Event types added with nothing ticked yet: shown until removed or put back.
+  const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
+    key: savedKey,
+    kinds: new Set(),
+  });
   const { names: zoneNames, byId: zonesById, byCamera: zonesByCamera } = useZones(cameras);
-  // The Cameras section's own state while it is what wrote the conditions: a camera switched to
-  // "Only in zones" with none picked yet is not stored, and must not fold back (`places.ts`).
+  // The Cameras card's own state while it is what wrote the conditions: a camera put on "Some
+  // zones…" with none picked yet is not stored, and must not fold back (`places.ts`).
   const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
-  // A zone by its name and its camera's: never its id (E2 review).
-  const zoneNameOf = (id: string) => {
-    const zone = zonesById.get(id);
-    return zone === undefined ? 'a zone' : `${zone.name} on ${cameraNameOf(zone.cameraId)}`;
-  };
+  const then = useThen({
+    filterId: isNew ? null : filter.id,
+    others: isAdmin && writable && visibility === 'public',
+  });
 
   const changed = !sameConditions(draft, base.conditions);
   // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
@@ -215,7 +217,11 @@ export function FilterEditor({
   const cut =
     filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== base.name || visibility !== base.visibility;
-  const dirty = isNew || changed || renamed;
+  const filterDirty = isNew || changed || renamed;
+  // Anything to put back (Discard), and what Save may write: a filter I may not change is never
+  // written (its edited conditions go only by Save as copy); my notifications always may be.
+  const dirty = filterDirty || then.dirty;
+  const saveable = (writable && filterDirty) || then.dirty;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
@@ -233,15 +239,23 @@ export function FilterEditor({
       : read.places;
   const legacyZone = all.findIndex((condition) => condition.kind === 'zone');
   const converted = legacyZone < 0 ? null : convertZones(all, zonesById);
+  const kindOptions = useKindOptions(picks.kinds ?? NO_PICK);
+  const shownLists = listsShown.key === savedKey ? listsShown.kinds : new Set<ListKind>();
+  const listShown = (kind: ListKind) =>
+    shownLists.has(kind) ||
+    (kind === 'source' ? picks.sources !== undefined : picks.kinds !== undefined);
+  const showList = (kind: ListKind, on: boolean) => {
+    const next = new Set(shownLists);
+    if (on) next.add(kind);
+    else next.delete(kind);
+    setListsShown({ key: savedKey, kinds: next });
+  };
 
   const failed = (failure: unknown, control: 'save' | 'delete' = 'save') => {
     const fields = fieldErrorsOf(failure);
     if (fields.length > 0) {
-      const placed = errorsByPlace(fields);
-      setErrors(placed);
-      // The panel that holds the first condition at fault opens, its error at its field.
-      const at = [...placed.keys()].find((key): key is number => typeof key === 'number');
-      if (at !== undefined) setPanel(panelOf(all, at));
+      setErrors(errorsByPlace(fields));
+      refusals.fail(control, 'The filter', 'Some fields need a change.');
       return;
     }
     if (isFilterInUse(failure)) setInUse(true);
@@ -252,337 +266,303 @@ export function FilterEditor({
     } else refusals.fail('save', 'The filter', refusalWords(failure));
   };
 
-  const save = () => {
+  /** The one Save: the filter first, then my notifications (and who else it notifies). */
+  const save = async () => {
     setBusy(true);
     setErrors(new Map());
     refusals.succeed('save');
     setInUse(false);
-    if (isNew) {
-      api.createFilter({ name: name.trim(), visibility, conditions: draft }).then(
-        (made) => {
-          setBusy(false);
-          onSavedAs(made);
-        },
-        (failure: unknown) => {
-          setBusy(false);
-          failed(failure);
-        },
-      );
-      return;
-    }
-    api
-      .updateFilter(filter.id, {
-        name,
-        ...(visibility !== base.visibility ? { visibility } : {}),
-        // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
-        // rewrites conditions this release cannot read, nor ones cut to what I may see.
-        ...(changed && !unreadable ? { conditions: draft } : {}),
-      })
-      .then(
-        () => {
-          setBusy(false);
-          // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
-          setStored({ key: savedKey, conditions: draft, name, visibility });
+    try {
+      if (isNew) {
+        // Made once: a refused notification keeps the editor on the new filter, its draft and the
+        // mark on Save, and the next Save writes the rest to it (no second filter).
+        const made =
+          created ?? (await api.createFilter({ name: name.trim(), visibility, conditions: draft }));
+        if (created === null) {
+          setCreated(made);
           onChanged();
-        },
-        (failure: unknown) => {
-          setBusy(false);
-          failed(failure);
-        },
-      );
+        }
+        await then.save(made.id);
+        onSavedAs(made);
+        return;
+      }
+      if (writable && filterDirty) {
+        await api.updateFilter(filter.id, {
+          name,
+          ...(visibility !== base.visibility ? { visibility } : {}),
+          // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
+          // rewrites conditions this release cannot read, nor ones cut to what I may see.
+          ...(changed && !unreadable ? { conditions: draft } : {}),
+        });
+        // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
+        setStored({ key: savedKey, conditions: draft, name, visibility });
+      }
+      if (then.dirty) await then.save(filter.id);
+      if (writable && filterDirty) onChanged();
+    } catch (failure) {
+      if (failure instanceof ThenRefused)
+        refusals.fail('save', 'The filter', 'Some fields need a change.');
+      else failed(failure);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const remove = () => {
-    // The confirmation's button is busy until the box confirms; the dialog closes on success.
-    setBusy(true);
-    api.deleteFilter(filter.id).then(
-      () => {
-        setBusy(false);
-        setDeleting(false);
-        onDeleted();
-      },
-      (failure: unknown) => {
-        setBusy(false);
-        setDeleting(false);
-        failed(failure, 'delete');
-      },
+  const remove = () =>
+    api.deleteFilter(filter.id).then(onDeleted, (failure: unknown) => {
+      failed(failure, 'delete');
+    });
+
+  const discard = () => {
+    setHeld({
+      key: savedKey,
+      conditions: base.conditions,
+      name: base.name,
+      visibility: base.visibility,
+    });
+    setListsShown({ key: savedKey, kinds: new Set() });
+    setPlacesHeld(null);
+    setErrors(new Map());
+    then.discard();
+    // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
+    setRound((was) => was + 1);
+  };
+
+  /** The 422s of the conditions a card holds, at its foot. */
+  function conditionErrors(holds: (condition: FilterCondition) => boolean): ReactNode {
+    const lines = all.flatMap((condition, index) => {
+      const message = errors.get(index);
+      return holds(condition) && message !== undefined ? [{ index, message }] : [];
+    });
+    return lines.length === 0
+      ? undefined
+      : lines.map((line) => (
+          <p key={`error-${String(line.index)}`} role="alert" className={styles.filtersError}>
+            {line.message}
+          </p>
+        ));
+  }
+
+  const putPick = (key: 'labels' | 'sources' | 'kinds', pick: RulePick) => {
+    const next: FeedFilter = { ...picks, [key]: pick };
+    set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
+  };
+
+  const removeCondition = (index: number) => {
+    set(all.filter((_, at) => at !== index));
+  };
+
+  const zonePicker = (
+    condition: Extract<FactCondition, { zones: unknown }>,
+    put: (next: FactCondition) => void,
+  ) => {
+    const chosen = new Set(condition.zones.map((zone) => zone.name ?? zone.id ?? ''));
+    return (
+      <SettingRow label="Zones" labelFor="group" wide>
+        {zoneNames.length === 0 ? (
+          <EmptyState compact icon={Shapes}>
+            No zones drawn
+          </EmptyState>
+        ) : (
+          <CheckboxTree
+            label={`${KIND_WORDS[condition.kind]}: zones`}
+            items={zoneNames.map((zone) => ({ id: zone, label: zone, title: zone }))}
+            checked={chosen}
+            onChange={(next) => {
+              const zones = [
+                // Zones picked by id, or by a name no camera has now, stay as they were.
+                ...condition.zones.filter(
+                  (pick) => !zoneNames.includes(pick.name ?? pick.id ?? ''),
+                ),
+                ...zoneNames.filter((zone) => next.has(zone)).map((zone) => ({ name: zone })),
+              ];
+              put({ ...condition, zones });
+            }}
+          />
+        )}
+      </SettingRow>
     );
   };
 
-  const factCard = (condition: FactCondition, index: number) => {
+  /** A stateful condition's own card: its rows, its (i) "Counted from when it was created." */
+  const factGroup = (condition: FactCondition, index: number) => {
     const put = (next: FactCondition) => {
       set(all.map((one, at) => (at === index ? next : one)));
     };
-    const zonesOf = (one: { zones: { name?: string; id?: string }[] }) =>
-      new Set(one.zones.map((zone) => zone.name ?? zone.id ?? ''));
-    const zonePicker = (one: Extract<FactCondition, { zones: unknown }>) => (
-      <div
-        className={styles.filtersChecks}
-        role="group"
-        aria-label={`${KIND_WORDS[one.kind]}: zones`}
-      >
-        {zoneNames.length === 0 && (
-          <EmptyState compact icon={Shapes}>
-            No zones drawn yet
-          </EmptyState>
-        )}
-        {zoneNames.map((zone) => {
-          const chosen = zonesOf(one);
-          return (
-            <Checkbox
-              key={zone}
-              label={zone}
-              checked={chosen.has(zone)}
-              disabled={!writable}
-              onChange={() => {
-                const zones = chosen.has(zone)
-                  ? one.zones.filter((pick) => (pick.name ?? pick.id) !== zone)
-                  : [...one.zones, { name: zone }];
-                put({ ...one, zones });
-              }}
-            />
-          );
-        })}
-      </div>
-    );
     return (
-      <div
-        key={index}
-        className={styles.filtersCard}
-        role="group"
-        aria-label={KIND_WORDS[condition.kind]}
+      <SettingGroup
+        key={`fact-${String(index)}`}
+        title={KIND_WORDS[condition.kind]}
+        info={
+          condition.kind === 'first_step'
+            ? `${FIRST_STEP_INFO} ${COUNTED_FROM_CREATION}`
+            : COUNTED_FROM_CREATION
+        }
+        action={removeButton(KIND_WORDS[condition.kind], () => {
+          removeCondition(index);
+        })}
       >
-        <div className={styles.filtersSectionHead}>
-          <h4 className={styles.filtersCardTitle}>{KIND_WORDS[condition.kind]}</h4>
-          {writable && (
-            <Button
-              variant="link"
-              onClick={() => {
-                set(all.filter((_, at) => at !== index));
-              }}
-            >
-              Remove
-            </Button>
-          )}
-        </div>
-        <p className={styles.filtersNote}>{COUNTED_FROM_CREATION}</p>
         {condition.kind === 'dwell' && (
           <>
-            {zonePicker(condition)}
-            <DurationField
-              label="Stays at least"
-              min={1}
-              max={DWELL_MAX_S}
-              disabled={!writable}
-              seconds={condition.seconds}
-              onChange={(seconds) => {
-                put({ ...condition, seconds: seconds ?? 0 });
-              }}
-            />
+            {zonePicker(condition, put)}
+            <SettingRow label="Stays at least" labelFor="group">
+              <DurationField
+                label="Stays at least"
+                hideLabel
+                min={1}
+                max={DWELL_MAX_S}
+                disabled={!writable}
+                seconds={condition.seconds}
+                onChange={(seconds) => {
+                  put({ ...condition, seconds: seconds ?? 0 });
+                }}
+              />
+            </SettingRow>
           </>
         )}
-        {condition.kind === 'moving' && zonePicker(condition)}
-        {condition.kind === 'first_step' && (
-          <InfoTip about="First confirmed step" align="start">
-            The first step a track is confirmed on, in any zone.
-          </InfoTip>
-        )}
+        {condition.kind === 'moving' && zonePicker(condition, put)}
         {condition.kind === 'count' && (
           <>
-            {zonePicker(condition)}
-            <NumberField
-              label="At least"
-              unit="in the zone"
-              min={1}
-              step={1}
-              disabled={!writable}
-              value={String(condition.atLeast)}
-              onChange={(text) => {
-                put({ ...condition, atLeast: Number(text) || 0 });
-              }}
-            />
+            {zonePicker(condition, put)}
+            <SettingRow label="At least">
+              {(ids) => (
+                <NumberField
+                  id={ids.controlId}
+                  externalLabel
+                  label="At least"
+                  unit="in the zone"
+                  min={1}
+                  step={1}
+                  disabled={!writable}
+                  value={String(condition.atLeast)}
+                  onChange={(text) => {
+                    put({ ...condition, atLeast: Number(text) || 0 });
+                  }}
+                />
+              )}
+            </SettingRow>
           </>
         )}
         {condition.kind === 'line' && (
           <>
-            <TextInput
-              label="Lines, by name"
-              disabled={!writable}
-              value={condition.include.join(', ')}
-              onChange={(event) => {
-                put({
-                  ...condition,
-                  include: event.target.value
-                    .split(',')
-                    .map((one) => one.trim())
-                    .filter((one) => one !== ''),
-                });
-              }}
-            />
-            <Select
-              label="Direction"
-              options={[
-                { value: '', label: 'Either way' },
-                { value: 'a_to_b', label: 'A to B' },
-                { value: 'b_to_a', label: 'B to A' },
-              ]}
-              value={condition.direction ?? ''}
-              onChange={(event) => {
-                const next = { ...condition };
-                if (event.target.value === '') delete next.direction;
-                else next.direction = event.target.value as 'a_to_b' | 'b_to_a';
-                put(next);
-              }}
-            />
-            <InfoTip about="Direction" align="start">
-              A crossing whose direction the camera does not say matches no direction.
-            </InfoTip>
+            <SettingRow label="Lines, by name">
+              {(ids) => (
+                <TextInput
+                  id={ids.controlId}
+                  label="Lines, by name"
+                  hideLabel
+                  disabled={!writable}
+                  value={condition.include.join(', ')}
+                  onChange={(event) => {
+                    put({
+                      ...condition,
+                      include: event.target.value
+                        .split(',')
+                        .map((one) => one.trim())
+                        .filter((one) => one !== ''),
+                    });
+                  }}
+                />
+              )}
+            </SettingRow>
+            <SettingRow label="Direction" info={DIRECTION_INFO}>
+              {(ids) => (
+                <Select
+                  id={ids.controlId}
+                  label="Direction"
+                  hideLabel
+                  options={[
+                    { value: '', label: 'Either way' },
+                    { value: 'a_to_b', label: 'A to B' },
+                    { value: 'b_to_a', label: 'B to A' },
+                  ]}
+                  value={condition.direction ?? ''}
+                  onChange={(event) => {
+                    const next = { ...condition };
+                    if (event.target.value === '') delete next.direction;
+                    else next.direction = event.target.value as 'a_to_b' | 'b_to_a';
+                    put(next);
+                  }}
+                />
+              )}
+            </SettingRow>
           </>
         )}
-        {errors.get(index) !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.get(index)}
-          </p>
-        )}
-      </div>
+        {conditionErrors((one) => one === condition)}
+      </SettingGroup>
     );
   };
 
-  const nameOfZone = (id: string) => zonesById.get(id)?.name ?? 'a zone';
-  const labelCondition = all.find((condition) => condition.kind === 'label');
-  const typeCount = all
-    .filter((condition) => condition.kind === 'source' || condition.kind === 'kind')
-    .reduce((sum, condition) => sum + ('include' in condition ? condition.include.length : 0), 0);
-  const objectsValue = [
-    labelCondition === undefined
-      ? 'Any event'
-      : labelCondition.include.length === 0
-        ? 'Any object'
-        : labelCondition.include.map(capital).join(', '),
-    leastScore === null ? null : `${String(leastScore)}% or more`,
-    typeCount === 0 ? null : `${String(typeCount)} event type${typeCount === 1 ? '' : 's'}`,
-  ]
-    .filter((part) => part !== null)
-    .join(', ');
-  const camerasValue =
-    placesSummary(places, { camera: cameraNameOf, zone: nameOfZone }) || 'Any camera';
-  const scheduleValue =
-    time === null
-      ? 'Any time'
-      : `${String(time.reduce((sum, day) => sum + (day.match(/1/g)?.length ?? 0), 0))} of 168 hours`;
+  /** "Remove" on a card's title line: a text link, named with the card. */
+  function removeButton(title: string, onRemove: () => void) {
+    return writable ? (
+      <Button variant="link" aria-label={`Remove ${title}`} onClick={onRemove}>
+        Remove
+      </Button>
+    ) : undefined;
+  }
+
   const used = new Set(all.map((condition) => condition.kind));
-  const toAdd: { key: string; label: string }[] = [
-    ...(time === null ? [{ key: 'time', label: 'Schedule' }] : []),
+  const toAdd = [
+    ...(listShown('source') ? [] : [{ value: 'source', label: 'Sources' }]),
+    ...(listShown('kind') || kindOptions.length === 0
+      ? []
+      : [{ value: 'kind', label: 'Event types' }]),
     ...FACT_KINDS.filter((kind) => !used.has(kind)).map((kind) => ({
-      key: kind,
+      value: kind,
       label: KIND_WORDS[kind],
     })),
+    ...(time === null ? [{ value: 'time', label: 'Schedule' }] : []),
   ];
-
-  /** One line of When or Then: its label and its value; a press opens its panel. */
-  const row = (label: string, value: string, open: Panel) => (
-    <PanelRow
-      key={open}
-      label={label}
-      value={value}
-      onOpen={() => {
-        setPanel(open);
-      }}
-    />
-  );
-
-  const whenRows: ReactNode[] = [
-    row('Cameras', camerasValue, 'cameras'),
-    // A zone condition from before is its own row, its explanation in its panel.
-    ...(legacyZone >= 0
-      ? [
-          row(
-            'Zone',
-            legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf),
-            'zone',
-          ),
-        ]
-      : []),
-    row('Objects', objectsValue, 'objects'),
-    ...(time === null ? [] : [row('Schedule', scheduleValue, 'schedule')]),
-    ...all.flatMap((condition, index) =>
-      isFact(condition)
-        ? [
-            row(
-              KIND_WORDS[condition.kind],
-              factValue(condition, cameraNameOf, zoneNameOf),
-              `fact:${String(index)}`,
-            ),
-          ]
-        : [],
-    ),
-  ];
-
-  const panelTitle = (open: Panel): string => {
-    if (open === 'cameras') return 'Cameras';
-    if (open === 'zone') return 'Zone';
-    if (open === 'objects') return 'Objects';
-    if (open === 'schedule') return 'Schedule';
-    if (open === 'preview') return 'Matches in the last 24 h';
-    if (open === 'notify') return 'Notify me';
-    if (open === 'others') return 'Notify others';
-    if (open === 'priority') return 'Priority';
-    const fact = all[Number(open.slice('fact:'.length))];
-    return fact === undefined ? 'Condition' : KIND_WORDS[fact.kind];
+  const add = (value: string) => {
+    if (value === 'source' || value === 'kind') showList(value, true);
+    else if (value === 'time') set(withTime(all, [...ALL_WEEK]));
+    else set([...all, newFact(value as FactKind)]);
   };
 
-  // What the conditions mean together: said in the panels they concern, never loose in the overview.
-  const hints = (
-    <>
-      {sameObjectHint(all) !== null && <p className={styles.filtersNote}>{sameObjectHint(all)}</p>}
-      {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
-        <p key={note} className={styles.filtersNote}>
-          {note}
-        </p>
-      ))}
-    </>
-  );
+  const pickedCount = places.whole.length + Object.keys(places.zoned).length;
+  const legacyWords =
+    legacyZone < 0
+      ? ''
+      : legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf);
+  const hiddenNotes = all.flatMap((condition, index) => {
+    const words = hiddenWords(condition);
+    return words === null ? [] : [{ index, text: `${KIND_WORDS[condition.kind]}: ${words}.` }];
+  });
 
-  const panelBody = (open: Panel): ReactNode => {
-    if (open === 'cameras')
-      return (
-        <div className={styles.filtersFields}>
-          <CameraPlaces
-            cameras={cameras}
-            zones={zonesByCamera}
-            value={places}
-            admin={isAdmin}
-            onChange={(next) => {
-              const written = withPlaces(all, next);
-              setPlacesHeld({ base: JSON.stringify(written), places: next });
-              set(written);
-            }}
-          />
-          {hints}
-          {conditionErrors(
-            (condition) =>
-              condition.kind === 'camera' || condition.kind === 'zone' || isPlacesGroup(condition),
-          )}
-        </div>
-      );
-    if (open === 'zone')
-      return (
-        <div className={styles.filtersFields}>
-          {legacyZone >= 0 && (
-            <div
-              className={styles.filtersCard}
-              role="group"
-              aria-label="Zone condition from before"
-            >
-              <p className={styles.filtersNote}>
-                This filter also has a zone condition from before:{' '}
-                {legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf)}.
-                It&apos;s kept.
-                {converted === null
-                  ? ' Its zones are named across cameras, so it stays a condition of its own.'
-                  : ''}
-              </p>
-              {converted !== null && writable && (
+  const where = (
+    <Section title="Where">
+      <SettingGroup
+        title="Cameras"
+        info={CAMERAS_TIP}
+        titleAfter={
+          <span className={styles.filtersCombine}>
+            {pickedCount === 0 ? 'Any' : 'Any of these'}
+          </span>
+        }
+      >
+        <CameraPlaces
+          key={`places-${savedKey}-${String(round)}`}
+          onDrawZones={(cameraId) => {
+            if (dirty) setLeavingFor(cameraId);
+            else drawZonesOn(cameraId);
+          }}
+          cameras={cameras}
+          zones={zonesByCamera}
+          value={places}
+          admin={isAdmin}
+          onChange={(next) => {
+            const written = withPlaces(all, next);
+            setPlacesHeld({ base: JSON.stringify(written), places: next });
+            set(written);
+          }}
+        />
+        {legacyZone >= 0 && (
+          // A zone condition from before zones were per camera, said in place.
+          <Callout
+            tone="info"
+            action={
+              converted !== null && writable ? (
                 <Button
                   variant="link"
                   onClick={() => {
@@ -591,141 +571,157 @@ export function FilterEditor({
                 >
                   Move it into the camera list
                 </Button>
-              )}
-            </div>
-          )}
-          {hints}
-          {conditionErrors((condition) => condition.kind === 'zone')}
-        </div>
-      );
-    if (open === 'objects')
-      return (
-        <div className={styles.filtersFields}>
-          <div className={styles.filtersField}>
-            <Checkbox
-              label="Only events with a detected object"
-              checked={objectsOnly}
-              onChange={() => {
-                set(
-                  objectsOnly
-                    ? all.filter((condition) => condition.kind !== 'label')
-                    : withLeastScore(all, null),
-                );
-              }}
-            />
-            {objectsOnly && (
-              <>
-                <SegmentedControl<'inherit' | 'own'>
-                  label="Least confidence"
-                  options={[
-                    { value: 'inherit', label: "Camera's default" },
-                    { value: 'own', label: 'Custom' },
-                  ]}
-                  value={leastScore === null ? 'inherit' : 'own'}
-                  onChange={(next) => {
-                    set(withLeastScore(all, next === 'inherit' ? null : 60));
-                  }}
-                />
-                {leastScore !== null && (
-                  <NumberField
-                    label="Least confidence, custom"
-                    unit="%"
-                    min={1}
-                    max={100}
-                    step={1}
-                    value={String(leastScore)}
-                    onChange={(text) => {
-                      const percent = Number(text);
-                      if (Number.isFinite(percent)) set(withLeastScore(all, percent));
-                    }}
-                  />
-                )}
-                <InfoTip about="Least confidence" align="start">
-                  A filter can only raise the camera&apos;s least score, never lower it.
-                </InfoTip>
-              </>
-            )}
-          </div>
-          <AndDivider />
-          <FilterFields
-            between={<AndDivider />}
-            filter={picks}
-            onChange={(next) => {
-              set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
-            }}
-          />
-          {conditionErrors((condition) => ['label', 'source', 'kind'].includes(condition.kind))}
-        </div>
-      );
-    if (open === 'schedule')
-      return (
-        <div className={styles.filtersField}>
-          <Switch
-            label="Schedule"
-            checked={time !== null}
-            onChange={(on) => {
-              set(withTime(all, on ? [...ALL_WEEK] : null));
-            }}
-          />
-          {time !== null && (
-            <WeekScheduleField
-              value={time}
-              onChange={(days) => {
-                set(withTime(all, days));
-              }}
-            />
-          )}
-          {conditionErrors((condition) => condition.kind === 'time')}
-        </div>
-      );
-    if (open === 'preview')
-      return (
-        <div className={styles.filtersPreviewHold}>
-          <PreviewStrip state={preview} cameraName={cameraNameOf} />
-        </div>
-      );
-    if (open === 'notify') return <NotifyMe filter={filter} part="notify" />;
-    if (open === 'others') return <NotifyMe filter={filter} part="others" />;
-    if (open === 'priority') return <FilterRules filter={filter} part="priority" />;
-    const index = Number(open.slice('fact:'.length));
-    const fact = all[index];
-    return fact !== undefined && isFact(fact) ? factCard(fact, index) : null;
-  };
+              ) : undefined
+            }
+          >
+            {/* Plain words naming the zone and its camera. */}
+            Zone {legacyWords} is still applied from an older version of this filter.
+            {converted === null &&
+              ' Its zones are named across cameras, so it stays a condition of its own.'}
+          </Callout>
+        )}
+        {hiddenNotes
+          .filter((note) => {
+            const one = all[note.index];
+            return one !== undefined && (one.kind === 'camera' || isPlacesGroup(one));
+          })
+          .map((note) => (
+            <SettingNote key={`hidden-${String(note.index)}`}>
+              {note.text} They are kept.
+            </SettingNote>
+          ))}
+        {conditionErrors(
+          (condition) =>
+            condition.kind === 'camera' || condition.kind === 'zone' || isPlacesGroup(condition),
+        )}
+      </SettingGroup>
+    </Section>
+  );
 
-  /** The 422s of the conditions a panel holds, at its foot. */
-  function conditionErrors(holds: (condition: FilterCondition) => boolean) {
-    return all.map((condition, index) =>
-      holds(condition) && errors.get(index) !== undefined ? (
-        <p key={`error-${String(index)}`} role="alert" className={styles.filtersError}>
-          {errors.get(index)}
+  const scheduleAt = all.findIndex((condition) => condition.kind === 'time');
+  const what = (
+    <Section title="What">
+      <ObjectsGroup
+        key={`objects-${savedKey}-${String(round)}`}
+        pick={picks.labels ?? NO_PICK}
+        objectsOnly={objectsOnly}
+        leastScore={leastScore}
+        info={sameObjectHint(all) ?? undefined}
+        onPick={(pick) => {
+          const next: FeedFilter = { ...picks, labels: pick };
+          const any = pick.include.length > 0 || pick.leaveOut.length > 0;
+          set(withPicks(all, next, objectsOnly || any, ['label']));
+        }}
+        onObjectsOnly={(on) => {
+          set(on ? withLeastScore(all, null) : all.filter((one) => one.kind !== 'label'));
+        }}
+        onLeastScore={(percent) => {
+          set(withLeastScore(all, percent));
+        }}
+        error={conditionErrors((condition) => condition.kind === 'label')}
+      />
+      {listShown('source') && (
+        <PickGroup
+          key={`sources-${savedKey}-${String(round)}`}
+          title="Sources"
+          allWords="All sources"
+          pick={picks.sources ?? NO_PICK}
+          options={SOURCES.map((source) => ({ value: source, label: sourceName(t, source) }))}
+          onChange={(pick) => {
+            putPick('sources', pick);
+          }}
+          onRemove={
+            writable
+              ? () => {
+                  showList('source', false);
+                  putPick('sources', NO_PICK);
+                }
+              : undefined
+          }
+          error={conditionErrors((condition) => condition.kind === 'source')}
+        />
+      )}
+      {listShown('kind') && (
+        <PickGroup
+          key={`kinds-${savedKey}-${String(round)}`}
+          title="Event types"
+          allWords="All event types"
+          pick={picks.kinds ?? NO_PICK}
+          options={kindOptions}
+          onChange={(pick) => {
+            putPick('kinds', pick);
+          }}
+          onRemove={
+            writable
+              ? () => {
+                  showList('kind', false);
+                  putPick('kinds', NO_PICK);
+                }
+              : undefined
+          }
+          error={conditionErrors((condition) => condition.kind === 'kind')}
+        />
+      )}
+      {all.map((condition, index) => (isFact(condition) ? factGroup(condition, index) : null))}
+      {time !== null && (
+        <SettingGroup
+          title="Schedule"
+          info="Only events at these times count."
+          action={removeButton('Schedule', () => {
+            set(withTime(all, null));
+          })}
+        >
+          <WeekScheduleField
+            value={time}
+            onChange={(days) => {
+              set(withTime(all, days));
+            }}
+          />
+          {scheduleAt >= 0 && conditionErrors((condition) => condition.kind === 'time')}
+        </SettingGroup>
+      )}
+      {hiddenNotes
+        .filter((note) => {
+          const one = all[note.index];
+          return one !== undefined && one.kind !== 'camera' && !isPlacesGroup(one);
+        })
+        .map((note) => (
+          <SettingNote key={`hidden-${String(note.index)}`}>{note.text} They are kept.</SettingNote>
+        ))}
+      {kept.length > 0 && (
+        <SettingNote>
+          Kept as it is, saved unchanged:{' '}
+          {kept.map((index) => KIND_WORDS[(all[index] as FilterCondition).kind]).join(', ')}
+        </SettingNote>
+      )}
+      {errors.get('conditions') !== undefined && (
+        <p role="alert" className={styles.filtersError}>
+          {errors.get('conditions')}
         </p>
-      ) : null,
-    );
-  }
+      )}
+      {writable && toAdd.length > 0 && (
+        <div className={styles.filtersAddRow}>
+          <MenuButton
+            text
+            label="Add condition"
+            menuLabel="Conditions to add"
+            align="start"
+            options={toAdd}
+            onChoose={add}
+          />
+        </div>
+      )}
+    </Section>
+  );
 
-  const panelHead = (open: Panel) => (
-    <div className={styles.filtersPanelHead}>
-      <button
-        type="button"
-        className={styles.filtersRowAction}
-        aria-label="Back"
-        title="Back"
-        onClick={() => {
-          setPanel(null);
-        }}
-      >
-        <Icon icon={ArrowLeft} size="sm" />
-      </button>
-      <h3 className={styles.filtersPanelTitle}>{panelTitle(open)}</h3>
-      <Button
-        variant="primary"
-        onClick={() => {
-          setPanel(null);
-        }}
-      >
-        Done
-      </Button>
-    </div>
+  const thenSection = (
+    <Section title="Then">
+      <NotifyMeGroup then={then} />
+      {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
+      {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
+        <FilterRules filter={filter} />
+      )}
+    </Section>
   );
 
   const visibilityWords = visibility === 'public' ? 'Everyone' : 'Only me';
@@ -733,7 +729,7 @@ export function FilterEditor({
     <div className={styles.filtersEditorHead}>
       {/* F5b: how the filter came to be, when it says something ("Rule limit removed: …"). */}
       {filter.note !== undefined && filter.note !== null && filter.note !== '' && (
-        <p className={styles.filtersNote}>{filter.note}</p>
+        <SettingNote>{filter.note}</SettingNote>
       )}
       <div className={styles.filtersTitleRow}>
         {writable ? (
@@ -752,26 +748,31 @@ export function FilterEditor({
           <h3 className={styles.filtersTitle}>{filter.name}</h3>
         )}
         {writable && isAdmin ? (
-          // A small labelled menu, "Only me ▾" or "Everyone ▾".
-          <div className={styles.filtersVisibility}>
-            <Select
-              label="Who sees it"
-              hideLabel
-              options={[
-                // A public filter stays public: others may have placed it, subscribed or ruled on it.
-                { value: 'private', label: 'Only me', disabled: filter.visibility === 'public' },
-                { value: 'public', label: 'Everyone' },
-              ]}
-              value={visibility}
-              onChange={(event) => {
-                const next = event.target.value as FilterVisibility;
-                if (filter.visibility === 'public' && next === 'private') return;
-                setVisibility(next);
-              }}
-            />
-          </div>
+          // A property of the filter on its title line, quiet.
+          <Select
+            label="Who sees it"
+            hideLabel
+            variant="quiet"
+            leadingIcon={visibility === 'public' ? Users : Lock}
+            className={styles.filtersVisibility}
+            invalid={errors.get('visibility') !== undefined}
+            options={[
+              // A public filter stays public: others may have placed it, subscribed or ruled on it.
+              { value: 'private', label: 'Only me', disabled: filter.visibility === 'public' },
+              { value: 'public', label: 'Everyone' },
+            ]}
+            value={visibility}
+            onChange={(event) => {
+              const next = event.target.value as FilterVisibility;
+              if (filter.visibility === 'public' && next === 'private') return;
+              setHeld({ key: savedKey, conditions: draft, name, visibility: next });
+            }}
+          />
         ) : (
-          <span className={styles.filtersVisibilityWords}>{visibilityWords}</span>
+          <span className={styles.filtersVisibilityWords}>
+            <Icon icon={visibility === 'public' ? Users : Lock} size="sm" />
+            {visibilityWords}
+          </span>
         )}
       </div>
       {errors.get('visibility') !== undefined && (
@@ -784,109 +785,14 @@ export function FilterEditor({
         cameraName={cameraNameOf}
         compact
         onOpen={() => {
-          setPanel('preview');
+          setPreviewOpen(true);
         }}
       />
       {filter.builtIn !== null && (
-        <p className={styles.filtersNote}>
+        <Callout tone="info">
           A built-in list: it cannot be changed or deleted. Change the conditions and save them as a
           filter of your own.
-        </p>
-      )}
-    </div>
-  );
-
-  const overview = (
-    <div className={styles.filtersEditorBody}>
-      <section className={styles.filtersWhen}>
-        <h3 className={styles.filtersSectionTitle}>When</h3>
-        {unreadable ? (
-          <p className={styles.filtersNote}>
-            This filter uses conditions this screen can&apos;t edit.
-          </p>
-        ) : (
-          <>
-            <p className={styles.filtersMuted}>All of these must match</p>
-            <div className={styles.filtersGroup} role="group" aria-label="When">
-              {whenRows}
-              {all.map((condition, index) => {
-                const words = hiddenWords(condition);
-                return words === null ? null : (
-                  <p key={`hidden-${String(index)}`} className={styles.filtersGroupNote}>
-                    {KIND_WORDS[condition.kind]}: {words}. They are kept.
-                  </p>
-                );
-              })}
-              {kept.length > 0 && (
-                <div className={styles.filtersGroupNote} role="group" aria-label="Kept as it is">
-                  Kept as it is:{' '}
-                  {kept.map((index) => KIND_WORDS[(all[index] as FilterCondition).kind]).join(', ')}
-                  <InfoTip about="Kept as it is">
-                    Shown here only; saved with the filter unchanged.
-                  </InfoTip>
-                </div>
-              )}
-            </div>
-            <div className={styles.filtersAddRow}>
-              {writable && toAdd.length > 0 && (
-                <Button
-                  variant="link"
-                  className={styles.filtersAdd}
-                  aria-expanded={adding}
-                  onClick={() => {
-                    setAdding((was) => !was);
-                  }}
-                >
-                  <Icon icon={Plus} size="sm" />
-                  Add condition
-                </Button>
-              )}
-              {adding && (
-                <div className={styles.filtersAddList} role="group" aria-label="Conditions to add">
-                  {toAdd.map((one) => (
-                    <Button
-                      key={one.key}
-                      variant="secondary"
-                      onClick={() => {
-                        setAdding(false);
-                        if (one.key === 'time') {
-                          set(withTime(all, [...ALL_WEEK]));
-                          setPanel('schedule');
-                          return;
-                        }
-                        set([...all, newFact(one.key as FactKind)]);
-                        setPanel(`fact:${String(all.length)}`);
-                      }}
-                    >
-                      {one.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {errors.get('conditions') !== undefined && (
-              <p role="alert" className={styles.filtersError}>
-                {errors.get('conditions')}
-              </p>
-            )}
-          </>
-        )}
-      </section>
-      {!isNew && (
-        <section className={styles.filtersWhen}>
-          <h3 className={styles.filtersSectionTitle}>Then</h3>
-          <div className={styles.filtersGroup} role="group" aria-label="Then">
-            <NotifyMe filter={filter} onOpen={setPanel} />
-            {isAdmin && filter.visibility === 'public' && filter.builtIn === null && (
-              <FilterRules
-                filter={filter}
-                onOpen={() => {
-                  setPanel('priority');
-                }}
-              />
-            )}
-          </div>
-        </section>
+        </Callout>
       )}
     </div>
   );
@@ -899,41 +805,25 @@ export function FilterEditor({
       data-wide={wide || undefined}
     >
       {head}
-      {panel === null || phone ? (
-        overview
-      ) : (
-        <div className={styles.filtersEditorBody}>
-          {panelHead(panel)}
-          {panelBody(panel)}
-        </div>
-      )}
-      {panel !== null && phone && (
-        <Modal
-          title={panelTitle(panel)}
-          // The title takes the focus, so no field's tip opens over the panel by itself.
-          initialFocus="title"
-          onClose={() => {
-            setPanel(null);
-          }}
-        >
-          {panelBody(panel)}
-          <ModalActions>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setPanel(null);
-              }}
-            >
-              Done
-            </Button>
-          </ModalActions>
-        </Modal>
-      )}
+      {/* A column, not a settings page: each row's label at the left, its control at the right end. */}
+      <CompactRows value>
+        <Groups>
+          {unreadable ? (
+            <Callout tone="info">This filter uses conditions this screen can&apos;t edit.</Callout>
+          ) : (
+            <>
+              {where}
+              {what}
+            </>
+          )}
+          {thenSection}
+        </Groups>
+      </CompactRows>
       <div className={styles.filtersEditorFoot}>
         {cut && (
-          <p className={styles.filtersNote}>
+          <SettingNote>
             A copy can&apos;t take the cameras you can&apos;t see: ask an administrator.
-          </p>
+          </SettingNote>
         )}
         {inUse && (
           <p role="status" className={styles.filtersNote}>
@@ -941,79 +831,92 @@ export function FilterEditor({
           </p>
         )}
         {refusals.announcer}
-        {/* ("could be more polished"): at rest two quiet links, Delete filter and
-            Save as copy; after an edit, Discard and Save at the right. Red only in the delete
-            confirmation. */}
         <div
           className={styles.filtersFooter}
           role="group"
           aria-label="Save"
           // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
-          data-saving={(writable && dirty) || undefined}
+          data-saving={dirty || undefined}
         >
           {/* Only where I may delete it (a built-in never; a public filter an administrator's). */}
           {writable &&
             !isNew &&
             filter.builtIn === null &&
             (!undeletable || refusals.of('delete') !== null) && (
-              <Button
-                variant="link"
-                className={styles.filtersQuietLink}
+              <ConfirmAction
+                label="Delete filter"
+                title={`Delete ${filter.name}?`}
+                confirmLabel="Delete"
+                destructive
                 disabled={busy || undeletable}
                 saveFailure={refusals.of('delete')}
-                onClick={() => {
-                  setDeleting(true);
-                }}
+                onConfirm={remove}
               >
-                <Icon icon={Trash2} size="sm" />
-                Delete filter
-              </Button>
+                The filter goes, with its subscriptions and rules. The events stay.
+              </ConfirmAction>
             )}
           <span className={styles.filtersFooterGap} />
+          {dirty && !isNew && (
+            <Button disabled={busy} onClick={discard}>
+              Discard
+            </Button>
+          )}
           {!isNew && (
             <Button
-              variant="link"
-              className={`${styles.filtersQuietLink} ${styles.filtersCopyLink}`}
+              className={styles.filtersCopyLink}
               disabled={busy || unreadable || cut}
               onClick={() => {
                 setSavingAs(true);
               }}
             >
-              <Icon icon={Copy} size="sm" />
               Save as copy
-            </Button>
-          )}
-          {dirty && !isNew && (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setHeld({
-                  key: savedKey,
-                  conditions: base.conditions,
-                  name: base.name,
-                  visibility: base.visibility,
-                });
-              }}
-            >
-              Discard
             </Button>
           )}
           {/* Save states live on the button: off with nothing to save, busy
               while saving, never a status line. */}
-          {writable && (
-            <Button
-              variant="primary"
-              disabled={!dirty}
-              busy={busy}
-              saveFailure={refusals.of('save')}
-              onClick={save}
-            >
-              Save
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            disabled={!saveable}
+            busy={busy}
+            saveFailure={refusals.of('save')}
+            onClick={() => {
+              void save();
+            }}
+          >
+            Save
+          </Button>
         </div>
       </div>
 
+      {previewOpen && (
+        <Modal
+          title="Matches in the last 24 h"
+          onClose={() => {
+            setPreviewOpen(false);
+          }}
+        >
+          <PreviewStrip state={preview} cameraName={cameraNameOf} />
+        </Modal>
+      )}
+      {leavingFor !== null && (
+        <ConfirmDialog
+          title="Leave the filter?"
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          destructive
+          onCancel={() => {
+            setLeavingFor(null);
+          }}
+          onConfirm={() => {
+            const camera = leavingFor;
+            setLeavingFor(null);
+            discard();
+            drawZonesOn(camera);
+          }}
+        >
+          Drawing zones opens the camera's page. The changes to this filter are not saved.
+        </ConfirmDialog>
+      )}
       {savingAs && (
         <SaveAsDialog
           conditions={withSearch(draft, search)}
@@ -1027,45 +930,8 @@ export function FilterEditor({
           }}
         />
       )}
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete ${filter.name}?`}
-          confirmLabel="Delete"
-          destructive
-          onCancel={() => {
-            setDeleting(false);
-          }}
-          busy={busy}
-          onConfirm={remove}
-        >
-          The filter goes, with its subscriptions and rules. The events stay.
-        </ConfirmDialog>
-      )}
     </div>
   );
-}
-
-/** Which panel holds a condition: its 422 opens it. */
-type Panel =
-  | 'cameras'
-  | 'zone'
-  | 'objects'
-  | 'schedule'
-  | 'preview'
-  | 'notify'
-  | 'others'
-  | 'priority'
-  | `fact:${string}`;
-
-function panelOf(all: readonly FilterCondition[], index: number): Panel | null {
-  const condition = all[index];
-  if (condition === undefined) return null;
-  if (condition.kind === 'zone') return 'zone';
-  if (condition.kind === 'camera' || isPlacesGroup(condition)) return 'cameras';
-  if (condition.kind === 'label' || condition.kind === 'source' || condition.kind === 'kind')
-    return 'objects';
-  if (condition.kind === 'time') return 'schedule';
-  return isFact(condition) ? `fact:${String(index)}` : null;
 }
 
 /** "Gate on camera Gate or Porch on camera Yard": a zone condition from before, by zone and camera. */
@@ -1078,7 +944,7 @@ function legacyZoneWords(
   const one = (pick: { id?: string; name?: string }) => {
     const zone = pick.id === undefined ? undefined : zones.get(pick.id);
     return zone === undefined
-      ? `zone ${pick.name ?? 'not found'}`
+      ? (pick.name ?? 'not found')
       : `${zone.name} on camera ${cameraName(zone.cameraId)}`;
   };
   const inside = condition.include.map(one);
@@ -1089,21 +955,6 @@ function legacyZoneWords(
   ]
     .filter((part) => part !== '')
     .join(', ');
-}
-
-const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-
-/** A stateful condition's value on its row: its words without its head and the "counted from" note. */
-function factValue(
-  condition: FilterCondition,
-  cameraName: (id: string) => string,
-  zoneName: (id: string) => string,
-): string {
-  const words = conditionWords(condition, cameraName, zoneName);
-  const head = `${KIND_WORDS[condition.kind]}: `;
-  return (words.startsWith(head) ? words.slice(head.length) : words)
-    .replace(` ${COUNTED_FROM_CREATION}`, '')
-    .replace(/\.$/, '');
 }
 
 function useZones(cameras: readonly SheetCamera[]): {

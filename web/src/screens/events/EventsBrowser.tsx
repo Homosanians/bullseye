@@ -657,7 +657,6 @@ export function EventsBrowser({
         >
           <FilterEditor
             key={selected.id}
-            inSheet
             filter={selected}
             cameras={sheetCameras}
             search={conditions}

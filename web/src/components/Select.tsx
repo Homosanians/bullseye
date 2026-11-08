@@ -33,6 +33,9 @@ export interface SelectOption {
 }
 
 /** What `onChange` receives: the part of a change event that call sites read. */
+/** The looks of the Select family (`Select`, `SelectField`): one trigger, three surfaces. */
+export type SelectVariant = 'outline' | 'filled' | 'quiet';
+
 export interface SelectChangeEvent {
   target: { value: string; name: string };
   currentTarget: { value: string; name: string };
@@ -42,8 +45,13 @@ export interface SelectProps {
   label: string;
   hideLabel?: boolean;
   options: readonly SelectOption[];
-  /** White with a border (default) or filled grey. */
-  variant?: 'outline' | 'filled';
+  /**
+   * White with a border (default), filled grey, or `quiet`: no edge and no fill, as wide as its
+   * words, the chevron after them (a property of the thing on its title line: a filter's
+   * "Everyone" beside its name; a row's own small choice at its end). Never a form field's look
+   * in a row of settings.
+   */
+  variant?: SelectVariant;
   /** A 16 px icon before the value, such as a magnifier on a long list of choices. */
   leadingIcon?: LucideIcon;
   /** Marks the select as refused (a setting row's error). */
@@ -466,7 +474,8 @@ export function Select({
 export interface SelectFieldProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** The value in words, on the field. */
   shown: ReactNode;
-  variant?: 'outline' | 'filled';
+  /** The field's look, one family with `Select` (its `variant`). */
+  variant?: SelectVariant;
   leadingIcon?: LucideIcon;
   /** The refused look (a setting's error): the field's danger edge. */
   invalid?: boolean;
@@ -501,6 +510,7 @@ export function SelectField({
       className={cx(
         styles.select,
         variant === 'filled' && styles.filled,
+        variant === 'quiet' && styles.quiet,
         leadingIcon && styles.withLeading,
         wrap && styles.wraps,
         invalid && fieldStyles.invalid,

@@ -36,6 +36,23 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * Quiet: a property on a title line (a filter's "Everyone"), read as words with a chevron, not as
+ * a field. No edge, no fill until hovered; as wide as its words.
+ */
+.quiet {
+  width: max-content;
+  max-width: 100%;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.quiet:hover:not(:has(.trigger:disabled)) {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
 /* Estimate: the same 1 px accent inset ring as a focused text input. */
 .select:has(.trigger:focus-visible) {
   box-shadow: inset 0 0 0 var(--border-width) var(--color-focus-ring);

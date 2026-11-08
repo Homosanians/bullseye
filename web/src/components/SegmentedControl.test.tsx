@@ -31,7 +31,7 @@ function Ranges(
 test('is a named group of options with one selected', () => {
   render(<Ranges />);
 
-  expect(screen.getByRole('radiogroup', { name: 'Range' })).toHaveClass('outline');
+  expect(screen.getByRole('radiogroup', { name: 'Range' })).toHaveClass('track');
   expect(screen.getByRole('radio', { name: '1D' })).toBeChecked();
   expect(screen.getByRole('radio', { name: '1W' })).not.toBeChecked();
   expect(screen.getByRole('radio', { name: '1D' }).parentElement).toHaveClass('selected');
@@ -72,7 +72,7 @@ test('Tab reaches the selected option and the arrow keys move the choice', async
 });
 
 test('renders the track variant and the full-width layout', () => {
-  render(<Ranges variant="track" fill />);
+  render(<Ranges fill />);
 
   expect(screen.getByRole('radiogroup')).toHaveClass('track', 'fill');
 });
@@ -85,7 +85,6 @@ test('an option can carry a mark and a reason, and the chosen one picked again i
   render(
     <SegmentedControl
       label="Picture quality"
-      variant="track"
       options={[
         { value: 'sub', label: 'LQ' },
         { value: 'main', label: 'HQ', mark: true, title: reason, description: reason },

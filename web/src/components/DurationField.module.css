@@ -6,3 +6,8 @@
   align-items: flex-end;
   gap: var(--space-row);
 }
+
+/* Room for what an empty field means, said whole as its placeholder ("The camera's"), never cut. */
+.durationField[data-empty-means] {
+  --number-field-width: calc(4 * var(--size-control));
+}

@@ -69,7 +69,7 @@ export function PreviewStrip({
         <span role="status">{line}</span>
         {onOpen !== undefined && hits.length > 0 && (
           <Button variant="link" onClick={onOpen}>
-            See the matches
+            See them
           </Button>
         )}
       </p>

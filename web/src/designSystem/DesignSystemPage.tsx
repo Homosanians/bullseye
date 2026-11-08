@@ -18,6 +18,7 @@ import {
   Search,
   ServerCrash,
   SlidersHorizontal,
+  Users,
   Video,
   VideoOff,
   X,
@@ -83,6 +84,8 @@ import notificationsTabStyles from '../screens/events/notificationsTab.module.cs
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
+import { MenuButton } from '../components/MenuButton';
+import { ConfirmAction } from '../components/ConfirmDialog';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
 import { useWake } from '../screens/settings/DetectionSettings';
@@ -480,7 +483,6 @@ export function DesignSystemPage() {
           <div className={styles.headEnd}>
             <SegmentedControl
               label="Theme"
-              variant="track"
               options={[
                 { value: 'system', label: 'System' },
                 { value: 'light', label: 'Light' },
@@ -829,6 +831,35 @@ function Atoms() {
             ]}
           />
           <Select
+            label="Who sees it"
+            variant="quiet"
+            leadingIcon={Users}
+            options={[
+              { value: 'public', label: 'Everyone' },
+              { value: 'private', label: 'Only me' },
+            ]}
+          />
+          <MenuButton
+            text
+            label="Add condition"
+            menuLabel="Conditions to add"
+            align="start"
+            options={[
+              { value: 'sources', label: 'Sources' },
+              { value: 'schedule', label: 'Schedule' },
+            ]}
+            onChoose={() => undefined}
+          />
+          <ConfirmAction
+            label="Delete filter"
+            title="Delete Gate?"
+            confirmLabel="Delete"
+            destructive
+            onConfirm={() => new Promise((done) => setTimeout(done, 800))}
+          >
+            The filter goes, with its subscriptions and rules. The events stay.
+          </ConfirmAction>
+          <Select
             label="Look for"
             multiple
             options={[
@@ -958,7 +989,6 @@ function Molecules() {
           <div className={styles.stack}>
             <SegmentedControl
               label="Live quality"
-              variant="track"
               fill
               options={[
                 { value: 'auto', label: 'Auto' },
@@ -1764,7 +1794,6 @@ function SettingsPattern() {
         <SettingRow label="Recording mode" info="Always records; Never keeps nothing.">
           <SegmentedControl
             label="Recording mode"
-            variant="track"
             options={[
               { value: 'always', label: 'Always' },
               { value: 'never', label: 'Never' },
@@ -1967,7 +1996,6 @@ function OptionsPattern() {
   const columnsControl = (
     <SegmentedControl
       label="Columns"
-      variant="track"
       fill
       options={[
         { value: 'auto', label: 'Auto (3)' },
@@ -1998,7 +2026,6 @@ function OptionsPattern() {
   const labelsControl = (
     <SegmentedControl
       label="Labels"
-      variant="track"
       fill
       options={[
         { value: 'always', label: 'Always' },
@@ -2270,7 +2297,7 @@ function FiltersPattern() {
         <Block
           id="filters"
           title="Filters"
-          rule="The Events page's left column: the filters in the one grouping (System, Mine, Shared, a hairline between groups), the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), When (one row a condition, its panel a press away) and Then (Notify me, Notify others, Priority, Keep footage), the preview's quiet line under the name, and Delete, Save as copy and Save (patterns/filters.md)."
+          rule="The Events page's left column: the filters in the one grouping (System, Mine, Shared, a hairline between groups), the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), one page of setting cards: Where (the cameras), What (the objects as chips, each added condition its own card with Remove) and Then (Notify me and Notify others, each a switch on its card's title line with its settings as rows under it; the rules for everyone), the name with who sees it as a quiet select on its line, the preview's quiet line under the name, and one foot: Delete filter, Save as copy and Save (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
             <FilterEditor
@@ -2775,30 +2802,99 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Obj ec… 👥 Keeps footage 51</span>])}
       />
       <FilterDoDont
-        title="When… Then…"
-        why="Every condition's fields at once; or rows split by heavy AND dividers, loose notes under + Add condition."
+        title="One page"
+        why="A short form split into rows that each open a panel with Back and Done, and a Save of its own inside Notify me."
         good={bad([
-          <span key="a">
-            When (All of these must match): [ Cameras Gate, whole picture › | Objects Person › ]
-          </span>,
+          <span key="a">Where: [ Cameras: tree, a quiet choice per camera ]</span>,
           <span key="b">
-            Then: [ Notify me Push, important ◉ | Priority Normal › | Keep footage ◉ ]
+            What: [ Objects: chips, one switch ] [ Sources: Only | All except, Remove ]
           </span>,
+          <span key="c">Then: [ Notify me ◉ / Urgency, At most once every, Pause ] Save</span>,
         ])}
         bad={bad([
-          <span key="a">Cameras … ─ AND ─ Objects … + Add condition</span>,
-          <span key="b">
-            camera Gate, person, in the Gate zone / The same object must be in the zone…
-          </span>,
+          <span key="a">Cameras Gate, whole picture › | Objects Person › | Notify me ◉ ›</span>,
+          <span key="b">← Notify me [Done] … [Save]</span>,
         ])}
       />
+      <FilterDoDont
+        title="Delete, asked first"
+        why="A confirmation that closes at once and leaves the link idle while the box still works: no sign it is deleting, and a refusal lands nowhere."
+        good={
+          <ConfirmAction
+            label="Delete filter"
+            title="Delete Gate?"
+            confirmLabel="Delete"
+            destructive
+            onConfirm={() => new Promise((done) => setTimeout(done, 800))}
+          >
+            The filter goes, with its subscriptions and rules. The events stay.
+          </ConfirmAction>
+        }
+        bad={bad([
+          <span key="a">[Delete] pressed: the dialog gone, nothing busy, a red line later</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="A duration in a row"
+        why="The field's own label over it repeats the row's label beside it; an empty field's meaning cut short."
+        good={
+          <SettingRow label="Stays at least" labelFor="group">
+            <DurationField
+              label="Stays at least"
+              hideLabel
+              min={1}
+              max={600}
+              seconds={30}
+              onChange={() => undefined}
+            />
+          </SettingRow>
+        }
+        bad={bad([<span key="a">Stays at least / Stays at least [ The came ] min</span>])}
+      />
+      <FilterDoDont
+        title="One segmented look"
+        why="Two looks side by side: Only | All except a raised pill in a track, Everyone | Chosen people an outlined box with dividers. SegmentedControl has one look, no variant."
+        good={
+          <SegmentedControl
+            label="Who"
+            options={[
+              { value: 'everyone', label: 'Everyone' },
+              { value: 'chosen', label: 'Chosen people' },
+            ]}
+            value="chosen"
+            onChange={() => undefined}
+          />
+        }
+        bad={bad([
+          <span key="a">[ Everyone | Chosen people ] in a bordered box beside a track</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Who sees it"
+        why="A form field's select set vertically between the name and the preview's line: it reads as a field of the form, not a property of the filter."
+        good={
+          <Select
+            label="Who sees it"
+            hideLabel
+            variant="quiet"
+            leadingIcon={Users}
+            options={[
+              { value: 'public', label: 'Everyone' },
+              { value: 'private', label: 'Only me' },
+            ]}
+          />
+        }
+        bad={bad([
+          <span key="a">Gate [ Everyone ▾ ], centred between the name and the line under it</span>,
+        ])}
+      />{' '}
       <FilterDoDont
         title="Plain sentences"
         why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
         good={bad([
           <span key="a">You were notified by Gate (revision 3), push.</span>,
           <span key="b">
-            This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
+            Zone Gate on camera Gate is still applied from an older version of this filter.
           </span>,
         ])}
         bad={bad([

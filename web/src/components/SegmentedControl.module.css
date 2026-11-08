@@ -1,30 +1,4 @@
-/* Outline variant: a bordered box, items separated by a 16 px high divider. */
-.outline {
-  display: inline-flex;
-  align-items: center;
-  height: var(--size-control);
-  padding: 0 calc(var(--space-1) - var(--border-width));
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-page);
-}
-
-.outline .item {
-  height: var(--space-4);
-  padding: 0 var(--space-2);
-  line-height: var(--space-4);
-  color: var(--color-text-tertiary);
-}
-
-.outline .item + .item {
-  border-left: var(--border-width) solid var(--color-border);
-}
-
-.outline .selected {
-  color: var(--color-text-accent);
-}
-
-/* Track variant: a grey track; the selected item is a white pill. */
+/* One look everywhere: a grey track; the selected item is a raised pill. */
 .track {
   display: inline-flex;
   height: var(--size-control);
@@ -102,7 +76,6 @@
 
 /* A control keeps its height in a column that is short of room (the phone Sort & filter sheet
    squeezed Ascending / Descending to its 16 px words). */
-.outline,
 .track {
   flex-shrink: 0;
 }

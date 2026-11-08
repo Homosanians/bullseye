@@ -26,8 +26,6 @@ export interface SegmentedControlProps<Value extends string> {
   onChange: (value: Value) => void;
   /** The selected option picked again (a click, or Space on it): a retry of the choice. */
   onReselect?: (value: Value) => void;
-  /** `outline`: bordered box with dividers. `track`: grey track with a white selected pill. */
-  variant?: 'outline' | 'track';
   /** Options share the container's width equally. */
   fill?: boolean;
   /** Marks the group as refused (a setting row's error). */
@@ -52,7 +50,6 @@ export function SegmentedControl<Value extends string>({
   value,
   onChange,
   onReselect,
-  variant = 'outline',
   fill = false,
   invalid = false,
   describedBy,
@@ -71,7 +68,8 @@ export function SegmentedControl<Value extends string>({
       aria-describedby={describedBy}
       {...saveFailureProps(saveFailure)}
       className={cx(
-        styles[variant],
+        // One look everywhere: a grey track, the chosen option a raised pill.
+        styles.track,
         fill && styles.fill,
         marked && styles.invalid,
         saveFailure && SAVE_FAILED_CLASS,

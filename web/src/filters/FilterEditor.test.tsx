@@ -15,7 +15,7 @@ import {
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { chooseOption } from '../test/chooseOption';
 import { stubViewportWidth } from '../test/viewport';
-import { FilterEditor } from './FilterEditor';
+import { FilterEditor, newFilterDraft } from './FilterEditor';
 import { PREVIEW_WAIT_MS } from './useFilterPreview';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -198,44 +198,41 @@ function edit(
   return { ...props, user: userEvent.setup() };
 }
 
-/** A row of When or Then ("Cameras: Gate, whole picture"): a press opens its panel. */
-const openPanel = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
-  await user.click(await screen.findByRole('button', { name: new RegExp(`^${label}:`) }));
-};
-
 const posted = (box: ReturnType<typeof stubBox>, method: string, path: RegExp) =>
   box.sent.filter((one) => one.method === method && path.test(one.path));
 
-test('every condition shows: the lists, the least score, a stateful one counted from its making, hidden cameras, the rest kept', async () => {
-  const { user } = edit(DOOR, stubBox());
+/** A setting card of the page ("Objects", "Notify me"): a region named by its title. */
+const card = (name: string) => screen.findByRole('region', { name });
+
+test('one page: Where, What and Then with every condition shown in place, no panels and no Done', async () => {
+  edit(DOOR, stubBox());
   const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
-  // When: one line a condition, its label and its value; a press opens it.
-  expect(within(editor).getByRole('heading', { name: 'When' })).toBeInTheDocument();
-  expect(within(editor).getByRole('button', { name: /^Cameras:/ })).toBeInTheDocument();
-  expect(
-    within(editor).getByRole('button', { name: /^Objects: .*60% or more/ }),
-  ).toBeInTheDocument();
+  for (const name of ['Where', 'What', 'Then'])
+    expect(within(editor).getByRole('group', { name })).toBeInTheDocument();
+  expect(within(editor).queryByRole('button', { name: 'Done' })).toBeNull();
+  expect(within(editor).queryByRole('button', { name: 'Back' })).toBeNull();
+  // Cameras, in place: the tree, the hidden ones said and kept.
+  const cameras = await card('Cameras');
+  expect(within(cameras).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
   expect(
     within(editor).getByText("Cameras: + 2 cameras you can't see. They are kept."),
   ).toBeInTheDocument();
-  expect(within(editor).getByRole('group', { name: 'Kept as it is' })).toHaveTextContent(
-    'Any of these groups',
-  );
-  await openPanel(user, 'Cameras');
-  expect(within(editor).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
-  await user.click(within(editor).getByRole('button', { name: 'Back' }));
-  await openPanel(user, 'Objects');
+  // Objects: a chip each, one switch for "only events with a detected object", its least score.
+  const objects = await card('Objects');
   expect(
-    within(editor).getByRole('checkbox', { name: 'Only events with a detected object' }),
+    within(objects).getByRole('button', { name: /Person/, pressed: true }),
+  ).toBeInTheDocument();
+  expect(
+    within(objects).getByRole('switch', { name: 'Only events with a detected object' }),
   ).toBeChecked();
-  expect(within(editor).getByRole('spinbutton', { name: 'Least confidence, custom' })).toHaveValue(
-    60,
-  );
-  await user.click(within(editor).getByRole('button', { name: 'Done' }));
-  await openPanel(user, 'Stays in a zone');
-  const dwell = within(editor).getByRole('group', { name: 'Stays in a zone' });
-  expect(within(dwell).getByText('Counted from when it was created.')).toBeInTheDocument();
+  expect(within(objects).getByRole('spinbutton', { name: 'Least confidence' })).toHaveValue(60);
+  // A stateful condition is its own card; "Counted from when it was created." is its (i).
+  const dwell = await card('Stays in a zone');
   expect(within(dwell).getByRole('spinbutton', { name: 'Stays at least' })).toHaveValue(10);
+  expect(within(dwell).getByRole('button', { name: 'Remove Stays in a zone' })).toBeInTheDocument();
+  expect(
+    within(editor).getByText(/^Kept as it is, saved unchanged: Any of these groups/),
+  ).toBeInTheDocument();
   // The saved filter's own preview.
   expect(
     await screen.findByText('Would have matched 12 times in the last 24 h'),
@@ -247,10 +244,9 @@ test('a change is a draft: its preview is asked after a pause, and Save writes t
   const { user, onChanged } = edit(DOOR, box);
   await screen.findByText('Would have matched 12 times in the last 24 h');
   await user.click(screen.getByRole('button', { name: 'Add condition' }));
-  await user.click(screen.getByRole('button', { name: 'Count in a zone' }));
-  // The new condition's panel opens.
-  const count = screen.getByRole('group', { name: 'Count in a zone' });
-  expect(within(count).getByText('Counted from when it was created.')).toBeInTheDocument();
+  await user.click(screen.getByRole('menuitem', { name: 'Count in a zone' }));
+  // The new condition is its own card, in place.
+  expect(await card('Count in a zone')).toBeInTheDocument();
   // A draft: Discard and Save say so; no line of its own.
   expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
   expect(screen.queryByText(/^Not saved/)).toBeNull();
@@ -294,8 +290,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
   );
   const { user } = edit(DOOR, box);
   await screen.findByText('Would have matched 12 times in the last 24 h');
-  await openPanel(user, 'Objects');
-  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  await user.click(screen.getByRole('switch', { name: 'Only events with a detected object' }));
   expect(
     await screen.findByText('The box is counting other previews; trying again in 1 s.'),
   ).toBeInTheDocument();
@@ -308,7 +303,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
   ).toBeInTheDocument();
 });
 
-test('the 422s are shown at their fields: the name, a condition, the conditions', async () => {
+test('the 422s are shown at their fields: the name, a condition', async () => {
   const box = stubBox((sent) =>
     sent.method === 'PUT' && sent.path === 'filters/door'
       ? {
@@ -335,8 +330,7 @@ test('the 422s are shown at their fields: the name, a condition, the conditions'
   expect(await screen.findByText('Another filter has this name.')).toBeInTheDocument();
   // A 4xx: Save is on again, the errors at their fields.
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-  // The panel that holds the condition opens by itself, its error at its field.
-  const dwell = await screen.findByRole('group', { name: 'Stays in a zone' });
+  const dwell = await card('Stays in a zone');
   expect(within(dwell).getByRole('alert')).toHaveTextContent('Porch has 8 dwell thresholds in use');
 });
 
@@ -358,14 +352,13 @@ const withGateZones = (sent: Sent): Answer | undefined =>
 test('cameras: a row each in one tree, its choice at the row end; the hidden cameras are kept on save', async () => {
   const box = stubBox(withGateZones);
   const { user } = edit(DOOR, box);
-  await openPanel(user, 'Cameras');
-  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  const cameras = await card('Cameras');
   const tree = within(cameras).getByRole('group', { name: 'Cameras' });
   expect(within(tree).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
-  // The choice is a small control on the ticked row, never a wide strip under it.
-  expect(within(cameras).queryByRole('radiogroup')).toBeNull();
-  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
-  expect(within(cameras).getByRole('radiogroup', { name: 'Gate: where' })).toBeInTheDocument();
+  // The choice is a quiet select on the ticked row, never a wide strip under it.
+  expect(await within(cameras).findByRole('combobox', { name: 'Gate: where' })).toHaveTextContent(
+    'Whole picture',
+  );
   // Yard ticked: on its whole picture, beside Gate; the 2 cameras I can't see go back as read.
   await user.click(within(tree).getByRole('checkbox', { name: 'Yard' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -382,20 +375,12 @@ test('cameras: a row each in one tree, its choice at the row end; the hidden cam
   });
 });
 
-test('cameras: a camera in some zones is written as its own group; "1 zone" on its row', async () => {
+test('cameras: a camera in one of its zones is written as its own group', async () => {
   const box = stubBox(withGateZones);
   const { user } = edit(DOOR, box);
-  await openPanel(user, 'Cameras');
-  const cameras = screen.getByRole('region', { name: 'Cameras' });
-  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
-  await user.click(within(cameras).getByRole('radio', { name: 'In zones' }));
-  await user.click(
-    within(within(cameras).getByRole('group', { name: 'Gate: zones, any of' })).getByRole(
-      'checkbox',
-      { name: 'Dune' },
-    ),
-  );
-  expect(within(cameras).getByRole('button', { name: 'Gate: 1 zone' })).toBeInTheDocument();
+  const cameras = await card('Cameras');
+  await within(cameras).findByRole('combobox', { name: 'Gate: where' });
+  await chooseOption('Gate: where', 'Dune', user);
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
@@ -414,7 +399,7 @@ test('cameras: a camera in some zones is written as its own group; "1 zone" on i
   });
 });
 
-test('a 422 at the cameras opens the Cameras panel, its error there', async () => {
+test('a 422 at the cameras is said in the Cameras card', async () => {
   const box = stubBox((sent) =>
     sent.method === 'PUT' && sent.path === 'filters/door'
       ? {
@@ -432,10 +417,8 @@ test('a 422 at the cameras opens the Cameras panel, its error there', async () =
   await user.clear(screen.getByRole('textbox', { name: 'Name' }));
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate');
   await user.click(screen.getByRole('button', { name: 'Save' }));
-  const cameras = await screen.findByRole('region', { name: 'Cameras' });
-  expect(within(cameras.parentElement as HTMLElement).getByRole('alert')).toHaveTextContent(
-    'A camera here is gone.',
-  );
+  const cameras = await card('Cameras');
+  expect(await within(cameras).findByRole('alert')).toHaveTextContent('A camera here is gone.');
 });
 
 test('a filter that is still an alert rule or a view says editing comes with the switch-over', async () => {
@@ -448,8 +431,7 @@ test('a filter that is still an alert rule or a view says editing comes with the
       : undefined,
   );
   const { user } = edit(DOOR, box);
-  await openPanel(user, 'Objects');
-  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  await user.click(screen.getByRole('switch', { name: 'Only events with a detected object' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Editing comes with the switch-over.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
@@ -458,9 +440,10 @@ test('a filter that is still an alert rule or a view says editing comes with the
 test('save as filter makes a new one with the search kept, from any list; public is for admins only', async () => {
   const box = stubBox();
   const { user, onSavedAs } = edit(DETECTIONS, box, VIEWER);
-  // A built-in: no Save, no Delete, no name; Save as copy only.
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  // A built-in: no Delete, no name to edit; Save is off with nothing to save.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save as copy' }));
   const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
   expect(within(dialog).queryByRole('radiogroup', { name: 'Who sees it' })).toBeNull();
@@ -482,10 +465,12 @@ test('save as filter makes a new one with the search kept, from any list; public
   });
 });
 
-test('delete asks first; a viewer edits their own private filter, never a public one', async () => {
+test('delete asks first, red as a text link; a viewer deletes their own private filter', async () => {
   const box = stubBox();
   const { user, onDeleted } = edit(MINE, box, VIEWER);
-  await user.click(screen.getByRole('button', { name: 'Delete filter' }));
+  const link = screen.getByRole('button', { name: 'Delete filter' });
+  expect(link.className).toMatch(/danger/i);
+  await user.click(link);
   const confirm = await screen.findByRole('dialog', { name: 'Delete Мои машины?' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {
@@ -495,8 +480,7 @@ test('delete asks first; a viewer edits their own private filter, never a public
 });
 
 test('a refused delete marks the Delete link, never a red line, and the link then goes for good', async () => {
-  // F8 item 7: "A built-in filter cannot be changed or deleted" was a red line by a
-  // Delete link that could not work. A refusal is a mark on its control (README rule 23).
+  // F8 item 7: a refusal is a mark on its control (README rule 23).
   const box = stubBox((sent) =>
     sent.method === 'DELETE' && sent.path === 'filters/door'
       ? {
@@ -513,6 +497,9 @@ test('a refused delete marks the Delete link, never a red line, and the link the
   await user.click(screen.getByRole('button', { name: 'Delete filter' }));
   const confirm = await screen.findByRole('dialog', { name: 'Delete Входная дверь?' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Delete Входная дверь?' })).toBeNull();
+  });
 
   const link = await screen.findByRole('button', { name: 'Delete filter' });
   await waitFor(() => {
@@ -555,59 +542,76 @@ test('a refused save marks Save, never a red line', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('a viewer reads a public filter: no Save, no Delete, no Rules', async () => {
+test('a viewer reads a public filter: no Delete, no rules, no one else to notify; Save is for their own notifications', async () => {
   edit(DOOR, stubBox(), VIEWER);
   await screen.findByText('Would have matched 12 times in the last 24 h');
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
-  expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'For everyone' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Notify others' })).toBeNull();
+  expect(await card('Notify me')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
 });
 
-test('notify: on and off for me, its level (critical said for the browser), at most once every, its channels as in Settings or custom', async () => {
+test('notify me: a switch on its card, its settings as rows under it, written by the one Save', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
-  const notify = await screen.findByRole('region', { name: 'Notify' });
+  const notify = await card('Notify me');
   const on = await within(notify).findByRole('switch', { name: 'Notify me' });
   expect(on).not.toBeChecked();
+  expect(within(notify).queryByRole('combobox', { name: 'Urgency' })).toBeNull();
   await user.click(on);
+  // A draft until Save (one Save): nothing is written yet, no Save of its own.
+  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(0);
+  expect(within(notify).queryByRole('button', { name: 'Save' })).toBeNull();
+  // No stray words beside the switch.
+  expect(within(notify).queryByText(/, normal/i)).toBeNull();
+  // Quiet hours are the user's own, in Settings: none here.
+  expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
+  await chooseOption('Urgency', 'Critical', user);
+  // The camera's default first, read whole.
+  expect(within(notify).getByRole('combobox', { name: 'At most once every' })).toHaveTextContent(
+    "Camera's default",
+  );
+  await chooseOption('At most once every', '5 min', user);
+  // Its channels, under More: as in Settings until made this filter's own (a visible override).
+  await user.click(within(notify).getByRole('button', { name: 'More' }));
+  expect(within(notify).getByRole('combobox', { name: 'Channels' })).toHaveTextContent(
+    /^As in Settings/,
+  );
+  await chooseOption('Channels', 'Custom for this filter', user);
+  await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(on).toBeChecked();
+    expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(1);
   });
-  // Turned on, it follows the level's channels in Settings.
-  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
-    channels: null,
-    level: 'normal',
-  });
-  // Its words open its panel: level, at most once every, the pause, channels under More.
-  await openPanel(user, 'Notify me');
-  const panel = await screen.findByRole('region', { name: 'Notify' });
-  await notifyPanel(panel, user);
-  await waitFor(() => {
-    expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(2);
-  });
-  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[1]?.body).toMatchObject({
+  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toMatchObject({
     channels: ['push', 'email'],
     level: 'critical',
     breakSeconds: 300,
   });
+  // The filter itself did not change: only the subscription is written.
+  expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(0);
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
 });
 
-async function notifyPanel(notify: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
-  // Quiet hours are the user's own, in Settings: none here.
-  expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
-  // Its channels are said: as in Settings, until made custom for this filter (a visible override).
-  expect(within(notify).getByText(/^As in Settings/)).toBeInTheDocument();
-  expect(within(notify).queryByRole('checkbox', { name: 'E-mail' })).toBeNull();
-  await user.click(within(notify).getByRole('switch', { name: 'Custom for this filter' }));
-  await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
-  await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
-  expect(
-    within(notify).getByText('Critical arrives as important in the browser.'),
-  ).toBeInTheDocument();
-  await user.type(within(notify).getByRole('spinbutton', { name: 'At most once every' }), '5');
-  await user.click(within(notify).getByRole('button', { name: 'Save' }));
-}
+test('notify me off: Save leaves the subscription', async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
+      channels: null,
+      level: 'normal',
+      breakSeconds: null,
+      pausedUntil: null,
+    });
+  });
+});
 
 test('a subscription an admin set and that may not be left cannot be turned off', async () => {
   const set: FilterSubscription = {
@@ -631,15 +635,12 @@ test('a subscription an admin set and that may not be left cannot be turned off'
       : undefined,
   );
   edit(DOOR, box, VIEWER);
-  const notify = await screen.findByRole('region', { name: 'Notify' });
-  expect(
-    await within(notify).findByText(/Normal, custom: E-mail, set by admin/),
-  ).toBeInTheDocument();
-  expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
+  const notify = await card('Notify me');
+  expect(await within(notify).findByRole('switch', { name: 'Notify me' })).toBeDisabled();
   expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
 });
 
-test('an admin notifies everyone on a public filter: subscriptions set by admin, each may leave', async () => {
+test('an admin notifies everyone on a public filter, or chosen people: subscriptions set by admin, each may leave', async () => {
   const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
   const gate = (await api.listFilters()).filters.find((one) => one.name === 'Gate');
   if (!gate) throw new Error('no Gate filter');
@@ -658,9 +659,13 @@ test('an admin notifies everyone on a public filter: subscriptions set by admin,
     </ApiContext>,
   );
   const user = userEvent.setup();
-  await openPanel(user, 'Notify others');
-  const others = await screen.findByRole('group', { name: 'Notify others' });
-  await user.click(within(others).getByRole('button', { name: 'Notify everyone' }));
+  const others = await card('Notify others');
+  await user.click(await within(others).findByRole('switch', { name: 'Notify others' }));
+  expect(within(others).getByRole('radio', { name: 'Everyone' })).toBeChecked();
+  expect(
+    within(others).getByText('Set by admin: each can change theirs, and leave it.'),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(async () => {
     const set = await api.listSubscriptions({ filter: gate.id });
     expect(set.map((one) => [one.userId, one.setBy, one.mayLeave]).sort()).toEqual([
@@ -668,39 +673,34 @@ test('an admin notifies everyone on a public filter: subscriptions set by admin,
       ['ben', 'admin', true],
     ]);
   });
-  expect(within(others).getByRole('checkbox', { name: 'Ann' })).toBeChecked();
-  // Everyone is stored, so people added later are notified too; the card says so.
+  // Everyone is stored, so people added later are notified too.
   expect((await api.getFilterAudience(gate.id)).audience).toBe('everyone');
-  expect(
-    await within(others).findByText('Everyone (including people added later)'),
-  ).toBeInTheDocument();
-  // Unticking one makes it the chosen users: the names, no longer everyone.
-  await user.click(within(others).getByRole('checkbox', { name: 'Ann' }));
-  await user.click(within(others).getByRole('button', { name: 'Save who is notified' }));
+  // Chosen people: everyone notified now, ticked; Edit ticks them in place under the row.
+  await user.click(within(others).getByRole('radio', { name: 'Chosen people' }));
+  await user.click(within(others).getByRole('button', { name: 'Edit' }));
+  const list = within(others).getByRole('group', { name: 'Who is notified' });
+  await user.click(within(list).getByRole('checkbox', { name: 'Ben' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(async () => {
     expect((await api.getFilterAudience(gate.id)).audience).toBe('chosen');
   });
-  expect(await within(others).findByText('Chosen: Ben')).toBeInTheDocument();
-  expect(within(others).queryByText('Everyone (including people added later)')).toBeNull();
+  await waitFor(async () => {
+    const set = await api.listSubscriptions({ filter: gate.id });
+    expect(set.map((one) => one.userId)).toEqual(['ann']);
+  });
 });
 
-test('rules: priority is Normal | Urgent (normal is no rule), keep footage one switch, and one Turn off for everyone with its end', async () => {
+test('rules: priority Normal | Urgent (normal is no rule), keep footage one switch, and the rules off for everyone for a while', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
-  // Then: Keep footage a switch on its row; Priority's row opens its panel.
-  const then = await screen.findByRole('region', { name: 'Rules' });
-  expect(
-    await within(then).findByRole('button', { name: /^Priority: Normal/ }),
-  ).toBeInTheDocument();
-  await user.click(within(then).getByRole('switch', { name: 'Keep footage' }));
+  const rules = await card('For everyone');
+  // Each saves at once: an audited change for everyone, not part of the filter's draft.
+  await user.click(within(rules).getByRole('switch', { name: 'Keep footage' }));
   await waitFor(() => {
     expect(posted(box, 'POST', /^filters\/door\/rules$/)[0]?.body).toEqual({
       kind: 'keep_footage',
     });
   });
-  await openPanel(user, 'Priority');
-  const rules = await screen.findByRole('region', { name: 'Rules' });
-  // No switch, no "On.", no "Remove the rule": Normal is the default, no rule at all.
   expect(within(rules).getByRole('radio', { name: 'Normal' })).toBeChecked();
   expect(within(rules).queryByRole('button', { name: 'Remove the rule' })).toBeNull();
   await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
@@ -710,10 +710,8 @@ test('rules: priority is Normal | Urgent (normal is no rule), keep footage one s
       params: { level: 'urgent' },
     });
   });
-  // One secondary button opens the end; every rule of the filter turns off for everyone.
-  await user.click(within(rules).getByRole('button', { name: 'Turn off for everyone…' }));
-  await chooseOption('Until', 'For 24 hours', user);
-  await user.click(within(rules).getByRole('button', { name: 'Turn off' }));
+  // One choice turns every rule of the filter off for everyone, with its end.
+  await chooseOption('Rules', 'Off for 24 hours', user);
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-/)).toHaveLength(2);
   });
@@ -723,12 +721,16 @@ test('rules: priority is Normal | Urgent (normal is no rule), keep footage one s
   };
   expect(off.on).toBe(false);
   expect(Date.parse(off.offUntil)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
-  expect(await within(rules).findByText(/^Off for everyone until/)).toBeInTheDocument();
+  expect(await within(rules).findByRole('combobox', { name: 'Rules' })).toHaveTextContent(
+    /^Off until/,
+  );
   // Back to Normal takes the priority rule away.
   await user.click(within(rules).getByRole('radio', { name: 'Normal' }));
   await waitFor(() => {
     expect(posted(box, 'DELETE', /^filters\/door\/rules\/rule-priority$/)).toHaveLength(1);
   });
+  // None of it made the filter a draft.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes that rule', async () => {
@@ -751,11 +753,8 @@ test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes 
         : undefined,
   );
   const { user } = edit(DOOR, box);
-  expect(await screen.findByRole('button', { name: /^Priority: Normal$/ })).toBeInTheDocument();
-  await openPanel(user, 'Priority');
-  const rules = await screen.findByRole('region', { name: 'Rules' });
+  const rules = await card('For everyone');
   expect(await within(rules).findByRole('radio', { name: 'Normal' })).toBeChecked();
-  // No extra words for a rule that changes nothing.
   expect(within(rules).queryByText(/normal rule|migrated/i)).toBeNull();
   await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
   await waitFor(() => {
@@ -766,7 +765,23 @@ test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes 
   expect(posted(box, 'POST', /^filters\/door\/rules$/)).toHaveLength(0);
 });
 
-test('the preview is a headline count over the newest matches as result cards; none says so', async () => {
+test('a refused rule marks its control, never a red line', async () => {
+  const box = stubBox(({ method, path }) =>
+    method === 'POST' && path === 'filters/door/rules'
+      ? { status: 403, body: { type: 'about:blank', title: 'Administrators only', status: 403 } }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  const rules = await card('For everyone');
+  const keep = within(rules).getByRole('switch', { name: 'Keep footage' });
+  await user.click(keep);
+  await waitFor(() => {
+    expect(keep).toHaveAccessibleDescription(/Administrators only/);
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('the preview is a quiet line under the name; "See them" shows the newest matches as result cards', async () => {
   const rows = [
     {
       eventId: 'e1',
@@ -787,17 +802,16 @@ test('the preview is a headline count over the newest matches as result cards; n
         : undefined,
   );
   const { user } = edit(DOOR, box);
-  // One quiet line under the name; its matches as result cards one press away.
   expect(
     await screen.findByText('Would have matched 46 times in the last 24 h'),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'See the matches' }));
-  const strip = screen.getByRole('list', { name: 'Newest matches' });
+  await user.click(screen.getByRole('button', { name: 'See them' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Matches in the last 24 h' });
+  const strip = within(dialog).getByRole('list', { name: 'Newest matches' });
   expect(within(strip).getAllByRole('listitem')).toHaveLength(1);
   expect(strip).toHaveTextContent('Gate');
-  await user.click(screen.getByRole('button', { name: 'Back' }));
-  await openPanel(user, 'Objects');
-  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  await user.click(within(dialog).getByRole('button', { name: /close/i }));
+  await user.click(screen.getByRole('switch', { name: 'Only events with a detected object' }));
   expect(
     await screen.findByText('No matches in the last 24 h', undefined, { timeout: 3000 }),
   ).toBeInTheDocument();
@@ -864,19 +878,17 @@ test('the footer: Save off at rest, on after an edit with Discard; busy while sa
   expect(names()).toEqual(['Delete filter', 'Save as copy', 'Save']);
   expect(save()).toBeDisabled();
   expect(within(footer).queryByText('No changes')).toBeNull();
-  expect(within(footer).getByRole('button', { name: 'Delete filter' }).className).not.toMatch(
-    /danger/i,
-  );
-  await openPanel(user, 'Objects');
-  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
-  expect(names()).toEqual(['Delete filter', 'Save as copy', 'Discard', 'Save']);
+  const detected = () => screen.getByRole('switch', { name: 'Only events with a detected object' });
+  await user.click(detected());
+  expect(names()).toEqual(['Delete filter', 'Discard', 'Save as copy', 'Save']);
   expect(save()).toBeEnabled();
   // Discard puts the stored filter back: the footer is at rest again.
   await user.click(within(footer).getByRole('button', { name: 'Discard' }));
   expect(names()).toEqual(['Delete filter', 'Save as copy', 'Save']);
   expect(save()).toBeDisabled();
+  expect(detected()).toBeChecked();
   // Saving: the button is busy until the box confirms; then the saved state, Save off again.
-  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  await user.click(detected());
   let confirm: (filter: SavedFilter) => void = () => undefined;
   vi.spyOn(box.api, 'updateFilter').mockReturnValue(
     new Promise<SavedFilter>((resolve) => {
@@ -894,87 +906,87 @@ test('the footer: Save off at rest, on after an edit with Discard; busy while sa
   expect(within(footer).queryByRole('button', { name: 'Discard' })).toBeNull();
 });
 
-test("the object condition says what it is: least confidence, the camera's default or a custom value", async () => {
+test("the object condition: chips for the objects, the least confidence empty for the camera's own", async () => {
+  const box = stubBox();
   const { user } = edit(
     {
       ...DOOR,
       conditions: { version: 1, all: [{ kind: 'label', include: ['person'], leaveOut: [] }] },
     },
-    stubBox(),
+    box,
   );
-  expect(screen.getByRole('button', { name: /^Objects: Person$/ })).toBeInTheDocument();
-  await openPanel(user, 'Objects');
-  expect(screen.getByRole('radio', { name: "Camera's default" })).toBeChecked();
-  expect(screen.queryByRole('spinbutton', { name: 'Least confidence, custom' })).toBeNull();
-  await user.click(screen.getByRole('radio', { name: 'Custom' }));
-  expect(screen.getByRole('spinbutton', { name: 'Least confidence, custom' })).toHaveValue(60);
-  await user.click(screen.getByRole('button', { name: 'Done' }));
-  expect(
-    screen.getByRole('button', { name: /^Objects: Person, 60% or more$/ }),
-  ).toBeInTheDocument();
+  const objects = await card('Objects');
+  const least = within(objects).getByRole('spinbutton', { name: 'Least confidence' });
+  expect(least).toHaveValue(null);
+  expect(least).toHaveAttribute('placeholder', "Camera's");
+  await user.click(within(objects).getByRole('button', { name: /Vehicle/ }));
+  await user.type(least, '70');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: unknown[] };
+  };
+  expect(put.conditions.all).toEqual([
+    { kind: 'label', include: ['person', 'vehicle'], leaveOut: [], minConfidence: 0.7 },
+  ]);
+  // Off: any event, the object condition goes.
+  await user.click(
+    within(objects).getByRole('switch', { name: 'Only events with a detected object' }),
+  );
+  expect(within(objects).queryByRole('spinbutton', { name: 'Least confidence' })).toBeNull();
+  expect(within(objects).getByRole('button', { name: /Person/ })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
 });
 
-test('+ Add condition offers only the kinds not used yet, and opens the new one', async () => {
+test('Add condition offers only the kinds not used yet; each added one is its own card with Remove', async () => {
   const { user } = edit(DOOR, stubBox());
   await user.click(screen.getByRole('button', { name: 'Add condition' }));
-  const offered = screen.getByRole('group', { name: 'Conditions to add' });
+  const menu = screen.getByRole('menu', { name: 'Conditions to add' });
   // Door has a stay already and no schedule: no second "Stays in a zone"; Schedule is offered.
-  expect(within(offered).queryByRole('button', { name: 'Stays in a zone' })).toBeNull();
-  expect(within(offered).getByRole('button', { name: 'Schedule' })).toBeInTheDocument();
-  await user.click(within(offered).getByRole('button', { name: 'Schedule' }));
-  expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Done' }));
-  expect(screen.getByRole('button', { name: /^Schedule:/ })).toBeInTheDocument();
+  expect(within(menu).queryByRole('menuitem', { name: 'Stays in a zone' })).toBeNull();
+  await user.click(within(menu).getByRole('menuitem', { name: 'Schedule' }));
+  const schedule = await card('Schedule');
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Sources' }));
+  const sources = await card('Sources');
+  // Only | All except on the card's title line, the list a tree under "All sources".
+  expect(within(sources).getByRole('radiogroup', { name: 'Sources' })).toBeInTheDocument();
+  expect(within(sources).getByRole('checkbox', { name: 'All sources' })).toBeInTheDocument();
+  await user.click(within(schedule).getByRole('button', { name: 'Remove Schedule' }));
+  expect(screen.queryByRole('region', { name: 'Schedule' })).toBeNull();
 });
 
-test('on a phone a panel is a full-screen sheet, Done closes it', async () => {
-  stubViewportWidth(375);
-  try {
-    const { user } = edit(DOOR, stubBox());
-    await openPanel(user, 'Cameras');
-    const sheet = await screen.findByRole('dialog', { name: 'Cameras' });
-    expect(within(sheet).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog', { name: 'Cameras' })).toBeNull();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+test("event types leave out what Objects already picks: our detector's labels, a camera's own kinds kept", async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'GET' && sent.path === 'events/kinds'
+      ? {
+          status: 200,
+          body: {
+            items: [
+              { source: 'server_analytics', kind: 'person', class: 'alarm' },
+              { source: 'server_analytics', kind: 'vehicle', class: 'alarm' },
+              { source: 'onvif_profile_m', kind: 'vehicle', class: 'alarm' },
+              { source: 'onvif_profile_m', kind: 'line_cross', class: 'alarm' },
+            ],
+          },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Event types' }));
+  const kinds = await card('Event types');
+  expect(within(kinds).queryByRole('checkbox', { name: 'Person' })).toBeNull();
+  expect(within(kinds).getByRole('checkbox', { name: 'Vehicle' })).toBeInTheDocument();
+  expect(within(kinds).getByRole('checkbox', { name: 'Line crossing' })).toBeInTheDocument();
 });
 
-test('When and Then are bordered groups of rows: hairlines between rows, a chevron where a row opens, one line saying all must match', async () => {
-  const { user } = edit(DOOR, stubBox());
-  const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
-  const when = within(editor).getByRole('group', { name: 'When' });
-  expect(within(editor).getByText('All of these must match')).toBeInTheDocument();
-  // No heavy AND between the rows: hairlines only.
-  expect(when.querySelectorAll('[role="separator"]')).toHaveLength(0);
-  for (const row of within(when).getAllByRole('button', { name: /^[^:]+: / })) {
-    expect(row.querySelector('[data-chevron]')).not.toBeNull();
-  }
-  // Switch rows: the label, a short value, the switch at the right end; no info icon on the row.
-  const then = within(editor).getByRole('group', { name: 'Then' });
-  const keep = await within(then).findByRole('switch', { name: 'Keep footage' });
-  const keepRow = keep.closest('[data-switch-row]');
-  expect(keepRow).not.toBeNull();
-  expect(keepRow?.lastElementChild?.contains(keep)).toBe(true);
-  expect(within(keepRow as HTMLElement).queryByRole('button', { name: /Keep footage/ })).toBeNull();
-  // "+ Add condition" right under the When group, nothing loose after it.
-  const add = within(editor).getByRole('button', { name: 'Add condition' });
-  expect(when.nextElementSibling?.contains(add)).toBe(true);
-  // The AND dividers stay inside a panel's lists.
-  await openPanel(user, 'Objects');
-  const dividers = [...editor.querySelectorAll('[role="separator"]')];
-  expect(dividers.length).toBeGreaterThan(1);
-  for (const divider of dividers) {
-    expect(divider).toHaveTextContent('AND');
-    expect(divider).toHaveClass('filtersAnd');
-    // Something comes after each divider: it never closes the conditions.
-    expect(divider.nextElementSibling).not.toBeNull();
-  }
-});
-
-test('a zone condition from before is its own When row, said plainly in its panel, and kept', async () => {
-  const { user } = edit(
+test('a zone condition from before is said plainly in the Cameras card, kept, and moved by a link', async () => {
+  edit(
     {
       ...DOOR,
       conditions: {
@@ -984,12 +996,109 @@ test('a zone condition from before is its own When row, said plainly in its pane
     },
     stubBox(),
   );
-  // Its own row: "Zone: Gate on camera Gate"; the Cameras row says the cameras only.
-  expect(screen.getByRole('button', { name: /^Cameras: Any camera$/ })).toBeInTheDocument();
-  await openPanel(user, 'Zone');
-  const note = screen.getByRole('group', { name: 'Zone condition from before' });
-  expect(note).toHaveTextContent(
-    /^This filter also has a zone condition from before: .+\. It's kept\./,
+  const cameras = await card('Cameras');
+  expect(
+    within(cameras).getByText(/^Zone .+ is still applied from an older version of this filter\./),
+  ).toBeInTheDocument();
+  expect(within(cameras).queryByText(/Edited elsewhere|shown as a condition/)).toBeNull();
+});
+
+test('on a phone the editor is the same single column, its foot at the end', () => {
+  stubViewportWidth(375);
+  try {
+    edit(DOOR, stubBox());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Where' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Save' })).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a filter I may not change: an edited condition does not turn Save on, my notifications still save', async () => {
+  const box = stubBox();
+  const { user } = edit(DETECTIONS, box, VIEWER);
+  const objects = await card('Objects');
+  await user.click(within(objects).getByRole('button', { name: /Person/ }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  // The draft goes only by Save as copy; Discard puts it back.
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save as copy' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/[^/]+\/subscription$/)).toHaveLength(1);
+  });
+  expect(posted(box, 'PUT', /^filters\/[^/]+$/)).toHaveLength(0);
+});
+
+test("Discard puts back a card's Only or All except too: a chip then picks into Only", async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  const objects = await card('Objects');
+  await user.click(within(objects).getByRole('radio', { name: 'All except' }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  const again = await card('Objects');
+  expect(within(again).getByRole('radio', { name: 'Only' })).toBeChecked();
+  await user.click(within(again).getByRole('button', { name: /Vehicle/ }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; include?: string[]; leaveOut?: string[] }[] };
+  };
+  expect(put.conditions.all.find((one) => one.kind === 'label')).toMatchObject({
+    include: ['person', 'vehicle'],
+    leaveOut: [],
+  });
+});
+
+test('"Draw zones…" with a draft asks first: keep editing, or discard and go', async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate draft');
+  await chooseOption('Gate: where', 'Draw zones…', user);
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Gate draft');
+  expect(window.location.hash).not.toBe('#/devices/gate');
+  await chooseOption('Gate: where', 'Draw zones…', user);
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Leave the filter?' })).getByRole('button', {
+      name: 'Discard changes',
+    }),
   );
-  expect(note).not.toHaveTextContent(/Edited elsewhere|shown as a condition/);
+  expect(window.location.hash).toBe('#/devices/gate');
+  window.location.hash = '';
+});
+
+test('a new filter whose notification is refused stays on the page, its draft and the mark kept; the next Save makes no second filter', async () => {
+  let refuse = true;
+  const box = stubBox((sent) =>
+    refuse && sent.method === 'PUT' && /^filters\/made\/subscription$/.test(sent.path)
+      ? { status: 403, body: { type: 'about:blank', title: 'Not now', status: 403 } }
+      : undefined,
+  );
+  const { user, onSavedAs } = edit(newFilterDraft(ADMIN_ME), box);
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(save);
+  await waitFor(() => {
+    expect(save).toHaveAttribute('data-save-failed');
+  });
+  expect(onSavedAs).not.toHaveBeenCalled();
+  expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeChecked();
+  refuse = false;
+  await user.click(save);
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(posted(box, 'POST', /^filters$/)).toHaveLength(1);
+  expect(posted(box, 'PUT', /^filters\/made\/subscription$/)).toHaveLength(2);
 });

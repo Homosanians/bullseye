@@ -28,6 +28,11 @@ export interface MenuButtonProps {
    * row, never past its end.
    */
   rowAction?: boolean;
+  /**
+   * The button is a text link of `label`'s words, no icon (a form's "Add condition"): a menu of
+   * what can be added, where an icon alone would not say it.
+   */
+  text?: boolean;
   className?: string;
 }
 
@@ -53,6 +58,7 @@ export function MenuButton({
   icon = Ellipsis,
   align = 'end',
   rowAction = false,
+  text = false,
   className,
 }: MenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
@@ -96,11 +102,11 @@ export function MenuButton({
     <span ref={root} className={cx(styles.menuButtonRoot, className)}>
       <Button
         ref={button}
-        icon
-        variant={rowAction ? 'text' : 'secondary'}
-        className={rowAction ? styles.menuButtonRowAction : undefined}
-        aria-label={label}
-        title={label}
+        icon={!text}
+        variant={text ? 'link' : rowAction ? 'text' : 'secondary'}
+        className={rowAction && !text ? styles.menuButtonRowAction : undefined}
+        aria-label={text ? undefined : label}
+        title={text ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open !== null}
         onClick={(event) => {
@@ -108,7 +114,7 @@ export function MenuButton({
           setOpen((was) => (was !== null ? null : event.detail === 0 ? 'keyboard' : 'pointer'));
         }}
       >
-        <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />
+        {text ? label : <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />}
       </Button>
       {open !== null && (
         <ListMenu
