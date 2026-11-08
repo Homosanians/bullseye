@@ -36,7 +36,7 @@ export interface FieldsModule {
 }
 
 /**
- * The specs by module id, the folder's name: `./plates/fields.ts` is plates'. Each module's are
+ * The specs by module id, the folder's name: `./<id>/fields.ts` is that module's. Each module's are
  * its own, so one module's file can never describe, or replace, another module's row.
  */
 export function specsByModule(
