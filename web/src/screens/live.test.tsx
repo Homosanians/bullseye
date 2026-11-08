@@ -457,11 +457,9 @@ test('a browser without a media source says so on every tile and opens no socket
 test('a box without cameras points to Devices, and a list that cannot be loaded can be asked for again', async () => {
   const user = userEvent.setup();
   const empty = renderLive({ fetch: devicesOnly([]) });
-  expect(await screen.findByText(/No camera is added yet/)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Add one under Devices' })).toHaveAttribute(
-    'href',
-    '#/devices',
-  );
+  expect(await screen.findByText('No cameras yet')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Add a camera' }));
+  expect(window.location.hash).toBe('#/devices');
   empty.unmount();
 
   let down = true;

@@ -1,3 +1,4 @@
+import { Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -6,6 +7,7 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
+import { EmptyState } from '../../components/EmptyState';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import {
@@ -287,7 +289,7 @@ export function PushDevicesCard() {
         )}
         <SettingRow label="Push on this device" labelFor="group">
           <div className={styles.body} style={{ padding: 0 }}>
-            {state === null && <p className={styles.words}>Checking this browser…</p>}
+            {/* Nothing while the browser is asked (README rule 24). */}
             {state !== null && (
               <PushUnavailable
                 state={state}
@@ -343,7 +345,7 @@ export function PushDevicesCard() {
       </SettingGroup>
       <SettingGroup title="Your devices">
         {devices !== null && devices.length === 0 && (
-          <p className={styles.empty}>No device gets push yet.</p>
+          <EmptyState icon={Smartphone}>No device gets push yet</EmptyState>
         )}
         {devices !== null && devices.length > 0 && (
           <ul className={styles.devices}>

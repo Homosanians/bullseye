@@ -586,8 +586,8 @@ test("the clip player has Playback's speaker: muted at first, and pressed it pla
 
 /*
  * No loading text, ever: while the box answers (another event, a moment
- * outside the buffer, a quality) the last frame stays and, past --motion-busy-delay, the play
- * button itself turns busy (the shared Button's spinner, its width kept, aria-busy).
+ * outside the buffer, a quality) the last frame stays and, past --motion-busy-delay, the shared
+ * busy spinner shows over it, the picture aria-busy. The play button never waits: it always answers.
  */
 interface StateOptions {
   onState: (state: 'idle' | 'loading' | 'playing' | 'paused' | 'caughtUp' | 'nothing') => void;
@@ -600,36 +600,38 @@ const delayEnds = (element: HTMLElement) => {
     fireEvent(element, new Event('webkitAnimationEnd', { bubbles: true }));
   });
 };
+/** The wait's mark over the picture, while there is a wait. */
+const busyMark = () => document.querySelector<HTMLElement>('[data-picture-busy]');
+/** The picture's region: the one that is aria-busy. */
+const pictureOf = () => busyMark()?.parentElement?.querySelector<HTMLElement>('[data-zoomable]');
 
-test('the player never says Loading…: past the delay the play button is busy, not before, until the picture plays', async () => {
+test('the player never says Loading…: past the delay the spinner is over the picture, not before, until it plays', async () => {
   await playerUp();
   for (const state of ['idle', 'loading'] as const) {
     act(() => {
       stateOf(0)(state);
     });
-    const play = playButton();
-    expect(play).not.toHaveAttribute('aria-busy');
-    expect(play.querySelector('[data-spinner]')).toBeNull();
-    delayEnds(play);
-    expect(play).toHaveAttribute('aria-busy', 'true');
-    expect(play.querySelector('[data-spinner]')).not.toBeNull();
-    // The same button: its label (the icon) is kept under the spinner, so it keeps its width.
-    expect(play.className).toMatch(/playerPlay/);
-    expect(play.querySelector('[data-busy-label] svg')).not.toBeNull();
+    const mark = busyMark();
+    expect(mark).not.toBeNull();
+    expect(pictureOf()).not.toHaveAttribute('aria-busy');
+    expect(mark?.querySelector('[data-spinner]')).toBeNull();
+    delayEnds(mark as HTMLElement);
+    expect(pictureOf()).toHaveAttribute('aria-busy', 'true');
+    expect(busyMark()?.querySelector('[data-spinner]')).not.toBeNull();
+    // Never on the play button: it keeps answering.
+    expect(playButton()).not.toHaveAttribute('aria-busy');
     expect(screen.queryByText(/Loading|Waiting for footage/)).toBeNull();
     act(() => {
       stateOf(0)('playing');
     });
-    expect(play).not.toHaveAttribute('aria-busy');
-    expect(play.querySelector('[data-spinner]')).toBeNull();
+    expect(busyMark()).toBeNull();
+    expect(document.querySelector('[data-spinner]')).toBeNull();
   }
-  // Caught up with an event still going on: its picture is up, so no spinner (it would refuse
-  // Pause as it comes and goes with playing), and no line either.
+  // Caught up with an event still going on: its picture is up, so no spinner and no line.
   act(() => {
     stateOf(0)('caughtUp');
   });
-  delayEnds(playButton());
-  expect(playButton()).not.toHaveAttribute('aria-busy');
+  expect(busyMark()).toBeNull();
   expect(screen.queryByText(/Waiting for footage/)).toBeNull();
   // A quick answer flickers nothing: the wait ended before the delay did.
   act(() => {
@@ -638,13 +640,28 @@ test('the player never says Loading…: past the delay the play button is busy, 
   act(() => {
     stateOf(0)('paused');
   });
-  expect(playButton()).not.toHaveAttribute('aria-busy');
+  expect(busyMark()).toBeNull();
   // Not a wait: said as before.
   act(() => {
     stateOf(0)('nothing');
   });
   expect(screen.getByText('No footage at this time.')).toBeInTheDocument();
-  expect(playButton()).not.toHaveAttribute('aria-busy');
+  expect(busyMark()).toBeNull();
+});
+
+test('a playback toggle always answers: Pause works while the box is still to answer', async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
+  await playerUp();
+  act(() => {
+    stateOf(0)('loading');
+  });
+  delayEnds(busyMark() as HTMLElement);
+  const play = playButton();
+  expect(play).toBeEnabled();
+  expect(play).not.toHaveAttribute('aria-busy');
+  expect(play).toHaveAccessibleName('Pause');
+  fireEvent.click(play);
+  expect(pause).toHaveBeenCalledTimes(1);
 });
 
 test('another event keeps the last frame on screen until its own first picture', async () => {

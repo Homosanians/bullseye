@@ -622,14 +622,6 @@
   white-space: nowrap;
 }
 
-/* "This camera has no presets yet.": one short line where the list would be. */
-.ptzEmpty {
-  margin: 0;
-  padding: var(--space-2) 0;
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-}
-
 .ptzHint {
   margin: 0;
   color: var(--color-text-secondary);
@@ -656,8 +648,7 @@
 
 /* ---------- the self-test ---------- */
 
-.ptzConsent,
-.ptzProgress {
+.ptzConsent {
   margin: var(--space-4) 0 0;
 }
 

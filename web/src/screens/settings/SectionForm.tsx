@@ -423,7 +423,7 @@ export function SaveBar({
   );
 }
 
-/** Loading, failure and Try again for a scope that has no settings yet. */
+/** A scope that has no settings yet: busy and wordless while they come (README rule 24); failure and Try again. */
 export function ScopeLoading({ scope }: { scope: SettingsScope }) {
   const failed = scope.notice?.kind === 'failure';
   const alert = useRef<HTMLDivElement>(null);
@@ -431,8 +431,7 @@ export function ScopeLoading({ scope }: { scope: SettingsScope }) {
     if (failed) alert.current?.parentElement?.querySelector('button')?.focus();
   }, [failed]);
   return (
-    <div className={styles.loading}>
-      <Status>{failed ? null : 'Loading settings…'}</Status>
+    <div className={styles.loading} aria-busy={!failed || undefined}>
       <div ref={alert} role="alert" className={styles.notice}>
         {failed && scope.notice?.kind === 'failure' ? <p>{scope.notice.text}</p> : null}
       </div>

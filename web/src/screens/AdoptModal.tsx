@@ -36,6 +36,7 @@ import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Modal, ModalActions } from '../components/Modal';
 import { Select } from '../components/Select';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Status } from '../components/Status';
 import { Group, Groups } from '../components/Grouping';
 import { TextInput } from '../components/TextInput';
@@ -504,8 +505,8 @@ function TrustStep({
         <Button block onClick={onBack}>
           Back
         </Button>
-        <Button variant="primary" block disabled={pending} onClick={trust}>
-          {pending ? 'Trusting…' : 'Trust this certificate'}
+        <Button variant="primary" block waiting={pending} onClick={trust}>
+          Trust this certificate
         </Button>
       </ModalActions>
     </Modal>
@@ -527,6 +528,9 @@ type ScanView =
   | { status: 'running' | 'ended'; scan: Scan }
   | { status: 'failed'; error: unknown };
 
+/** The rows of discovery's skeleton while it looks: about what a small network brings. */
+const LOOKING_ROWS = 3;
+
 /** What the find step says when multicast discovery found nothing. */
 export const NO_MULTICAST =
   "Automatic discovery needs the server on the cameras' network (host networking on Linux). Scan your network instead.";
@@ -542,9 +546,6 @@ export const NETWORK_SCAN_NO_RANGE =
 /** What the scan section says when the box sees no LAN interface (a container on Docker's bridge). */
 export const CONTAINER_HINT =
   'The server runs in a container and cannot see your network: give the network of the computer it runs on.';
-
-/** What the find step says while a picked HTTPS camera's certificate is being checked. */
-export const CHECKING_CERTIFICATE = "Checking the camera's certificate…";
 
 /** Two found cameras are one when they have the same host and port. */
 const sameCamera = (one: DiscoveredCamera, other: DiscoveredCamera) =>
@@ -567,10 +568,10 @@ const namesPort = (address: string) =>
 function scanWords(scan: Scan): string {
   if (scan.kind === 'network') {
     const found = scan.cameras.length;
-    return `Scanning the network… ${scan.done.toLocaleString('en')} of ${scan.total.toLocaleString('en')} addresses, ${String(found)} ${found === 1 ? 'camera' : 'cameras'} found`;
+    return `${scan.done.toLocaleString('en')} of ${scan.total.toLocaleString('en')} addresses checked, ${String(found)} ${found === 1 ? 'camera' : 'cameras'} found`;
   }
   const percent = scan.total > 0 ? Math.floor((scan.done / scan.total) * 100) : 0;
-  return `Scanning this camera's ports… ${String(percent)} %`;
+  return `${String(percent)} % of the camera's ports checked`;
 }
 
 function FindStep({
@@ -936,12 +937,17 @@ function FindStep({
         <h3 id={foundHeading} className={styles.wizardHeading}>
           Found
         </h3>
-        <div className={styles.lookingRow}>
-          {discovery.status === 'looking' && <span className={styles.spinner} aria-hidden="true" />}
-          <Status className={styles.message}>
-            {discovery.status === 'looking' ? 'Looking for cameras…' : null}
-          </Status>
-        </div>
+        {/* A first load nobody started (it starts with the window): the rows' skeleton (README rule 24). */}
+        {discovery.status === 'looking' && (
+          <SkeletonGroup label="Cameras found">
+            {Array.from({ length: LOOKING_ROWS }, (_, index) => (
+              <div key={index} className={styles.cameraBoneRow}>
+                <Skeleton width="10em" />
+                <Skeleton width="7em" />
+              </div>
+            ))}
+          </SkeletonGroup>
+        )}
         {discovery.status === 'failed' && <Problem message={describeError(discovery.error)} />}
         {cameras?.length === 0 && <p className={styles.message}>No new cameras were found.</p>}
         {noneByMulticast && (
@@ -953,9 +959,6 @@ function FindStep({
         {networks?.networkScan === true && !networks.suggested && (
           <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
         )}
-        <Status className={styles.message}>
-          {checking !== null ? CHECKING_CERTIFICATE : null}
-        </Status>
         {cameras && cameras.length > 0 && (
           <>
             <div className={styles.selectAll}>
@@ -987,11 +990,12 @@ function FindStep({
                       });
                     }}
                   />
-                  <button
-                    type="button"
+                  {/* The wait of a certificate's check is on the row it started from (README rule 24). */}
+                  <Button
+                    variant="text"
                     className={styles.cameraRow}
-                    disabled={checking !== null}
-                    aria-busy={checking === camera.id}
+                    disabled={checking !== null && checking !== camera.id}
+                    waiting={checking === camera.id}
                     onClick={() => {
                       onPick(camera);
                     }}
@@ -1003,7 +1007,7 @@ function FindStep({
                         ? `${camera.address}:${String(camera.port)}`
                         : camera.address}
                     </span>
-                  </button>
+                  </Button>
                   {ticked.has(camera.id) && (
                     <div className={styles.cameraItemName}>
                       <TextInput
@@ -1086,12 +1090,12 @@ function FindStep({
           <Button
             type="submit"
             className={styles.findButton}
-            disabled={address.trim() === '' || probing}
+            disabled={address.trim() === ''}
+            waiting={probing}
           >
             Find
           </Button>
         </form>
-        <Status className={styles.message}>{probing ? 'Trying the camera’s ports…' : null}</Status>
         {probeError !== null && <Problem message={describeError(probeError)} />}
         {unanswered !== null && !busy && (
           <div className={styles.scanOffer}>
@@ -1155,7 +1159,11 @@ function FindStep({
                 setRange(event.target.value);
               }}
             />
-            <Button type="submit" disabled={range.trim() === '' || busy}>
+            <Button
+              type="submit"
+              disabled={range.trim() === '' || scan.status === 'running'}
+              waiting={scan.status === 'starting'}
+            >
               Scan my network
             </Button>
           </form>
@@ -1165,13 +1173,11 @@ function FindStep({
         )}
 
         <Status className={styles.message}>
-          {scan.status === 'starting'
-            ? 'Starting the scan…'
-            : scan.status === 'running'
-              ? scanWords(scan.scan)
-              : scan.status === 'ended'
-                ? scan.scan.message
-                : null}
+          {scan.status === 'running'
+            ? scanWords(scan.scan)
+            : scan.status === 'ended'
+              ? scan.scan.message
+              : null}
         </Status>
         {scan.status === 'running' && (
           <div className={styles.scanOffer}>
@@ -1319,8 +1325,8 @@ function LoginStep({
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" block type="submit" disabled={!complete || pending}>
-            {pending ? 'Connecting…' : 'Proceed'}
+          <Button variant="primary" block type="submit" disabled={!complete} waiting={pending}>
+            Proceed
           </Button>
         </ModalActions>
       </form>
@@ -1573,6 +1579,7 @@ function TestStep({
   const nameError = nameProblem(name, taken);
 
   function confirm() {
+    if (pending) return;
     if (nameError !== null) {
       nameField.current?.focus();
       return;
@@ -1718,9 +1725,10 @@ function TestStep({
             variant="primary"
             block
             onClick={confirm}
-            disabled={testing || pending || result?.passed !== true || nameError !== null}
+            disabled={testing || result?.passed !== true || nameError !== null}
+            waiting={pending}
           >
-            {pending ? 'Starting…' : 'Start recording'}
+            Start recording
           </Button>
         </ModalActions>
       </div>

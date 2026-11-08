@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -38,19 +38,31 @@ function renderCard(
   return { ...view, reads: () => reads };
 }
 
+/** Still checking is a wait (README rule 24): the card aria-busy, its value a skeleton, no words. */
+async function checking() {
+  const card = await screen.findByRole('region', { name: 'Events' });
+  await waitFor(() => {
+    expect(card.querySelector('[data-testid="skeleton-bone"]')).not.toBeNull();
+  });
+  expect(card).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByText(/Checking for events/)).toBeNull();
+  expect(screen.getByText('Events')).toBeInTheDocument();
+}
+
 test('a_card_that_starts_checking_shows_the_settled_path_after_the_next_read_without_a_reopen', async () => {
   const card = renderCard('gate', undefined, {
-    refreshMs: 20,
+    refreshMs: 300, // long enough to see the checking skeleton under a busy test run
     answers: [
       { path: null, state: 'checking', lastEventAt: null, reason: null },
       { path: 'pullpoint', state: 'receiving', lastEventAt: null, reason: null },
     ],
   });
-  expect(await screen.findByText('Checking for events…')).toBeInTheDocument();
+  await checking();
   expect(await screen.findByText('Receiving by PullPoint')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Events' })).not.toHaveAttribute('aria-busy');
   // Settled: it reads no more.
   const settledAt = card.reads();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 400));
   expect(card.reads()).toBe(settledAt);
 });
 
@@ -86,13 +98,13 @@ test('a_camera_that_is_reconnecting_says_so_with_its_reason', async () => {
 
 test('a_camera_the_box_has_not_looked_at_yet_says_it_is_checking_never_that_it_sends_none', async () => {
   renderCard('gantry');
-  expect(await screen.findByText('Checking for events…')).toBeInTheDocument();
+  await checking();
   expect(screen.queryByText('This camera sends no events')).toBeNull();
 });
 
 test('a_path_not_known_yet_is_checking_whatever_the_state_says', async () => {
   renderCard('yard', { path: null, state: 'subscribing', lastEventAt: null, reason: null });
-  expect(await screen.findByText('Checking for events…')).toBeInTheDocument();
+  await checking();
 });
 
 test('a_camera_confirmed_without_events_says_so_with_its_reason', async () => {

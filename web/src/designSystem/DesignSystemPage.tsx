@@ -11,9 +11,9 @@ import {
   HardDrive,
   Info,
   Mail,
+  Pause,
   Pencil,
   PowerOff,
-  Play,
   Save,
   Search,
   ServerCrash,
@@ -26,6 +26,7 @@ import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
+import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { NameChip } from '../components/NameChip';
@@ -52,6 +53,7 @@ import { FlowPath, type FlowStage } from '../components/FlowPath';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
+import { usePictureBusy } from '../components/PictureBusy';
 import { PressureStrip } from '../components/PressureStrip';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
@@ -895,7 +897,7 @@ function Atoms() {
       </div>
       <Sub>Skeleton</Sub>
       <div className={styles.panel}>
-        <SkeletonGroup label="Loading events…">
+        <SkeletonGroup label="Events">
           <div className={styles.stack} style={{ gap: 'var(--space-2)' }}>
             <Skeleton shape="line" width="40%" />
             <Skeleton shape="line" width="70%" />
@@ -907,6 +909,35 @@ function Atoms() {
           </div>
         </SkeletonGroup>
       </div>
+      <Sub>Picture busy</Sub>
+      <DoDont
+        good={{
+          example: (
+            <span className={styles.doDontSpecimen}>
+              <span className={styles.doDontSpecimenRow}>
+                <PictureBusySpecimen />
+                <Button variant="primary" icon aria-label="Pause" title="Pause (Space)">
+                  <Icon icon={Pause} />
+                </Button>
+              </span>
+            </span>
+          ),
+          why: 'A player waiting on the box: the last frame stays, and past --motion-busy-delay the shared spinner shows over it (usePictureBusy, the picture aria-busy). Pause and Play still answer.',
+        }}
+        bad={{
+          example: (
+            <span className={styles.doDontSpecimen}>
+              <span className={styles.doDontSpecimenRow}>
+                <span className={styles.doDontPicture} />
+                <Button variant="primary" icon busy aria-label="Pause" title="Pause (Space)">
+                  <Icon icon={Pause} />
+                </Button>
+              </span>
+            </span>
+          ),
+          why: 'The busy spinner on a playback toggle: a busy button drops its clicks, so the viewer cannot pause or play until the box answers.',
+        }}
+      />
     </Block>
   );
 }
@@ -2188,7 +2219,7 @@ function FeedbackPattern() {
     <Block
       id="feedback"
       title="Feedback"
-      rule="Quiet, where the eye already is, gone when seen. A save shows on its Save button and is only read out, never a toast; a result away from the eye that tells something new is a toast; the first load is a skeleton (on a timeline, a block over 3 min old too: under 1 min it is drawn, then drawn and asked again); empty is one line."
+      rule="Quiet, where the eye already is, gone when seen. A save shows on its Save button and is only read out, never a toast; a result away from the eye that tells something new is a toast; the first load is a skeleton (on a timeline, a block over 3 min old too: under 1 min it is drawn, then drawn and asked again), never a loading text; empty is an EmptyState."
     >
       <div className={styles.stack}>
         <Toast title="Camera added">
@@ -2197,7 +2228,7 @@ function FeedbackPattern() {
           </ToastRow>
         </Toast>
         <div className={styles.panel}>
-          <p className={styles.empty}>No detections today.</p>
+          <EmptyState>No detections today</EmptyState>
         </div>
       </div>
     </Block>
@@ -2207,6 +2238,16 @@ function FeedbackPattern() {
 const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
 
 /** One of the filter rules on the shared `DoDont`: its title over the pair, the Don't's why in the owner's words. */
+/** A player's picture waiting on the box: the last frame (here a dark box), the spinner over it. */
+function PictureBusySpecimen() {
+  const { busy, mark } = usePictureBusy(true);
+  return (
+    <span className={styles.doDontPicture} aria-busy={busy || undefined}>
+      {mark}
+    </span>
+  );
+}
+
 function FilterDoDont({
   title,
   why,
@@ -2690,10 +2731,8 @@ function FiltersDoDontPattern() {
         good={
           <span className={styles.doDontSpecimen}>
             <span className={styles.doDontSpecimenRow}>
-              <Button variant="primary" icon busy aria-label="Play" title="Play (Space)">
-                <Icon icon={Play} />
-              </Button>
-              <span>The last frame stays; the play button is busy.</span>
+              <PictureBusySpecimen />
+              <span>The last frame stays, the spinner over it.</span>
             </span>
             <Collapsible variant="link" title="Why is this here?" open waiting>
               {null}
@@ -2701,6 +2740,19 @@ function FiltersDoDontPattern() {
           </span>
         }
         bad={bad([<span key="a">[ the picture ]</span>, <span key="b">Loading…</span>])}
+      />
+      <FilterDoDont
+        title="A waiting button keeps its words"
+        why="The button's words swapped for what it is doing ('Exporting…', 'Applying…', 'Loading more events…'): the button changes width and says a wait in words."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button busy>Load more</Button>
+              <span>Past the delay, its spinner over its own words.</span>
+            </span>
+          </span>
+        }
+        bad={bad([<span key="a">[ Exporting… ]</span>])}
       />
       <FilterDoDont
         title="Highlights apart"

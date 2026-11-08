@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Camera } from 'lucide-react';
 import { useApi } from '../../api/context';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
+import { EmptyState } from '../../components/EmptyState';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { choiceLocked, toggleChoice } from '../../components/checklistRules';
@@ -396,38 +398,38 @@ function CameraCard({ row }: { row: CellRow }) {
   const { status } = row;
   return (
     <SettingGroup title={row.name}>
-      {scope?.settings ? (
-        <CompactRows value>
-          <OnOffSetting
-            scope={scope}
-            layer="camera"
-            path="detection.enabled"
-            label={DETECTION_LABELS['detection.enabled']}
-          />
-          <NumberSetting
-            scope={scope}
-            layer="camera"
-            path="detection.rate_fps"
-            label="Rate cap"
-            info={RATE_INFO}
-            unit="fps"
-            min={1}
-            max={10}
-          />
-          <ChecklistSetting
-            scope={scope}
-            layer="camera"
-            path="detection.wake"
-            label={DETECTION_LABELS['detection.wake']}
-            info={WAKE_INFO}
-            choices={WAKE_CHOICES}
-            exclusive={WAKE_ALWAYS}
-            keepOne
-          />
-        </CompactRows>
-      ) : (
-        <SettingNote>Loading this camera's settings…</SettingNote>
-      )}
+      {
+        scope?.settings ? (
+          <CompactRows value>
+            <OnOffSetting
+              scope={scope}
+              layer="camera"
+              path="detection.enabled"
+              label={DETECTION_LABELS['detection.enabled']}
+            />
+            <NumberSetting
+              scope={scope}
+              layer="camera"
+              path="detection.rate_fps"
+              label="Rate cap"
+              info={RATE_INFO}
+              unit="fps"
+              min={1}
+              max={10}
+            />
+            <ChecklistSetting
+              scope={scope}
+              layer="camera"
+              path="detection.wake"
+              label={DETECTION_LABELS['detection.wake']}
+              info={WAKE_INFO}
+              choices={WAKE_CHOICES}
+              exclusive={WAKE_ALWAYS}
+              keepOne
+            />
+          </CompactRows>
+        ) : null /* A first load shows nothing (README rule 24). */
+      }
       <KeyValueList
         items={[
           { key: 'decode', label: 'Decode', value: ms(status.decodeMsPerFrame) ?? NOT_MEASURED },
@@ -525,9 +527,8 @@ function StatusCard({
   );
   return (
     <SettingGroup title="Detection status">
-      {status === null && !failed ? (
-        <SettingNote>Reading the AI host's status…</SettingNote>
-      ) : notRunning !== null ? (
+      {status === null &&
+      !failed ? null /* A first load shows nothing (README rule 24). */ : notRunning !== null ? (
         <SettingNote>{notRunning}</SettingNote>
       ) : (
         status && (
@@ -873,11 +874,11 @@ export function IntelligenceSection({
         <ModuleSettings target="intelligence" scope={scope} />
       </SectionForm>
       <LoadCard status={status} />
-      {rows.length === 0 ? (
+      {rows.length === 0 && status !== null ? (
         // The cameras' layers are drawn around the cards once the cameras are known: the table is
-        // drawn once, inside them, and not drawn again when they come.
+        // drawn once, inside them, and not drawn again when they come. A first load shows nothing.
         <SettingGroup title="Cameras">
-          <SettingNote>{status === null ? 'Loading cameras…' : 'No cameras yet.'}</SettingNote>
+          <EmptyState icon={Camera}>No cameras yet</EmptyState>
         </SettingGroup>
       ) : null}
       <CameraScopesProvider

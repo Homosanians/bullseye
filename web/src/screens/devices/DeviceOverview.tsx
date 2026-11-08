@@ -443,8 +443,8 @@ function TrustNewCertificateDialog({
         <Button block onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" block disabled={pending} onClick={trust}>
-          {pending ? 'Trusting…' : 'Trust the new certificate'}
+        <Button variant="primary" block waiting={pending} onClick={trust}>
+          Trust the new certificate
         </Button>
       </ModalActions>
     </Modal>

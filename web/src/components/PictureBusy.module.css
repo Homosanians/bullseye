@@ -1,0 +1,18 @@
+/*
+ * A player waiting on the box (README rule 24): over the last frame, past --motion-busy-delay,
+ * the shared busy spinner in the picture's middle. It takes no clicks: the controls under it and
+ * the play button keep working.
+ */
+.mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spinner {
+  composes: spinner from './Button.module.css';
+  width: var(--size-icon-rail);
+  height: var(--size-icon-rail);
+  margin: calc(var(--size-icon-rail) / -2) 0 0 calc(var(--size-icon-rail) / -2);
+  color: var(--color-text-on-inverse);
+}

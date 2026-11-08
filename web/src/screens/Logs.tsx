@@ -26,6 +26,7 @@ import {
   FilterGroup,
 } from '../components/FilterColumn';
 import { cx } from '../components/cx';
+import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
 import { SearchField } from '../components/SearchField';
@@ -913,17 +914,27 @@ function LogsView({ path }: ScreenProps) {
     [now],
   );
 
+  // An empty list is an EmptyState (patterns/feedback.md, Empty): one line, and Clear filters
+  // where the filters emptied it.
   const emptyText = filters.noCameras
-    ? 'No camera chosen. Select at least one camera to see entries.'
+    ? 'No camera chosen'
     : tab === 'events' && filters.noTypes
-      ? 'No event type chosen. Select at least one event type to see entries.'
+      ? 'No event type chosen'
       : activeCount > 0
         ? tab === 'events'
-          ? 'No events match the filters.'
-          : 'No audit entries match the filters.'
+          ? 'No events match the filters'
+          : 'No audit entries match the filters'
         : tab === 'events'
-          ? 'No events yet.'
-          : 'No audit entries yet.';
+          ? 'No events yet'
+          : 'No audit entries yet';
+  const empty = (
+    <EmptyState
+      icon={activeCount > 0 ? ListFilter : undefined}
+      action={activeCount > 0 ? { label: 'Clear filters', onClick: clearFilters } : undefined}
+    >
+      {emptyText}
+    </EmptyState>
+  );
 
   const label = tab === 'events' ? 'Events' : 'Audit log';
 
@@ -976,9 +987,7 @@ function LogsView({ path }: ScreenProps) {
   const status = list.state.status;
   const body = (
     <>
-      {status === 'loading' && (
-        <LogSkeleton label={`Loading ${label.toLowerCase()}…`} phone={phone} />
-      )}
+      {status === 'loading' && <LogSkeleton label={label} phone={phone} />}
       {list.state.status === 'failed' && (
         <div role="alert" className={`${styles.message} ${styles.messageError}`}>
           <span>
@@ -987,9 +996,7 @@ function LogsView({ path }: ScreenProps) {
           <Button onClick={list.retry}>Try again</Button>
         </div>
       )}
-      {status === 'ready' &&
-        rows.length === 0 &&
-        (phone ? <p className={styles.message}>{emptyText}</p> : null)}
+      {status === 'ready' && rows.length === 0 && (phone ? empty : null)}
       {status === 'ready' &&
         (phone ? (
           rows.length > 0 && phoneList
@@ -1000,7 +1007,7 @@ function LogsView({ path }: ScreenProps) {
               columns={eventColumns}
               rows={rows as BoxEventModel[]}
               rowKey={(event) => event.id}
-              empty={<span className={styles.message}>{emptyText}</span>}
+              empty={empty}
               className={styles.logTable}
             />
           </div>
@@ -1011,7 +1018,7 @@ function LogsView({ path }: ScreenProps) {
               columns={auditColumns}
               rows={rows as AuditEntryModel[]}
               rowKey={(entry) => entry.id}
-              empty={<span className={styles.message}>{emptyText}</span>}
+              empty={empty}
               className={styles.logTable}
             />
           </div>
@@ -1023,8 +1030,8 @@ function LogsView({ path }: ScreenProps) {
               <span>More could not be loaded. {describeError(list.moreError).title}.</span>
             </div>
           )}
-          <Button className={styles.logTouch} onClick={list.more} disabled={list.loadingMore}>
-            {list.loadingMore ? 'Loading…' : list.moreError !== null ? 'Try again' : 'Load more'}
+          <Button className={styles.logTouch} onClick={list.more} waiting={list.loadingMore}>
+            {list.moreError !== null ? 'Try again' : 'Load more'}
           </Button>
         </div>
       )}

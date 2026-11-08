@@ -23,13 +23,7 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { formatClock } from '../../time/boxTime';
 import { CameraPanel } from '../settings/CameraPanel';
 import { useSettingsScope } from '../settings/useSettingsScope';
-import {
-  PICTURE_LATE,
-  PICTURE_LOADING,
-  pictureWords,
-  wakeText,
-  ZONE_PICTURE_WAIT_MS,
-} from './ZoneEditor';
+import { PICTURE_LATE, pictureWords, wakeText, ZONE_PICTURE_WAIT_MS } from './ZoneEditor';
 
 /*
  * The zone editor in a camera's side panel. The mocked box gives `gate` an alert zone "Gate"
@@ -358,8 +352,14 @@ function picturesAt(frame: { at: number }) {
   return { loader: new StillLoader({ fetch }), asked };
 }
 
-/** The waiting line, which says how long it can take: one segment (60 s by default) and 30 s. */
-const TAKING = 'Taking the picture at home… It can take up to 90 s.';
+/** The old waiting line: the wait is the go home button's spinner now (README rule 24). */
+const TAKING = /Taking the picture/;
+
+/**
+ * The go home button's name: its words, then how long it can take (one segment, 60 s by default,
+ * and 30 s), which is also on its tooltip, so the spinner loses nothing the old line said.
+ */
+const GO_HOME_NAME = 'Go home and take the picture, up to 90 s';
 
 /** Has the box's clock run `offsetMs` ahead of this browser's (behind when negative). */
 function boxClock(client: ApiClient, offsetMs: number) {
@@ -394,14 +394,17 @@ test.each([
       },
     });
     const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
-    await user.click(
-      await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
-    );
+    await user.click(await within(zones).findByRole('button', { name: GO_HOME_NAME }));
     expect(goHome).toHaveBeenCalledWith('yard');
-    expect(await within(zones).findByText(TAKING)).toBeInTheDocument();
-    expect(
-      within(zones).getByRole('button', { name: 'Go home and take the picture' }),
-    ).toHaveAttribute('aria-disabled', 'true');
+    expect(within(zones).queryByText(TAKING)).toBeNull();
+    expect(within(zones).getByRole('button', { name: GO_HOME_NAME })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(within(zones).getByRole('button', { name: GO_HOME_NAME })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/up to 90 s$/) as string,
+    );
 
     // The newest closed segment ends a little before the move, on the box's clock: the picture is
     // asked again later, and a render of the panel in the meantime does not put that off.
@@ -417,7 +420,10 @@ test.each([
     await waitFor(() => {
       expect(asked.length).toBeGreaterThan(before);
     });
-    expect(within(zones).getByText(TAKING)).toBeInTheDocument();
+    expect(within(zones).getByRole('button', { name: GO_HOME_NAME })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     // A segment recorded at home has closed: its picture is shown, and its time is said.
     frame.at = boxNow() + 1_000;
@@ -430,9 +436,9 @@ test.each([
       ),
     ).toBeInTheDocument();
     expect(within(zones).queryByText(TAKING)).toBeNull();
-    expect(
-      within(zones).getByRole('button', { name: 'Go home and take the picture' }),
-    ).not.toHaveAttribute('aria-disabled');
+    expect(within(zones).getByRole('button', { name: GO_HOME_NAME })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   },
 );
 
@@ -446,9 +452,7 @@ test('a camera that does not answer the move says so', async () => {
       return Promise.resolve();
     },
   });
-  await user.click(
-    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
-  );
+  await user.click(await within(zones).findByRole('button', { name: GO_HOME_NAME }));
   expect(await within(zones).findByText('The camera did not answer the move.')).toBeInTheDocument();
   expect(within(zones).queryByText(TAKING)).toBeNull();
 });
@@ -463,9 +467,7 @@ test('a camera another user controls is said where the go home button is', async
       return Promise.resolve();
     },
   });
-  await user.click(
-    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
-  );
+  await user.click(await within(zones).findByRole('button', { name: GO_HOME_NAME }));
   expect(
     await within(zones).findByText('Another user is controlling this camera'),
   ).toBeInTheDocument();
@@ -485,9 +487,7 @@ test('a camera that did not go home says why', async () => {
       return Promise.resolve();
     },
   });
-  await user.click(
-    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
-  );
+  await user.click(await within(zones).findByRole('button', { name: GO_HOME_NAME }));
   expect(
     await within(zones).findByText('The camera did not take the command.'),
   ).toBeInTheDocument();
@@ -501,7 +501,7 @@ test('a ptz camera without a home says so where the go home button is', async ()
       return Promise.resolve();
     },
   });
-  const button = await within(zones).findByRole('button', { name: 'Go home and take the picture' });
+  const button = await within(zones).findByRole('button', { name: GO_HOME_NAME });
   await waitFor(() => {
     expect(button).toBeDisabled();
   });
@@ -560,7 +560,8 @@ test('a picture that never comes ends its loading with words, on a camera with n
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const silent = new StillLoader({ fetch: () => new Promise<never>(() => undefined) });
   const { picture } = await openZones('yard', { stills: silent });
-  expect(within(picture).getByText(PICTURE_LOADING)).toBeInTheDocument();
+  // While it comes the box says nothing (README rule 24).
+  expect(within(picture).queryByText(/Loading/)).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ZONE_PICTURE_WAIT_MS);
   });

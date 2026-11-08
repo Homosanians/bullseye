@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { BoxEventModel, FeedShow } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
+import { EmptyState } from '../../components/EmptyState';
 import { ToggleChip } from '../../components/ToggleChip';
 import { kindLook } from '../../events/eventKinds';
 import { kindLabelsInGroup } from '../../events/eventWords';
@@ -141,14 +142,13 @@ export function PhoneAlerts({
             />
           ))}
         </ul>
+      ) : today.failed ? (
+        <p className={screens.alertsEmpty}>{`The ${words.many} could not be loaded.`}</p>
       ) : (
-        <p className={screens.alertsEmpty}>
-          {today.failed
-            ? `The ${words.many} could not be loaded.`
-            : savedName === undefined
-              ? `No ${words.many} today.`
-              : `Nothing in ${savedName} today.`}
-        </p>
+        // The strip keeps its height: the compact EmptyState fits the row of pictures.
+        <EmptyState compact className={screens.alertsEmpty}>
+          {savedName === undefined ? `No ${words.many} today` : `Nothing in ${savedName} today`}
+        </EmptyState>
       )}
     </section>
   );

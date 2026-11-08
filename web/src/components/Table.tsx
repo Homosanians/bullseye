@@ -474,7 +474,7 @@ export function Table<Row>({
               />
             );
           })}
-          {rows.length === 0 && empty !== undefined && (
+          {rows.length === 0 && empty !== undefined && empty !== null && (
             <tr>
               <td colSpan={columns.length} className={styles.empty}>
                 {empty}

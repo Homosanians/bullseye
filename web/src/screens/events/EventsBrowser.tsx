@@ -796,9 +796,10 @@ function ResultsColumns({
       {paned && (
         <aside className={styles.eventsPane} aria-label="Player">
           {selected === null ? (
-            <p className={styles.eventsPaneEmpty}>
-              {search.status === 'loading' ? 'Loading…' : 'Choose an event to play it.'}
-            </p>
+            // A first load shows the results' skeleton and nothing here (README rule 24).
+            search.status === 'loading' ? null : (
+              <p className={styles.eventsPaneEmpty}>Choose an event to play it.</p>
+            )
           ) : (
             <QuickPlayer
               frame="pane"

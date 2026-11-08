@@ -1043,7 +1043,7 @@ test('while the presets are read for the first time, the panel shows a skeleton 
   const panel = await screen.findByTestId('ptz-panel');
   const group = within(panel).getByTestId('skeleton-group');
   expect(group).toHaveAttribute('aria-busy', 'true');
-  expect(within(group).getByRole('status')).toHaveTextContent('Reading presets…');
+  expect(group).toHaveAccessibleName('Presets');
   expect(within(panel).queryByRole('list', { name: 'Presets' })).toBeNull();
 });
 
@@ -1859,16 +1859,19 @@ test('while the camera is held by someone else the menu rows are off and the rea
   expect(screen.getByRole('menu', { name: 'Presets' })).toBeInTheDocument();
 });
 
-test('the Reading presets row of the menu is not choosable', async () => {
+test('a first read of the presets lists only All presets in the menu, with no loading row', async () => {
   const { client } = await renderPtz('yard');
   const user = await showPtz();
   vi.spyOn(client, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
-  // No cache yet (a first open): the row says it is reading.
+  // No cache yet (a first open): the way to the window, and nothing that says it is reading.
   window.sessionStorage.clear();
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
-  const row = within(menu).getByRole('menuitem', { name: 'Reading presets…' });
-  expect(row).toHaveAttribute('aria-disabled', 'true');
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((row) => row.textContent),
+  ).toEqual(['All presets…']);
 });
 
 test('a model whose profile says it cannot remove presets shows Delete off with the model’s reason, untested', async () => {
@@ -1927,7 +1930,7 @@ test('a cached preset list shows at once in the menu, with no Reading row', asyn
   await user.hover(presetsButton());
   const menu = await screen.findByRole('menu', { name: 'Presets' }, LATE);
   expect(within(menu).getByRole('menuitem', { name: 'Cached door' })).toBeInTheDocument();
-  expect(within(menu).queryByRole('menuitem', { name: 'Reading presets…' })).toBeNull();
+  expect(within(menu).queryByRole('menuitem', { name: /Reading/ })).toBeNull();
 });
 
 test('opening the menu refreshes the cache once, in the background', async () => {

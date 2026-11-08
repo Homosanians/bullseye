@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { CameraEventPath } from '../../api/types';
+import { Skeleton } from '../../components/Skeleton';
 import { Status } from '../../components/Status';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { formatDateTime } from '../../time/boxTime';
@@ -8,11 +9,12 @@ import timeStyles from '../settings/time.module.css';
 
 /**
  * How events reach the box, in words (the box says which path it uses and how it is going).
- * A camera the box has not looked at yet is checking, never "sends no events".
+ * A camera the box has not looked at yet is still being checked, never "sends no events" (owner,
+ * 2026-10-31): `null`, a wait, which the card shows as a skeleton, never in words (README rule 24).
  */
-export function eventPathText(path: CameraEventPath): string {
+export function eventPathText(path: CameraEventPath): string | null {
   if (path.state === 'blocked') return "Can't check for events";
-  if (path.path === null || path.state === 'checking') return 'Checking for events…';
+  if (path.path === null || path.state === 'checking') return null;
   if (path.path === 'none') return 'This camera sends no events';
   if (path.state === 'subscribing' || path.state === 'failing') return 'Reconnecting…';
   return path.path === 'pullpoint' ? 'Receiving by PullPoint' : 'Receiving by notification';
@@ -74,27 +76,38 @@ export function CameraEventsCard({
     };
   }, [api, cameraId, refreshMs]);
 
-  if (path === null) {
+  if (path === null && loadFailed) {
     return (
       <section aria-label="Events" className={timeStyles.clockCard}>
-        <Status>{loadFailed ? 'How this camera sends events could not be read.' : ''}</Status>
+        <Status>How this camera sends events could not be read.</Status>
       </section>
     );
   }
 
-  const words = eventPathText(path);
+  // Not read yet, or the box still checking the camera: a wait, its skeleton (README rule 24).
+  const words = path === null ? null : eventPathText(path);
+  const bone = <Skeleton width="9em" />;
   const items: KeyValueItem[] = [
-    { key: 'path', label: 'Events', value: words },
+    { key: 'path', label: 'Events', value: words ?? bone },
     {
       key: 'last',
       label: 'Last event',
-      value: path.lastEventAt ? formatDateTime(path.lastEventAt, { seconds: true }) : 'None yet',
+      value:
+        path === null
+          ? bone
+          : path.lastEventAt
+            ? formatDateTime(path.lastEventAt, { seconds: true })
+            : 'None yet',
     },
   ];
   return (
-    <section aria-label="Events" className={timeStyles.clockCard}>
+    <section
+      aria-label="Events"
+      aria-busy={words === null || undefined}
+      className={timeStyles.clockCard}
+    >
       <KeyValueList items={items} />
-      {path.reason !== null && path.reason !== words && <p>{path.reason}</p>}
+      {path !== null && path.reason !== null && path.reason !== words && <p>{path.reason}</p>}
     </section>
   );
 }

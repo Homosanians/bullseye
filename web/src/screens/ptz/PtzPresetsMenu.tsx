@@ -14,7 +14,6 @@ import { BUSY_NOTICE, type PtzControl } from './usePtz';
 export const MENU_PRESETS = 20;
 export const ALL_PRESETS_LABEL = 'All presets…';
 const ALL = '\u0000all';
-const NONE = '\u0000none';
 const BLOCKED = '\u0000blocked';
 
 /**
@@ -61,7 +60,8 @@ export function PtzPresetsMenu({
   };
 
   const options = useMemo(() => {
-    if (presets === null) return [{ value: NONE, label: 'Reading presets…', disabled: true }];
+    // A first read (no cache) lists only the way to the window, never a loading row (README rule 24).
+    if (presets === null) return [{ value: ALL, label: ALL_PRESETS_LABEL }];
     // A preset the camera no longer has cannot be gone to. While the camera is held by someone else, or a go is on its
     // way, the rows are shown off and the reason is the first row: a pick would otherwise only close the menu.
     const off = blocked || going;
@@ -82,7 +82,7 @@ export function PtzPresetsMenu({
   }, [presets, blocked, going]);
 
   const choose = (value: string) => {
-    if (value === NONE || value === BLOCKED) return;
+    if (value === BLOCKED) return;
     if (value === ALL) {
       onOpenPanel();
       return;

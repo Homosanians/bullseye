@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Plus, Shapes, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -13,6 +13,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
+import { EmptyState } from '../components/EmptyState';
 import { DurationField } from '../components/DurationField';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
@@ -320,7 +321,11 @@ export function FilterEditor({
         role="group"
         aria-label={`${KIND_WORDS[one.kind]}: zones`}
       >
-        {zoneNames.length === 0 && <p className={styles.filtersNote}>No zones are drawn yet.</p>}
+        {zoneNames.length === 0 && (
+          <EmptyState compact icon={Shapes}>
+            No zones drawn yet
+          </EmptyState>
+        )}
         {zoneNames.map((zone) => {
           const chosen = zonesOf(one);
           return (

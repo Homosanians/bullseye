@@ -9,7 +9,7 @@ export interface StatusProps {
 }
 
 /**
- * A polite live region for short progress messages ("Loading devices…").
+ * A polite live region for short messages ("Saved", "3 cameras found"); never a loading text (README rule 24).
  *
  * A screen reader announces a live region when its text changes, and often not when
  * the region appears already filled. So the element is rendered empty and its text

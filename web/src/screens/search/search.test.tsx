@@ -1188,7 +1188,7 @@ test('download asks for the clip window as an mp4, is busy meanwhile and saves t
 
   await user.click(within(dialog).getByRole('button', { name: 'Download clip' }));
 
-  const busy = within(dialog).getByRole('button', { name: 'Preparing the clip' });
+  const busy = within(dialog).getByRole('button', { name: 'Download clip' });
   expect(busy).toHaveAttribute('aria-busy', 'true');
   const url = asked.at(-1);
   expect(url?.pathname).toBe('/api/v1/devices/gate/clip');
@@ -1334,9 +1334,8 @@ test('While the first results are on their way, skeleton results stand where the
 
   const group = await screen.findByTestId('skeleton-group');
   expect(group).toHaveAttribute('aria-busy', 'true');
-  await waitFor(() => {
-    expect(within(group).getByRole('status')).toHaveTextContent('Searching…');
-  });
+  expect(group).toHaveAccessibleName('Results');
+  expect(within(group).queryByRole('status')).toBeNull();
   expect(within(group).getAllByTestId('skeleton-bone').length).toBeGreaterThan(8);
 
   act(() => {

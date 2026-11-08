@@ -8,6 +8,13 @@
   text-align: center;
 }
 
+/* A row of a fixed height (Live's phone Alerts strip): the same three parts in less room. */
+.compact {
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+
 .icon {
   color: var(--color-text-tertiary);
 }

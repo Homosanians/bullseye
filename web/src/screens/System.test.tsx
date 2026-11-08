@@ -270,7 +270,7 @@ test('a verdict whose cameras are gone now says so, and the filter clears', asyn
   await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
 
   const table = screen.getByRole('table', { name: 'Cameras' });
-  expect(within(table).getByText('No camera matches this verdict now.')).toBeInTheDocument();
+  expect(within(table).getByText('No camera matches this verdict now')).toBeInTheDocument();
   await user.click(within(table).getByRole('button', { name: 'Show every camera' }));
   expect(within(table).getByText('Gantry')).toBeInTheDocument();
 });
@@ -304,7 +304,7 @@ test('on a phone a verdict whose cameras are gone says so, and the filter clears
   await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
 
   const cameras = screen.getByRole('region', { name: 'Cameras' });
-  expect(within(cameras).getByText('No camera matches this verdict now.')).toBeInTheDocument();
+  expect(within(cameras).getByText('No camera matches this verdict now')).toBeInTheDocument();
   expect(within(cameras).queryByRole('button', { name: /Gantry/ })).not.toBeInTheDocument();
   await user.click(within(cameras).getByRole('button', { name: 'Show every camera' }));
   expect(within(cameras).getByRole('button', { name: /Gantry/ })).toBeInTheDocument();

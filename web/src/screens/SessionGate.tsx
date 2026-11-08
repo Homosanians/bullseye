@@ -5,7 +5,6 @@ import { MeContext } from '../api/permissions';
 import { sessionLost } from '../api/sessionLost';
 import type { Session } from '../api/types';
 import { Button } from '../components/Button';
-import { Status } from '../components/Status';
 import { ChangePassword } from './ChangePassword';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
@@ -114,7 +113,8 @@ export function SessionGate({ children }: SessionGateProps) {
   }, [api, ask]);
 
   if (state.kind === 'asking') {
-    return <Status className={styles.gateMessage}>Connecting…</Status>;
+    // Nothing while the session is asked for (README rule 24): the app comes with the answer.
+    return <div className={styles.gateMessage} aria-busy="true" />;
   }
   if (state.kind === 'failed') {
     return (

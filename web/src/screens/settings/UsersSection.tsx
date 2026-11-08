@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '../../components/Avatar';
-import { Plus } from 'lucide-react';
+import { Plus, Users as UsersIcon } from 'lucide-react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Invite, UserSummary } from '../../api/types';
@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
 import { CopyButton } from '../../components/CopyButton';
+import { EmptyState } from '../../components/EmptyState';
 import { Modal, ModalActions } from '../../components/Modal';
 import { NameChip } from '../../components/NameChip';
 import { SettingNote } from '../../components/SettingRow';
@@ -269,7 +270,8 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
         )}
         {phone ? (
           users === null ? (
-            <SettingNote>{problem ? 'No list.' : 'Loading users…'}</SettingNote>
+            // A first load shows nothing (README rule 24); a failed one says so above and here.
+            problem !== null && <SettingNote>No list.</SettingNote>
           ) : (
             <ul className={styles.cards} aria-label="Users">
               {users.map((user) => (
@@ -310,7 +312,15 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
               columns={columns}
               rows={users ?? []}
               rowKey={(user) => user.id}
-              empty={users === null ? (problem ? 'No list.' : 'Loading users…') : 'No users yet.'}
+              empty={
+                users === null ? (
+                  problem !== null ? (
+                    'No list.'
+                  ) : null
+                ) : (
+                  <EmptyState icon={UsersIcon}>No users yet</EmptyState>
+                )
+              }
               selection={{
                 columnKey: 'name',
                 selectedKey: person?.id ?? null,

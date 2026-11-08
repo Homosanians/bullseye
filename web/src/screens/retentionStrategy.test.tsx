@@ -134,7 +134,7 @@ test('the table gives each camera its high and low quality history and its oldes
     // The size, and how long it lasts or the state the history table said.
     for (const cell of [cells[1], cells[2]]) {
       expect(cell).toMatch(
-        /^(\d[\d.]* [KMGT]?B, (≈ [\d.]+ days?|≈ \d+ hours?|estimating…|not recording|goes first for space)|–)$/,
+        /^(\d[\d.]* [KMGT]?B, (≈ [\d.]+ days?|≈ \d+ hours?|not estimated yet|not recording|goes first for space)|–)$/,
       );
     }
   }

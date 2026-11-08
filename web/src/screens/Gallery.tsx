@@ -251,7 +251,7 @@ function BaseGallery() {
         <DatePickerCard />
 
         <Card title="Skeleton" icon={SlidersHorizontal}>
-          <SkeletonGroup label="Loading the example…">
+          <SkeletonGroup label="The example">
             <div className={styles.stack}>
               <div className={cx(styles.row, styles.stretch)}>
                 <Skeleton shape="block" width={96} height={54} />

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { ApiClient } from '../api/client';
 import { useApi } from '../api/context';
 import type { Device } from '../api/types';
-import { Status } from '../components/Status';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { lastCamera } from './lastCamera';
@@ -116,9 +115,8 @@ export function Recordings({ path }: ScreenProps) {
   }, [api, path]);
 
   return failure === null ? (
-    <div className={styles.page}>
-      <Status className={styles.message}>Opening the recordings…</Status>
-    </div>
+    // Nothing while the camera is looked up (README rule 24): the page opens when it is known.
+    <div className={styles.page} aria-busy="true" />
   ) : (
     <div className={styles.page}>
       <p role="alert" className={`${styles.message} ${styles.messageError}`}>

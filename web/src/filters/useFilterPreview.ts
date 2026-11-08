@@ -100,21 +100,24 @@ export function useFilterPreview(
   };
 }
 
-/** The preview in words: "Would have matched 12 times in the last 24 h". */
+/**
+ * The preview in words: "Would have matched 12 times in the last 24 h". While it counts, the last
+ * count stays and the strip is `aria-busy`; the first count says nothing (README rule 24).
+ */
 export function previewWords(state: PreviewState): string {
-  const count = (preview: FilterPreview) => {
+  const words = (preview: FilterPreview) => {
+    if (preview.count === 0 && !preview.capped) return 'No matches in the last 24 h';
     const n = `${preview.count.toLocaleString('en-US')}${preview.capped ? '+' : ''}`;
-    return preview.count === 1 && !preview.capped ? 'once' : `${n} times`;
+    const times = preview.count === 1 && !preview.capped ? 'once' : `${n} times`;
+    return `Would have matched ${times} in the last 24 h`;
   };
   switch (state.status) {
     case 'idle':
       return '';
     case 'loading':
-      return state.last === null
-        ? 'Counting the last 24 h…'
-        : `Would have matched ${count(state.last)} in the last 24 h (counting again…)`;
+      return state.last === null ? '' : words(state.last);
     case 'ready':
-      return `Would have matched ${count(state.preview)} in the last 24 h`;
+      return words(state.preview);
     case 'busy':
       return `The box is counting other previews; trying again in ${String(state.retryInS)} s.`;
     case 'failed':

@@ -785,9 +785,8 @@ test('While the first page of events is on its way, the log shows skeleton rows 
 
   const group = await screen.findByTestId('skeleton-group');
   expect(group).toHaveAttribute('aria-busy', 'true');
-  await waitFor(() => {
-    expect(within(group).getByRole('status')).toHaveTextContent('Loading events…');
-  });
+  expect(group).toHaveAccessibleName('Events');
+  expect(within(group).queryByRole('status')).toBeNull();
   expect(within(group).getAllByTestId('skeleton-bone').length).toBeGreaterThan(8);
 
   act(() => answer?.());

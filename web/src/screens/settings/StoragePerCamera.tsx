@@ -1,7 +1,9 @@
+import { HardDrive, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { StorageHealth, StreamEstimate } from '../../api/types';
 import { CellStack } from '../../components/CellStack';
 import { Collapsible } from '../../components/Collapsible';
+import { EmptyState } from '../../components/EmptyState';
 import { SearchField } from '../../components/SearchField';
 import { Table, type SortState, type TableColumn } from '../../components/Table';
 import { UsageDot } from '../../components/UsageBar';
@@ -75,7 +77,9 @@ function qualityText(
     <CellStack
       value={size}
       detail={
-        stream.estimatedDays === null ? 'estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`
+        stream.estimatedDays === null
+          ? 'not estimated yet'
+          : `≈ ${formatHistory(stream.estimatedDays)}`
       }
     />
   );
@@ -280,7 +284,11 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
                 : { key, direction: 'ascending' },
             );
           }}
-          empty={needle === '' ? 'No footage yet.' : 'No camera matches.'}
+          empty={
+            <EmptyState icon={needle === '' ? HardDrive : SearchX}>
+              {needle === '' ? 'No footage yet' : 'No camera matches'}
+            </EmptyState>
+          }
         />
       </div>
     </Collapsible>

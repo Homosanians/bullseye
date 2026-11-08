@@ -440,7 +440,7 @@ test('a search after the feed starts fresh, and nothing is selected while result
   });
   await chooseOption('Time', 'Last hour', user);
   expect(document.querySelector('li[data-event-id^="2-"]')).toBeNull();
-  expect(screen.getByText('Searching…')).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Results' })).toHaveAttribute('aria-busy', 'true');
   release3();
   await waitFor(() => {
     expect(document.querySelector('li[data-event-id^="3-"]')).not.toBeNull();

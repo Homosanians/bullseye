@@ -474,3 +474,13 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
+
+/* A player's picture in a specimen: the last frame as a dark 16:9 box, the wait's spinner over it. */
+.doDontPicture {
+  position: relative;
+  flex: none;
+  width: calc(var(--size-control) * 4);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}

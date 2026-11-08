@@ -1584,9 +1584,9 @@ export function TimeScroller({
     };
   }, []);
 
-  /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there). */
+  /** What the track says at a moment, in words; null while it is not known (no coverage, or loading there: its skeleton, README rule 24). */
   const wordsAt = (timeMs: number): string | null => {
-    if (loadingAt(unloaded, timeMs)) return 'Loading…';
+    if (loadingAt(unloaded, timeMs)) return null;
     if (loaded === null) return null;
     const reach = (TICK_REACH_PX / height) * span;
     return describeTrackAt(qualities, loaded.value.drops, timeMs, now, reach);

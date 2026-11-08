@@ -10,7 +10,6 @@ import { Icon } from '../../components/Icon';
 import { CompactRows, SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Skeleton } from '../../components/Skeleton';
 import { Slider } from '../../components/Slider';
-import { Status } from '../../components/Status';
 import { STILL_TIMEOUT_MS, type StillResult } from '../../search/stills';
 import { useStill } from '../../search/useStill';
 import { caption, current, NumberSetting, OnOffSetting } from '../settings/fields';
@@ -40,12 +39,24 @@ export const LAST_PICTURE_NOTE =
   'Showing the last recorded picture: go home to edit on the home view';
 export const FULL_PICTURE = 'Edit on the full picture';
 
-export const PICTURE_LOADING = 'Loading the picture…';
+/** The go home button's words. */
+export const GO_HOME = 'Go home and take the picture';
+
+/** How long going home and taking the picture can take: "up to 90 s". */
+export function homeWaitWords(seconds: number): string {
+  return `up to ${String(seconds)} s`;
+}
+
+/** The go home button's tooltip: what it does and how long it can take. */
+export function homeWaitTip(seconds: number): string {
+  return `Moves the camera home and waits for a picture recorded there, ${homeWaitWords(seconds)}`;
+}
+
 export const PICTURE_LATE = 'The picture did not come. Refresh to ask again.';
 
-/** The words over the picture box while it has no picture: loading, or why there is none. */
+/** The words over the picture box while it has no picture: none while it comes, or why there is none. */
 export function pictureWords(still: StillResult | null, late: boolean): string {
-  if (still === null) return late ? PICTURE_LATE : PICTURE_LOADING;
+  if (still === null) return late ? PICTURE_LATE : '';
   if (still.kind === 'picture') return '';
   switch (still.reason) {
     case 'no-recording':
@@ -280,10 +291,15 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                     disabled={!hasHome}
                     // aria-disabled while it works: a disabled button would drop the focus.
                     aria-disabled={home.busy || undefined}
+                    waiting={home.busy}
+                    // Its wait is only its spinner (README rule 24); how long it can take is on
+                    // its tooltip and in its name, after its words (the name holds the label).
+                    title={homeWaitTip(home.waitSeconds)}
+                    aria-label={`${GO_HOME}, ${homeWaitWords(home.waitSeconds)}`}
                     aria-describedby={hasHome ? undefined : noHomeId}
                     onClick={home.go}
                   >
-                    Go home and take the picture
+                    {GO_HOME}
                   </Button>
                 )}
                 <Button variant="link" aria-label="Refresh the picture" onClick={refresh}>
@@ -295,7 +311,6 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
             <div ref={slot} className={styles.zoneEditor}>
               {ptz && (
                 <div className={styles.zoneHome}>
-                  <Status>{home.progress}</Status>
                   {!hasHome && <p id={noHomeId}>{HOME_NONE}</p>}
                   <div role="alert">{home.message && <p>{home.message}</p>}</div>
                 </div>

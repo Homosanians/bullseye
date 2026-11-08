@@ -151,7 +151,7 @@ for (const width of [1280, 768, 375]) {
     await expect
       .poll(async () => {
         const [high, low] = await form
-          .getByText(/^(About |Estimating)/)
+          .getByText(/^(About |Not estimated yet)/)
           .evaluateAll((nodes) =>
             nodes.map((node) => (node.parentElement ?? node).getBoundingClientRect()),
           );

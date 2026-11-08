@@ -149,9 +149,7 @@ export function ClipBar({
     ? 'You may not download footage of this camera.'
     : tooLong
       ? 'An export is at most 30 minutes long. Add a longer clip to a case and download the case.'
-      : busy
-        ? 'Preparing the video… Cancel stops it.'
-        : 'Download the clip as MP4';
+      : 'Download the clip as MP4';
   const note = download.state.kind === 'failed' ? download.state.words : session.note;
   const words = rangeWords(range, clock, now);
   return (
@@ -197,13 +195,12 @@ export function ClipBar({
               <Button
                 className={styles.action}
                 disabled={!mayExport}
-                aria-busy={busy || undefined}
+                waiting={busy}
                 onClick={() => {
-                  if (busy) return;
                   download.start({ cameraId, fromMs: range.startMs, toMs: range.endMs });
                 }}
               >
-                {busy ? 'Exporting…' : 'Export video'}
+                Export video
               </Button>
             </span>
             <Button className={styles.action} variant="primary" onClick={session.ask}>

@@ -31,6 +31,7 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
+import { usePictureBusy } from '../../components/PictureBusy';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import type { PlaybackState } from '../../video/recordedPlayer';
@@ -62,7 +63,7 @@ import { accessOf, kindWords, whyNoPlay, type ResultAccess } from './searchWords
 import styles from './search.module.css';
 
 /**
- * What the player says of its state. Never a loading line: a wait keeps the last frame and turns the play button busy (README rule 24).
+ * What the player says of its state. Never a loading line: a wait keeps the last frame with the busy spinner over it (README rule 24).
  */
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   nothing: 'No footage at this time.',
@@ -70,9 +71,10 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
 };
 
 /**
- * The states that wait on the box: the play button turns busy past --motion-busy-delay. Not
- * `caughtUp` (an event still going on, played up to what is written): its picture is up, and it
- * comes and goes with `playing`, where a busy button would refuse Pause; it says nothing either.
+ * The states that wait on the box: past --motion-busy-delay the busy spinner shows over the last
+ * frame (`usePictureBusy`), never on the play button, which always answers. Not `caughtUp` (an
+ * event still going on, played up to what is written): its picture is up and it comes and goes
+ * with `playing`; it says nothing either.
  */
 const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading']);
 
@@ -514,8 +516,9 @@ function PlayerBody({
   const dead = state === 'unsupported' || state === 'failed';
   const controls = playable && !dead;
   // The box is still to answer (another item, a moment outside the buffer, a quality): the last
-  // frame stays, and the play button turns busy past --motion-busy-delay. Never a loading line.
+  // frame stays, with the busy spinner over it past --motion-busy-delay. Never a loading line.
   const waiting = controls && WAITING_STATES.has(state);
+  const pictureBusy = usePictureBusy(waiting);
   // The item before's frame goes when this one has nothing to show in its place.
   useEffect(() => {
     if (carried.current && (dead || state === 'nothing')) view.pictureHold.set(false, true);
@@ -558,9 +561,7 @@ function PlayerBody({
       ? 'You may not download footage of this camera.'
       : tooLong
         ? tooLongWords
-        : busy
-          ? 'Preparing the clip…'
-          : 'Download the clip as MP4';
+        : 'Download the clip as MP4';
   const startDownload = () => {
     if (!mayDownload || busy) return;
     download.start({
@@ -648,6 +649,7 @@ function PlayerBody({
             tabIndex={0}
             role="group"
             aria-label={pictureLabel(title)}
+            aria-busy={pictureBusy.busy || undefined}
           >
             <div ref={layer} className={styles.playerZoomLayer}>
               <video
@@ -667,6 +669,7 @@ function PlayerBody({
               />
             </div>
           </div>
+          {pictureBusy.mark}
           <ZoomBadge store={zoom} name={title} lowQuality={false} />
           {view.filling && (
             <span
@@ -705,11 +708,10 @@ function PlayerBody({
       {/* One row: playing on the left, sound and quality on the right (components.md › Player controls). */}
       <div className={styles.playerBar} role="toolbar" aria-label="Player">
         <div className={styles.playerGroup}>
-          {/* The shared Button: busy (its spinner, the width kept, aria-busy) while the box answers. */}
+          {/* A playback toggle always answers: a wait shows over the picture, never here. */}
           <Button
             variant="primary"
             icon
-            waiting={waiting}
             className={`${styles.playerButton} ${styles.playerPlay}`}
             disabled={!controls}
             aria-label={controls && !paused ? 'Pause' : 'Play'}
@@ -836,7 +838,7 @@ function PlayerBody({
                 className={styles.playerButton}
                 data-trap-skip=""
                 disabled={!mayDownload}
-                aria-label={busy ? 'Preparing the clip' : 'Download clip'}
+                aria-label="Download clip"
                 aria-busy={busy || undefined}
                 onClick={startDownload}
               >

@@ -409,7 +409,13 @@ export function OthersSubscriptionsCard() {
       />
       {all === null ? null : (
         <ul className={styles.subscriptionList} aria-label="Their subscriptions">
-          {theirs.length === 0 && <li className={styles.subscriptionNote}>None yet.</li>}
+          {theirs.length === 0 && (
+            <li>
+              <EmptyState icon={BellOff} compact>
+                No subscriptions yet
+              </EmptyState>
+            </li>
+          )}
           {theirs.map((subscription) => {
             const filter = nameOf(subscription.filterId);
             return (
@@ -561,7 +567,7 @@ export function NoticeLogCard() {
       </p>
       {failed && <p className={styles.subscriptionNote}>The notices could not be read.</p>}
       {rows !== null && rows.length === 0 && (
-        <p className={styles.subscriptionNote}>No notice has been sent yet.</p>
+        <EmptyState icon={BellOff}>No notices sent yet</EmptyState>
       )}
       {rows !== null && rows.length > 0 && (
         <div className={styles.noticeTableWrap}>

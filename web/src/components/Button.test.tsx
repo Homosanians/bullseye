@@ -75,3 +75,35 @@ test('busy: a spinner in place of the label, the same width, aria-busy, and its 
   await userEvent.click(button);
   expect(onClick).not.toHaveBeenCalled();
 });
+
+test('waiting: its clicks are ignored from the first moment, before the delay turns it busy', async () => {
+  const onClick = vi.fn();
+  const onSubmit = vi.fn((event: { preventDefault: () => void }) => {
+    event.preventDefault();
+  });
+  const { rerender } = render(
+    <form onSubmit={onSubmit}>
+      <Button type="submit" waiting onClick={onClick}>
+        Find
+      </Button>
+    </form>,
+  );
+  const button = screen.getByRole('button', { name: 'Find' });
+  // Not busy yet: no spinner, no aria-busy, and still a second press does nothing.
+  expect(button).not.toHaveAttribute('aria-busy');
+  expect(button.querySelector('[data-spinner]')).toBeNull();
+  await userEvent.click(button);
+  expect(onClick).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+  // The answer came: it answers again.
+  rerender(
+    <form onSubmit={onSubmit}>
+      <Button type="submit" onClick={onClick}>
+        Find
+      </Button>
+    </form>,
+  );
+  await userEvent.click(button);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});

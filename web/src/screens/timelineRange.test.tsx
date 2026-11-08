@@ -183,8 +183,14 @@ test('Export video downloads the range as an mp4, is busy meanwhile, and Cancel 
   expect(exportButton()).toBeEnabled();
 
   await user.click(exportButton());
+  // Busy past --motion-busy-delay (jsdom has no AnimationEvent: React hears the prefixed name),
+  // its label kept: no "Exporting…" (README rule 24).
+  expect(exportButton()).not.toHaveAttribute('aria-busy');
+  act(() => {
+    fireEvent(exportButton(), new Event('webkitAnimationEnd', { bubbles: true }));
+  });
   expect(exportButton()).toHaveAttribute('aria-busy', 'true');
-  expect(exportButton()).toHaveTextContent('Exporting…');
+  expect(exportButton()).toHaveTextContent('Export video');
   const first = asked.at(-1);
   expect(first?.url.pathname).toBe('/api/v1/devices/gate/clip');
   expect(Date.parse(first?.url.searchParams.get('from') ?? '')).toBe(AT - 30 * SECOND);

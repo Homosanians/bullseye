@@ -133,7 +133,7 @@ test('it shows the box and the browser figures, and what was not answered yet', 
   getStreamStats.mockReturnValue(new Promise(() => undefined));
   render(<Harness tally={new NetworkTally()} />);
   await flush();
-  expect(screen.getByText('Asking the server…')).toBeTruthy();
+  expect(screen.queryByText(/Asking/)).toBeNull();
   expect(screen.getByText('0.8 s')).toBeTruthy();
 
   cleanup();

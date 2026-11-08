@@ -77,5 +77,6 @@ test('a closed case says its footage ages out and its dialogs do not promise a l
 test('an empty case points to the area by the name the app gives it', async () => {
   renderCase('parcel');
   const recordings = AREAS.find((area) => area.id === 'timeline')?.label ?? '';
-  expect(await screen.findByText(new RegExp(`Open a camera in ${recordings}`))).toBeInTheDocument();
+  expect(await screen.findByText('No clips yet')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: `Open ${recordings}` })).toBeInTheDocument();
 });

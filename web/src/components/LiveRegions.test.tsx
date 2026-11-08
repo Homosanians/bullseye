@@ -16,22 +16,22 @@ afterEach(() => {
  * the region appears already filled. So the regions are mounted empty and filled after.
  */
 test('status: mounts as an empty live region and is filled afterwards', () => {
-  expect(renderToStaticMarkup(<Status>Loading devices…</Status>)).toBe('<p role="status"></p>');
+  expect(renderToStaticMarkup(<Status>3 cameras found</Status>)).toBe('<p role="status"></p>');
 
-  render(<Status>Loading devices…</Status>);
-  expect(screen.getByRole('status')).toHaveTextContent('Loading devices…');
+  render(<Status>3 cameras found</Status>);
+  expect(screen.getByRole('status')).toHaveTextContent('3 cameras found');
 });
 
 test('status: follows its text and stays mounted when there is none', () => {
-  const { rerender } = render(<Status>Loading devices…</Status>);
+  const { rerender } = render(<Status>3 cameras found</Status>);
   const region = screen.getByRole('status');
 
   rerender(<Status>{null}</Status>);
   expect(screen.getByRole('status')).toBe(region);
   expect(region).toBeEmptyDOMElement();
 
-  rerender(<Status>Looking for cameras…</Status>);
-  expect(region).toHaveTextContent('Looking for cameras…');
+  rerender(<Status>2 cameras found</Status>);
+  expect(region).toHaveTextContent('2 cameras found');
 });
 
 test('toast region: is there before any toast, and the toast appears inside it', () => {

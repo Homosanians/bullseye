@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -116,13 +116,14 @@ test('the test shows progress, then what passed and what did not and why', async
     }),
   );
   await user.click(await within(form).findByRole('button', { name: 'Run PTZ self-test…' }));
-  await user.click(
-    within(await screen.findByRole('dialog', { name: 'Run PTZ self-test' })).getByRole('button', {
-      name: 'Run the test',
-    }),
-  );
-  const progress = await screen.findByRole('dialog', { name: 'Testing PTZ' });
-  expect(within(progress).getByRole('status')).toHaveTextContent('Testing the camera');
+  const consent = await screen.findByRole('dialog', { name: 'Run PTZ self-test' });
+  const run = within(consent).getByRole('button', { name: 'Run the test' });
+  await user.click(run);
+  // While it runs: the same dialog, Run waiting (busy past the delay), no "Testing…" line.
+  fireEvent(run, new Event('webkitAnimationEnd', { bubbles: true }));
+  expect(run).toHaveAttribute('aria-busy', 'true');
+  expect(within(consent).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  expect(screen.queryByText(/Testing the camera/)).toBeNull();
 
   await act(async () => {
     finish(real);
