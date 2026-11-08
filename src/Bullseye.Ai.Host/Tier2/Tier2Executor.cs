@@ -34,6 +34,7 @@ public sealed class Tier2Executor
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Tier2Metrics? _metrics;
+    private int _offsetRunning;
 
     /// <param name="reader">The recorded reads; null when the AI host has no feed socket: every job is refused <c>unavailable</c>.</param>
     /// <param name="decoders">A decoder for <c>analysis.hw_decode</c>'s value; null without FFmpeg: every job is refused <c>unavailable</c>.</param>
@@ -61,6 +62,13 @@ public sealed class Tier2Executor
         if (job.JobId.Length == 0 || job.Module.Length == 0 || job.CameraId.Length == 0 || job.ToUnixMs <= job.FromUnixMs)
         {
             return Refuse(job, Tier2Reasons.Invalid);
+        }
+
+        if (job.Module == StreamOffsetJob.Module || job.Klass == StreamOffsetJob.Klass)
+        {
+            return job.Module == StreamOffsetJob.Module && job.Klass == StreamOffsetJob.Klass
+                ? await RunOffsetAsync(job, cancellation).ConfigureAwait(false)
+                : Refuse(job, Tier2Reasons.Invalid);
         }
 
         if (_pool.Family(job.Module) is null)
@@ -147,6 +155,108 @@ public sealed class Tier2Executor
         return reply;
     }
 
+    /// <summary>
+    /// The core's offset job (1f Task 8): for a camera with some module on, one at a time, within the job's time limit. It takes no
+    /// module slot and no models, and its failures are never a module's.
+    /// </summary>
+    private async Task<Tier2Reply> RunOffsetAsync(Tier2Job job, CancellationToken cancellation)
+    {
+        if (job.ToUnixMs - job.FromUnixMs > (long)StreamOffset.MaxWindow.TotalMilliseconds)
+        {
+            return Refuse(job, Tier2Reasons.Invalid);
+        }
+
+        AnalysisConfiguration? configuration = _configuration();
+        CameraAnalysis? camera = configuration?.Cameras.FirstOrDefault(c => c.CameraId == job.CameraId);
+        if (camera is null || camera.Modules.Count == 0)
+        {
+            return Refuse(job, Tier2Reasons.ModuleOff);
+        }
+
+        if (_reader is null || _decoders is null)
+        {
+            return Refuse(job, Tier2Reasons.Unavailable);
+        }
+
+        if (Interlocked.CompareExchange(ref _offsetRunning, 1, 0) != 0)
+        {
+            return Refuse(job, Tier2Reasons.Busy);
+        }
+
+        long started = _time.GetTimestamp();
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        string hwDecode = configuration!.HwDecode;
+        Task<(string State, string Reason, StreamOffsetReading? Reading)> work = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    return await MeasureOffsetAsync(job, hwDecode, stop.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // The offset slot is given back when the work really ends, which a stuck native decode may delay past the answer.
+                    stop.Dispose();
+                    Volatile.Write(ref _offsetRunning, 0);
+                }
+            },
+            CancellationToken.None);
+
+        (string state, string reason, StreamOffsetReading? reading) outcome;
+        try
+        {
+            outcome = await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            await CancelQuietly(stop).ConfigureAwait(false);
+            AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
+            outcome = (Tier2States.Failed, Tier2Reasons.Timeout, null);
+        }
+        catch (OperationCanceledException)
+        {
+            await CancelQuietly(stop).ConfigureAwait(false);
+            throw;
+        }
+
+        (string state, string reason, StreamOffsetReading? reading) = outcome;
+        Tier2Reply reply = Answer(job, state, reason);
+        reply.StreamOffset = reading;
+        reply.WallSeconds = _time.GetElapsedTime(started).TotalSeconds;
+        _metrics?.Job(job.Module, reply.State, 0, reply.WallSeconds);
+        return reply;
+    }
+
+    /// <summary>The offset job's work: every error is its answer, never the call's (a bug is <c>module_failed</c>, as on a module's job).</summary>
+    private async Task<(string State, string Reason, StreamOffsetReading? Reading)> MeasureOffsetAsync(Tier2Job job, string hwDecode, CancellationToken cancellation)
+    {
+        string reason, kind;
+        try
+        {
+            return await StreamOffsetJob.MeasureAsync(job, _reader!, _decoders!, hwDecode, _time, cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The time ran out or the caller went: the answer is given already.
+            return (Tier2States.Failed, Tier2Reasons.Timeout, null);
+        }
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or InvalidDataException or ArgumentException)
+        {
+            (reason, kind) = (Tier2Reasons.Decoder, error.GetType().Name);
+        }
+        catch (Exception error) when (error is Grpc.Core.RpcException or IOException)
+        {
+            (reason, kind) = (Tier2Reasons.Read, error.GetType().Name);
+        }
+        catch (Exception error)
+        {
+            (reason, kind) = (Tier2Reasons.ModuleFailed, error.GetType().Name);
+        }
+
+        AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, reason, kind);
+        return (Tier2States.Failed, reason, null);
+    }
+
     /// <summary>What a finished job tells the module's breaker: a fault of the module counts, footage or decoding trouble does not.</summary>
     private static void Apply(Tier2ModelPool.Lease lease, Outcome outcome)
     {
@@ -222,13 +332,17 @@ public sealed class Tier2Executor
 
                 if (job.MomentsUnixMs.Count == 0)
                 {
-                    await ScanAsync(cancellation).ConfigureAwait(false);
+                    await ScanAsync(DateTimeOffset.FromUnixTimeMilliseconds(job.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs), cancellation).ConfigureAwait(false);
                 }
                 else
                 {
+                    TimeSpan widen = TimeSpan.FromMilliseconds(Math.Max(0, job.WidenMs));
                     foreach (long moment in job.MomentsUnixMs.Distinct().Order())
                     {
-                        await MomentAsync(DateTimeOffset.FromUnixTimeMilliseconds(moment), cancellation).ConfigureAwait(false);
+                        DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(moment);
+
+                        // An unmeasured camera (Task 8): the moment is a short window, since the main stream's frame for it is not known.
+                        await (widen > TimeSpan.Zero ? ScanAsync(at - widen, at + widen, cancellation) : MomentAsync(at, cancellation)).ConfigureAwait(false);
                         if (_readReason is "busy" or "not_allowed")
                         {
                             break;
@@ -314,11 +428,11 @@ public sealed class Tier2Executor
             }
         }
 
-        /// <summary>No moments: the window, run every <see cref="Tier2Limits.ScanStep"/>.</summary>
-        private async Task ScanAsync(CancellationToken cancellation)
+        /// <summary>A window on the sub timeline (the job's, or a widened moment's), run every <see cref="Tier2Limits.ScanStep"/>.</summary>
+        private async Task ScanAsync(DateTimeOffset subFrom, DateTimeOffset subTo, CancellationToken cancellation)
         {
-            DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(job.FromUnixMs) + _offset;
-            DateTimeOffset to = DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs) + _offset;
+            DateTimeOffset from = subFrom + _offset;
+            DateTimeOffset to = subTo + _offset;
             DateTimeOffset? lastRun = null;
             await foreach (RecordedPart part in Read(from, to, cancellation).ConfigureAwait(false))
             {

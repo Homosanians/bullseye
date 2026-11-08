@@ -6,13 +6,21 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Ai.Host.Tier2;
 
-/// <summary>A window of one camera's recorded main stream to read (1f D4).</summary>
+/// <summary>A camera's recorded stream: the main stream for every module's job, the sub stream also for the offset (1f Task 8).</summary>
+public enum RecordedRole
+{
+    Main,
+    Sub,
+}
+
+/// <summary>A window of one camera's recorded stream to read (1f D4).</summary>
 /// <param name="Wait">How long the media core may wait for fragments still being written (it bounds this at 10 s).</param>
 /// <param name="Grant">
 /// The control host's grant for the read (spec "Recorded reads by the AI host"), passed through untouched; null until grants land
 /// (Task 9). The AI host never makes or widens one.
 /// </param>
-public sealed record RecordedWindow(string CameraId, DateTimeOffset From, DateTimeOffset To, TimeSpan Wait, string? Grant);
+/// <param name="Role">Which of the camera's streams: main unless said.</param>
+public sealed record RecordedWindow(string CameraId, DateTimeOffset From, DateTimeOffset To, TimeSpan Wait, string? Grant, RecordedRole Role = RecordedRole.Main);
 
 /// <summary>Part of a recorded read, in order.</summary>
 /// <param name="Format">What the units after it decode with; on the first part with units and on every change, null otherwise.</param>
@@ -46,7 +54,7 @@ public sealed class RecordedReader(Wire.MediaCoreControl.MediaCoreControlClient 
         var request = new Wire.RecordedRead
         {
             CameraId = window.CameraId,
-            Role = Wire.StreamRole.Main,
+            Role = window.Role == RecordedRole.Sub ? Wire.StreamRole.Sub : Wire.StreamRole.Main,
             FromUnixMs = window.From.ToUnixTimeMilliseconds(),
             ToUnixMs = window.To.ToUnixTimeMilliseconds(),
             WaitMs = (int)Math.Clamp(window.Wait.TotalMilliseconds, 0, 10_000),

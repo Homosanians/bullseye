@@ -148,7 +148,8 @@ message Tier2Job {
   string module = 2;                 // a manifest id
   string camera_id = 3;
   string object_id = 4;
-  string klass = 5;                  // alert | detection | catchup | reindex
+  // alert | detection | catchup | reindex; offset (1f Task 8): the core's sub-to-main measurement, module "_core", no object, no path.
+  string klass = 5;
   // The window on the sub stream's timeline. A window ending ahead of now is read with RecordedRead.wait_ms (at most 10 s): the
   // control host's queue holds it until not_before = to - wait.
   int64 from_unix_ms = 6;
@@ -157,12 +158,16 @@ message Tier2Job {
   bytes box_path = 9;                // the sub-stream box path (1d D8): the search area. Empty: the whole frame
   float sub_width = 10;              // the probe's sub-stream size, for the aspect mapping
   float sub_height = 11;
-  // How much later the main stream shows a moment than the sub stream (main = sub + offset). 0 until measured (Task 8).
+  // How much later the main stream shows a moment than the sub stream (main = sub + offset): the camera's measured offset (1f
+  // Task 8). 0 while unmeasured, when the control host widens the window and the moments by 500 ms either way instead (widen_ms).
   int32 sub_to_main_offset_ms = 12;
   int64 path_start_unix_ms = 13;     // what box_path's milliseconds count from: the track's start
   // The control host's grant for the recorded reads of this job (spec "Recorded reads by the AI host"; 1f Task 9). Passed through to
   // the media core untouched; the AI host cannot mint or widen one. Empty until grants land.
   string read_grant = 14;
+  // 1f Task 8: while the camera's offset is unmeasured, how far each best moment is widened either way: the moment is scanned over
+  // [moment - widen, moment + widen] like a window (from/to come widened already). 0 once measured.
+  int32 widen_ms = 15;
 }
 message Tier2Reply {
   string job_id = 1;
@@ -172,8 +177,21 @@ message Tier2Reply {
   double wall_seconds = 5;           // the whole job, reading and decoding included (the hourly cap counts this; Task 1)
   // Why, when not done. refused: busy | read_busy (worth asking again), module_off | module_failed | unknown_module | invalid |
   // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
-  // module_failed (anything else that went wrong in the job; it counts against the module).
+  // module_failed (anything else that went wrong in the job; it counts against the module). done without a reading on an offset
+  // job: no_change (nothing moved in the window to align the streams on; the stored offset stands).
   string reason = 6;
+  // An offset job's answer (1f Task 8); unset on every other job and when no_change.
+  StreamOffsetReading stream_offset = 7;
+}
+// The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read
+// 3 s wider than the window each side). score is the peak correlation of the two streams' change.
+message StreamOffsetReading {
+  int32 offset_ms = 1;
+  double score = 2;
+  int32 sub_frames = 3;
+  int32 main_frames = 4;
+  double prominence = 5;             // how far the peak stands over the best lag outside it
+  int32 resolution_ms = 6;           // what offset_ms is good to: half a frame of the slower stream
 }
 message Enrichment {
   string kind = 1;                   // plate (1f); face, ... later

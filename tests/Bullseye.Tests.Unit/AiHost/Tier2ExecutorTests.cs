@@ -76,6 +76,20 @@ public sealed class Tier2ExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task On_an_unmeasured_camera_each_moment_is_scanned_500_ms_either_side()
+    {
+        Tier2Job job = Job(moments: [2000]);
+        job.WidenMs = 500;
+
+        Tier2Reply reply = await _executor.RunAsync(job, default);
+
+        RecordedWindow window = Assert.Single(_recording.Windows);
+        Assert.Equal((T0.AddMilliseconds(1500), T0.AddMilliseconds(2500)), (window.From, window.To));
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Equal(2, _plates.Runs);
+    }
+
+    [Fact]
     public async Task Without_moments_the_window_is_run_every_scan_step()
     {
         Tier2Reply reply = await _executor.RunAsync(Job(moments: []), default);

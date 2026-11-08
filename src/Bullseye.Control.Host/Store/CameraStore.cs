@@ -778,6 +778,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 zones.ExecuteNonQuery();
             }
 
+            // Its sub-to-main offset (1f Task 8) has no foreign key either; a measurement landing later is refused (StreamOffsetStore).
+            using (SqliteCommand offsets = connection.CreateCommand())
+            {
+                offsets.Transaction = transaction;
+                offsets.CommandText = "DELETE FROM camera_stream_offsets WHERE camera_id = $id;";
+                offsets.Parameters.AddWithValue("$id", id);
+                offsets.ExecuteNonQuery();
+            }
+
             using (SqliteCommand retire = connection.CreateCommand())
             {
                 retire.Transaction = transaction;
