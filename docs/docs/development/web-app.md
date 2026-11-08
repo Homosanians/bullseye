@@ -29,6 +29,7 @@ Node 24. All commands run in `web/`.
 | `npm test` | Unit and component tests |
 | `npm run build` | Type-check and build the production bundle into `dist/` |
 | `npm run build:check` | Fail if `dist/` contains the mock or the gallery |
+| `npm run i18n:sync` | Write the typed English catalogs after a change to `locales/en/` |
 | `npm run e2e:build` | Build the bundle with the mocked API and the gallery |
 | `npm run e2e` | Browser tests with Playwright against that build |
 
@@ -43,6 +44,21 @@ The colours, sizes and spacing come from one file, `design-system/tokens.css`, a
 3. A unit test fails when the two files differ. `npm run tokens:check` runs only that test.
 
 So a change to the tokens is made in `design-system/`, followed by `npm run tokens:sync`, and both files go into the same commit.
+
+## UI text and translations
+
+Every word on screen comes from a catalog: `locales/<lang>/<ns>.json` at the top level of the repository, ICU MessageFormat in nested JSON. English (`locales/en/`) is the source and is written by hand; other languages come from translation. The control plane embeds the catalogs and serves them at `GET /api/v1/i18n/<lang>/<ns>.json` (no sign-in needed, an ETag for caching, English for a language it has no catalog for). The web app loads `core` in the browser's language before the first screen, and any other namespace when a screen first asks for it.
+
+How to add text:
+
+1. Add the message to `locales/en/core.json` (or the screen's or module's namespace) under a key named `<screen>.<thing>`. Write a whole sentence; put values in as ICU arguments and plurals as `{count, plural, one {# camera} other {# cameras}}`.
+2. Run `npm run i18n:sync` in `web/`. It writes `web/src/i18n/generated/english.ts`, which types the keys and each message's arguments; a test fails when it is stale.
+3. In the component: `const { t } = useTranslation('core');` then `t('screen.thing')`, or `t('screen.thing', { count })`. A key not in English, or a missing or wrongly typed argument, does not compile. Keys are always written out as literals, never built from pieces.
+4. To see untranslated text and layouts that break on longer words, open the development build with `?lang=qps-ploc` (before the `#`): every catalog message shows accented, about a third longer and in brackets.
+
+The tests check that every message is valid ICU, every other language matches English's arguments and plural forms, every key in code is in English, and no English key is unused. `web/src/i18n/untranslated-baseline.json` records the English literals screens still draw; the count may only go down. After moving a screen's text, lower it with `I18N_RATCHET_WRITE=1 npx vitest run src/i18n/untranslated.test.ts`.
+
+The rules for writing the text itself are in `design-system/writing.md`.
 
 ## The live socket
 
