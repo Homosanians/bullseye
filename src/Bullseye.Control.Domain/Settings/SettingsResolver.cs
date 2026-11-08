@@ -138,6 +138,9 @@ public static class SettingsResolver
             FaceMinSize = pass.Value(SettingCatalog.FaceMinSize, layer => layer.FaceMinSize, defaults.FaceMinSize),
             FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),
             FaceEmbeddingDays = pass.Value(SettingCatalog.FaceEmbeddingDays, layer => layer.FaceEmbeddingDays, defaults.FaceEmbeddingDays),
+            DetectionKeepWeak = pass.Value(SettingCatalog.DetectionKeepWeak, layer => layer.DetectionKeepWeak, defaults.DetectionKeepWeak),
+            DetectionWeakFloor = pass.Value(SettingCatalog.DetectionWeakFloor, layer => layer.DetectionWeakFloor, defaults.DetectionWeakFloor),
+            DetectionWeakDays = pass.Value(SettingCatalog.DetectionWeakDays, layer => layer.DetectionWeakDays, defaults.DetectionWeakDays),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

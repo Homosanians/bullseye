@@ -597,7 +597,8 @@ public static class ControlApp
             services.GetRequiredService<PtzStore>(),
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory),
+            services.GetRequiredService<ModuleRegistry>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
         builder.Services.AddSingleton(_ => new BoxMemory(BoxMemory.Read));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));

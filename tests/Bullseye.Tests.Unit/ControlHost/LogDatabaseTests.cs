@@ -102,18 +102,18 @@ public sealed class LogDatabaseTests
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "enrichments", "enrichments_by_key", "enrichments_by_module", "enrichments_by_object",
                 "event_verdicts", "event_verdicts_urgent",
-                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
+                "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_cameras", "events_kinds", "events_open",
                 "meta",
                 "notice_log", "notice_log_by_subscription", "notice_log_by_time", "notice_log_by_user",
                 "object_links", "object_links_by_b",
                 "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open", "objects_open_detector",
                 "review_items", "review_items_by_camera",
                 "seen_kinds",
-                "tier2_jobs", "tier2_jobs_by_object", "tier2_jobs_next", "tier2_usage",
+                "tier2_jobs", "tier2_jobs_by_module", "tier2_jobs_by_object", "tier2_jobs_by_reindex", "tier2_jobs_next", "tier2_usage", "tier2_usage_by_module",
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(13, LogDatabase.SchemaVersion);
+        Assert.Equal(14, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(13, LogDatabase.SchemaVersion);
+        Assert.Equal(14, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

@@ -7,7 +7,7 @@ namespace Bullseye.Ai.Host;
 /// <summary>
 /// The AI host's control link, as the control host calls it. <c>Apply</c> stores the configuration and hands it to the analysis
 /// runtime, <c>GetStatus</c> answers what runs, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and <c>SetPtzState</c>
-/// go to the camera. Without a runtime (a test of the link alone) the configuration is only stored.
+/// go to the camera; <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
 /// </summary>
 public sealed class AiHostService : AiHostControl.AiHostControlBase
 {
@@ -18,6 +18,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly AnalysisRuntime? _runtime;
     private readonly GpuFigures? _gpu;
     private readonly WorkerInfo? _worker;
+    private readonly Tier2.Tier2Executor? _tier2;
     private readonly Lock _gate = new();
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
@@ -27,8 +28,9 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     /// <param name="runtime">The cameras' analysis; null to store configurations only.</param>
     /// <param name="gpu">The GPU's figures for a status without a runtime (the runtime reads its own); null to report them unavailable.</param>
     /// <param name="worker">What this worker has (1f D17), given in every status; null to leave it unset, as an older AI host does.</param>
+    /// <param name="tier2">The tier-2 executor (1f Task 7); null to refuse every job "unavailable" and report no module.</param>
     public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null,
-        WorkerInfo? worker = null)
+        WorkerInfo? worker = null, Tier2.Tier2Executor? tier2 = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(results);
@@ -41,6 +43,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         _runtime = runtime;
         _gpu = gpu;
         _worker = worker;
+        _tier2 = tier2;
         _configuration = AnalysisConfigurationFile.Load(dataDirectory);
         if (_configuration is null && File.Exists(AnalysisConfigurationFile.PathIn(dataDirectory)))
         {
@@ -125,6 +128,11 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             reply.Worker = _worker;
         }
 
+        if (_tier2 is not null)
+        {
+            reply.Modules.AddRange(_tier2.Pool.Status());
+        }
+
         return reply;
     }
 
@@ -182,6 +190,14 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         ArgumentNullException.ThrowIfNull(request);
         _runtime?.Trigger(request);
         return Task.FromResult(new TriggerReply());
+    }
+
+    public override Task<Tier2Reply> RunTier2(Tier2Job request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _tier2 is null
+            ? Task.FromResult(new Tier2Reply { JobId = request.JobId, State = Tier2.Tier2States.Refused, Reason = Tier2.Tier2Reasons.Unavailable })
+            : _tier2.RunAsync(request, context?.CancellationToken ?? default);
     }
 
     public override Task<PtzStateReply> SetPtzState(PtzStateRequest request, ServerCallContext context)

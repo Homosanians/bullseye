@@ -118,8 +118,9 @@ public sealed record AnyOfCondition(IReadOnlyList<IReadOnlyList<FilterCondition>
 
 /// <summary>
 /// The object's label (an empty include list is any label, so the condition alone asks for an object: the built-in Detections) and its least
-/// confidence. <see cref="MinConfidence"/> null inherits what the detector kept (the camera's threshold); a value only raises it.
-/// An object without a score fails a least confidence.
+/// confidence. <see cref="MinConfidence"/> null inherits what the detector kept (the camera's threshold); a value only raises it,
+/// except that with <c>detection.keep_weak</c> on it may go down to the floor: a group with a least confidence of its own lets weak detections
+/// through (F7, <see cref="FilterGroup.AdmitsWeak"/>). An object without a score fails a least confidence.
 /// </summary>
 public sealed record LabelCondition(Pick<string> Labels, double? MinConfidence) : ObjectCondition
 {
@@ -220,12 +221,34 @@ internal static class Picks
     }
 }
 
-/// <summary>One AND group in both forms: its event conditions each, and its object conditions bound to one object.</summary>
+/// <summary>
+/// One AND group in both forms: its event conditions each, and its object conditions bound to one object. A weak detection (F7) passes only a
+/// group that <see cref="AdmitsWeak"/>.
+/// </summary>
 internal static class FilterGroup
 {
-    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context)
+    /// <summary>
+    /// Whether the group lets a weak detection through (F7): it asks for a least confidence of its own, which is the only way a filter asks
+    /// below the camera's threshold, or it holds OR groups, which each decide for themselves. Every other group, an empty one (All events)
+    /// included, sees only what passes the camera's threshold, as every screen did before weak detections were kept.
+    /// </summary>
+    public static bool AdmitsWeak(IReadOnlyList<FilterCondition> group) =>
+        group.Any(condition => condition is LabelCondition { MinConfidence: not null } or AnyOfCondition);
+
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context) => Passes(group, e, context, AdmitsWeak(group));
+
+    /// <summary>
+    /// The in-memory form of a part of a group: <paramref name="admitsWeak"/> is the whole group's <see cref="AdmitsWeak"/>, so a part that
+    /// leaves some conditions aside (the live filters' wake) agrees with the query form on weak detections.
+    /// </summary>
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context, bool admitsWeak)
     {
         ArgumentNullException.ThrowIfNull(e);
+        if (e.Weak && !admitsWeak)
+        {
+            return false;
+        }
+
         var onObject = new List<ObjectCondition>();
         foreach (FilterCondition condition in group)
         {
@@ -245,6 +268,11 @@ internal static class FilterGroup
     public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e)
     {
         var parts = new List<string>();
+        if (!AdmitsWeak(group))
+        {
+            parts.Add($"{e}.weak = 0");
+        }
+
         var onObject = new List<ObjectCondition>();
         foreach (FilterCondition condition in group)
         {

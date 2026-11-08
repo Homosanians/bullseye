@@ -48,12 +48,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms)
-                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated)
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak)
+                VALUES ($id, $source, $kind, $camera, $severity, $start, $end, $message, $data, $updated, $weak)
                 ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, end_ms = excluded.end_ms,
                     message = excluded.message, data = excluded.data, updated_ms = excluded.updated_ms;
                 """;
             Bind(command, e);
+
+            // F7: a weak detection is weak from its start; its data says so, and the column lets today's screens leave it out.
+            command.Parameters.AddWithValue("$weak", Domain.Analysis.WeakDetections.Of(e.Data) ? 1 : 0);
             return command.ExecuteNonQuery();
         });
     }
@@ -153,10 +156,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         }
 
         // An event is an alert's when one of its objects is in a review item that alerted (objects_by_event, then the item's key).
+        // A weak detection (F7) keeps no footage by its kind; a rule of a filter that asks for weak detections can still keep it, by its verdict.
+        string[] counting = pairs.Count > 0 ? [$"(({string.Join(" OR ", pairs)}) AND weak = 0)"] : [];
         command.CommandText = $"""
             SELECT camera_id, source, kind, start_ms, end_ms,
                 EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}'){(withIds ? ", id" : string.Empty)}
-            FROM events WHERE ({string.Join(" OR ", [.. pairs, .. keptToo ? ["id IN (SELECT event_id FROM event_verdicts WHERE keeps = 1)"] : Array.Empty<string>()])})
+            FROM events WHERE ({string.Join(" OR ", [.. counting, .. keptToo ? ["id IN (SELECT event_id FROM event_verdicts WHERE keeps = 1)"] : Array.Empty<string>()])})
                 AND camera_id IS NOT NULL AND ({ended});
             """;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -209,7 +214,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         // Named, because migration 4's events_by_camera_type holds the same three columns and would draw the planner into a sort.
-        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
+        // F7: a kind or camera seen only in weak detections is not offered (the index holds no weak row).
+        command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds WHERE weak = 0 ORDER BY source, kind, camera_id;";
         var kinds = new List<(string, string, string?)>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -226,7 +232,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         ArgumentNullException.ThrowIfNull(query);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        List<string> where = [];
+        // F7: the event log shows only what passes the camera's threshold, as before weak detections were kept.
+        List<string> where = ["weak = 0"];
         if (query.From is { } from)
         {
             where.Add("start_ms >= $from");
@@ -303,7 +310,9 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// tier-2 jobs of those objects go too (1f Task 10: a plate read follows event retention, Q5). The best frames and enrichment crops
     /// of the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
     /// </remarks>
-    public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
+    /// <param name="weakOlderThan">F7: weak detections that started before this go too, unless a rule kept their footage; they never count
+    /// toward <paramref name="keepAtMost"/>. Null keeps them as long as any other row.</param>
+    public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null, DateTimeOffset? weakOlderThan = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
         kept ??= [];
@@ -322,6 +331,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 ReadIds(byAge, removed);
             }
 
+            if (weakOlderThan is { } weakBefore)
+            {
+                using SqliteCommand weak = connection.CreateCommand();
+                weak.Transaction = transaction;
+                weak.CommandText = $"{KeptTable(weak, kept)}DELETE FROM events WHERE id < $before AND end_ms IS NOT NULL AND weak = 1{NotKept(kept)} AND id NOT IN (SELECT event_id FROM event_verdicts WHERE keeps = 1) RETURNING id;";
+                weak.Parameters.AddWithValue("$before", EventIds.Prefix(weakBefore));
+                ReadIds(weak, removed);
+            }
+
             using SqliteCommand byCount = connection.CreateCommand();
             byCount.Transaction = transaction;
             string notKept = NotKept(kept);
@@ -329,8 +347,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             string isKept = kept.Count == 0 ? string.Empty : $" OR (end_ms IS NOT NULL AND {KeptRow})";
             byCount.CommandText = $"""
                 {KeptTable(byCount, kept)}DELETE FROM events WHERE end_ms IS NOT NULL{notKept} AND id IN (
-                    SELECT id FROM events WHERE end_ms IS NOT NULL{notKept} ORDER BY id DESC
-                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE end_ms IS NULL{isKept})))
+                    SELECT id FROM events WHERE end_ms IS NOT NULL AND weak = 0{notKept} ORDER BY id DESC
+                    LIMIT -1 OFFSET MAX(0, $keep - (SELECT COUNT(*) FROM events WHERE weak = 0 AND (end_ms IS NULL{isKept}))))
                 RETURNING id;
                 """;
             byCount.Parameters.AddWithValue("$keep", keepAtMost);

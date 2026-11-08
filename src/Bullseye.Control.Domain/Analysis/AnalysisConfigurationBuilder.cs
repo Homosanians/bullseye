@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Analysis;
@@ -19,7 +20,8 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
 /// <summary>
 /// One camera's analysis. <paramref name="Wake"/> is <c>detection.wake</c> as stored (<see cref="DetectorWake"/>); <paramref name="MeasureMotion"/>
 /// says the box measures its motion: it wakes the detector, or, under always, its motion events are recorded.
-/// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it.
+/// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it. <paramref name="WeakFloor"/> is
+/// <c>detection.weak_floor</c> when <c>detection.keep_weak</c> is on, and 0 when it is off: the AI host then keeps nothing weak (F7).
 /// </summary>
 public sealed record CameraAnalysisPlan(
     string CameraId,
@@ -34,8 +36,13 @@ public sealed record CameraAnalysisPlan(
     double MinBoxHeight,
     bool Ptz,
     bool PtzAwayAlerts,
-    IReadOnlyList<ZoneAnalysisPlan> Zones)
+    IReadOnlyList<ZoneAnalysisPlan> Zones,
+    double WeakFloor = 0,
+    IReadOnlyList<string>? Modules = null)
 {
+    /// <summary>The modules switched on for the camera, by manifest id (1f): the AI host runs tier-2 jobs only for these.</summary>
+    public IReadOnlyList<string> ModulesOn => Modules ?? [];
+
     /// <summary>The <c>motion_source</c> an AI host from before <c>detection.wake</c> takes (<see cref="DetectorWake.LegacyMotionSource"/>).</summary>
     public string MotionSource => DetectorWake.LegacyMotionSource(Wake);
 }
@@ -52,7 +59,8 @@ public static class AnalysisConfigurationBuilder
     /// <param name="siteId">The box's site id, which the AI host puts in its track ids.</param>
     /// <param name="global">The global settings: the decoder and the model are the box's, once.</param>
     /// <param name="cameras">Every camera of the box, each with its effective settings.</param>
-    public static AnalysisPlan Build(string siteId, EffectiveSettings global, IEnumerable<AnalysisCameraInput> cameras)
+    /// <param name="modules">The modules' manifests (the working ones): each camera lists those switched on for it, read by their switch paths.</param>
+    public static AnalysisPlan Build(string siteId, EffectiveSettings global, IEnumerable<AnalysisCameraInput> cameras, IReadOnlyList<ModuleManifest>? modules = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(siteId);
         ArgumentNullException.ThrowIfNull(global);
@@ -61,10 +69,10 @@ public static class AnalysisConfigurationBuilder
             siteId,
             global.DetectionModel,
             (string)SettingsCodec.ValueOf(global, SettingPaths.HardwareDecode)!,
-            [.. cameras.Select(Camera)]);
+            [.. cameras.Select(camera => Camera(camera, modules ?? []))]);
     }
 
-    private static CameraAnalysisPlan Camera(AnalysisCameraInput camera)
+    private static CameraAnalysisPlan Camera(AnalysisCameraInput camera, IReadOnlyList<ModuleManifest> modules)
     {
         EffectiveSettings settings = camera.Settings;
         bool detector = settings.DetectionEnabled;
@@ -83,7 +91,9 @@ public static class AnalysisConfigurationBuilder
             settings.PtzAwayAlerts,
 
             // A camera off the detector needs no zones: nothing of it is analysed.
-            detector ? [.. camera.Zones.Select(Zone)] : []);
+            detector ? [.. camera.Zones.Select(Zone)] : [],
+            settings.DetectionKeepWeak ? settings.DetectionWeakFloor : 0,
+            [.. modules.Where(module => ModuleState.IsOnIn(module, settings)).Select(module => module.Id).Order(StringComparer.Ordinal)]);
     }
 
     /// <summary>

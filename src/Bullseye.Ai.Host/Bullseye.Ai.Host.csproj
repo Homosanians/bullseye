@@ -8,6 +8,8 @@
     <ProjectReference Include="..\Bullseye.Ai.Inference\Bullseye.Ai.Inference.csproj" />
     <ProjectReference Include="..\Bullseye.Contracts\Bullseye.Contracts.csproj" />
     <ProjectReference Include="..\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
+    <!-- The SPS parsers, for the size of a recorded main stream (1f Task 7). -->
+    <ProjectReference Include="..\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
     <ProjectReference Include="..\Bullseye.Security\Bullseye.Security.csproj" />
   </ItemGroup>
   <PropertyGroup Condition="'$(BULLSEYE_E2E)' == 'true'">

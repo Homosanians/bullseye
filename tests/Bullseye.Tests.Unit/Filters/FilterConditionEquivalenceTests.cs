@@ -127,7 +127,54 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["F3: first step with its score"] = (Of(new FirstStepCondition(MinScore: 0.6)), false),
         ["F3: first step, outside the zones left out"] = (Of(new FirstStepCondition(LeaveOut: [ZonePick.ByName("Porch"), ZonePick.ByName("Street")])), false),
         ["F3: the whole picture at each step while away, at night, with a score"] = (Of(new MovingCondition([ZonePick.ById("z-gate")], Week(_ => true, hour => hour >= 22 || hour < 6), WholeFrameWhenPtzAway: true, MinScore: 0.5)), false),
+        ["F7: a label's own least confidence down to the floor finds weak detections"] = (Of(new LabelCondition(Pick.Only("person"), 0.2)), false),
+        ["F7: any label from 0.2 in the Porch: the weak person, not the weak car under it"] = (Of(new LabelCondition(Pick.Any<string>(), 0.2), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch")))), false),
+        ["F7: an OR group asks for weak detections in one group only"] = (Of(new AnyOfCondition(
+            [
+                [new LabelCondition(Pick.Only("car"), 0.1)],
+                [new CameraCondition(Pick.Only("door"))],
+            ])), false),
     };
+
+    [Theory]
+    [MemberData(nameof(Rows))]
+    public void A_weak_detection_passes_only_a_group_that_asks_for_a_least_confidence_of_its_own(string row)
+    {
+        (FilterConditions conditions, _) = Table[row];
+        static bool Asks(IReadOnlyList<FilterCondition> group) =>
+            group.Any(condition => condition is LabelCondition { MinConfidence: not null }
+                || condition is AnyOfCondition anyOf && anyOf.Groups.Any(Asks));
+
+        string[] weak = [.. Events.Where(e => e.Weak).Select(e => e.Id)];
+        IReadOnlyList<string> byQuery = Query(sql => conditions.Sql(sql, Context));
+        string[] byPredicate = [.. Events.Where(e => e.Weak && conditions.Passes(e, Context)).Select(e => e.Id)];
+
+        Assert.Equal(2, weak.Length);
+        if (!Asks(conditions.All))
+        {
+            Assert.Empty(byPredicate);
+            Assert.DoesNotContain(byQuery, weak.Contains);
+        }
+    }
+
+    [Fact]
+    public void Weak_detections_reach_the_filters_that_ask_for_them_and_no_built_in_one()
+    {
+        FilterEvent person = Events.Single(e => e.Id == "w00");
+        FilterEvent car = Events.Single(e => e.Id == "w01");
+
+        // A person of 0.25 in the Porch: a filter asking for people from 0.2 finds it; one from 0.3, or inheriting the camera's, does not.
+        Assert.True(Of(new LabelCondition(Pick.Only("person"), 0.2)).Passes(person, Context));
+        Assert.False(Of(new LabelCondition(Pick.Only("person"), 0.3)).Passes(person, Context));
+        Assert.False(Of(new LabelCondition(Pick.Only("person"), null)).Passes(person, Context));
+        Assert.False(Of(new CameraCondition(Pick.Only("door"))).Passes(person, Context));
+        Assert.False(BuiltInFilters.AllEventsConditions.Passes(person, Context));
+        Assert.False(BuiltInFilters.DetectionsConditions.Passes(person, Context));
+        Assert.True(Of(new AnyOfCondition([[new LabelCondition(Pick.Only("car"), 0.1)], [new CameraCondition(Pick.Only("door"))]])).Passes(car, Context));
+        Assert.False(Of(new AnyOfCondition([[new LabelCondition(Pick.Only("car"), 0.1)], [new CameraCondition(Pick.Only("door"))]])).Passes(person, Context));
+        Assert.Contains("w00", Query(sql => Of(new LabelCondition(Pick.Only("person"), 0.2)).Sql(sql, Context)));
+        Assert.DoesNotContain("w00", Query(sql => BuiltInFilters.AllEventsConditions.Sql(sql, Context)));
+    }
 
     [Theory]
     [MemberData(nameof(Rows))]
@@ -292,6 +339,18 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             });
         }
 
+        // F7: two weak detections, kept below the camera's threshold (detection.keep_weak): a person in the Porch at 0.25 and a car at 0.15.
+        Dictionary<string, string> Weak(Dictionary<string, string> facts)
+        {
+            facts[WeakDetections.Data] = WeakDetections.Yes;
+            return facts;
+        }
+
+        DateTimeOffset late = Base.AddMinutes(47 * 40);
+        events.Add(new FilterEvent("w00", "door", AnalysisSources.ServerAnalytics, "person", late,
+            [new("person", 0.25, ["z-porch"], Weak: true)], Weak(TrackFactsOf(5, late, ["z-porch"], away: false))));
+        events.Add(new FilterEvent("w01", "yard", AnalysisSources.ServerAnalytics, "car", late.AddMinutes(47),
+            [new("car", 0.15, [], Weak: true)], Weak(TrackFactsOf(6, late.AddMinutes(47), [], away: false))));
         return events;
     }
 
@@ -360,9 +419,10 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms)
-            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', $data, $start);
+            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms, weak)
+            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', $data, $start, $weak);
             """;
+        command.Parameters.AddWithValue("$weak", WeakDetections.Of(e.Data) ? 1 : 0);
         command.Parameters.AddWithValue("$id", e.Id);
         command.Parameters.AddWithValue("$source", e.Source);
         command.Parameters.AddWithValue("$kind", e.Kind);
@@ -376,9 +436,10 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             using SqliteCommand objectRow = connection.CreateCommand();
             objectRow.Transaction = transaction;
             objectRow.CommandText = """
-                INSERT INTO objects (id, camera_id, source, label, start_ms, zones_entered, max_score, event_id, ptz_away, updated_ms)
-                VALUES ($id, $camera, $source, $label, $start, $zones, $score, $event, $away, $start);
+                INSERT INTO objects (id, camera_id, source, label, start_ms, zones_entered, max_score, event_id, ptz_away, updated_ms, weak)
+                VALUES ($id, $camera, $source, $label, $start, $zones, $score, $event, $away, $start, $weak);
                 """;
+            objectRow.Parameters.AddWithValue("$weak", o.Weak ? 1 : 0);
             objectRow.Parameters.AddWithValue("$id", $"{e.Id}-o{n}");
             objectRow.Parameters.AddWithValue("$camera", e.CameraId!);
             objectRow.Parameters.AddWithValue("$source", e.Source);

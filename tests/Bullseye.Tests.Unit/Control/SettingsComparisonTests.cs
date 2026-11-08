@@ -97,6 +97,9 @@ public class SettingsComparisonTests
         [SettingPaths.FaceMinSize] = s => s with { FaceMinSize = 60 },
         [SettingPaths.FaceMiddleTier] = s => s with { FaceMiddleTier = MiddleTierMode.Off },
         [SettingPaths.FaceEmbeddingDays] = s => s with { FaceEmbeddingDays = 30 },
+        [SettingPaths.DetectionKeepWeak] = s => s with { DetectionKeepWeak = true },
+        [SettingPaths.DetectionWeakFloor] = s => s with { DetectionWeakFloor = 0.15 },
+        [SettingPaths.DetectionWeakDays] = s => s with { DetectionWeakDays = 3 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

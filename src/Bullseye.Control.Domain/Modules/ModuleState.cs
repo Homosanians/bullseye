@@ -36,6 +36,14 @@ public static class ModuleState
         return m.Switch.PerCamera ? [.. cameraIds.Where(id => SwitchedOn(m, s.CameraSettings(id)))] : [];
     }
 
+    /// <summary>True when the module's switch is on in these effective settings (a camera's, which hold the global layer too).</summary>
+    public static bool IsOnIn(ModuleManifest m, EffectiveSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        ArgumentNullException.ThrowIfNull(settings);
+        return SwitchedOn(m, settings);
+    }
+
     private static bool SwitchedOn(ModuleManifest m, EffectiveSettings settings) =>
         SettingsCodec.IsSetting(m.Switch.Setting) && SettingsCodec.ValueOf(settings, m.Switch.Setting) is true;
 }

@@ -408,7 +408,32 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 
         Assert.True(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.PtzAway);
         Assert.False(_objects.ByTrack(Camera, $"{Site}:{S1}:2", B)!.PtzAway);
-        // ptz_away is the table's last column.
-        Assert.EndsWith("|1", _harness.Rows("objects")[_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.Id], StringComparison.Ordinal);
+        // ptz_away is the table's last column but one; F7's weak is the last.
+        Assert.EndsWith("|1|0", _harness.Rows("objects")[_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.Id], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_weak_track_is_kept_marked_weak_with_no_review_item_and_today_s_event_list_leaves_it_out()
+    {
+        TrackChange weak = Track("confirmed", score: 0.25);
+        weak.Weak = true;
+        Apply(weak);
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:2", score: 0.8));
+
+        ObjectRow kept = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
+        ObjectRow sure = _objects.ByTrack(Camera, $"{Site}:{S1}:2", B)!;
+        Assert.True(kept.Weak);
+        Assert.Null(kept.ReviewItemId);
+        Assert.False(sure.Weak);
+        Assert.NotNull(sure.ReviewItemId);
+
+        // Its event is in the log, marked weak in its data and its column, and the event list shows only the sure one.
+        BoxEvent shown = Assert.Single(EventsOf(AnalysisSources.ServerAnalytics));
+        Assert.Equal(sure.EventId, shown.Id);
+        BoxEvent stored = _harness.Events.Find(kept.EventId!)!;
+        Assert.True(WeakDetections.Of(stored.Data));
+        Assert.EndsWith("|1", _harness.Rows("events")[kept.EventId!], StringComparison.Ordinal);
+        Assert.EndsWith("|0", _harness.Rows("events")[sure.EventId!], StringComparison.Ordinal);
+        Assert.Single(_harness.Rows("review_items"));
     }
 }

@@ -220,7 +220,7 @@ public sealed class EventStoreTests
 
         using Microsoft.Data.Sqlite.SqliteConnection connection = harness.Database.Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds ORDER BY source, kind, camera_id;";
+        command.CommandText = "EXPLAIN QUERY PLAN SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds WHERE weak = 0 ORDER BY source, kind, camera_id;";
         using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
         var plan = new List<string>();
         while (reader.Read())
@@ -436,5 +436,48 @@ public sealed class EventStoreTests
         // The links of the objects removed are found by either side's index, never by reading the table.
         List<string> linkPlan = Plan(harness, EventStore.LinksDelete(10), "$o", 10);
         Assert.DoesNotContain(linkPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
+    }
+
+    /// <summary>F7: a weak detection's event, as the detector ingest writes it.</summary>
+    private static BoxEvent Weak(string id, DateTimeOffset start, string camera = "gate", string kind = "animal") =>
+        new(id, "server_analytics", kind, camera, EventSeverity.Info, start, start.AddMinutes(1), "Detector: animal",
+            new Dictionary<string, string> { [Bullseye.Control.Domain.Analysis.WeakDetections.Data] = Bullseye.Control.Domain.Analysis.WeakDetections.Yes });
+
+    [Fact]
+    public void Weak_detections_never_count_toward_the_row_cap_and_go_after_their_own_days()
+    {
+        using var harness = new LogsHarness();
+        for (int n = 0; n < 4; n++)
+        {
+            harness.Events.Insert(LogsHarness.Event(Id(n * 1440), T0.AddDays(n), T0.AddDays(n).AddMinutes(1)));
+            harness.Events.Insert(Weak(Id((n * 1440) + 1), T0.AddDays(n)));
+        }
+
+        // A cap of four: the four events that are not weak all stay, whatever the weak ones are.
+        Assert.Equal(0, harness.Events.Purge(T0, keepAtMost: 4));
+
+        // Weak ones older than their days go; the others keep the event log's days.
+        int removed = harness.Events.Purge(T0, keepAtMost: 4, weakOlderThan: T0.AddDays(2));
+        Assert.Equal(2, removed);
+        Assert.Equal(6, harness.Rows("events").Count);
+        Assert.Equal(4, harness.Events.List(All()).Count);
+
+        // A weak detection whose footage a rule still protects stays past its days.
+        Assert.Equal(0, harness.Events.Purge(T0, keepAtMost: 4, [new KeptEvents("gate", "server_analytics", "animal", T0)], T0.AddDays(10)));
+        Assert.Equal(1, harness.Events.Purge(T0, keepAtMost: 4, [new KeptEvents("gate", "server_analytics", "animal", T0.AddDays(3))], T0.AddDays(10)));
+    }
+
+    [Fact]
+    public void A_kind_or_camera_seen_only_in_weak_detections_is_not_offered()
+    {
+        using var harness = new LogsHarness();
+        harness.Events.Insert(LogsHarness.Event(Id(0), T0, T0.AddMinutes(1), camera: "gate"));
+        harness.Events.Insert(Weak(Id(1), T0, camera: "yard", kind: "animal"));
+        var search = new EventSearchStore(harness.Database);
+
+        Assert.DoesNotContain(harness.Events.Kinds(), k => k.Kind == "animal" || k.CameraId == "yard");
+        Assert.DoesNotContain("server_analytics", search.Sources());
+        Assert.Empty(search.KindsOf("server_analytics"));
+        Assert.Equal(["gate"], search.Cameras());
     }
 }

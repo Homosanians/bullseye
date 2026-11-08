@@ -430,7 +430,8 @@ internal sealed class EventStreamFeed : IDisposable
         _outbox = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         _subscription = bus.Subscribe("event-stream", (change, _) =>
         {
-            if (Volatile.Read(ref _tooSlow) == 0 && EventsApi.MaySee(viewer, change.Event))
+            // F7: a weak detection is not streamed: every screen shows only what passes the camera's threshold.
+            if (Volatile.Read(ref _tooSlow) == 0 && EventsApi.MaySee(viewer, change.Event) && !Domain.Analysis.WeakDetections.Of(change.Event.Data))
             {
                 byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new EventStreamMessage("event", EventsApi.Model(change.Event)), json));
                 if (!_outbox.Writer.TryWrite(message) && Interlocked.Exchange(ref _tooSlow, 1) == 0)

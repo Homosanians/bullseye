@@ -273,6 +273,19 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused', 'no_channel'));
         """,
 
+        // Filters rework F7 (detection.keep_weak): a weak detection's event and object, kept below the camera's threshold. Every row of before
+        // is not weak. Today's screens read only weak = 0; a filter's label condition with a least confidence of its own reads both.
+        """
+        ALTER TABLE events ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
+        ALTER TABLE objects ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
+
+        -- The filter lists (kinds, sources, cameras) offer only what was seen at or above a camera's least score: their loose index scans read
+        -- these, which hold no weak row.
+        DROP INDEX events_kinds;
+        CREATE INDEX events_kinds ON events (source, kind, camera_id) WHERE weak = 0;
+        CREATE INDEX events_cameras ON events (camera_id) WHERE weak = 0 AND camera_id IS NOT NULL;
+        """,
+
         // Phase 1f Task 10 (Q2, Q5, D5, D9, D15): the enrichments of our objects, every row with its module, model and version; the
         // tier-2 queue; and the tier-2 accelerator use per hour, camera and module. Every table carries the module that made its rows, so
         // "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared). Enrichments and jobs go with their objects in
