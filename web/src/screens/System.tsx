@@ -88,12 +88,7 @@ function SystemPage(): JSX.Element {
             {live ? 'Live' : 'Not updating'}
           </span>
         )}
-        <SegmentedControl
-          label="Range"
-          options={RANGES}
-          value={range}
-          onChange={setRange}
-        />
+        <SegmentedControl label="Range" options={RANGES} value={range} onChange={setRange} />
       </div>
       {error !== null && (
         <div role="alert" className={styles.error}>
