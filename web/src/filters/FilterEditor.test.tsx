@@ -15,7 +15,7 @@ import {
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { chooseOption } from '../test/chooseOption';
 import { stubViewportWidth } from '../test/viewport';
-import { FilterEditor } from './FilterEditor';
+import { FilterEditor, newFilterDraft } from './FilterEditor';
 import { PREVIEW_WAIT_MS } from './useFilterPreview';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -1013,4 +1013,92 @@ test('on a phone the editor is the same single column, its foot at the end', () 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('a filter I may not change: an edited condition does not turn Save on, my notifications still save', async () => {
+  const box = stubBox();
+  const { user } = edit(DETECTIONS, box, VIEWER);
+  const objects = await card('Objects');
+  await user.click(within(objects).getByRole('button', { name: /Person/ }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  // The draft goes only by Save as copy; Discard puts it back.
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save as copy' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/[^/]+\/subscription$/)).toHaveLength(1);
+  });
+  expect(posted(box, 'PUT', /^filters\/[^/]+$/)).toHaveLength(0);
+});
+
+test("Discard puts back a card's Only or All except too: a chip then picks into Only", async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  const objects = await card('Objects');
+  await user.click(within(objects).getByRole('radio', { name: 'All except' }));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  const again = await card('Objects');
+  expect(within(again).getByRole('radio', { name: 'Only' })).toBeChecked();
+  await user.click(within(again).getByRole('button', { name: /Vehicle/ }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; include?: string[]; leaveOut?: string[] }[] };
+  };
+  expect(put.conditions.all.find((one) => one.kind === 'label')).toMatchObject({
+    include: ['person', 'vehicle'],
+    leaveOut: [],
+  });
+});
+
+test('"Draw zones…" with a draft asks first: keep editing, or discard and go', async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate draft');
+  await chooseOption('Gate: where', 'Draw zones…', user);
+  const ask = await screen.findByRole('dialog', { name: 'Leave the filter?' });
+  await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Gate draft');
+  expect(window.location.hash).not.toBe('#/devices/gate');
+  await chooseOption('Gate: where', 'Draw zones…', user);
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Leave the filter?' })).getByRole('button', {
+      name: 'Discard changes',
+    }),
+  );
+  expect(window.location.hash).toBe('#/devices/gate');
+  window.location.hash = '';
+});
+
+test('a new filter whose notification is refused stays on the page, its draft and the mark kept; the next Save makes no second filter', async () => {
+  let refuse = true;
+  const box = stubBox((sent) =>
+    refuse && sent.method === 'PUT' && /^filters\/made\/subscription$/.test(sent.path)
+      ? { status: 403, body: { type: 'about:blank', title: 'Not now', status: 403 } }
+      : undefined,
+  );
+  const { user, onSavedAs } = edit(newFilterDraft(ADMIN_ME), box);
+  const notify = await card('Notify me');
+  await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(save);
+  await waitFor(() => {
+    expect(save).toHaveAttribute('data-save-failed');
+  });
+  expect(onSavedAs).not.toHaveBeenCalled();
+  expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeChecked();
+  refuse = false;
+  await user.click(save);
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(posted(box, 'POST', /^filters$/)).toHaveLength(1);
+  expect(posted(box, 'PUT', /^filters\/made\/subscription$/)).toHaveLength(2);
 });

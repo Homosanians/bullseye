@@ -181,11 +181,8 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .touchSeg.touchSeg.touchSeg > label + label {
-    border-left: 0;
-    border-top: var(--border-width) solid var(--color-border);
+    /* The one track look: pills stacked in the track, no dividers between them. */
+    gap: var(--space-0-5);
   }
 }
 

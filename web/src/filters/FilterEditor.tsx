@@ -16,7 +16,7 @@ import {
 import { Button } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { CheckboxTree } from '../components/CheckboxTree';
-import { ConfirmAction } from '../components/ConfirmDialog';
+import { ConfirmAction, ConfirmDialog } from '../components/ConfirmDialog';
 import { DurationField } from '../components/DurationField';
 import { EmptyState } from '../components/EmptyState';
 import { Groups, Section } from '../components/Grouping';
@@ -53,7 +53,7 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
-import { CAMERAS_TIP, CameraPlaces, type SheetCamera } from './CameraPlaces';
+import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
 import { orWords, sameObjectHint } from './conditionWords';
 import {
   NO_PICK,
@@ -187,6 +187,12 @@ export function FilterEditor({
   const [busy, setBusy] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // Bumped by Discard: the cards that keep a state of their own are drawn afresh.
+  const [round, setRound] = useState(0);
+  // A new filter made by a Save whose notifications were refused: the next Save goes on from it.
+  const [created, setCreated] = useState<SavedFilter | null>(null);
+  // "Draw zones…" asked for while there is a draft: the camera it would go to.
+  const [leavingFor, setLeavingFor] = useState<string | null>(null);
   // Sources and Event types added with nothing ticked yet: shown until removed or put back.
   const [listsShown, setListsShown] = useState<{ key: string; kinds: ReadonlySet<ListKind> }>({
     key: savedKey,
@@ -210,7 +216,10 @@ export function FilterEditor({
     filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== base.name || visibility !== base.visibility;
   const filterDirty = isNew || changed || renamed;
+  // Anything to put back (Discard), and what Save may write: a filter I may not change is never
+  // written (its edited conditions go only by Save as copy); my notifications always may be.
   const dirty = filterDirty || then.dirty;
+  const saveable = (writable && filterDirty) || then.dirty;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
@@ -263,15 +272,19 @@ export function FilterEditor({
     setInUse(false);
     try {
       if (isNew) {
-        const made = await api.createFilter({ name: name.trim(), visibility, conditions: draft });
-        try {
-          await then.save(made.id);
-        } finally {
-          onSavedAs(made);
+        // Made once: a refused notification keeps the editor on the new filter, its draft and the
+        // mark on Save, and the next Save writes the rest to it (no second filter).
+        const made =
+          created ?? (await api.createFilter({ name: name.trim(), visibility, conditions: draft }));
+        if (created === null) {
+          setCreated(made);
+          onChanged();
         }
+        await then.save(made.id);
+        onSavedAs(made);
         return;
       }
-      if (filterDirty) {
+      if (writable && filterDirty) {
         await api.updateFilter(filter.id, {
           name,
           ...(visibility !== base.visibility ? { visibility } : {}),
@@ -283,7 +296,7 @@ export function FilterEditor({
         setStored({ key: savedKey, conditions: draft, name, visibility });
       }
       if (then.dirty) await then.save(filter.id);
-      if (filterDirty) onChanged();
+      if (writable && filterDirty) onChanged();
     } catch (failure) {
       if (failure instanceof ThenRefused)
         refusals.fail('save', 'The filter', 'Some fields need a change.');
@@ -309,6 +322,8 @@ export function FilterEditor({
     setPlacesHeld(null);
     setErrors(new Map());
     then.discard();
+    // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
+    setRound((was) => was + 1);
   };
 
   /** The 422s of the conditions a card holds, at its foot. */
@@ -525,6 +540,11 @@ export function FilterEditor({
         }
       >
         <CameraPlaces
+          key={`places-${savedKey}-${String(round)}`}
+          onDrawZones={(cameraId) => {
+            if (dirty) setLeavingFor(cameraId);
+            else drawZonesOn(cameraId);
+          }}
           cameras={cameras}
           zones={zonesByCamera}
           value={places}
@@ -580,7 +600,7 @@ export function FilterEditor({
   const what = (
     <Section title="What">
       <ObjectsGroup
-        key={`objects-${savedKey}`}
+        key={`objects-${savedKey}-${String(round)}`}
         pick={picks.labels ?? NO_PICK}
         objectsOnly={objectsOnly}
         leastScore={leastScore}
@@ -600,7 +620,7 @@ export function FilterEditor({
       />
       {listShown('source') && (
         <PickGroup
-          key={`sources-${savedKey}`}
+          key={`sources-${savedKey}-${String(round)}`}
           title="Sources"
           allWords="All sources"
           pick={picks.sources ?? NO_PICK}
@@ -621,7 +641,7 @@ export function FilterEditor({
       )}
       {listShown('kind') && (
         <PickGroup
-          key={`kinds-${savedKey}`}
+          key={`kinds-${savedKey}-${String(round)}`}
           title="Event types"
           allWords="All event types"
           pick={picks.kinds ?? NO_PICK}
@@ -854,7 +874,7 @@ export function FilterEditor({
               while saving, never a status line. */}
           <Button
             variant="primary"
-            disabled={!dirty}
+            disabled={!saveable}
             busy={busy}
             saveFailure={refusals.of('save')}
             onClick={() => {
@@ -875,6 +895,25 @@ export function FilterEditor({
         >
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </Modal>
+      )}
+      {leavingFor !== null && (
+        <ConfirmDialog
+          title="Leave the filter?"
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          destructive
+          onCancel={() => {
+            setLeavingFor(null);
+          }}
+          onConfirm={() => {
+            const camera = leavingFor;
+            setLeavingFor(null);
+            discard();
+            drawZonesOn(camera);
+          }}
+        >
+          Drawing zones opens the camera's page. The changes to this filter are not saved.
+        </ConfirmDialog>
       )}
       {savingAs && (
         <SaveAsDialog

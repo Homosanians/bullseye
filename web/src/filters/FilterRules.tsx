@@ -8,10 +8,6 @@ import { useSaveFailures } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
 import { SWITCH_OVER_DETAIL, SWITCH_OVER_WORDS, isFilterInUse, refusalWords } from './problems';
 
-export const RULE_WORDS: Record<FilterRuleKind, string> = {
-  priority: 'Priority',
-  keep_footage: 'Keep footage',
-};
 const PRIORITY_INFO =
   'Urgent comes first in the feed, and is where subscriptions start their level. Normal is no rule.';
 const KEEP_INFO = "Footage of what this filter matches is kept longer (the event's own retention).";
@@ -118,8 +114,9 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
         <SegmentedControl<RulePriority>
           label="Priority"
           options={[
-            { value: 'normal', label: 'Normal' },
-            { value: 'urgent', label: 'Urgent' },
+            // Off while a rule is written: one press, one rule (no second Urgent on a double press).
+            { value: 'normal', label: 'Normal', disabled: busy },
+            { value: 'urgent', label: 'Urgent', disabled: busy },
           ]}
           value={urgent ? 'urgent' : 'normal'}
           saveFailure={refusals.of('priority')}

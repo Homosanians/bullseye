@@ -9,6 +9,8 @@ export interface ConfirmDialogProps {
   children: ReactNode;
   /** The confirm button's words: "Remove", "Discard changes". */
   confirmLabel: string;
+  /** The cancel button's words: "Keep editing" where cancelling keeps a draft. */
+  cancelLabel?: string;
   /** Red confirm button, for an action that cannot be undone. */
   destructive?: boolean;
   /** The confirmed action is running: its button busy until it is done (the caller closes the dialog). */
@@ -25,6 +27,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  cancelLabel = 'Cancel',
   destructive = false,
   busy = false,
   onConfirm,
@@ -35,7 +38,7 @@ export function ConfirmDialog({
       <div style={{ marginTop: 'var(--space-4)' }}>{children}</div>
       <ModalActions>
         <Button block onClick={onCancel}>
-          Cancel
+          {cancelLabel}
         </Button>
         <Button
           variant={destructive ? 'destructive' : 'primary'}

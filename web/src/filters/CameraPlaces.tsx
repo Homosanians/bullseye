@@ -34,6 +34,8 @@ export interface CameraPlacesProps {
   onChange: (places: Places) => void;
   /** An administrator gets "Draw zones…" on a camera with none. */
   admin: boolean;
+  /** "Draw zones…" chosen: the page goes to the camera (the editor asks first when it holds a draft). */
+  onDrawZones?: (cameraId: string) => void;
 }
 
 const WHOLE = 'whole';
@@ -41,13 +43,25 @@ const SOME = 'some';
 const DRAW = 'draw';
 const zoneValue = (id: string) => `zone:${id}`;
 
+/** The camera's page, where its zones are drawn. */
+export function drawZonesOn(cameraId: string) {
+  window.location.hash = `#/devices/${encodeURIComponent(cameraId)}`;
+}
+
 /**
  * Where an event must be: the cameras in one `CheckboxTree`
  * under "All cameras", each ticked camera with a quiet `Select` at its row's end: Whole picture,
  * one of its zones, or several ("Some zones…", its zones then ticked under the row, any of them);
  * an administrator's "Draw zones…" on a camera with none. Across cameras it is OR (`places.ts`).
  */
-export function CameraPlaces({ cameras, zones, value, onChange, admin }: CameraPlacesProps) {
+export function CameraPlaces({
+  cameras,
+  zones,
+  value,
+  onChange,
+  admin,
+  onDrawZones = drawZonesOn,
+}: CameraPlacesProps) {
   const [search, setSearch] = useState('');
   // A camera put on "Some zones…" with fewer than two ticked yet keeps its zone list open.
   const [some, setSome] = useState<ReadonlySet<string>>(new Set());
@@ -105,7 +119,7 @@ export function CameraPlaces({ cameras, zones, value, onChange, admin }: CameraP
         onChange={(event) => {
           const next = event.target.value;
           if (next === DRAW) {
-            window.location.hash = `#/devices/${encodeURIComponent(camera.id)}`;
+            onDrawZones(camera.id);
             return;
           }
           const rest = without(camera.id);

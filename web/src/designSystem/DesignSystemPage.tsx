@@ -2786,6 +2786,41 @@ function FiltersDoDontPattern() {
         ])}
       />
       <FilterDoDont
+        title="Delete, asked first"
+        why="A confirmation that closes at once and leaves the link idle while the box still works: no sign it is deleting, and a refusal lands nowhere."
+        good={
+          <ConfirmAction
+            label="Delete filter"
+            title="Delete Gate?"
+            confirmLabel="Delete"
+            destructive
+            onConfirm={() => new Promise((done) => setTimeout(done, 800))}
+          >
+            The filter goes, with its subscriptions and rules. The events stay.
+          </ConfirmAction>
+        }
+        bad={bad([
+          <span key="a">[Delete] pressed: the dialog gone, nothing busy, a red line later</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="A duration in a row"
+        why="The field's own label over it repeats the row's label beside it; an empty field's meaning cut short."
+        good={
+          <SettingRow label="Stays at least" labelFor="group">
+            <DurationField
+              label="Stays at least"
+              hideLabel
+              min={1}
+              max={600}
+              seconds={30}
+              onChange={() => undefined}
+            />
+          </SettingRow>
+        }
+        bad={bad([<span key="a">Stays at least / Stays at least [ The came ] min</span>])}
+      />
+      <FilterDoDont
         title="One segmented look"
         why="Two looks side by side: Only | All except a raised pill in a track, Everyone | Chosen people an outlined box with dividers. SegmentedControl has one look, no variant."
         good={
