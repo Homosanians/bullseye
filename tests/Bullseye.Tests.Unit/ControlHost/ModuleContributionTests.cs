@@ -216,10 +216,11 @@ public class ModuleContributionTests
     public void The_web_apps_copy_of_the_settings_targets_is_the_contracts_own()
     {
         string root = RepositoryRoot();
-        string contract = File.ReadAllText(Path.Combine(root, "src", "Bullseye.Contracts", "settings-targets.json")).ReplaceLineEndings("\n");
-        string web = File.ReadAllText(Path.Combine(root, "web", "src", "modules", "settings-targets.json")).ReplaceLineEndings("\n");
+        // The same list, as JSON: the web app's formatter lays its copy out its own way.
+        JsonNode? contract = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "src", "Bullseye.Contracts", "settings-targets.json")));
+        JsonNode? web = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "web", "src", "modules", "settings-targets.json")));
 
-        Assert.Equal(contract, web);
+        Assert.True(JsonNode.DeepEquals(contract, web), "web/src/modules/settings-targets.json differs from src/Bullseye.Contracts/settings-targets.json: copy it over.");
         Assert.Contains(SettingsTargets.Builtin, target => target is { Id: "modules", Kind: SettingsTargetKind.ModulePanel });
         Assert.All(SettingsTargets.Builtin.Where(target => target.Kind == SettingsTargetKind.CameraGroup), target => Assert.Equal(SettingLayer.Camera, target.Layer));
     }

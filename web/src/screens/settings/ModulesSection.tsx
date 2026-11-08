@@ -253,17 +253,15 @@ function ModulePanel({
         <SectionForm scope={global} name={module.name} savesWithBar>
           <div className={styles.panelForm}>
             {module.switch !== '' && global.stored(module.switch) && (
-              <SettingGroup
-                title="Switch"
-                titleAfter={
-                  state ? <StatusText tone={state.tone}>{state.text}</StatusText> : undefined
-                }
-              >
+              <SettingGroup>
                 <OnOffSetting
                   scope={global}
                   layer="global"
                   path={module.switch}
                   label={module.name}
+                  badge={
+                    state ? <StatusText tone={state.tone}>{state.text}</StatusText> : undefined
+                  }
                   disabled={blocked}
                   note={why}
                 />
@@ -306,12 +304,17 @@ function ModulePanel({
               tone="neutral"
               mark="Runs on"
               label="Runs on"
-              value={
-                module.prefers.length > 0
-                  ? `${runsOn(module)}, better on ${module.prefers.map((name) => HARDWARE_WORDS[name] ?? name).join(' or ')}`
-                  : runsOn(module)
-              }
+              value={runsOn(module)}
             />
+            {module.prefers.length > 0 && (
+              <FactRow
+                icon={Cpu}
+                tone="neutral"
+                mark="Faster on"
+                label="Faster on"
+                value={module.prefers.map((name) => HARDWARE_WORDS[name] ?? name).join(' or ')}
+              />
+            )}
             <FactRow
               icon={Info}
               tone="neutral"

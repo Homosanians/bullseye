@@ -21106,7 +21106,8 @@
           "models",
           "prefers",
           "permissions",
-          "tables"
+          "tables",
+          "problems"
         ],
         "type": "object",
         "properties": {
@@ -21222,6 +21223,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ModuleTableModel"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

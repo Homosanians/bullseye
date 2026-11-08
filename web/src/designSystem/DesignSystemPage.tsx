@@ -929,6 +929,17 @@ function Molecules() {
             </ActionLinks>
           </div>
         </div>
+        {/* README rule 25: a text link ends with its words. */}
+        <DoDont
+          good={{
+            example: <Button variant="link">Module settings</Button>,
+            why: 'a text link ends with its words, which say where it goes.',
+          }}
+          bad={{
+            example: <Button variant="link">Module settings ›</Button>,
+            why: 'a "›" or ">" after a link\'s words.',
+          }}
+        />
         <Callout tone="info">Recording starts once the camera answers.</Callout>
         <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
