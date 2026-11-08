@@ -1541,7 +1541,7 @@ function CheckboxListsPattern() {
     <Block
       id="checkbox-lists"
       title="Lists of ticks"
-      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A row that cannot change here is an item's disabled, shown as it is, its title saying why on hover; never hidden or greyed out without a reason. A screen never draws a list of Checkbox in a map: a guard test fails on one."
     >
       <DoDont
         good={{
@@ -1582,6 +1582,45 @@ function CheckboxListsPattern() {
             </div>
           ),
           why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels"
+                items={[
+                  {
+                    id: 'push',
+                    label: 'Push',
+                    disabled: true,
+                    title: 'Critical notices keep at least one channel.',
+                  },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a locked row (an item’s disabled) stays in the list, ticked as it is, and its title says why on hover: "Critical notices keep at least one channel."',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels, locked without a reason"
+                items={[
+                  { id: 'push', label: 'Push', disabled: true },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a row greyed out (or hidden) with nothing on hover: the user cannot tell why it does not change.',
         }}
       />
     </Block>
