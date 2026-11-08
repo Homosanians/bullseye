@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
+import { EmptyState } from '../components/EmptyState';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { kindLook } from '../events/eventKinds';
@@ -51,6 +52,10 @@ export interface FeedListProps {
   now: number;
   /** The day picked in the calendar, which the list scrolls to; null for none. */
   day: ListDay | null;
+  /** The empty list's line, naming the filter or the camera ("Nothing from Dune yet"). */
+  emptyWords?: string;
+  /** The empty list's one way on: "Show all events". Left out on All events. */
+  onShowAll?: () => void;
 }
 
 type Group =
@@ -77,6 +82,8 @@ export function FeedList({
   onMore,
   now,
   day,
+  emptyWords,
+  onShowAll,
 }: FeedListProps) {
   const list = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -171,9 +178,11 @@ export function FeedList({
         </SkeletonGroup>
       )}
       {count === 0 && done && (
-        <p className={styles.feedEmpty} role="status">
-          {`${noun.none} yet.`}
-        </p>
+        <EmptyState
+          {...(onShowAll ? { action: { label: 'Show all events', onClick: onShowAll } } : {})}
+        >
+          {emptyWords ?? `${noun.none} yet`}
+        </EmptyState>
       )}
       {count > 0 && (
         <ul className={styles.feedRows} aria-label={FEED_LIST_LABEL[show]}>

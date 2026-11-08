@@ -3249,11 +3249,23 @@ export interface SavedFilter {
    * dropped says so, e.g. "Rule limit removed: open the Front door filter instead." or "Urgent limit removed: urgent events have their own lane."
    */
   note?: string | null;
+  /**
+   * Add-only (2026-11-08): the group it is listed under for me: `system` (All events, Detections, the box's built-ins), `mine`,
+   * `shared` (public), `other` (others' private, an admin's), or a group a module added. Absent from an older box.
+   */
+  group?: string;
 }
-/** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. */
+/** One group of the filter lists: drawn in `order`, then by `id`. */
+export interface FilterListGroup {
+  id: string;
+  label: string;
+  order: number;
+}
+/** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. `groups` (add-only): every group, in order. */
 export interface SavedFilterList {
   filters: SavedFilter[];
   others?: SavedFilter[];
+  groups?: FilterListGroup[];
 }
 /** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event on create, the stored ones on update (E2 review). */
 export interface SavedFilterDraft {

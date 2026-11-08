@@ -1,6 +1,8 @@
-import { Select } from '../components/Select';
+import { Fragment } from 'react';
+import { Select, type SelectOption } from '../components/Select';
 import { ToggleChip } from '../components/ToggleChip';
-import type { FilterLists } from '../filters/useFilters';
+import { filterSections, sectionedItems } from '../filters/filterGroups';
+import { isSystemFilter, type FilterLists } from '../filters/useFilters';
 import { type FeedChoice, filterChoice } from './feedChoice';
 import styles from './feed.module.css';
 
@@ -20,37 +22,58 @@ export function choiceOf(filter: { id: string; builtIn: string | null }): FeedCh
   return filterChoice(filter.id);
 }
 
-/** The pickers' options: All events, Detections, then my filters shown (one hidden is listed while chosen). */
-export function pickerOptions(
-  lists: FilterLists,
-  choice: FeedChoice,
-): { value: FeedChoice; label: string }[] {
-  // A hidden one is listed while it is the one chosen.
-  return [...lists.shown, ...lists.hidden.filter((filter) => choiceOf(filter) === choice)].map(
-    (filter) => ({ value: choiceOf(filter), label: filter.name }),
+export interface PickerOption extends SelectOption {
+  value: FeedChoice;
+  group: string;
+  groupLabel: string | null;
+}
+
+/**
+ * The pickers' options, in the one grouping (2026-11-08): System (All events, Detections), then
+ * Mine and Shared in my order, pinned first. A hidden one is listed while chosen, in its own
+ * place, never moved to the end. Others' private filters are not offered: the feed reads only
+ * filters I may use.
+ */
+export function pickerOptions(lists: FilterLists, choice: FeedChoice): PickerOption[] {
+  const listed = lists.ordered.filter(
+    (filter) =>
+      !isSystemFilter(filter) && (!lists.hidden.includes(filter) || choiceOf(filter) === choice),
+  );
+  return sectionedItems(filterSections(listed, lists.groups)).map(
+    ({ filter, group, groupLabel }) => ({
+      value: choiceOf(filter),
+      label: filter.name,
+      group,
+      groupLabel,
+    }),
   );
 }
 
 /**
- * What the feed shows: All events, Detections, then my placed filters, public and
- * private, in my order: the list the Events page shows on the left. A select in a panel; chips
- * on a phone, where a tap is one step.
+ * What the feed shows: the saved filters in the one grouping every filter list
+ * shares (`filterSections`). A select in a panel, a hairline and a small label between groups;
+ * chips on a phone, where a tap is one step, a hairline between groups.
  */
 export function FeedPicker({ choice, onChoose, lists, chips }: FeedPickerProps) {
   const options = pickerOptions(lists, choice);
   if (chips) {
     return (
       <div className={styles.feedChips} role="group" aria-label="Show">
-        {options.map((option) => (
-          <ToggleChip
-            key={option.value}
-            pressed={option.value === choice}
-            onPress={() => {
-              onChoose(option.value);
-            }}
-          >
-            {option.label}
-          </ToggleChip>
+        {options.map((option, at) => (
+          <Fragment key={option.value}>
+            {/* A hairline between groups; chips carry no group label. */}
+            {at > 0 && options[at - 1]?.group !== option.group && (
+              <span className={styles.feedChipsDivider} aria-hidden="true" />
+            )}
+            <ToggleChip
+              pressed={option.value === choice}
+              onPress={() => {
+                onChoose(option.value);
+              }}
+            >
+              {option.label}
+            </ToggleChip>
+          </Fragment>
         ))}
       </div>
     );

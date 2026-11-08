@@ -1,0 +1,20 @@
+/* An empty list: the icon, the line and the action centred in a column, the list's own spacing. */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-2);
+  text-align: center;
+}
+
+.icon {
+  color: var(--color-text-tertiary);
+}
+
+.line {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
