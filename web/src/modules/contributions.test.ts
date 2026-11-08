@@ -10,7 +10,7 @@ import {
   contributionsAt,
   sectionContributedPaths,
 } from './contributions';
-import { fieldOf } from './fieldSpecs';
+import { fieldOf, specsByModule } from './fieldSpecs';
 import { moduleSearch } from './search';
 import { SETTINGS_TARGETS } from './targets';
 
@@ -119,9 +119,25 @@ test("a contributed row's place is where its manifest puts it, so a move moves t
   );
 });
 
-test('every field spec is a module setting of its own namespace', () => {
-  expect(fieldOf('plates.min_confidence')).toMatchObject({ control: 'number', min: 50, max: 99 });
-  expect(fieldOf('detection.model')).toBeUndefined();
+test("a module's field specs are its own: another module's folder cannot describe or replace its rows", () => {
+  expect(fieldOf('plates', 'plates.min_confidence')).toMatchObject({
+    control: 'number',
+    min: 50,
+    max: 99,
+  });
+  expect(fieldOf('plates', 'detection.model')).toBeUndefined();
+  const specs = specsByModule({
+    './plates/fields.ts': {
+      FIELDS: { 'plates.min_height': { control: 'onoff', label: 'Plates', keywords: [] } },
+    },
+    './demo/fields.ts': {
+      FIELDS: { 'plates.min_height': { control: 'onoff', label: 'Hijacked', keywords: [] } },
+    },
+  });
+  expect(specs.get('plates')?.['plates.min_height']?.label).toBe('Plates');
+  expect(specs.get('demo')?.['plates.min_height']?.label).toBe('Hijacked');
+  // Demo's spec draws nothing of plates: plates' rows are looked up in plates' folder.
+  expect(fieldOf('demo', 'plates.min_height')).toBeUndefined();
 });
 
 /** Every source file under a folder. */

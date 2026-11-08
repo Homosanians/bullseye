@@ -104,7 +104,7 @@
   display: none;
 }
 
-/* A group: the collapsible's rule on top, its 48 px heading row, then 24 px checkbox rows. */
+/* A group: the collapsible's rule on top, its 48 px heading row, then the compact rows of its CheckboxTree. */
 .group {
   font-size: var(--font-size-table);
 }
@@ -112,50 +112,6 @@
 /* A search over a long group: the column's width, in the group with its options. */
 .groupTop > * {
   width: 100%;
-}
-
-.options {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.options li {
-  display: flex;
-  align-items: center;
-  min-height: var(--size-list-row-dense);
-}
-
-/* A long option name ends in an ellipsis; the count after it always shows. */
-.options li > label,
-.options li > span {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.options li label > span {
-  min-width: 0;
-}
-
-.optionLabel {
-  display: flex;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.optionLabel > :first-child {
-  flex: 0 1 auto;
-}
-
-.optionLabel .count {
-  flex: none;
-}
-
-/* Small text takes the darker tertiary (5.35:1 in light); the lighter one is for icons. */
-.count {
-  color: var(--color-text-tertiary-small);
 }
 
 .empty {

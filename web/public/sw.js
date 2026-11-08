@@ -62,6 +62,8 @@ self.addEventListener('push', (event) => {
   if (tag) options.tag = tag;
   const image = stillAddress(payload && text(payload.image));
   if (image) options.image = image;
+  // An important notice in the person's quiet hours: shown without a sound.
+  if (payload && payload.silent === true) options.silent = true;
   event.waitUntil(self.registration.showNotification(title, options));
 });
 

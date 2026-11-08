@@ -16,16 +16,18 @@ export const moduleHref = (id?: string) =>
 
 /** The rows of one contribution, each drawn by its module's field spec at the target's layer. */
 function ContributedRows({
+  module,
   contribution,
   scope,
   layer,
 }: {
+  module: string;
   contribution: ModuleSettingsContribution;
   scope: SettingsScope;
   layer: 'global' | 'camera';
 }) {
-  return drawnRows(contribution).map((path) => {
-    const field = fieldOf(path);
+  return drawnRows(module, contribution).map((path) => {
+    const field = fieldOf(module, path);
     if (!field) return null;
     return field.control === 'number' ? (
       <NumberSetting
@@ -71,7 +73,9 @@ export function ModuleSettings({
   const placed = contributionsAt(modules, target).filter(
     (entry) =>
       (module === undefined || entry.module.id === module) &&
-      drawnRows(entry.contribution).some((path) => scope.stored(path) !== undefined),
+      drawnRows(entry.module.id, entry.contribution).some(
+        (path) => scope.stored(path) !== undefined,
+      ),
   );
   if (placed.length === 0) return null;
   return placed.map(({ module: owner, contribution }) =>
@@ -85,12 +89,22 @@ export function ModuleSettings({
           </a>
         }
       >
-        <ContributedRows contribution={contribution} scope={scope} layer={layer} />
+        <ContributedRows
+          module={owner.id}
+          contribution={contribution}
+          scope={scope}
+          layer={layer}
+        />
       </SettingGroup>
     ) : (
       <Fragment key={owner.id}>
         <SettingSubheading>{contribution.title}</SettingSubheading>
-        <ContributedRows contribution={contribution} scope={scope} layer={layer} />
+        <ContributedRows
+          module={owner.id}
+          contribution={contribution}
+          scope={scope}
+          layer={layer}
+        />
       </Fragment>
     ),
   );

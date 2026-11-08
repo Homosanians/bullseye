@@ -405,12 +405,20 @@ function ModulesPanelSettings({ module, global }: { module: ModuleInfo; global: 
 }
 
 /**
- * The switches of the box's modules, as a settings search shows them (card `modules.list`): the
- * global value of each, and what each module that is on contributes to its own panel.
+ * A module's switch and its own settings, as a settings search shows its card
+ * (`module:<id>:modules`): the global value, and what it contributes to its own panel.
  */
-export function ModuleSwitchesCard({ scope }: { scope: SettingsScope }) {
+export function ModuleSwitchesCard({
+  scope,
+  module: id,
+}: {
+  scope: SettingsScope;
+  module: string;
+}) {
   const modules = useModules();
-  const shown = modules.filter((module) => module.switch !== '' && scope.stored(module.switch));
+  const shown = modules.filter(
+    (module) => module.id === id && module.switch !== '' && scope.stored(module.switch),
+  );
   if (shown.length === 0) return null;
   return (
     <SettingGroup>
@@ -425,7 +433,7 @@ export function ModuleSwitchesCard({ scope }: { scope: SettingsScope }) {
           note={module.licensed ? null : 'Not licensed'}
         />
       ))}
-      <ModuleSettings target="modules" scope={scope} />
+      <ModuleSettings target="modules" module={id} scope={scope} />
     </SettingGroup>
   );
 }

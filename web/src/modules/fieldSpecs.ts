@@ -35,12 +35,23 @@ export interface FieldsModule {
   FIELDS: Readonly<Record<string, FieldSpec>>;
 }
 
-const found = import.meta.glob<FieldsModule>('./*/fields.ts', { eager: true });
+/**
+ * The specs by module id, the folder's name: `./plates/fields.ts` is plates'. Each module's are
+ * its own, so one module's file can never describe, or replace, another module's row.
+ */
+export function specsByModule(
+  found: Readonly<Record<string, FieldsModule>>,
+): ReadonlyMap<string, Readonly<Record<string, FieldSpec>>> {
+  return new Map(
+    Object.entries(found).flatMap(([file, module]) => {
+      const folder = /^\.\/([^/]+)\/fields\.ts$/.exec(file)?.[1];
+      return folder === undefined ? [] : [[folder, module.FIELDS] as const];
+    }),
+  );
+}
 
-/** Every module's field specs, by setting path. A path is a module's own (`<id>.*`), so none collide. */
-const FIELDS: ReadonlyMap<string, FieldSpec> = new Map(
-  Object.values(found).flatMap((module) => Object.entries(module.FIELDS)),
-);
+const SPECS = specsByModule(import.meta.glob<FieldsModule>('./*/fields.ts', { eager: true }));
 
-/** The spec of a module's setting, or undefined when no module describes it (the row is not drawn). */
-export const fieldOf = (path: string): FieldSpec | undefined => FIELDS.get(path);
+/** The spec of one module's setting, or undefined when that module does not describe it (the row is not drawn). */
+export const fieldOf = (module: string, path: string): FieldSpec | undefined =>
+  SPECS.get(module)?.[path];

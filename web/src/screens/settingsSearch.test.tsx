@@ -657,7 +657,11 @@ describe('the index covers every row', () => {
       : [`#/settings/${section.id}`],
   );
   /** The pages the index has cards on; the others must draw no setting rows. */
-  const INDEXED = new Set(Object.values(SEARCH_CARDS).map((card) => card.href));
+  // Settings › Modules has a card per module (built from `GET modules`), not one of the catalogue.
+  const INDEXED = new Set([
+    ...Object.values(SEARCH_CARDS).map((card) => card.href),
+    '#/settings/modules',
+  ]);
 
   const same = (a: string, b: string) => words(a).join(' ') === words(b).join(' ');
   const description = (path: string) =>
@@ -685,6 +689,10 @@ describe('the index covers every row', () => {
       }
       for (const button of screen.queryAllByRole('button', { name: 'Advanced', expanded: false })) {
         await user.click(button);
+      }
+      // The delivery settings are read after the page's own: their last row first.
+      if (page === '#/settings/notifications') {
+        await screen.findByRole('combobox', { name: 'Pause until' });
       }
       const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]'));
       if (!INDEXED.has(listed)) {
@@ -838,13 +846,16 @@ describe('the index covers every row', () => {
       expect(within(first).getAllByRole('link')[0]).toHaveTextContent(
         cardPlace(searchCardOf(entry.card, [PLATES_ON])),
       );
-      const lit = Array.from(first.querySelectorAll('[data-search-hit]'), (row) =>
-        row.getAttribute('data-setting-row'),
-      );
-      // The space limit's row is filed under the setting it shows: the share, or the fixed size.
-      expect(
-        lit.some((key) => entryHolds(entry, key ?? '') || entry.alsoPaths?.includes(key ?? '')),
-      ).toBe(true);
+      // A card that reads its own values first (the delivery settings) lights its row once drawn.
+      await waitFor(() => {
+        const lit = Array.from(first.querySelectorAll('[data-search-hit]'), (row) =>
+          row.getAttribute('data-setting-row'),
+        );
+        // The space limit's row is filed under the setting it shows: the share, or the fixed size.
+        expect(
+          lit.some((key) => entryHolds(entry, key ?? '') || entry.alsoPaths?.includes(key ?? '')),
+        ).toBe(true);
+      });
     },
   );
 });

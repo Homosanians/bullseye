@@ -196,6 +196,43 @@ public class ModulesApiTests
     }
 
     [Fact]
+    public async Task With_one_broken_manifest_the_host_starts_the_good_module_works_and_the_broken_one_is_listed_as_failed()
+    {
+        System.Text.Json.Nodes.JsonObject broken = Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates();
+        broken["id"] = "demo";
+        broken["name"] = "Demo";
+        broken["switch"]!["setting"] = SettingPaths.FaceRecognition;
+        broken["settings"] = new System.Text.Json.Nodes.JsonArray(SettingPaths.FaceRecognition);
+        broken["api"]!["prefix"] = "/api/v1/demo";
+        broken["contributes"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "settings": [{ "target": "nowhere", "title": "Demo", "order": 1, "rows": ["analysis.face_recognition"] }] }""");
+        var registry = new ModuleRegistry(
+            [("demo.json", broken.ToJsonString()), ("plates.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString())],
+            ManifestSchema.Builtin());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(registry), withAdmin: true, https: false, routes: app =>
+            {
+                PlatesRoutes(app);
+                app.MapPost("api/v1/demo/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
+            });
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
+
+        JsonElement modules = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules");
+        using HttpResponseMessage platesWrite = await host.Client.PostAsync("api/v1/plates/probe", null);
+        using HttpResponseMessage demoWrite = await host.Client.PostAsync("api/v1/demo/probe", null);
+
+        JsonElement demo = modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "demo");
+        Assert.Equal("failed", demo.GetProperty("state").GetString());
+        Assert.False(demo.GetProperty("on").GetBoolean());
+        Assert.Contains("nowhere", demo.GetProperty("problems")[0].GetString(), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, demo.GetProperty("switch").GetString());
+        Assert.Equal("on", Plates(modules).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, platesWrite.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, demoWrite.StatusCode);
+    }
+
+    [Fact]
     public async Task A_viewer_cannot_delete_a_modules_data()
     {
         await using ControlHostFixture host = await Start();

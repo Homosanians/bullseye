@@ -17,6 +17,7 @@ const LOCKED: FilterSubscription = {
   policy: 'mandatory',
   pausedUntil: null,
   mayLeave: false,
+  followsLevel: false,
 };
 
 test('a subscription that may not be left offers no Stop notifying me, and says why', () => {

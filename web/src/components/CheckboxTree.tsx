@@ -20,6 +20,19 @@ export interface CheckboxTreeItem {
   ariaLabel?: string;
   /** After the label: an `InfoTip`. */
   after?: ReactNode;
+  /**
+   * How many items ticking it shows (a filter column's "Online 8"): a number at the right of the
+   * row, in its own column, and said in the box's name ("Online (8)"). The label is cut short
+   * before the count is.
+   */
+  count?: number;
+  /**
+   * At the row's end, outside its label (a press does not tick the box): a small control of the
+   * row's own (a camera's "Whole picture ▾"). Keep it to one short word or two.
+   */
+  trailing?: ReactNode;
+  /** Under the row, indented as its children are: what its `trailing` control opens. */
+  below?: ReactNode;
   /** Options that only mean something while this one is on ("Playback" → "Playback download"). */
   children?: readonly CheckboxTreeItem[];
   /**
@@ -222,8 +235,14 @@ export function CheckboxTree({
           const open = !foldable || !(folded.get(item.id) ?? item.fold === 'folded');
           const name = item.title ?? (typeof item.label === 'string' ? item.label : '');
           const data = dataOf(item.data);
+          const counted = item.count === undefined ? name : `${name} (${String(item.count)})`;
           const ownName =
-            item.ariaLabel ?? (grid && heading ? `${heading.label} ${name}` : undefined);
+            item.ariaLabel ??
+            (grid && heading
+              ? `${heading.label} ${counted}`
+              : item.count === undefined
+                ? undefined
+                : counted);
           const ownBox = (
             <Checkbox
               className={table ? styles.cellBox : styles.box}
@@ -291,6 +310,14 @@ export function CheckboxTree({
                 ) : (
                   <>
                     {ownBox}
+                    {item.count !== undefined && (
+                      <span className={styles.count} aria-hidden="true">
+                        {item.count}
+                      </span>
+                    )}
+                    {item.trailing !== undefined && (
+                      <span className={styles.trailing}>{item.trailing}</span>
+                    )}
                     {foldButton}
                   </>
                 )}
@@ -300,6 +327,7 @@ export function CheckboxTree({
                 {table && <span className={styles.cell}>{ownBox}</span>}
                 {columns.map((column) => columnBox(column, item, name))}
               </div>
+              {item.below !== undefined && <div className={styles.below}>{item.below}</div>}
               {children.length > 0 && open && render(children, parentOn && on)}
             </li>
           );

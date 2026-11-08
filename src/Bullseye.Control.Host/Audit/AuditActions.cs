@@ -52,6 +52,9 @@ public static class AuditActions
     /// <summary>A rule on a filter added, changed (its level, on or off, its end time) or removed.</summary>
     public const string FilterRuleChanged = "filter_rule_changed";
 
+    /// <summary>A user changed how notices reach them: their delivery settings or a push device's name (their own e-mail address is <see cref="UserChanged"/>).</summary>
+    public const string DeliveryChanged = "delivery_changed";
+
     /// <summary>An admin deleted a module's data from Settings › Modules: its rows in the shared tables and its own tables (its settings are kept).</summary>
     public const string ModuleDataDeleted = "module_data_deleted";
 
@@ -61,7 +64,7 @@ public static class AuditActions
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
-        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged,
+        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged,
         ModuleDataDeleted,
     ];
 }

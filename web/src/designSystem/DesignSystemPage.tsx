@@ -62,8 +62,12 @@ import { FilterSheet } from '../feed/FilterSheet';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
+import { CameraPlaces } from '../filters/CameraPlaces';
+import type { Places } from '../filters/places';
 import { FilterEditor } from '../filters/FilterEditor';
 import { DoDont } from './DoDont';
+import { PushUnavailable } from '../screens/settings/NotificationsSection';
+import notificationStyles from '../screens/settings/notifications.module.css';
 import { SortableList } from '../components/SortableList';
 import { DurationField } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
@@ -96,7 +100,7 @@ import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
-import type { SavedFilter, StreamEstimate } from '../api/types';
+import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -666,11 +670,13 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingsTablePattern />
         <EventTypesPattern />
+        <CheckboxListsPattern />
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
+        <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
         <StreamFallbackPattern />
         <TalkPattern />
@@ -1465,6 +1471,87 @@ function EventTypesPattern() {
   );
 }
 
+const DS_STATUS = [
+  { value: 'online', label: 'Online', count: 8 },
+  { value: 'unreachable', label: 'Unreachable', count: 1 },
+  { value: 'connecting', label: 'Connecting', count: 0 },
+];
+
+const DS_PLACES_CAMERAS = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'barn', name: 'Barn' },
+];
+const dsZone = (id: string, name: string): Zone => ({
+  id,
+  name,
+  kind: 'alert',
+  points: [],
+  labels: [],
+  schedule: null,
+  minBoxHeight: null,
+  color: 'zone-1',
+});
+const DS_PLACES_ZONES = new Map([['gate', [dsZone('drive', 'Dune'), dsZone('path', 'Path')]]]);
+
+/** One look for every list of ticks: the shared tree, never a hand-made list. */
+function CheckboxListsPattern() {
+  const [status, setStatus] = useState<ReadonlySet<string>>(new Set(['online']));
+  const [places, setPlaces] = useState<Places>({
+    whole: ['yard'],
+    zoned: { gate: ['drive', 'path'] },
+  });
+  return (
+    <Block
+      id="checkbox-lists"
+      title="Lists of ticks"
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+    >
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Status"
+                items={DS_STATUS.map((one) => ({
+                  id: one.value,
+                  label: one.label,
+                  count: one.count,
+                }))}
+                checked={status}
+                onChange={setStatus}
+              />
+              <CameraPlaces
+                cameras={DS_PLACES_CAMERAS}
+                zones={DS_PLACES_ZONES}
+                value={places}
+                onChange={setPlaces}
+                admin
+              />
+            </div>
+          ),
+          why: 'one CheckboxTree: counts in their own column at the right, a row’s own choice at its end.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              {DS_STATUS.map((one) => (
+                <Checkbox
+                  key={one.value}
+                  label={`${one.label} (${String(one.count)})`}
+                  checked={status.has(one.value)}
+                  onChange={() => undefined}
+                />
+              ))}
+            </div>
+          ),
+          why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
+    </Block>
+  );
+}
+
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
@@ -1591,28 +1678,47 @@ function SettingsPattern() {
 function ModulesPattern() {
   const [plates, setPlates] = useState(true);
   const [confidence, setConfidence] = useState('90');
+  const rows = (
+    <SettingRow label="Minimum confidence">
+      <NumberField
+        label="Minimum confidence"
+        hideLabel
+        value={confidence}
+        onChange={setConfidence}
+        unit="%"
+      />
+    </SettingRow>
+  );
   return (
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is the one row that stays: the Modules card on Intelligence, with what the switch does not say under it. Its own rows sit under the switch while it is on; off, they are not drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is on Settings › Modules, in its panel. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
     >
-      <SettingGroup title="Modules">
-        <SettingRow label="Licence plates" note={plates ? undefined : 'On for 2 cameras'}>
-          <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
-        </SettingRow>
-        {plates && (
-          <SettingRow label="Minimum confidence">
-            <NumberField
-              label="Minimum confidence"
-              hideLabel
-              value={confidence}
-              onChange={setConfidence}
-              unit="%"
-            />
-          </SettingRow>
-        )}
-      </SettingGroup>
+      <DoDont
+        good={{
+          example: (
+            <SettingGroup
+              title="Licence plates"
+              action={<Button variant="link">Module settings</Button>}
+            >
+              {rows}
+            </SettingGroup>
+          ),
+          why: "the module's tuning as its own card on Intelligence, drawn by the slot from its manifest, linked to its panel.",
+        }}
+        bad={{
+          example: (
+            <SettingGroup title="Modules">
+              <SettingRow label="Licence plates">
+                <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
+              </SettingRow>
+              {plates && rows}
+            </SettingGroup>
+          ),
+          why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
+        }}
+      />
     </Block>
   );
 }
@@ -2046,6 +2152,125 @@ function FilterDoDont({
         bad={{ example: bad, why }}
       />
     </>
+  );
+}
+
+/**
+ * Settings › Notifications: HOW notices reach me, beside the
+ * Events page's WHAT; the level by channel grid, quiet hours and pause; why push cannot work, in a
+ * short line and a callout; a device row with commas and a warning badge.
+ */
+function NotificationsDeliveryPattern() {
+  const [grid, setGrid] = useState<Record<string, boolean>>({});
+  const levels = [
+    ['Normal', 'Held back in quiet hours and while paused.'],
+    ['Important', 'Sent without a sound in quiet hours; held while paused.'],
+    ['Critical', 'Always sent, in quiet hours and while paused.'],
+  ] as const;
+  const bad = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="notifications-delivery"
+      title="Notifications: how notices reach me"
+      rule="Settings › Notifications is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+    >
+      <h3 className={styles.sub}>Channels for each level</h3>
+      <DoDont
+        good={{
+          example: (
+            <div className={notificationStyles.levelGrid}>
+              <div className={notificationStyles.levelRow}>
+                <span className={notificationStyles.levelHead}>Level</span>
+                <span className={notificationStyles.levelHead}>Push</span>
+                <span className={notificationStyles.levelHead}>E-mail</span>
+              </div>
+              {levels.map(([level, info]) => (
+                <div key={level} className={notificationStyles.levelRow}>
+                  <span className={notificationStyles.levelName}>
+                    {level}
+                    <span className={notificationStyles.levelInfo}>{info}</span>
+                  </span>
+                  {['push', 'email'].map((channel) => (
+                    <span key={channel} className={notificationStyles.levelCell}>
+                      <Switch
+                        label={`${level} by ${channel}`}
+                        hideLabel
+                        checked={grid[`${level}.${channel}`] ?? true}
+                        onChange={(on) => {
+                          setGrid((now) => ({ ...now, [`${level}.${channel}`]: on }));
+                        }}
+                      />
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ),
+          why: 'Urgency maps to channels once, in Settings; a filter that goes another way says so in its words ("Important, custom: E-mail").',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">Front door: Important</span>,
+            <span key="b">(it sends by e-mail only, and nothing on screen says so)</span>,
+          ]),
+          why: 'A hidden override: a filter going by other channels than its level\'s row must show it, "Custom for this filter".',
+        }}
+      />
+      <h3 className={styles.sub}>When push cannot work here</h3>
+      <DoDont
+        good={{
+          example: <PushUnavailable state="insecure" onRetry={() => undefined} />,
+          why: 'A short line, then the details and the docs in the info callout; every reason alike.',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">
+              This browser does not trust the server&apos;s address, so it cannot receive push. Open
+              Bullseye by an address with a trusted certificate: on a phone, install the
+              server&apos;s certificate from Settings › Network first (see the docs: Push
+              notifications). A private or incognito window cannot receive push either.
+            </span>,
+          ]),
+          why: 'A wall of text where a short line and a callout would do.',
+        }}
+      />
+      <h3 className={styles.sub}>A device row</h3>
+      <DoDont
+        good={{
+          example: (
+            <div className={notificationStyles.deviceText}>
+              <span className={notificationStyles.deviceNameLine}>
+                <span className={notificationStyles.deviceName}>Safari on iPhone</span>
+                <Badge variant="subtle" tone="warning">
+                  Not getting through
+                </Badge>
+              </span>
+              <span className={notificationStyles.deviceFacts}>
+                Added 31 Oct, last sent 7 Nov 17:54
+              </span>
+            </div>
+          ),
+          why: 'The name, a warning badge beside it, and a muted second line joined by commas.',
+        }}
+        bad={{
+          example: bad([
+            <span key="a">Safari on iPhone</span>,
+            <span key="b">
+              {'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through'}
+            </span>,
+          ]),
+          why: "Middle dots between facts, and a state hidden in the line.",
+        }}
+      />
+    </Block>
   );
 }
 

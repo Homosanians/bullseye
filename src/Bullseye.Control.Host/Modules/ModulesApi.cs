@@ -80,12 +80,12 @@ public static class ModulesApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras) =>
+        api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
-            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed));
+            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -135,18 +135,22 @@ public static class ModulesApi
         return Results.NoContent();
     }
 
-    internal static IReadOnlyList<ModuleModel> Build(ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees) =>
+    /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
+    internal static IReadOnlyList<ModuleModel> Build(
+        ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null) =>
     [
         .. registry.All.Select(module =>
         {
             bool licensed = ModuleLicence.IsGranted(module.Id);
             bool on = ModuleState.IsOn(module, settings, cameras);
             return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed,
-                on && licensed ? StateOn : StateOff, []);
+                failed?.Contains(module.Id) == true ? StateFailed : on && licensed ? StateOn : StateOff, []);
         }),
-        .. registry.Failed.Select(failed => failed.Manifest is { } manifest
-            ? Model(manifest, failed.Id, failed.Name, false, [], ModuleLicence.IsGranted(failed.Id), StateFailed, failed.Problems)
-            : Unreadable(failed)),
+        // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).
+        .. registry.Failed.Select(broken => broken.Manifest is { } manifest
+            ? Model(manifest, broken.Id, broken.Name, false, [], ModuleLicence.IsGranted(broken.Id), StateFailed, broken.Problems)
+                with { Switch = string.Empty, Contributes = new ModuleContributesModel([]) }
+            : Unreadable(broken)),
     ];
 
     private static ModuleModel Model(ModuleManifest module, string id, string name, bool on, IReadOnlyList<string> onCameras, bool licensed, string state,

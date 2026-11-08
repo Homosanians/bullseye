@@ -54,10 +54,22 @@ Admins set **Camera counts as offline after** (`events.offline_after`) on the sa
 a camera may send nothing before it counts as offline and the Camera offline notice goes out. The
 default is 60 seconds, from 10 to 3600.
 
+## How notices reach you
+
+**Settings › Notifications** is how notices reach you; the Events page says what notifies you.
+Each control saves as soon as you change it.
+
+- **Channels for each level:** which of push and e-mail each level (normal, important, critical)
+  uses. A filter's Notify picks the level.
+- **Quiet hours:** a week of hours. In them normal notices are held back, important ones arrive
+  without a sound, and critical ones arrive as usual. Held notices stay in Events.
+- **Pause all:** until a time you pick, only critical notices reach you.
+- **Your devices:** rename a device in place. **Your e-mail address:** where e-mail notices go.
+
 ## Push notifications
 
 **Push needs HTTPS with a certificate the phone or browser trusts.** Until a device trusts the
-server, **This device** says the browser "does not trust the server's address". A private or
+server, **This device** says "Push isn't available in this browser", with why and how to fix it under it. A private or
 incognito window cannot receive push at all.
 
 There are two ways to get there:

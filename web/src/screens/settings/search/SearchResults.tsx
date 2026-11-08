@@ -16,7 +16,13 @@ import { MailServerCard } from '../MailServerCard';
 import { ModuleSettings } from '../../../modules/ModuleSettings';
 import { ModuleSwitchesCard } from '../ModulesSection';
 import { modulesOn, useModules } from '../../../modules/useModules';
-import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
+import { DeliveryCards } from '../DeliveryCards';
+import {
+  BreakTimeCard,
+  MyEmailCard,
+  OfflineAfterCard,
+  PushDevicesCard,
+} from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -172,6 +178,8 @@ export function CardView({
   // A card a module adds to a page: `module:<id>:<target>`, drawn by the contribution slot.
   if (id.startsWith('module:')) {
     const [, module = '', target = ''] = id.split(':');
+    // A module's own card is its panel's: its switch and its own settings.
+    if (target === 'modules') return <ModuleSwitchesCard scope={scope} module={module} />;
     return <ModuleSettings target={target} module={module} scope={scope} />;
   }
   switch (id) {
@@ -207,10 +215,12 @@ export function CardView({
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
-    case 'modules.list':
-      return <ModuleSwitchesCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
+    case 'notifications.email':
+      return <MyEmailCard />;
+    case 'notifications.delivery':
+      return <DeliveryCards />;
     case 'notifications.offline':
       return <OfflineAfterCard scope={scope} />;
     case 'notifications.mail':

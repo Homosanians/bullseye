@@ -11,7 +11,6 @@ import {
   cameraTreeChecked,
   type CameraFilter,
 } from './cameraTree';
-import { Checkbox } from './Checkbox';
 import { CheckboxTree, type CheckboxTreeItem } from './CheckboxTree';
 import { Collapsible } from './Collapsible';
 import { cx } from './cx';
@@ -143,8 +142,9 @@ export interface FilterGroupProps {
 }
 
 /**
- * One group of a filter column: a collapsible heading over checkboxes named "Online (8)". What is
- * in it (a search, the options, a link that acts on them) is one group, `--space-row` apart.
+ * One group of a filter column: a collapsible heading over a `CheckboxTree` of its options, each
+ * with its count at the right and named "Online (8)". A group with no "all" has no parent row. What
+ * is in it (a search, the options, a link that acts on them) is one group, `--space-row` apart.
  */
 export function FilterGroup({
   title,
@@ -155,6 +155,7 @@ export function FilterGroup({
   top,
   after,
 }: FilterGroupProps) {
+  const checked = new Set(options.filter((option) => option.checked).map((option) => option.value));
   return (
     <Collapsible title={title} defaultOpen={defaultOpen} className={styles.group}>
       <Group>
@@ -162,26 +163,22 @@ export function FilterGroup({
         {options.length === 0 ? (
           empty && <p className={styles.empty}>{empty}</p>
         ) : (
-          <ul className={styles.options}>
-            {options.map((option) => (
-              <li key={option.value}>
-                <Checkbox
-                  label={
-                    <span className={styles.optionLabel}>
-                      <Truncate>{option.label}</Truncate>{' '}
-                      <span className={styles.count}>({option.count})</span>
-                    </span>
-                  }
-                  checked={option.checked}
-                  // The focusable element carries the full name, for keyboard users.
-                  title={option.label}
-                  onChange={() => {
-                    onToggle(option.value);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
+          <CheckboxTree
+            label={title}
+            items={options.map((option) => ({
+              id: option.value,
+              label: <Truncate>{option.label}</Truncate>,
+              // The focusable element carries the full name, for keyboard users.
+              title: option.label,
+              count: option.count,
+            }))}
+            checked={checked}
+            onChange={(next) => {
+              // One box changes at a time: the option that went on or off.
+              const changed = options.find((option) => next.has(option.value) !== option.checked);
+              if (changed) onToggle(changed.value);
+            }}
+          />
         )}
         {after}
       </Group>
@@ -237,24 +234,18 @@ export function CameraFilterGroup({
   const counted = matching.length > 0 && matching.every((camera) => camera.count !== undefined);
   const total = matching.reduce((sum, camera) => sum + (camera.count ?? 0), 0);
   const words = search.trim() === '' ? 'All cameras' : 'All matching cameras';
-  const label = (name: string, count: number | undefined) =>
-    count === undefined ? (
-      <Truncate>{name}</Truncate>
-    ) : (
-      <span className={styles.optionLabel}>
-        <Truncate>{name}</Truncate> <span className={styles.count}>({count})</span>
-      </span>
-    );
   const items: CheckboxTreeItem[] = [
     {
       id: ALL_CAMERAS,
-      label: label(words, counted ? total : undefined),
+      label: <Truncate>{words}</Truncate>,
       title: words,
+      count: counted ? total : undefined,
       fold: 'open',
       children: shown.map((camera) => ({
         id: cameraItemId(camera.id),
-        label: label(camera.name, camera.count),
+        label: <Truncate>{camera.name}</Truncate>,
         title: camera.name,
+        count: camera.count,
       })),
     },
   ];

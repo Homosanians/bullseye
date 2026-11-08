@@ -207,6 +207,9 @@ public sealed partial class ModuleRegistry
                 [.. root.GetProperty("permissions").EnumerateArray().Select(permission => new ModulePermission(Text(permission, "name"), Text(permission, "level")))])
             {
                 Contributes = root.TryGetProperty("contributes", out JsonElement contributes) ? Contributions(contributes) : ModuleContributions.None,
+                DeliverySteps = root.TryGetProperty("deliverySteps", out JsonElement steps)
+                    ? [.. steps.EnumerateArray().Select(step => new ModuleDeliveryStep(Text(step, "id"), step.GetProperty("order").GetInt32(), Text(step, "permission")))]
+                    : [],
             };
         }
     }

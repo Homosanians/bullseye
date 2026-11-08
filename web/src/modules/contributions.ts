@@ -37,8 +37,10 @@ export function contributionsAt(
 }
 
 /** The rows a contribution draws: those a field spec describes. */
-export const drawnRows = (contribution: ModuleSettingsContribution): readonly string[] =>
-  contribution.rows.filter((path) => fieldOf(path) !== undefined);
+export const drawnRows = (
+  module: string,
+  contribution: ModuleSettingsContribution,
+): readonly string[] => contribution.rows.filter((path) => fieldOf(module, path) !== undefined);
 
 /** Every setting the modules that are on contribute to these targets: a page's own paths join them. */
 export function contributedPaths(
@@ -48,7 +50,9 @@ export function contributedPaths(
   return [
     ...new Set(
       targets.flatMap((target) =>
-        contributionsAt(modules, target).flatMap(({ contribution }) => drawnRows(contribution)),
+        contributionsAt(modules, target).flatMap(({ module, contribution }) =>
+          drawnRows(module.id, contribution),
+        ),
       ),
     ),
   ];
@@ -94,8 +98,8 @@ export function contributedPlaces(
     for (const contribution of module.contributes.settings) {
       const target = targetOf(contribution.target);
       if (!target || target.kind === 'camera') continue;
-      for (const path of drawnRows(contribution)) {
-        const field = fieldOf(path);
+      for (const path of drawnRows(module.id, contribution)) {
+        const field = fieldOf(module.id, path);
         if (field && !(path in places)) {
           places[path] = {
             label: field.label,

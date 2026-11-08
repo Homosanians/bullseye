@@ -123,6 +123,7 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           policy: 'may_leave',
           pausedUntil: draft.pausedUntil ?? null,
           mayLeave: true,
+          followsLevel: !draft.channels,
         };
         return json(200, subscription);
       }
@@ -339,6 +340,104 @@ test('the 422s are shown at their fields: the name, a condition, the conditions'
   expect(within(dwell).getByRole('alert')).toHaveTextContent('Porch has 8 dwell thresholds in use');
 });
 
+const ZONE_OF_GATE = {
+  id: 'drive',
+  name: 'Dune',
+  kind: 'alert',
+  points: [],
+  labels: [],
+  schedule: null,
+  minBoxHeight: null,
+  color: 'zone-1',
+};
+const withGateZones = (sent: Sent): Answer | undefined =>
+  sent.method === 'GET' && sent.path === 'devices/gate/zones'
+    ? { status: 200, body: [ZONE_OF_GATE] }
+    : undefined;
+
+test('cameras: a row each in one tree, its choice at the row end; the hidden cameras are kept on save', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(DOOR, box);
+  await openPanel(user, 'Cameras');
+  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  const tree = within(cameras).getByRole('group', { name: 'Cameras' });
+  expect(within(tree).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
+  // The choice is a small control on the ticked row, never a wide strip under it.
+  expect(within(cameras).queryByRole('radiogroup')).toBeNull();
+  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
+  expect(within(cameras).getByRole('radiogroup', { name: 'Gate: where' })).toBeInTheDocument();
+  // Yard ticked: on its whole picture, beside Gate; the 2 cameras I can't see go back as read.
+  await user.click(within(tree).getByRole('checkbox', { name: 'Yard' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; include?: string[]; hidden?: number }[] };
+  };
+  expect(put.conditions.all[0]).toMatchObject({
+    kind: 'camera',
+    include: ['gate', 'yard'],
+    hidden: 2,
+  });
+});
+
+test('cameras: a camera in some zones is written as its own group; "1 zone" on its row', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(DOOR, box);
+  await openPanel(user, 'Cameras');
+  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  await user.click(await within(cameras).findByRole('button', { name: 'Gate: Whole picture' }));
+  await user.click(within(cameras).getByRole('radio', { name: 'In zones' }));
+  await user.click(
+    within(within(cameras).getByRole('group', { name: 'Gate: zones, any of' })).getByRole(
+      'checkbox',
+      { name: 'Dune' },
+    ),
+  );
+  expect(within(cameras).getByRole('button', { name: 'Gate: 1 zone' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; groups?: unknown }[] };
+  };
+  expect(put.conditions.all[0]).toEqual({
+    kind: 'any_of',
+    groups: [
+      [
+        { kind: 'camera', include: ['gate'], leaveOut: [] },
+        { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+      ],
+    ],
+  });
+});
+
+test('a 422 at the cameras opens the Cameras panel, its error there', async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'PUT' && sent.path === 'filters/door'
+      ? {
+          status: 422,
+          body: {
+            type: 'urn:bullseye:problem:validation',
+            title: 'The filter was not saved',
+            status: 422,
+            errors: [{ path: 'conditions.all[0]', message: 'A camera here is gone.' }],
+          },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const cameras = await screen.findByRole('region', { name: 'Cameras' });
+  expect(within(cameras.parentElement as HTMLElement).getByRole('alert')).toHaveTextContent(
+    'A camera here is gone.',
+  );
+});
+
 test('a filter that is still an alert rule or a view says editing comes with the switch-over', async () => {
   const box = stubBox((sent) =>
     sent.method === 'PUT' && sent.path === 'filters/door'
@@ -465,7 +564,7 @@ test('a viewer reads a public filter: no Save, no Delete, no Rules', async () =>
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
 });
 
-test('notify: on and off for me, its level (critical said for the browser), at most once every, channels under More', async () => {
+test('notify: on and off for me, its level (critical said for the browser), at most once every, its channels as in Settings or custom', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
   const notify = await screen.findByRole('region', { name: 'Notify' });
@@ -475,8 +574,9 @@ test('notify: on and off for me, its level (critical said for the browser), at m
   await waitFor(() => {
     expect(on).toBeChecked();
   });
+  // Turned on, it follows the level's channels in Settings.
   expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
-    channels: ['push'],
+    channels: null,
     level: 'normal',
   });
   // Its words open its panel: level, at most once every, the pause, channels under More.
@@ -490,16 +590,16 @@ test('notify: on and off for me, its level (critical said for the browser), at m
     channels: ['push', 'email'],
     level: 'critical',
     breakSeconds: 300,
-    quietHours: null,
   });
 });
 
 async function notifyPanel(notify: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
   // Quiet hours are the user's own, in Settings: none here.
   expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
-  // Channels are an override, under More.
+  // Its channels are said: as in Settings, until made custom for this filter (a visible override).
+  expect(within(notify).getByText(/^As in Settings/)).toBeInTheDocument();
   expect(within(notify).queryByRole('checkbox', { name: 'E-mail' })).toBeNull();
-  await user.click(within(notify).getByRole('button', { name: 'More' }));
+  await user.click(within(notify).getByRole('switch', { name: 'Custom for this filter' }));
   await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
   await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
   expect(
@@ -523,6 +623,7 @@ test('a subscription an admin set and that may not be left cannot be turned off'
     policy: 'mandatory',
     pausedUntil: null,
     mayLeave: false,
+    followsLevel: false,
   };
   const box = stubBox((sent) =>
     sent.method === 'GET' && sent.path === 'filters/door/subscription'
@@ -531,7 +632,9 @@ test('a subscription an admin set and that may not be left cannot be turned off'
   );
   edit(DOOR, box, VIEWER);
   const notify = await screen.findByRole('region', { name: 'Notify' });
-  expect(await within(notify).findByText(/E-mail, normal, set by admin/)).toBeInTheDocument();
+  expect(
+    await within(notify).findByText(/Normal, custom: E-mail, set by admin/),
+  ).toBeInTheDocument();
   expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
   expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
 });

@@ -107,9 +107,14 @@ public sealed partial class NotificationDispatcher : BackgroundService
         ObjectStore? objects = null,
         Alerts.FilterPaths? paths = null,
         FilterCache? cache = null,
-        Alerts.EventRules? eventRules = null)
+        Alerts.EventRules? eventRules = null,
+        DeliverySettingsStore? delivery = null,
+        DeliveryPipeline? pipeline = null)
     {
+        ArgumentNullException.ThrowIfNull(loggers);
         _path = path;
+        _delivery = delivery;
+        _pipeline = pipeline ?? DeliveryPipeline.BuiltInOnly(loggers.CreateLogger(ControlLog.HostCategory));
         _paths = paths;
         _cache = cache;
         _eventRules = eventRules;

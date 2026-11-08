@@ -741,30 +741,78 @@ button.filtersSettingRow:focus-visible,
   font-weight: var(--font-weight-regular);
 }
 
-.filtersPlaceList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/*
+ * A ticked camera's choice, at its row's end (CheckboxTree `trailing`): small words and a chevron,
+ * a quiet control that opens the zone choice under the row. The camera's name gives up its room first.
+ */
+.filtersPlaceChoice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-height: var(--size-list-row-dense);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.filtersPlace {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
+.filtersPlaceChoice:hover {
+  color: var(--color-text-primary);
 }
 
-/* Under a ticked camera: its choice and its zones, indented under the box. */
+/* "No zone": the camera counts nowhere until one is picked. */
+.filtersPlaceWarn {
+  color: var(--color-text-warning);
+}
+
+/* On touch the choice is a finger's target, as the tree's fold chevron is. */
+@media (pointer: coarse) {
+  .filtersPlaceChoice {
+    min-height: var(--size-control);
+  }
+}
+
+.filtersPlaceChevron {
+  color: var(--color-text-tertiary);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.filtersPlaceChevronOpen {
+  transform: rotate(180deg);
+}
+
+/* A camera without zones: its whole picture, said quietly where the choice would be; "Draw zones" after it. */
+.filtersPlaceNoZones {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filtersPlaceWhere {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+/* Under a ticked camera's row (CheckboxTree `below`): its choice, then its zones. */
 .filtersPlaceZones {
   display: flex;
   flex-direction: column;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  align-items: flex-start;
+  gap: var(--space-row);
   min-width: 0;
-  margin: 0 0 var(--space-1) var(--space-5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filtersPlaceChevron {
+    transition: none;
+  }
 }
 
 .filtersQuietLink {

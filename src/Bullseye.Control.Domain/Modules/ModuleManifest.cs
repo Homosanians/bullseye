@@ -19,6 +19,56 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
 
     /// <summary>What the module adds to the additive extension points (schema 2): today its settings contributions. Empty for schema 1.</summary>
     public ModuleContributions Contributes { get; init; } = ModuleContributions.None;
+
+    /// <summary>
+    /// The delivery steps the module adds to the notification pipeline (schema 2): each step's id, its slot and the
+    /// permission it runs under. Empty for most modules. The core runs a step only while its module is on and declares it here.
+    /// </summary>
+    public IReadOnlyList<ModuleDeliveryStep> DeliverySteps { get; init; } = [];
+}
+
+/// <summary>
+/// A delivery step a module contributes (schema 2): <paramref name="Id"/> names its code's step; <paramref name="Order"/> is its slot, 1 to 999
+/// and none of the built-ins' (100, 200, 300); <paramref name="Permission"/> is <see cref="Permission"/>, which the module must also declare.
+/// </summary>
+public sealed record ModuleDeliveryStep(string Id, int Order, string Permission)
+{
+    /// <summary>The permission a delivery step runs under: it reads who is told about what, and decides the channels.</summary>
+    public const string DeliveryPermission = "notifications.delivery";
+}
+
+/// <summary>The rules of a manifest's delivery steps that a schema cannot state, one manifest at a time.</summary>
+public static class ModuleDeliveryStepRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        string who = $"The module {manifest.Id}";
+        if (manifest.DeliverySteps.Count > 0 && manifest.Schema < 2)
+        {
+            yield return $"{who} declares delivery steps, which come with manifest schema 2.";
+        }
+
+        foreach (ModuleDeliveryStep step in manifest.DeliverySteps)
+        {
+            if (step.Order is < Notifications.DeliveryPolicies.FirstModuleSlot or > Notifications.DeliveryPolicies.LastModuleSlot
+                || Notifications.DeliveryPolicies.IsBuiltInSlot(step.Order))
+            {
+                yield return $"{who}: its delivery step {step.Id} takes slot {step.Order}; a module's step takes 1 to 999, not 100, 200 or 300.";
+            }
+
+            if (step.Permission != ModuleDeliveryStep.DeliveryPermission
+                || !manifest.Permissions.Any(permission => permission.Name == ModuleDeliveryStep.DeliveryPermission))
+            {
+                yield return $"{who}: its delivery step {step.Id} must run under {ModuleDeliveryStep.DeliveryPermission}, which the module must declare.";
+            }
+        }
+
+        foreach (IGrouping<string, ModuleDeliveryStep> twice in manifest.DeliverySteps.GroupBy(step => step.Id, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            yield return $"{who} declares the delivery step {twice.Key} twice.";
+        }
+    }
 }
 
 /// <summary>The licence flag a module needs (D3) and what kind of licence it is: <c>free</c>, <c>paid</c> or <c>trial</c>.</summary>
@@ -122,6 +172,7 @@ public static class ModuleManifestRules
         }
 
         problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
+        problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
         return problems;
     }
 

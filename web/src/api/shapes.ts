@@ -65,6 +65,8 @@ import {
   type NotificationRules,
   type NotificationTestResult,
   type PushDevice,
+  type DeliverySettings,
+  type UserDelivery,
   type ShareCreated,
   type ShareLinkModel,
   type SharedCase,
@@ -182,6 +184,7 @@ import {
   type Vehicle,
   type VehiclesResponse,
   FILTER_VISIBILITIES,
+  NOTICE_DELIVERIES,
   NOTICE_LEVELS,
   SUBSCRIPTION_CHANNELS,
   SUBSCRIPTION_POLICIES,
@@ -1242,6 +1245,37 @@ export function isPushDevice(value: unknown): value is PushDevice {
   );
 }
 
+const isChannelList = (value: unknown): value is string[] => isStringArray(value);
+
+export function isDeliverySettings(value: unknown): value is DeliverySettings {
+  return (
+    isRecord(value) &&
+    isRecord(value.channels) &&
+    isChannelList(value.channels.normal) &&
+    isChannelList(value.channels.important) &&
+    isChannelList(value.channels.critical) &&
+    (value.quietHours === null || isStringArray(value.quietHours)) &&
+    (value.timeZone === null || isString(value.timeZone)) &&
+    isString(value.boxTimeZone) &&
+    isNullableIso(value.pausedUntil) &&
+    isStringArray(value.available)
+  );
+}
+
+export function isMyEmail(value: unknown): value is { email: string | null } {
+  return isRecord(value) && (value.email === null || isString(value.email));
+}
+
+export function isUserDelivery(value: unknown): value is UserDelivery {
+  return (
+    isRecord(value) &&
+    isDeliverySettings(value.delivery) &&
+    Array.isArray(value.devices) &&
+    value.devices.every(isPushDevice) &&
+    (value.email === null || isString(value.email))
+  );
+}
+
 /** A `password` member, whatever it holds, is a server mistake: the answer must fail loudly. */
 export function isMailServer(value: unknown): value is MailServer {
   return (
@@ -2231,7 +2265,8 @@ export const isFilterSubscription = (value: unknown): value is FilterSubscriptio
   isNullable(isString)(value.setByUserId) &&
   isOneOf(SUBSCRIPTION_POLICIES, value.policy) &&
   isNullable(isIso)(value.pausedUntil) &&
-  typeof value.mayLeave === 'boolean';
+  typeof value.mayLeave === 'boolean' &&
+  typeof value.followsLevel === 'boolean';
 
 export const isFilterAudience = (value: unknown): value is FilterAudience =>
   isRecord(value) &&
@@ -2294,7 +2329,8 @@ const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
   isString(value.trigger) &&
   isString(value.channel) &&
   isOneOf(NOTICE_LEVELS, value.level) &&
-  isString(value.result);
+  isString(value.result) &&
+  isOneOf(NOTICE_DELIVERIES, value.delivery);
 
 export const isNoticeLogPage = (value: unknown): value is NoticeLogPage =>
   isRecord(value) &&

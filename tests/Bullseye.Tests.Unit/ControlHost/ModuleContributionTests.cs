@@ -197,6 +197,18 @@ public class ModuleContributionTests
     }
 
     [Fact]
+    public void A_bad_delivery_step_turns_off_only_its_own_module()
+    {
+        JsonObject manifest = Demo();
+        manifest["deliverySteps"] = JsonNode.Parse("""[{ "id": "quiet", "order": 100, "permission": "notifications.delivery" }]""");
+
+        ModuleRegistry registry = Load(("demo.json", manifest), ("plates.json", ModuleManifestTests.Plates()));
+
+        Assert.Equal(["plates"], registry.All.Select(module => module.Id));
+        Assert.Contains(Assert.Single(registry.Failed).Problems, problem => problem.Contains("its delivery step quiet takes slot 100", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Removing_demo_leaves_no_trace()
     {
         ModuleRegistry with = Load(("demo.json", Demo()), ("plates.json", ModuleManifestTests.Plates()));

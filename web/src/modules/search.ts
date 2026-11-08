@@ -25,7 +25,7 @@ export interface ModuleSearchCard {
 
 export interface ModuleSearchEntry {
   key: string;
-  /** A card of the catalogue (`intelligence.detection`, `modules.list`) or a module's own card. */
+  /** A card of the catalogue (`intelligence.detection`) or a module's own card (`module:<id>:<target>`). */
   card: string;
   label: string;
   keywords: readonly string[];
@@ -41,13 +41,23 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
 } {
   const cards: ModuleSearchCard[] = [];
   const entries: ModuleSearchEntry[] = [];
+  // Each module's own card, its panel on Settings › Modules: its switch and its own settings.
   for (const module of modules) {
     if (module.switch === '') continue;
+    const id = moduleCardId(module.id, 'modules');
+    cards.push({
+      id,
+      page: ['Modules'],
+      title: module.name,
+      href: `${areaHref('settings')}/modules/${encodeURIComponent(module.id)}`,
+      module: module.id,
+      target: 'modules',
+    });
     entries.push({
       key: module.switch,
-      card: 'modules.list',
+      card: id,
       label: module.name,
-      keywords: [...(fieldOf(module.switch)?.keywords ?? []), 'module'],
+      keywords: [...(fieldOf(module.id, module.switch)?.keywords ?? []), 'module'],
     });
   }
   for (const target of SETTINGS_TARGETS) {
@@ -66,12 +76,12 @@ export function moduleSearch(modules: readonly ModuleInfo[]): {
         });
         card = id;
       } else if (target.kind === 'modules') {
-        card = 'modules.list';
+        card = moduleCardId(module.id, 'modules');
       } else {
         card = target.id;
       }
-      for (const path of drawnRows(contribution)) {
-        const field = fieldOf(path);
+      for (const path of drawnRows(module.id, contribution)) {
+        const field = fieldOf(module.id, path);
         if (field) entries.push({ key: path, card, label: field.label, keywords: field.keywords });
       }
     }

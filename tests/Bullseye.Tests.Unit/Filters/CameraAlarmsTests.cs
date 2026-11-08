@@ -149,6 +149,41 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
+    public void A_subscription_that_follows_its_level_is_copied_as_an_override_with_the_channels_it_went_by()
+    {
+        using SwitchoverBox box = Box();
+        // Anna's camera rows follow her level (a following subscription stores no channels), and her normal level is
+        // e-mail only: they went by e-mail.
+        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'anna';");
+        new DeliverySettingsStore(box.Database, box.Time).Save("anna", DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Normal] = new HashSet<string> { "push" } },
+        });
+
+        Conversion(box).Run();
+
+        var subscriptions = new SubscriptionStore(box.Database, box.Time);
+        Subscription anna = subscriptions.Of("anna", Builtin)!;
+        Assert.False(anna.FollowsLevel);
+        Assert.Equal(["email"], anna.Channels);
+        Assert.DoesNotContain(subscriptions.All(), subscription => subscription.FilterId == Builtin && subscription.FollowsLevel);
+    }
+
+    [Fact]
+    public void A_following_subscription_copied_as_an_override_keeps_a_channel_the_box_registered_later()
+    {
+        using SwitchoverBox box = Box();
+        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'anna';");
+
+        // The box sends by a third channel (the native app, say); Anna's level has every channel on.
+        new CameraAlarmsMigration(box.Database, box.Time, NullLogger.Instance, channels: ["push", "email", "app"]).Run();
+
+        Subscription anna = new SubscriptionStore(box.Database, box.Time).Of("anna", Builtin)!;
+        Assert.False(anna.FollowsLevel);
+        Assert.Equal(["app", "email", "push"], anna.Channels.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void A_users_channels_that_differed_by_kind_become_their_own_private_filters_named_by_kind()
     {
         using SwitchoverBox box = Box();

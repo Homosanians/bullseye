@@ -426,8 +426,14 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   }): FieldError[] => {
     const errors: FieldError[] = [];
     const channels = request.channels;
-    if (!Array.isArray(channels) || channels.length === 0)
-      errors.push({ path: 'channels', message: 'Choose push, email or both.' });
+    // Null or left out: the subscription follows its level's channels in Settings.
+    if (channels === null || channels === undefined) {
+      /* follows */
+    } else if (!Array.isArray(channels) || channels.length === 0)
+      errors.push({
+        path: 'channels',
+        message: "Choose at least one channel, or follow the level's channels in Settings.",
+      });
     else
       channels.forEach((channel, i) => {
         if (!(SUBSCRIPTION_CHANNELS as readonly unknown[]).includes(channel))
@@ -677,10 +683,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         id: before?.id ?? newId('subscription'),
         userId: env.userId(),
         filterId: id,
-        channels: [...new Set(request.channels)],
+        channels: request.channels ? [...new Set(request.channels)] : [],
+        followsLevel: !request.channels,
         level: request.level ?? 'normal',
         breakSeconds: request.breakSeconds ?? null,
-        quietHours: request.quietHours ?? null,
+        quietHours: before?.quietHours ?? null,
         setBy: before?.setBy ?? 'self',
         setByUserId: before?.setByUserId ?? null,
         policy: before?.policy ?? 'may_leave',
@@ -800,7 +807,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           id: newId('subscription'),
           userId,
           filterId: id,
-          channels: [...(everyone.channels ?? ['push'])],
+          channels: everyone.channels?.length ? [...everyone.channels] : [],
+          followsLevel: !everyone.channels?.length,
           level: everyone.level ?? 'normal',
           breakSeconds: null,
           quietHours: null,
@@ -835,10 +843,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         id: before?.id ?? newId('subscription'),
         userId: request.userId,
         filterId: filter.id,
-        channels: [...new Set(request.channels)],
+        channels: request.channels ? [...new Set(request.channels)] : [],
+        followsLevel: !request.channels,
         level: request.level ?? 'normal',
         breakSeconds: request.breakSeconds ?? null,
-        quietHours: request.quietHours ?? null,
+        quietHours: before?.quietHours ?? null,
         // A change keeps who set it and its policy (E2 review); only a new one is the admin's.
         setBy: before?.setBy ?? (forOther ? 'admin' : 'self'),
         setByUserId: before ? before.setByUserId : forOther ? env.userId() : null,
@@ -935,7 +944,10 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           return preview(filter.conditions)
             .rows.slice(0, 3)
             .flatMap((row) =>
-              subscription.channels.map((channel) => ({
+              (subscription.followsLevel
+                ? (['push', 'email'] as const)
+                : subscription.channels
+              ).map((channel) => ({
                 id: `notice-${subscription.id}-${row.eventId}-${channel}`,
                 at: row.at,
                 userId: subscription.userId,
@@ -948,6 +960,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 channel,
                 level: subscription.level,
                 result: 'sent',
+                delivery: 'sent' as const,
               })),
             );
         })
@@ -1000,7 +1013,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         })),
         notices:
           passes && mine !== undefined
-            ? mine.channels.map((channel) => ({
+            ? (mine.followsLevel ? (['push', 'email'] as const) : mine.channels).map((channel) => ({
                 at: facts.start,
                 mine: true,
                 userName: env.userName?.() ?? 'me',

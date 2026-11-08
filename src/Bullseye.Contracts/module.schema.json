@@ -116,6 +116,21 @@
         "prefers": { "type": "array", "uniqueItems": true, "items": { "enum": ["cpu", "intel_gpu", "nvidia"] } }
       }
     },
+    "deliverySteps": {
+      "description": "Schema 2: the steps the module adds to the notification delivery pipeline, each by its id, its slot (1 to 999, not the built-ins' 100, 200 or 300) and the permission it runs under (notifications.delivery, which permissions must hold too).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "order", "permission"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+          "order": { "type": "integer", "minimum": 1, "maximum": 999 },
+          "permission": { "const": "notifications.delivery" }
+        }
+      }
+    },
     "permissions": {
       "description": "What the module may touch, by name, each at its level.",
       "type": "array",

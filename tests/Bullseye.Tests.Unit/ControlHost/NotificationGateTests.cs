@@ -47,9 +47,36 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
 
         SwitchoverCopy rerun = subscribed.Host.Services.GetRequiredService<Switchover>().Run()!;
         Assert.True(rerun.Subscriptions > 0);
+
+        // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
+        // as an override; once, after the re-run, as the box's start runs it. Not one notice changes.
+        DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
+        Assert.Contains(moved.Users, user => user.Overrides > 0);
+        Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.FollowsLevel);
+        foreach (DeliveryChannelsUser user in moved.Users)
+        {
+            output.WriteLine($"{user.UserId}: {user.LevelsText}; {user.Overrides} overrides");
+        }
+
+        // The levels, overrides and settings the new path reads: an important level (the urgent rule's) next to normal; quiet hours that
+        // hold no hour of the stream and a pause that ended before it (they change nothing); the first push of each box refused once, then
+        // sent by the retry.
+        Assert.Contains(moved.Users, user => user.Levels.ContainsKey(NoticeLevel.Important));
+        Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.Level == NoticeLevel.Important);
+        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('0', 20) + "1111", 7)], out WeekSchedule? evenings));
+        DeliverySettingsStore delivery = subscribed.Host.Services.GetRequiredService<DeliverySettingsStore>();
+        string anna = User(subscribed, "anna").Id;
+        delivery.Save(anna, delivery.Of(anna) with { QuietHours = evenings, PausedUntil = subscribed.Host.Time.GetUtcNow().AddMinutes(-5) });
+        foreach (AlertWalk walk in new[] { today, subscribed })
+        {
+            walk.Push.Outcome = attempt => attempt == 0 ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
+        }
+
         foreach (AlertWalk walk in new[] { today, subscribed })
         {
             await StreamAsync(walk);
+            walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+            await walk.Host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
         }
 
         List<string> before = Notices(today);
@@ -110,14 +137,22 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
 
-        // Paused no more, but quiet at every hour: still nothing. Then neither: the notice goes.
+        // Paused no more, but quiet at every hour (her delivery settings' quiet hours; a subscription's own are read no more): still nothing.
+        // Then neither: the notice goes.
         walk.Host.Time.Advance(TimeSpan.FromMinutes(11));
-        string always = System.Text.Json.JsonSerializer.Serialize(Enumerable.Repeat(new string('1', 24), 7));
-        Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{always}' WHERE id = '{tamper.Id}';");
+        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('1', 24), 7)], out WeekSchedule? always));
+        string stored = System.Text.Json.JsonSerializer.Serialize(always.Days);
+        Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{stored}' WHERE id = '{tamper.Id}';");
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
+        Assert.Contains(walk.Push.Calls, call => call.UserId == anna);
+        int before = walk.Push.Calls.Count(call => call.UserId == anna);
 
-        Execute(walk, $"UPDATE subscriptions SET quiet_hours = NULL WHERE id = '{tamper.Id}';");
+        DeliverySettingsStore delivery = walk.Host.Services.GetRequiredService<DeliverySettingsStore>();
+        delivery.Save(anna, DeliverySettings.Default with { QuietHours = always });
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        Assert.Equal(before, walk.Push.Calls.Count(call => call.UserId == anna));
+
+        delivery.Save(anna, DeliverySettings.Default);
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         Assert.Contains(walk.Push.Calls, call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper");
     }

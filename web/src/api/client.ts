@@ -35,7 +35,10 @@ import {
   isNetworkFacts,
   isNotificationRules,
   isNotificationTestResult,
+  isDeliverySettings,
+  isMyEmail,
   isPushDevice,
+  isUserDelivery,
   isPushKey,
   isShareCreated,
   isSharedCase,
@@ -167,7 +170,10 @@ import type {
   NotificationRuleChoice,
   NotificationRules,
   NotificationTestResult,
+  DeliverySettings,
+  DeliverySettingsRequest,
   PushDevice,
+  UserDelivery,
   PushSubscriptionRequest,
   ShareCreated,
   ShareDuration,
@@ -506,6 +512,15 @@ export interface ApiClient {
   listPushDevices(): Promise<PushDevice[]>;
   addPushDevice(subscription: PushSubscriptionRequest): Promise<PushDevice>;
   removePushDevice(subscriptionId: string): Promise<void>;
+  /** Names one of my devices; the name stays when the browser subscribes again. */
+  renamePushDevice(subscriptionId: string, label: string): Promise<PushDevice>;
+  /** How notices reach me: channels per level, quiet hours, pause all. */
+  getDelivery(): Promise<DeliverySettings>;
+  putDelivery(request: DeliverySettingsRequest): Promise<DeliverySettings>;
+  /** My own e-mail address, where e-mail notices go; null removes it. */
+  putMyEmail(email: string | null): Promise<string | null>;
+  /** An admin's read of another user's delivery. */
+  getUserDelivery(userId: string): Promise<UserDelivery>;
   getMailServer(): Promise<MailServer>;
   putMailServer(request: MailServerRequest): Promise<MailServer>;
   deleteMailServer(): Promise<void>;
@@ -825,6 +840,11 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET notifications/push/subscriptions': isListOf(isPushDevice),
   'POST notifications/push/subscriptions': isPushDevice,
   'DELETE notifications/push/subscriptions/{subscriptionId}': null,
+  'PATCH notifications/push/subscriptions/{subscriptionId}': isPushDevice,
+  'GET notifications/delivery': isDeliverySettings,
+  'PUT notifications/delivery': isDeliverySettings,
+  'PUT notifications/email': isMyEmail,
+  'GET users/{userId}/delivery': isUserDelivery,
   'GET notifications/mail': isMailServer,
   'PUT notifications/mail': isMailServer,
   'DELETE notifications/mail': null,
@@ -1456,6 +1476,23 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         subscriptionId,
         undefined,
       );
+    },
+    renamePushDevice(subscriptionId, label) {
+      return call('PATCH notifications/push/subscriptions/{subscriptionId}', subscriptionId, {
+        label,
+      });
+    },
+    getDelivery() {
+      return call('GET notifications/delivery', null, undefined);
+    },
+    putDelivery(request) {
+      return call('PUT notifications/delivery', null, request);
+    },
+    async putMyEmail(email) {
+      return (await call('PUT notifications/email', null, { email })).email;
+    },
+    getUserDelivery(userId) {
+      return call('GET users/{userId}/delivery', userId, undefined);
     },
     getMailServer() {
       return call('GET notifications/mail', null, undefined);
