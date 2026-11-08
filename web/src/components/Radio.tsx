@@ -29,7 +29,27 @@ export interface RadioGroupProps<Value extends string> {
   describedBy?: string;
 }
 
-/** A row of radio options, 16 px apart. Arrow keys move the choice, as in any radio group. */
+/**
+ * Whether a radio list stacks one choice per line (the layout must not depend on
+ * how long the labels happen to be). Only two short choices (two words or fewer each, no (i)) sit
+ * side by side; three or more, a longer label, or any (i) always stack.
+ */
+export function radiosStack(options: readonly { label: ReactNode; after?: ReactNode }[]): boolean {
+  return (
+    options.length > 2 ||
+    options.some(
+      (option) =>
+        option.after !== undefined ||
+        typeof option.label !== 'string' ||
+        option.label.trim().split(/\s+/).length > 2,
+    )
+  );
+}
+
+/**
+ * Radio options, arrow keys moving the choice as in any radio group: two short ones on one line,
+ * 16 px apart; any other list one per line (`radiosStack`).
+ */
 export function RadioGroup<Value extends string>({
   label,
   options,
@@ -47,7 +67,7 @@ export function RadioGroup<Value extends string>({
       aria-label={label}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
-      className={styles.optionRow}
+      className={radiosStack(options) ? styles.optionColumn : styles.optionRow}
     >
       {options.map((option) => {
         const radio = (

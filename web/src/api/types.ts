@@ -3685,6 +3685,9 @@ export const MEDIA_ROUTES = [
   // Phase 1f: a plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
   'GET plates/reads/{id}/crop',
   'GET plates/reads/{id}/context',
+  // A UI text catalog, one namespace in one language as nested ICU JSON (no session; ETag; English
+  // for a language the box lacks). Read by src/i18n/backend.ts, not the API client.
+  'GET i18n/{locale}/{ns}.json',
 ] as const;
 
 // ---------- Phase 1f: modules, the tier-2 queue, licence plates and re-index ----------

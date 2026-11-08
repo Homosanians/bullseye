@@ -35,7 +35,11 @@ export interface FieldProps {
   /** The (i) text; defaults to the server's description of the setting. */
   info?: ReactNode;
   badge?: ReactNode;
-  /** More rows that belong to this one, shown under it (a choice that reveals rows). */
+  /**
+   * More rows that belong to this one, shown under it (a choice that reveals rows). Never a note:
+   * children sit outside the row, at the card's edge; a line about the control is `note`, a why is
+   * the (i) (design-system `components.md`, SettingRow).
+   */
   children?: ReactNode;
 }
 
@@ -250,7 +254,7 @@ export interface Choice {
   value: string;
   label: string;
   disabled?: boolean;
-  /** An (i) about this choice alone, on its line (radios only): a model's licence and training data. */
+  /** An (i) about this choice alone, on its line (radios only): why a model is refused. A choice with nothing to explain has none. */
   info?: ReactNode;
 }
 

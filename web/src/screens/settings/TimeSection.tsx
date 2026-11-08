@@ -38,17 +38,22 @@ export const DATE_FORMAT_CHOICES = [
   { value: 'ymd', label: 'Year, month, day' },
 ];
 
+/** Each mode's why is in its own (i); the warning about Off is the row's note while Off is chosen. */
 export const CLOCK_SYNC_CHOICES = [
-  { value: 'box', label: 'Sync from the server' },
-  { value: 'ntp', label: 'Use NTP server' },
-  { value: 'off', label: 'Off' },
+  {
+    value: 'box',
+    label: 'Sync from the server',
+    info: "The server sets each camera's clock and time zone from its own, once an hour.",
+  },
+  {
+    value: 'ntp',
+    label: 'Use NTP server',
+    info: 'Each camera is pointed at the NTP server and keeps its own time.',
+  },
+  { value: 'off', label: 'Off', info: 'The server does not touch the cameras.' },
 ];
 
-export const CLOCK_SYNC_LINES: Readonly<Record<string, string>> = {
-  box: "Sync from the server: the server sets each camera's clock and time zone from its own, once an hour.",
-  ntp: 'Use NTP server: each camera is pointed at the NTP server below and keeps its own time.',
-  off: 'Off: the server does not touch the cameras. Events from a camera with a wrong clock may sit in the wrong place.',
-};
+const CLOCK_OFF_WARNING = 'Events from a camera with a wrong clock may sit in the wrong place.';
 
 /** Every zone the browser knows, with the current one and UTC even where its list lacks them. */
 function allZones(selected: string): string[] {
@@ -259,9 +264,8 @@ export function TimeBoxCard({ scope }: { scope: SettingsScope }) {
         label="Date format"
         look="radios"
         choices={DATE_FORMAT_CHOICES}
-      >
-        <SettingNote>Today is shown as {example}.</SettingNote>
-      </ChoiceSetting>
+        note={`Today is shown as ${example}.`}
+      />
       <NtpStatus />
     </SettingGroup>
   );
@@ -324,8 +328,8 @@ export function TimeCamerasCard({ scope }: { scope: SettingsScope }) {
         label="Keep cameras on time"
         look="radios"
         choices={CLOCK_SYNC_CHOICES}
+        {...(mode === 'off' ? { note: CLOCK_OFF_WARNING } : {})}
       >
-        <SettingNote>{CLOCK_SYNC_LINES[mode] ?? CLOCK_SYNC_LINES.box}</SettingNote>
         {mode === 'ntp' && <NtpServerSetting scope={scope} />}
       </ChoiceSetting>
     </SettingGroup>

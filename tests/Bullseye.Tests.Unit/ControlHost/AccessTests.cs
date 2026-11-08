@@ -34,6 +34,10 @@ public class AccessTests
     /// local CA. It is a public certificate and nothing else (the key stays in the key directory), only over HTTPS (plain HTTP is
     /// redirected), and 404 when the server serves the user's own certificate.
     /// </remarks>
+    /// <remarks>
+    /// <c>GET i18n/{locale}/{ns}.json</c>: the sign-in form needs its words before anyone is signed in. A catalog is the
+    /// app's own text, the same on every box, and names nothing of this one; the locale and namespace are checked against a pattern.
+    /// </remarks>
     private static readonly string[] Open =
     [
         "GET api/v1/network/ca.crt",
@@ -49,6 +53,7 @@ public class AccessTests
         "POST api/v1/shared/download",
         "GET api/v1/shared/download",
         "POST api/v1/camera-events/{subscriptionId}",
+        "GET api/v1/i18n/{locale}/{ns}.json",
     ];
 
     private static string PathOf(RouteEndpoint endpoint) => (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
