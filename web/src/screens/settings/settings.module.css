@@ -659,6 +659,41 @@
   max-width: 100%;
 }
 
+/*
+ * One choice alone or a set (`AloneOrSome`): the two radios stacked, the set's boxes under them,
+ * starting where the radio's words start, so they read as the second radio's own.
+ */
+.aloneOrSome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.aloneOrSomeSet {
+  padding-left: calc(var(--size-check) + var(--space-2));
+}
+
+/* The cell's value button (`AloneOrSomeCell`): its words wrap in the column, never cut short. */
+.aloneOrSomeCell {
+  min-width: 0;
+}
+
+/* The popover of the cell: the surface of every popup that holds controls (Talk settings). */
+.aloneOrSomePopover {
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--space-2));
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.aloneOrSomeBody:focus-visible {
+  outline: 0;
+}
+
 /* Some of a few (`ChecklistSetting`): the checkboxes on the control's line, spaced as a choice's radios are. */
 .checklist {
   display: flex;

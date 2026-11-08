@@ -220,7 +220,7 @@ test('a changed cell keeps its control in place: the mark has its slot before an
   const row = await rowOf('Yard');
   const rate = () => within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
   const toggle = () => within(row).getByRole('switch', { name: 'Detection on Yard' });
-  const source = () => within(row).getByRole('combobox', { name: /Woken by on Yard/ });
+  const source = () => within(row).getByRole('button', { name: /^Woken by on Yard:/ });
   // Follows the global value: the slot is there, held empty, in front of every kind of control.
   for (const control of [rate(), toggle(), source()]) {
     const { mark } = cellParts(control);
@@ -231,7 +231,8 @@ test('a changed cell keeps its control in place: the mark has its slot before an
   await user.type(rate(), '3');
   await user.click(toggle());
   await user.click(source());
-  await user.click(await screen.findByRole('option', { name: 'Camera events' }));
+  const box = await screen.findByRole('dialog', { name: 'Woken by on Yard' });
+  await user.click(within(box).getByRole('checkbox', { name: 'Camera events' }));
   // Changed: the same slot now shows the mark; nothing is put in front of the control.
   for (const control of [rate(), toggle(), source()]) {
     const { mark } = cellParts(control);
@@ -375,35 +376,40 @@ test('saving only camera changes says the settings were saved', async () => {
   expect(await screen.findByText('Settings saved')).toBeInTheDocument();
 });
 
-test("a cell's Woken by is a dropdown of checkboxes that stays open while they are ticked, by the row's rules", async () => {
+test("a cell's Woken by is its value in words, and opens Always or When woken by with the sources under it", async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
   const row = await rowOf('Gate');
-  const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
-  await user.click(source);
-  const list = await screen.findByRole('listbox');
-  expect(list).toHaveAttribute('aria-multiselectable', 'true');
-  // The last one ticked cannot be unticked; the others tick one after another with the list open.
-  expect(within(list).getByRole('option', { name: 'Motion' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  await user.click(within(list).getByRole('option', { name: 'Camera events' }));
-  await user.click(within(list).getByRole('option', { name: 'Sound' }));
-  expect(within(list).getByRole('option', { name: 'Sound' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  expect(source).toHaveTextContent('Motion, Camera events, Sound');
-  // Always stands alone.
-  await user.click(within(list).getByRole('option', { name: 'Always' }));
-  expect(source).toHaveTextContent(/^Always$/);
-  expect(within(list).getByRole('option', { name: 'Motion' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  await user.click(within(list).getByRole('option', { name: 'Always' }));
-  await user.click(within(list).getByRole('option', { name: 'Sound' }));
+  const source = () => within(row).getByRole('button', { name: /^Woken by on Gate:/ });
+  // Plain words in the cell, never a select cut short.
+  expect(within(row).queryByRole('combobox', { name: /Woken by/ })).toBeNull();
+  expect(source()).toHaveTextContent(/^Motion$/);
+  expect(source()).toHaveAttribute('aria-haspopup', 'dialog');
+  await user.click(source());
+  const box = await screen.findByRole('dialog', { name: 'Woken by on Gate' });
+  const radio = (name: string) => within(box).getByRole('radio', { name });
+  const tick = (name: string) => within(box).getByRole('checkbox', { name });
+  expect(radio('When woken by')).toBeChecked();
+  // Always is a choice of its own, never a box among the sources.
+  expect(within(box).queryByRole('checkbox', { name: 'Always' })).toBeNull();
+  // The last one ticked cannot be unticked; the others tick one after another with the box open.
+  expect(tick('Motion')).toBeDisabled();
+  await user.click(tick('Camera events'));
+  await user.click(tick('Sound'));
+  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  // Always: the sources are cleared and disabled until When woken by is chosen again, which brings them back.
+  await user.click(radio('Always'));
+  expect(source()).toHaveTextContent(/^Always$/);
+  for (const name of ['Motion', 'Camera events', 'Sound']) {
+    expect(tick(name)).not.toBeChecked();
+    expect(tick(name)).toBeDisabled();
+  }
+  await user.click(radio('When woken by'));
+  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  await user.click(tick('Camera events'));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Woken by on Gate' })).toBeNull();
+  expect(source()).toHaveFocus();
   await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
@@ -416,9 +422,9 @@ test('the camera table and the camera panel write the same override', async () =
   const user = userEvent.setup();
   renderPage();
   const row = await rowOf('Gate');
-  const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
-  await user.click(source);
-  await user.click(await screen.findByRole('option', { name: 'Camera events' }));
+  await user.click(within(row).getByRole('button', { name: /^Woken by on Gate:/ }));
+  const box = await screen.findByRole('dialog', { name: 'Woken by on Gate' });
+  await user.click(within(box).getByRole('checkbox', { name: 'Camera events' }));
   await user.click(await saveBar());
   await waitFor(() => {
     expect(screen.queryByText(/unsaved change/)).toBeNull();
@@ -735,27 +741,29 @@ test('a camera panel sets its own motion event sensitivity, in its Events group,
   });
 });
 
-test('woken by: always clears and disables the others, and unticking it goes back to motion', async () => {
+test('woken by: Always or When woken by, the sources under it enabled only for the second', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });
   const woken = await within(card).findByRole('group', { name: 'Woken by' });
   const box = (name: string) => within(woken).getByRole('checkbox', { name });
+  const radio = (name: string) => within(woken).getByRole('radio', { name });
 
   // The starting value: motion, the last one ticked, which cannot be unticked.
+  expect(radio('When woken by')).toBeChecked();
   expect(box('Motion')).toBeChecked();
   expect(box('Motion')).toBeDisabled();
   expect(box('Sound')).not.toBeChecked();
+  expect(within(woken).queryByRole('checkbox', { name: 'Always' })).toBeNull();
 
-  await user.click(box('Always'));
-  expect(box('Always')).toBeChecked();
+  await user.click(radio('Always'));
+  expect(radio('Always')).toBeChecked();
   for (const name of ['Motion', 'Camera events', 'Sound']) {
     expect(box(name)).not.toBeChecked();
     expect(box(name)).toBeDisabled();
   }
 
-  await user.click(box('Always'));
-  expect(box('Always')).not.toBeChecked();
+  await user.click(radio('When woken by'));
   expect(box('Motion')).toBeChecked();
 
   // A set of the three others: with two ticked, either can go.
@@ -775,7 +783,7 @@ test('a camera panel sets what wakes its own detector and resets it to the globa
   const { writes } = renderPage();
   const { group } = await cameraDetection(user);
   const woken = within(group).getByRole('group', { name: 'Woken by' });
-  await user.click(within(woken).getByRole('checkbox', { name: 'Always' }));
+  await user.click(within(woken).getByRole('radio', { name: 'Always' }));
   await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(

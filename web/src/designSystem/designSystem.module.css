@@ -141,6 +141,11 @@
   gap: var(--space-2);
 }
 
+/* A table cell's width (the Intelligence table's Woken by column), for a cell control's Do and Don't. */
+.wakeCell {
+  width: calc(3.625 * var(--size-control));
+}
+
 .caption {
   color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);

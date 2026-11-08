@@ -5,10 +5,8 @@ import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { choiceLocked, toggleChoice } from '../../components/checklistRules';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
-import { Select } from '../../components/Select';
 import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Switch } from '../../components/Switch';
@@ -25,14 +23,15 @@ import {
   MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
-  WAKE_ALWAYS,
   WAKE_CHOICES,
   WAKE_INFO,
+  WAKE_SHAPE,
   wakeWords,
 } from './DetectionSettings';
 import {
+  AloneOrSomeCell,
+  AloneOrSomeSetting,
   caption,
-  ChecklistSetting,
   ChoiceSetting,
   choiceText,
   current,
@@ -68,9 +67,11 @@ export const wakeOf = (value: unknown): string[] => {
 };
 
 /**
- * "Woken by" in a table cell: a dropdown with a checkbox per choice, ticked by the same rules as the settings row.
+ * "Woken by" in a table cell: the value in words, a button that opens the settings row's own
+ * control in a popover, Always or "When woken by" and the sources ticked under it (owner,
+ * 2026-11-09; the checkbox list of 2026-11-02 is the sources' boxes).
  */
-function WakeSelect({
+function WakeCell({
   scope,
   named,
   describedBy,
@@ -79,29 +80,17 @@ function WakeSelect({
   named: string;
   describedBy: string | undefined;
 }) {
-  const ticked = new Set(wakeOf(current(scope, 'detection.wake')));
-  const rules = { exclusive: WAKE_ALWAYS, keepOne: true };
+  const value = current(scope, 'detection.wake');
   return (
-    <Select
+    <AloneOrSomeCell
+      shape={WAKE_SHAPE}
       label={named}
-      hideLabel
-      multiple
-      options={WAKE_CHOICES.map((choice) => ({
-        ...choice,
-        disabled: choiceLocked(choice.value, ticked, rules),
-      }))}
-      values={[...ticked]}
+      value={value}
+      words={wakeWords(value)}
       invalid={scope.errors['detection.wake'] !== undefined}
       describedBy={describedBy}
-      onToggle={(choice, on) => {
-        const next = toggleChoice(
-          WAKE_CHOICES.map((one) => one.value),
-          ticked,
-          choice,
-          on,
-          rules,
-        );
-        if (next !== null) scope.setDraft('detection.wake', { wire: next, complete: true });
+      onChange={(wire) => {
+        scope.setDraft('detection.wake', { wire, complete: true });
       }}
     />
   );
@@ -338,6 +327,8 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     header: 'Woken by',
     info: WAKE_INFO,
     width: 116,
+    // The value in words takes two lines where it needs them ("Motion, camera events"), never an ellipsis.
+    wrap: true,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
@@ -347,7 +338,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
         format={wakeWords}
       >
         {(scope, named, describedBy) => (
-          <WakeSelect scope={scope} named={named} describedBy={describedBy} />
+          <WakeCell scope={scope} named={named} describedBy={describedBy} />
         )}
       </CameraSettingCell>
     ),
@@ -417,15 +408,14 @@ function CameraCard({ row }: { row: CellRow }) {
               min={1}
               max={10}
             />
-            <ChecklistSetting
+            <AloneOrSomeSetting
               scope={scope}
               layer="camera"
               path="detection.wake"
               label={DETECTION_LABELS['detection.wake']}
               info={WAKE_INFO}
-              choices={WAKE_CHOICES}
-              exclusive={WAKE_ALWAYS}
-              keepOne
+              shape={WAKE_SHAPE}
+              format={wakeWords}
             />
           </CompactRows>
         ) : null /* A first load shows nothing (README rule 24). */
