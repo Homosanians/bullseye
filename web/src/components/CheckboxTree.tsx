@@ -33,6 +33,11 @@ export interface CheckboxTreeItem {
   trailing?: ReactNode;
   /** Under the row, indented as its children are: what its `trailing` control opens. */
   below?: ReactNode;
+  /**
+   * The row's box is shown but cannot be changed (the last channel a subscription keeps); its
+   * `title` may say why.
+   */
+  disabled?: boolean;
   /** Options that only mean something while this one is on ("Playback" → "Playback download"). */
   children?: readonly CheckboxTreeItem[];
   /**
@@ -260,7 +265,7 @@ export function CheckboxTree({
               aria-label={ownName}
               after={table ? undefined : item.after}
               checked={on}
-              disabled={!parentOn && !tickParents}
+              disabled={item.disabled === true || (!parentOn && !tickParents)}
               indeterminate={mixed}
               {...(table ? { id: boxIdOf(item) } : {})}
               onChange={(event) => {

@@ -142,6 +142,174 @@ public class ModulesApiTests
         Assert.Equal(["gate"], asViewer.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!));
     }
 
+    [Fact]
+    public async Task The_modules_list_says_where_each_modules_settings_are_drawn_and_what_the_modules_page_shows()
+    {
+        await using ControlHostFixture host = await Start();
+        await host.SignInAsync();
+
+        JsonElement plates = Plates(await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules"));
+
+        Assert.Equal(["intelligence", "camera.detection"], plates.GetProperty("contributes").GetProperty("settings").EnumerateArray().Select(entry => entry.GetProperty("target").GetString()!));
+        Assert.Equal(["global", "camera"], plates.GetProperty("switchScopes").EnumerateArray().Select(scope => scope.GetString()!));
+        Assert.Equal("free", plates.GetProperty("licenceKind").GetString());
+        Assert.Equal("sensitive", plates.GetProperty("permissions")[0].GetProperty("level").GetString());
+        Assert.Equal(5, plates.GetProperty("tables").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task An_admin_deletes_a_modules_data_only_while_it_is_off_and_only_its_own_rows()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        control.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates'), ('b', 'faces');";
+            return command.ExecuteNonQuery();
+        });
+
+        using HttpResponseMessage unconfirmed = await host.Client.DeleteAsync("api/v1/modules/plates/data");
+        using HttpResponseMessage unknown = await host.Client.DeleteAsync("api/v1/modules/nothing/data?confirm=nothing");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        using HttpResponseMessage whileOn = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+        using HttpResponseMessage whileOff = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unconfirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, whileOn.StatusCode);
+        Assert.Equal(Problems.ModuleOn, (await whileOn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, whileOff.StatusCode);
+        string left = control.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT group_concat(id) FROM lists";
+            return (string)command.ExecuteScalar()!;
+        });
+        Assert.Equal("b", left);
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().Snapshot().Cameras.ContainsKey("gate"));
+    }
+
+    [Fact]
+    public async Task With_one_broken_manifest_the_host_starts_the_good_module_works_and_the_broken_one_is_listed_as_failed()
+    {
+        System.Text.Json.Nodes.JsonObject broken = Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates();
+        broken["id"] = "demo";
+        broken["name"] = "Demo";
+        broken["switch"]!["setting"] = SettingPaths.FaceRecognition;
+        broken["settings"] = new System.Text.Json.Nodes.JsonArray(SettingPaths.FaceRecognition);
+        broken["api"]!["prefix"] = "/api/v1/demo";
+        broken["contributes"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "settings": [{ "target": "nowhere", "title": "Demo", "order": 1, "rows": ["analysis.face_recognition"] }] }""");
+        var registry = new ModuleRegistry(
+            [("demo.json", broken.ToJsonString()), ("plates.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString())],
+            ManifestSchema.Builtin());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(registry), withAdmin: true, https: false, routes: app =>
+            {
+                PlatesRoutes(app);
+                app.MapPost("api/v1/demo/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
+            });
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
+
+        JsonElement modules = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules");
+        using HttpResponseMessage platesWrite = await host.Client.PostAsync("api/v1/plates/probe", null);
+        using HttpResponseMessage demoWrite = await host.Client.PostAsync("api/v1/demo/probe", null);
+
+        JsonElement demo = modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "demo");
+        Assert.Equal("failed", demo.GetProperty("state").GetString());
+        Assert.False(demo.GetProperty("on").GetBoolean());
+        Assert.Contains("nowhere", demo.GetProperty("problems")[0].GetString(), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, demo.GetProperty("switch").GetString());
+        Assert.Equal("on", Plates(modules).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, platesWrite.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, demoWrite.StatusCode);
+    }
+
+    private static int Rows(ControlDatabase control, string table) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own table name.
+        command.CommandText = $"SELECT count(*) FROM {table}";
+#pragma warning restore CA2100
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    });
+
+    private static void Sql(ControlDatabase control, string sql) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own statements.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        return command.ExecuteNonQuery();
+    });
+
+    [Fact]
+    public async Task A_manifest_that_lost_a_clash_cannot_delete_the_winners_data()
+    {
+        // zz.json says it is plates too: it fails, listed as zz, and deleting by it would take plates' rows.
+        var registry = new ModuleRegistry(
+            [("plates.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString()),
+             ("zz.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString())],
+            ManifestSchema.Builtin());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(registry), withAdmin: true, https: false, routes: PlatesRoutes);
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');");
+
+        using HttpResponseMessage refused = await host.Client.DeleteAsync("api/v1/modules/zz/data?confirm=zz");
+
+        Assert.Equal("zz", Assert.Single(registry.Failed).Id);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(Problems.ModuleDataShared, (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Equal(1, Rows(control, "lists"));
+    }
+
+    [Fact]
+    public async Task A_database_whose_delete_fails_keeps_all_its_rows_and_the_attempt_is_audited()
+    {
+        await using ControlHostFixture host = await Start();
+        await AuditHooksTests.StartAuditAsync(host);
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, """
+            CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');
+            CREATE TABLE list_members (id TEXT, module TEXT); INSERT INTO list_members VALUES ('m', 'plates');
+            CREATE TRIGGER keep_members BEFORE DELETE ON list_members BEGIN SELECT RAISE(ABORT, 'kept'); END;
+            """);
+
+        using HttpResponseMessage failed = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        // lists went in the same transaction as list_members, so it is back.
+        Assert.Equal(1, Rows(control, "lists"));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("deleted part of the data", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_viewer_cannot_delete_a_modules_data()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+
+        using HttpResponseMessage refused = await viewer.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
     private static JsonElement Plates(JsonElement modules) =>
         modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "plates");
 }

@@ -118,6 +118,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Notifications',
     'Users & Access',
     'Network',
+    'Modules',
     'System',
     'System health',
   ]);

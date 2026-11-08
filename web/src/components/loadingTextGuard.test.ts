@@ -73,10 +73,6 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'Turning the camera back…':
       'a step of a calibration the person started, which runs for minutes and says where it is',
   },
-  'screens/events/NotificationsTab.tsx': {
-    'Loading…':
-      'TODO: owned by the Notifications tab work (2026-11-08); it moves its "Loading…" lines there',
-  },
 };
 
 /**

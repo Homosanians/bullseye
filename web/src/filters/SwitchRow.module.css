@@ -1,0 +1,82 @@
+/*
+ * SwitchRow's list form (the Notifications tab): a two-line row, the name and
+ * a secondary line under it, a muted time at the right, then the switch. The name, the line and
+ * the time are one button that opens the row's panel. A row that is off is drawn quieter.
+ */
+.row {
+  min-height: var(--size-two-line-row);
+  padding: 0 var(--space-3);
+  border-radius: 0;
+}
+
+.main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.main {
+  cursor: pointer;
+}
+
+button.main:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.row:has(button.main):hover {
+  background: var(--color-surface-hover);
+}
+
+.text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  color: var(--color-text-primary);
+}
+
+.detail {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.meta {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.row[data-quiet] .name {
+  color: var(--color-text-secondary);
+}
+
+.row[data-quiet] .detail {
+  color: var(--color-text-tertiary-small);
+}
+
+/* An off notice's tile loses its colour: the row says it is quiet before its words do. */
+.row[data-quiet] [data-icon-tile] {
+  --tone: var(--color-text-tertiary);
+}

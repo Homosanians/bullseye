@@ -1,0 +1,100 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'vitest';
+import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import { App } from '../../App';
+import { LiveSocketContext } from '../../video/context';
+import { createMockLiveSocket } from '../../video/mockLive';
+
+/*
+ * Settings › Modules: a table of the box's modules, a row opening its panel
+ * with the switch, the cameras it runs on (the switch's camera layer), its settings elsewhere,
+ * what it is, what it may touch, and the deletion of its data, only while it is off.
+ */
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+function renderApp(hash: string): ApiClient {
+  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+  window.location.hash = hash;
+  render(
+    <ApiContext value={api}>
+      <LiveSocketContext value={createMockLiveSocket}>
+        <App />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return api;
+}
+
+test('the menu has Modules before System, and the table lists the modules the box has', async () => {
+  renderApp('#/settings/modules');
+  const menu = await screen.findByRole('navigation', { name: 'Settings' });
+  const labels = within(menu)
+    .getAllByRole('link')
+    .map((link) => link.textContent);
+  expect(labels.indexOf('Modules')).toBe(labels.indexOf('System') - 1);
+  const table = await screen.findByRole('table', { name: 'Modules' });
+  expect(within(table).getByRole('button', { name: 'Licence plates' })).toBeInTheDocument();
+  expect(within(table).getByText('Free')).toBeInTheDocument();
+  expect(within(table).getByText('Off')).toBeInTheDocument();
+});
+
+test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {
+  const user = userEvent.setup();
+  const api = renderApp('#/settings/modules/plates');
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  const gate = await within(panel).findByRole('checkbox', { name: 'Gate' });
+
+  await user.click(gate);
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+
+  await waitFor(async () => {
+    expect((await api.getCameraSettings('gate')).values).toContainEqual(
+      expect.objectContaining({ path: 'analysis.plates', value: true, source: 'camera' }),
+    );
+  });
+  expect((await api.getSettings()).values).toContainEqual(
+    expect.objectContaining({ path: 'analysis.plates', value: false }),
+  );
+  expect(
+    within(await screen.findByRole('table', { name: 'Modules' })).getByText('1 camera'),
+  ).toBeInTheDocument();
+  // The module is on now: its data cannot be deleted until it is off again.
+  expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
+});
+
+test('the panel says what the module is and what it may touch, and links to its settings elsewhere', async () => {
+  renderApp('#/settings/modules/plates');
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  const permissions = await within(panel).findByRole('list', { name: 'Permissions' });
+  expect(within(permissions).getByText('Read recorded footage')).toBeInTheDocument();
+  expect(within(permissions).getByText('Sensitive')).toBeInTheDocument();
+  expect(within(panel).getByRole('list', { name: 'About' })).toHaveTextContent('1.0.0');
+  expect(within(panel).getByRole('link', { name: 'Detection settings' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence',
+  );
+  // No arrow after a link's words (DS README rule 25).
+  for (const link of within(panel).getAllByRole('link')) {
+    expect(link.textContent).not.toMatch(/[›>]\s*$/);
+  }
+});
+
+test("deleting a module's data asks first, and goes while the module is off", async () => {
+  const user = userEvent.setup();
+  renderApp('#/settings/modules/plates');
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  await user.click(within(panel).getByRole('button', { name: "Delete this module's data" }));
+  const dialog = await screen.findByRole('dialog', { name: "Delete this module's data" });
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: "Delete this module's data" })).toBeNull();
+  });
+});

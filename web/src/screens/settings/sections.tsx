@@ -87,7 +87,7 @@ import {
   type Layer,
 } from './fields';
 import { SectionForm, type SettingPlace } from './SectionForm';
-import { MODULE_PATHS } from './ModulesCard';
+import { ModuleSettings } from '../../modules/ModuleSettings';
 import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
 import {
@@ -437,6 +437,7 @@ export function EventsSection({ scope }: SectionProps) {
   return (
     <SectionForm scope={scope} name="Events">
       <EventTypesCard scope={scope} />
+      <ModuleSettings target="events" scope={scope} />
     </SectionForm>
   );
 }
@@ -1171,6 +1172,7 @@ export function GeneralSection({ scope }: SectionProps) {
         <SectionForm scope={scope} name="General">
           <LiveViewCard scope={scope} />
           <GeneralPrivacyCard scope={scope} />
+          <ModuleSettings target="general" scope={scope} />
         </SectionForm>
       )}
     </>
@@ -1321,6 +1323,7 @@ export function GeneralPrivacyCard({ scope }: SectionProps) {
       )}
       <SettingSubheading>Advanced</SettingSubheading>
       <UnknownFaces scope={scope} layer="global" />
+      <ModuleSettings target="general.privacy" scope={scope} />
     </SettingGroup>
   );
 }
@@ -1912,6 +1915,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
     MODEL_PATH,
     ...FACE_PATHS,
-    ...MODULE_PATHS,
   ],
 };

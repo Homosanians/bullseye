@@ -1,20 +1,271 @@
+import { BellOff, HardDrive, PowerOff, Search, ServerCrash, Video, VideoOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { FilterSubscription, NoticeLogRow, SavedFilter, UserSummary } from '../../api/types';
+import type {
+  Device,
+  FilterSubscription,
+  FilterSubscriptionDraft,
+  NoticeLogRow,
+  SavedFilter,
+  SubscriptionActivity,
+  UserSummary,
+} from '../../api/types';
+import { PHONE_QUERY } from '../../breakpoints';
 import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
+import { Icon } from '../../components/Icon';
+import { IconTile, type IconTileTone } from '../../components/IconTile';
+import { SearchField } from '../../components/SearchField';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { SettingGroup } from '../../components/SettingRow';
+import { useMediaQuery } from '../../components/useMediaQuery';
+import { useSaveFailures } from '../../components/saveFailure';
+import { SwitchRow } from '../../filters/SettingRows';
 import {
   CHANNEL_WORDS,
   LEVEL_WORDS,
+  MAY_NOT_LEAVE,
   SubscriptionForm,
   subscriptionWords,
 } from '../../filters/SubscriptionForm';
+import { refusalWords } from '../../filters/problems';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
 import { filterHref } from './eventsAddress';
+import { NotificationPanel } from './NotificationPanel';
+import {
+  groupsByCamera,
+  groupsByKind,
+  lastFiredText,
+  noticeRows,
+  searched,
+  valueText,
+  type BoxTrigger,
+  type NoticeRow,
+} from './notificationRows';
 import styles from '../settings/notifications.module.css';
+import tab from './notificationsTab.module.css';
+
+/** Search shows past this many rows: a short list is read at a glance. */
+export const SEARCH_FROM_ROWS = 10;
+
+/** The box's own notices' tiles (approved): the only rows with an icon. */
+const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTileTone }>> = {
+  camera_offline: { icon: VideoOff, tone: 'danger' },
+  camera_online: { icon: Video, tone: 'success' },
+  recorder_unreachable: { icon: ServerCrash, tone: 'warning' },
+  bullseye_offline: { icon: PowerOff, tone: 'danger' },
+  storage_problem: { icon: HardDrive, tone: 'warning' },
+};
+
+/** My subscriptions and my notices per filter, read once and kept as the tab changes them. */
+function useMyNotices() {
+  const api = useApi();
+  const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription> | null>(null);
+  const [activity, setActivity] = useState<ReadonlyMap<string, SubscriptionActivity>>(new Map());
+  useEffect(() => {
+    let live = true;
+    api.listMySubscriptions().then(
+      (list) => {
+        if (live) setMine(new Map(list.map((one) => [one.filterId, one])));
+      },
+      () => {
+        if (live) setMine(new Map());
+      },
+    );
+    api.getMySubscriptionActivity().then(
+      (list) => {
+        if (live) setActivity(new Map(list.map((one) => [one.filterId, one])));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const put = useCallback((filterId: string, subscription: FilterSubscription | null) => {
+    setMine((was) => {
+      const next = new Map(was ?? []);
+      if (subscription === null) next.delete(filterId);
+      else next.set(filterId, subscription);
+      return next;
+    });
+  }, []);
+  return { mine, activity, put };
+}
+
+type View = 'filters' | 'cameras';
+
+/**
+ * The Events page's Notifications tab (the approved design): everything that
+ * can notify me, grouped (the box's own notices, then System, Mine, Shared, Other people's), or by
+ * camera. Each row: the box's notices' icon tile, the name in plain words, the urgency (and an
+ * override's channels) under it, when it last fired and a switch; a row that is off is quieter.
+ * A press on a row opens its panel. Search shows once the list is long.
+ */
+export function NotificationsList({ devices }: { devices: readonly Device[] | null }) {
+  const api = useApi();
+  const { me } = usePermissions();
+  const filters = useFilters();
+  const { mine, activity, put } = useMyNotices();
+  const failures = useSaveFailures();
+  const [view, setView] = useState<View>('filters');
+  const [searching, setSearching] = useState(false);
+  const [words, setWords] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+  const phone = useMediaQuery(PHONE_QUERY);
+
+  const rows = useMemo(
+    () => (mine === null ? [] : noticeRows(filters.filters, me?.id, mine, activity)),
+    [filters.filters, me?.id, mine, activity],
+  );
+  const grouped =
+    view === 'filters'
+      ? groupsByKind(rows, filters.lists.groups)
+      : groupsByCamera(rows, devices ?? [], filters.lists.groups);
+  const shown = searching ? searched(grouped, words) : grouped;
+  const open = rows.find((row) => row.filter.id === openId) ?? null;
+  const ready = filters.loaded && mine !== null;
+
+  const save = async (filter: SavedFilter, draft: FilterSubscriptionDraft) => {
+    put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
+  };
+
+  const flip = (row: NoticeRow, on: boolean) => {
+    const was = row.subscription;
+    const id = row.filter.id;
+    const done = on
+      ? api.putMyFilterSubscription(id, { channels: null, level: 'normal' }).then((made) => {
+          put(id, made);
+        })
+      : api.leaveMyFilterSubscription(id).then(() => {
+          put(id, null);
+        });
+    done.then(
+      () => {
+        failures.succeed(id);
+      },
+      (failure: unknown) => {
+        put(id, was);
+        failures.fail(id, row.name, refusalWords(failure));
+      },
+    );
+  };
+
+  return (
+    <section
+      className={tab.tab}
+      aria-labelledby="notifications-title"
+      data-docked={open !== null && !phone ? '' : undefined}
+    >
+      <div className={tab.head}>
+        <h2 id="notifications-title" className={tab.title}>
+          Notifications
+        </h2>
+        <div className={tab.tools}>
+          {rows.length > SEARCH_FROM_ROWS && (
+            <Button
+              variant="text"
+              icon
+              aria-label="Search"
+              aria-pressed={searching}
+              onClick={() => {
+                setSearching((was) => !was);
+                setWords('');
+              }}
+            >
+              <Icon icon={Search} />
+            </Button>
+          )}
+          <SegmentedControl
+            label="Group by"
+            options={[
+              { value: 'filters', label: 'Filters' },
+              { value: 'cameras', label: 'Cameras' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+        </div>
+      </div>
+      {searching && (
+        <SearchField
+          label="Search notifications"
+          placeholder="Search"
+          value={words}
+          className={tab.search}
+          // The field opens on a press of the search button: the typing goes there at once.
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          onChange={(event) => {
+            setWords(event.target.value);
+          }}
+        />
+      )}
+      {ready && shown.length === 0 && (
+        <EmptyState icon={searching ? Search : BellOff}>
+          {searching && words.trim() !== ''
+            ? 'Nothing with these words'
+            : 'Nothing can notify you yet'}
+        </EmptyState>
+      )}
+      {shown.map((group) => (
+        <div key={group.key} className={tab.group}>
+          <h3 className={tab.groupTitle}>{group.label}</h3>
+          <ul className={tab.list} aria-label={group.label}>
+            {group.rows.map((row) => {
+              const tile = row.box === null ? null : BOX_TILES[row.box];
+              const subscription = row.subscription;
+              const locked = subscription !== null && !subscription.mayLeave;
+              return (
+                <li key={`${group.key}:${row.filter.id}`} className={tab.item}>
+                  <SwitchRow
+                    label={row.name}
+                    detail={
+                      valueText(subscription, now) + (locked ? ', set by an administrator' : '')
+                    }
+                    meta={lastFiredText(row.activity?.lastAt, now)}
+                    leading={
+                      tile === null ? undefined : <IconTile icon={tile.icon} tone={tile.tone} />
+                    }
+                    quiet={subscription === null}
+                    checked={subscription !== null}
+                    disabled={locked}
+                    title={locked ? MAY_NOT_LEAVE : undefined}
+                    saveFailure={failures.of(row.filter.id)}
+                    onOpen={() => {
+                      setOpenId(row.filter.id);
+                    }}
+                    onChange={(on) => {
+                      flip(row, on);
+                    }}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {failures.announcer}
+      {open !== null && (
+        <NotificationPanel
+          row={open}
+          now={now}
+          onSave={(draft) => save(open.filter, draft)}
+          onFlip={(on) => {
+            flip(open, on);
+          }}
+          onClose={() => {
+            setOpenId(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
 
 /** One subscription's row: the filter, the subscription in words, and its form in place. */
 function SubscriptionRow({
@@ -96,119 +347,6 @@ function SubscriptionRow({
 }
 
 /**
- * My subscriptions (Settings › Notifications): the system filters first (camera
- * offline and the rest), each on or off for me, then the subscriptions I have to my filters, each
- * editable in place. Every filter's own "Notify me" is on the Events page.
- */
-export function MySubscriptionsCard() {
-  const api = useApi();
-  const filters = useFilters();
-  const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription | null> | null>(null);
-  const [failed, setFailed] = useState(false);
-  const readable = useMemo(
-    () => [
-      ...filters.lists.system,
-      ...filters.lists.builtIns,
-      ...filters.lists.shown,
-      ...filters.lists.hidden,
-    ],
-    [filters.lists],
-  );
-  const ids = readable
-    .filter((filter) => filter.created !== '')
-    .map((filter) => filter.id)
-    .join(',');
-
-  useEffect(() => {
-    if (!filters.loaded) return;
-    let live = true;
-    // One read of every subscription of mine (E2 review: no call per filter).
-    const list = ids === '' ? [] : ids.split(',');
-    api.listMySubscriptions().then(
-      (subscriptions) => {
-        if (!live) return;
-        const byFilter = new Map(subscriptions.map((one) => [one.filterId, one]));
-        setMine(new Map(list.map((id) => [id, byFilter.get(id) ?? null])));
-      },
-      () => {
-        if (live) setFailed(true);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [api, filters.loaded, ids]);
-
-  const put = (id: string, subscription: FilterSubscription | null) => {
-    setMine((was) => new Map([...(was ?? []), [id, subscription]]));
-  };
-
-  const system = filters.lists.system;
-  const subscribed = readable.filter(
-    (filter) => !isSystemFilter(filter) && (mine?.get(filter.id) ?? null) !== null,
-  );
-
-  return (
-    <SettingGroup title="What notifies me">
-      <p className={styles.subscriptionNote}>
-        Every filter that notifies you, system ones first. Turn one on with its Notify, on the left
-        of the Events tab; how notices reach you is in Settings › Notifications.
-      </p>
-      {failed && <p className={styles.subscriptionNote}>Your subscriptions could not be read.</p>}
-      {mine === null && !failed && <p className={styles.subscriptionNote}>Loading…</p>}
-      {mine !== null && (
-        <>
-          {system.length > 0 && (
-            <>
-              <h3 className={styles.subscriptionGroup}>System</h3>
-              <ul className={styles.subscriptionList} aria-label="System notices">
-                {system.map((filter) => (
-                  <SubscriptionRow
-                    key={filter.id}
-                    filter={filter}
-                    filterName={filter.name}
-                    subscription={mine.get(filter.id) ?? null}
-                    onSave={async (draft) => {
-                      put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
-                    }}
-                    onLeave={async () => {
-                      await api.leaveMyFilterSubscription(filter.id);
-                      put(filter.id, null);
-                    }}
-                  />
-                ))}
-              </ul>
-            </>
-          )}
-          <h3 className={styles.subscriptionGroup}>My filters</h3>
-          {subscribed.length === 0 ? (
-            <p className={styles.subscriptionNote}>No filter notifies you yet.</p>
-          ) : (
-            <ul className={styles.subscriptionList} aria-label="My filters' subscriptions">
-              {subscribed.map((filter) => (
-                <SubscriptionRow
-                  key={filter.id}
-                  filter={filter}
-                  filterName={filter.name}
-                  subscription={mine.get(filter.id) ?? null}
-                  onSave={async (draft) => {
-                    put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
-                  }}
-                  onLeave={async () => {
-                    await api.leaveMyFilterSubscription(filter.id);
-                    put(filter.id, null);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </SettingGroup>
-  );
-}
-
-/**
  * For administrators: Subscriptions of others, per user. An administrator may set a
  * subscription for someone (`may_leave`), change it or remove it; each such write is audited.
  */
@@ -269,11 +407,15 @@ export function OthersSubscriptionsCard() {
           setUserId(event.target.value);
         }}
       />
-      {all === null ? (
-        <p className={styles.subscriptionNote}>Loading…</p>
-      ) : (
+      {all === null ? null : (
         <ul className={styles.subscriptionList} aria-label="Their subscriptions">
-          {theirs.length === 0 && <li className={styles.subscriptionNote}>None yet.</li>}
+          {theirs.length === 0 && (
+            <li>
+              <EmptyState icon={BellOff} compact>
+                No subscriptions yet
+              </EmptyState>
+            </li>
+          )}
           {theirs.map((subscription) => {
             const filter = nameOf(subscription.filterId);
             return (
@@ -425,7 +567,7 @@ export function NoticeLogCard() {
       </p>
       {failed && <p className={styles.subscriptionNote}>The notices could not be read.</p>}
       {rows !== null && rows.length === 0 && (
-        <p className={styles.subscriptionNote}>No notice has been sent yet.</p>
+        <EmptyState icon={BellOff}>No notices sent yet</EmptyState>
       )}
       {rows !== null && rows.length > 0 && (
         <div className={styles.noticeTableWrap}>

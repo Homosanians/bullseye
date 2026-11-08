@@ -20,13 +20,10 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No events yet.':
       'the "Don\'t" specimen of the empty rule: the bare line drawn to show what not to do',
   },
-  'screens/events/NotificationsTab.tsx': {
-    'No filter notifies you yet.':
-      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
-    'None yet.':
-      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
-    'No notice has been sent yet.':
-      'TODO: owned by the Notifications tab work (2026-11-08); it moves its empty lines there',
+  // A subscription's activity under its name: a fact, not a list.
+  'screens/events/notificationRows.ts': {
+    'Nothing sent yet': "a subscription's activity line (activityText): a fact, not a list",
+    'None today': "a subscription's activity line (activityText): a fact, not a list",
   },
   // A picture box's words are not a list: why the zone editor has no picture, as "No footage" is.
   'screens/zones/useHomePicture.ts': {

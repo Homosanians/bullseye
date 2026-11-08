@@ -13,10 +13,13 @@ import {
   Mail,
   Pause,
   Pencil,
+  PowerOff,
   Save,
   Search,
+  ServerCrash,
   SlidersHorizontal,
   Video,
+  VideoOff,
   X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
@@ -34,6 +37,7 @@ import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
 import { FactList, FactRow } from '../components/FactRow';
+import { IconTile } from '../components/IconTile';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
@@ -74,6 +78,8 @@ import { DurationField } from '../components/DurationField';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { filterLists, type FilterLists } from '../filters/useFilters';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
+import { SwitchRow } from '../filters/SettingRows';
+import notificationsTabStyles from '../screens/events/notificationsTab.module.css';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
@@ -705,6 +711,7 @@ export function DesignSystemPage() {
         <FeedPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
+        <NotificationsTabPattern />
         <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
         <StreamFallbackPattern />
@@ -872,6 +879,8 @@ function Atoms() {
         <div className={styles.row}>
           <Badge>Labs</Badge>
           <Badge variant="subtle">New</Badge>
+          <Badge tone="warning">Needs models</Badge>
+          <Badge tone="danger">Failed</Badge>
           <Chip label="Ada" avatar onRemove={() => undefined} />
           <Avatar name="Ada Lovelace" size="sm" />
           <Avatar name="Ada Lovelace" />
@@ -900,6 +909,35 @@ function Atoms() {
           </div>
         </SkeletonGroup>
       </div>
+      <Sub>Picture busy</Sub>
+      <DoDont
+        good={{
+          example: (
+            <span className={styles.doDontSpecimen}>
+              <span className={styles.doDontSpecimenRow}>
+                <PictureBusySpecimen />
+                <Button variant="primary" icon aria-label="Pause" title="Pause (Space)">
+                  <Icon icon={Pause} />
+                </Button>
+              </span>
+            </span>
+          ),
+          why: 'A player waiting on the box: the last frame stays, and past --motion-busy-delay the shared spinner shows over it (usePictureBusy, the picture aria-busy). Pause and Play still answer.',
+        }}
+        bad={{
+          example: (
+            <span className={styles.doDontSpecimen}>
+              <span className={styles.doDontSpecimenRow}>
+                <span className={styles.doDontPicture} />
+                <Button variant="primary" icon busy aria-label="Pause" title="Pause (Space)">
+                  <Icon icon={Pause} />
+                </Button>
+              </span>
+            </span>
+          ),
+          why: 'The busy spinner on a playback toggle: a busy button drops its clicks, so the viewer cannot pause or play until the box answers.',
+        }}
+      />
     </Block>
   );
 }
@@ -964,6 +1002,17 @@ function Molecules() {
             </ActionLinks>
           </div>
         </div>
+        {/* README rule 25: a text link ends with its words. */}
+        <DoDont
+          good={{
+            example: <Button variant="link">Module settings</Button>,
+            why: 'a text link ends with its words, which say where it goes.',
+          }}
+          bad={{
+            example: <Button variant="link">Module settings ›</Button>,
+            why: 'a "›" or ">" after a link\'s words.',
+          }}
+        />
         <Callout tone="info">Recording starts once the camera answers.</Callout>
         <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
@@ -1523,7 +1572,7 @@ function CheckboxListsPattern() {
     <Block
       id="checkbox-lists"
       title="Lists of ticks"
-      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A row that cannot change here is an item's disabled, shown as it is, its title saying why on hover; never hidden or greyed out without a reason. A screen never draws a list of Checkbox in a map: a guard test fails on one."
     >
       <DoDont
         good={{
@@ -1564,6 +1613,45 @@ function CheckboxListsPattern() {
             </div>
           ),
           why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels"
+                items={[
+                  {
+                    id: 'push',
+                    label: 'Push',
+                    disabled: true,
+                    title: 'Critical notices keep at least one channel.',
+                  },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a locked row (an item’s disabled) stays in the list, ticked as it is, and its title says why on hover: "Critical notices keep at least one channel."',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Channels, locked without a reason"
+                items={[
+                  { id: 'push', label: 'Push', disabled: true },
+                  { id: 'email', label: 'E-mail' },
+                ]}
+                checked={new Set(['push'])}
+                onChange={() => undefined}
+              />
+            </div>
+          ),
+          why: 'a row greyed out (or hidden) with nothing on hover: the user cannot tell why it does not change.',
         }}
       />
     </Block>
@@ -1696,28 +1784,47 @@ function SettingsPattern() {
 function ModulesPattern() {
   const [plates, setPlates] = useState(true);
   const [confidence, setConfidence] = useState('90');
+  const rows = (
+    <SettingRow label="Minimum confidence">
+      <NumberField
+        label="Minimum confidence"
+        hideLabel
+        value={confidence}
+        onChange={setConfidence}
+        unit="%"
+      />
+    </SettingRow>
+  );
   return (
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is the one row that stays: the Modules card on Intelligence, with what the switch does not say under it. Its own rows sit under the switch while it is on; off, they are not drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is on Settings › Modules, in its panel. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
     >
-      <SettingGroup title="Modules">
-        <SettingRow label="Licence plates" note={plates ? undefined : 'On for 2 cameras'}>
-          <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
-        </SettingRow>
-        {plates && (
-          <SettingRow label="Minimum confidence">
-            <NumberField
-              label="Minimum confidence"
-              hideLabel
-              value={confidence}
-              onChange={setConfidence}
-              unit="%"
-            />
-          </SettingRow>
-        )}
-      </SettingGroup>
+      <DoDont
+        good={{
+          example: (
+            <SettingGroup
+              title="Licence plates"
+              action={<Button variant="link">Module settings</Button>}
+            >
+              {rows}
+            </SettingGroup>
+          ),
+          why: "the module's tuning as its own card on Intelligence, drawn by the slot from its manifest, linked to its panel.",
+        }}
+        bad={{
+          example: (
+            <SettingGroup title="Modules">
+              <SettingRow label="Licence plates">
+                <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
+              </SettingRow>
+              {plates && rows}
+            </SettingGroup>
+          ),
+          why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
+        }}
+      />
     </Block>
   );
 }
@@ -2164,6 +2271,93 @@ function FilterDoDont({
 }
 
 /**
+ * The Events page's Notifications tab (the approved design): the icon tile of
+ * the box's own notices, SwitchRow's list form, and the old flat raw-name list as the Don't.
+ */
+function NotificationsTabPattern() {
+  const [on, setOn] = useState<Record<string, boolean>>({ offline: true, gate: true });
+  const flip = (key: string) => (checked: boolean) => {
+    setOn((was) => ({ ...was, [key]: checked }));
+  };
+  const old = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="notifications-tab"
+      title="Notifications tab"
+      rule="Everything that can notify me, grouped: The box (its own notices, each with its icon tile), then System, Mine, Shared, Other people's; or by camera. A row: the name in plain words, the urgency under it (an override's channels too), the last time it fired, a switch; an off row is quieter. A press opens its panel: Send a test, Pause 1 h, Edit the filter (patterns/events.md)."
+    >
+      <h3 className={styles.sub}>Icon tiles: the box&rsquo;s own notices only</h3>
+      <div className={styles.row}>
+        <IconTile icon={VideoOff} tone="danger" />
+        <IconTile icon={Video} tone="success" />
+        <IconTile icon={HardDrive} tone="warning" />
+        <IconTile icon={PowerOff} tone="danger" />
+        <IconTile icon={ServerCrash} tone="warning" />
+      </div>
+      <h3 className={styles.sub}>Rows</h3>
+      <DoDont
+        good={{
+          example: (
+            <ul className={notificationsTabStyles.list} aria-label="Notification rows, a specimen">
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Camera offline"
+                  detail="Critical"
+                  meta="22:14"
+                  leading={<IconTile icon={VideoOff} tone="danger" />}
+                  checked={on.offline === true}
+                  quiet={on.offline !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('offline')}
+                />
+              </li>
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Gate"
+                  detail="Normal, e-mail only"
+                  meta="12 d"
+                  checked={on.gate === true}
+                  quiet={on.gate !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('gate')}
+                />
+              </li>
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Person (Bullseye detections)"
+                  detail="Off"
+                  checked={on.person === true}
+                  quiet={on.person !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('person')}
+                />
+              </li>
+            </ul>
+          ),
+          why: 'Groups, plain names, the urgency under the name, a muted time and a switch; a tile for the box’s own notices only.',
+        }}
+        bad={{
+          example: old([
+            <span key="h">What notifies me</span>,
+            <span key="a">server_analytics.person Push, normal Change</span>,
+            <span key="b">Gate Push, normal Notify me</span>,
+          ]),
+          why: 'No flat list of raw names with "Push, normal" on every row and Change or Notify me links.',
+        }}
+      />
+    </Block>
+  );
+}
+
+/**
  * Settings › Notifications: HOW notices reach me, beside the
  * Events page's WHAT; the level by channel grid, quiet hours and pause; why push cannot work, in a
  * short line and a callout; a device row with commas and a warning badge.
@@ -2546,30 +2740,6 @@ function FiltersDoDontPattern() {
           </span>
         }
         bad={bad([<span key="a">[ the picture ]</span>, <span key="b">Loading…</span>])}
-      />
-      <FilterDoDont
-        title="A playback toggle always answers"
-        why="The play button turned busy while the player waited, and a busy button drops its clicks: the viewer could not pause or play until the box answered (review, 2026-11-08)."
-        good={
-          <span className={styles.doDontSpecimen}>
-            <span className={styles.doDontSpecimenRow}>
-              <Button variant="primary" icon aria-label="Pause" title="Pause (Space)">
-                <Icon icon={Pause} />
-              </Button>
-              <span>Pause works while the picture waits.</span>
-            </span>
-          </span>
-        }
-        bad={
-          <span className={styles.doDontSpecimen}>
-            <span className={styles.doDontSpecimenRow}>
-              <Button variant="primary" icon busy aria-label="Pause" title="Pause (Space)">
-                <Icon icon={Pause} />
-              </Button>
-              <span>A busy play button that refuses Pause.</span>
-            </span>
-          </span>
-        }
       />
       <FilterDoDont
         title="A waiting button keeps its words"
