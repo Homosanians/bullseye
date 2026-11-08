@@ -41,12 +41,12 @@ public class AdoptionApiTests
         /// <summary>What each name resolves to; a name not listed resolves to nothing.</summary>
         public Dictionary<string, IPAddress[]> Names { get; } = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["cam.lan"] = [IPAddress.Parse("192.168.1.5")],
-            ["cam1.lan"] = [IPAddress.Parse("192.168.1.61")],
+            ["cam.lan"] = [IPAddress.Parse("192.0.2.5")],
+            ["cam1.lan"] = [IPAddress.Parse("192.0.2.61")],
             ["127.0.0.1.nip.io"] = [IPAddress.Loopback],
             ["localhost.localdomain"] = [IPAddress.Loopback, IPAddress.IPv6Loopback],
             ["metadata.example"] = [IPAddress.Parse("169.254.169.254")],
-            ["mixed.lan"] = [IPAddress.Parse("192.168.1.5"), IPAddress.Loopback],
+            ["mixed.lan"] = [IPAddress.Parse("192.0.2.5"), IPAddress.Loopback],
         };
     }
 
@@ -1175,14 +1175,14 @@ public class AdoptionApiTests
     }
 
     [Theory]
-    [InlineData("Could not open rtsp://u:pw@10.0.0.1/x?password=pw")]
+    [InlineData("Could not open rtsp://u:pw@198.51.100.1/x?password=pw")]
     [InlineData("Login u@pw refused")]
     [InlineData("password=pw was refused")]
     [InlineData("192.0.2.61 did not answer")]
     [InlineData("Login viewer:sim-password refused")]
     [InlineData("Wrong password sim-password")]
     [InlineData("Camera fd00::5 refused")]
-    [InlineData("192.168.1.99 did not answer.")]
+    [InlineData("192.0.2.99 did not answer.")]
     public async Task A_problem_the_recorder_words_with_an_address_or_a_login_in_it_is_replaced_by_a_fixed_sentence(string said)
     {
         await using ControlHostFixture host = await HostAsync();

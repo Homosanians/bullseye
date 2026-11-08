@@ -63,10 +63,10 @@ public class StreamLoginTests
     }
 
     [Theory]
-    [InlineData("rtsp://admin:12#34@192.168.1.5/x")]
-    [InlineData("rtsp://admin:12/34@192.168.1.5/x")]
-    [InlineData("rtsp://cam:ab?cd@192.168.1.5")]
-    [InlineData("rtsp://192.168.1.5/x@y")]
+    [InlineData("rtsp://admin:12#34@192.0.2.5/x")]
+    [InlineData("rtsp://admin:12/34@192.0.2.5/x")]
+    [InlineData("rtsp://cam:ab?cd@192.0.2.5")]
+    [InlineData("rtsp://192.0.2.5/x@y")]
     public void A_raw_at_after_the_host_is_refused_and_never_read_with_the_user_name_as_the_host(string typed)
     {
         StreamLogin.Taken taken = StreamLogin.Take(typed);
@@ -74,7 +74,7 @@ public class StreamLoginTests
         Assert.Equal((StreamLogin.TakeProblem.RawAt, false), (taken.Problem, taken.HasLogin));
         Assert.True(!Uri.TryCreate(typed, UriKind.Absolute, out Uri? parsed) || SecretRedactor.HoldsLogin(parsed));
         string logged = SecretRedactor.RedactAddress(typed);
-        Assert.DoesNotContain("12", logged.Replace("192.168.1.5", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("12", logged.Replace("192.0.2.5", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.DoesNotContain("admin", logged, StringComparison.Ordinal);
         Assert.DoesNotContain("ab", logged, StringComparison.Ordinal);
     }
@@ -117,11 +117,11 @@ public class StreamLoginTests
     [InlineData("rtsp://192.0.2.10/live?pwd=%7Bpassword%7D&password=secret", true)]
     [InlineData("rtsp://192.0.2.10/live?pwd=secret", true)]
     [InlineData("rtsp://viewer:x@192.0.2.10/live?pwd=%7Bpassword%7D", true)]
-    [InlineData("rtsp://192.168.1.5/%7Bpassword%7D/main", true)]
-    [InlineData("rtsp://192.168.1.5/main?x=%7Bpassword%7D", true)]
-    [InlineData("rtsp://192.168.1.5/main?pwd=a%7Bpassword%7D", true)]
-    [InlineData("rtsp://192.168.1.5/main?user=%7Bpassword%7D", true)]
-    [InlineData("rtsp://192.168.1.5/main#%7Busername%7D", true)]
+    [InlineData("rtsp://192.0.2.5/%7Bpassword%7D/main", true)]
+    [InlineData("rtsp://192.0.2.5/main?x=%7Bpassword%7D", true)]
+    [InlineData("rtsp://192.0.2.5/main?pwd=a%7Bpassword%7D", true)]
+    [InlineData("rtsp://192.0.2.5/main?user=%7Bpassword%7D", true)]
+    [InlineData("rtsp://192.0.2.5/main#%7Busername%7D", true)]
     public void Only_a_placeholder_as_the_whole_value_of_a_login_pair_of_its_kind_is_not_a_login(string address, bool holdsLogin)
     {
         Assert.Equal(holdsLogin, SecretRedactor.HoldsLogin(new Uri(address)));
@@ -130,7 +130,7 @@ public class StreamLoginTests
     [Fact]
     public void A_stray_placeholder_is_never_filled()
     {
-        var stored = new Uri("rtsp://192.168.1.5/%7Bpassword%7D/main?x=%7Bpassword%7D");
+        var stored = new Uri("rtsp://192.0.2.5/%7Bpassword%7D/main?x=%7Bpassword%7D");
 
         Assert.Same(stored, StreamLogin.Fill(stored, "viewer", "S3cret"));
     }

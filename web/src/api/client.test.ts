@@ -85,11 +85,11 @@ test('cancelling an adoption removes it from the server', async () => {
 test('finds a camera by address, and says so when nothing answers', async () => {
   const { api } = mocked();
 
-  await expect(api.probeCamera({ address: '10.0.8.15' })).resolves.toMatchObject({
+  await expect(api.probeCamera({ address: '198.51.100.15' })).resolves.toMatchObject({
     name: 'Quay',
-    address: '10.0.8.15',
+    address: '198.51.100.15',
   });
-  await expect(api.probeCamera({ address: '10.0.8.99' })).rejects.toMatchObject({
+  await expect(api.probeCamera({ address: '198.51.100.99' })).rejects.toMatchObject({
     status: 422,
     problem: { type: PROBLEM_CAMERA_UNREACHABLE },
   });
@@ -485,7 +485,7 @@ test('a rename sends the name and answers the device, whose unknown kind is a ca
           name: 'Front gate',
           status: 'online',
           model: 'Bullet 4K',
-          address: '192.168.1.21',
+          address: '192.0.2.21',
           linkQuality: null,
           lastEventAt: null,
           recordingMode: 'always',

@@ -200,7 +200,7 @@ test('probing a camera that is a device already is a 409, an empty address a val
   await client.testAdoption(adoption.id);
   await client.confirmAdoption(adoption.id);
 
-  const exists = await problemOf(client.probeCamera({ address: '10.0.8.15' }));
+  const exists = await problemOf(client.probeCamera({ address: '198.51.100.15' }));
   expect([exists.status, exists.type]).toEqual([409, PROBLEM_CAMERA_EXISTS]);
   const empty = await problemOf(client.probeCamera({ address: ' ' }));
   expect(empty.type).toBe(PROBLEM_VALIDATION);

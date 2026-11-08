@@ -28,7 +28,7 @@ public class StreamAddressTests
     public void A_stream_address_keeps_the_host_the_camera_was_reached_on()
     {
         // The camera names its own LAN address; the box reached it through another one.
-        Uri cleaned = StreamAddress.Clean(new Uri("rtsp://10.0.0.5:8554/live/main"), Device);
+        Uri cleaned = StreamAddress.Clean(new Uri("rtsp://198.51.100.5:8554/live/main"), Device);
 
         Assert.Equal(new Uri("rtsp://192.0.2.10:8554/live/main"), cleaned);
     }
@@ -36,13 +36,13 @@ public class StreamAddressTests
     [Fact]
     public void The_default_port_stays_the_default_port()
     {
-        Assert.Equal(new Uri("rtsp://192.0.2.10/live"), StreamAddress.Clean(new Uri("rtsp://10.0.0.5/live"), Device));
+        Assert.Equal(new Uri("rtsp://192.0.2.10/live"), StreamAddress.Clean(new Uri("rtsp://198.51.100.5/live"), Device));
     }
 
     [Fact]
     public void A_login_and_another_host_together_are_both_dropped()
     {
-        Uri cleaned = StreamAddress.Clean(new Uri("rtsp://admin:sim-password@10.0.0.5:554/live?profile=1"), Device);
+        Uri cleaned = StreamAddress.Clean(new Uri("rtsp://admin:sim-password@198.51.100.5:554/live?profile=1"), Device);
 
         Assert.Equal("rtsp://192.0.2.10:554/live?profile=1", cleaned.OriginalString);
     }
@@ -90,14 +90,14 @@ public class StreamAddressTests
         var device = new Uri("http://[2001:db8::10]/onvif/device_service");
 
         Assert.Equal("rtsp://[2001:db8::10]:554/live", StreamAddress.Clean(new Uri("rtsp://admin:x@[2001:db8::10]:554/live"), device).OriginalString);
-        Assert.Equal("rtsp://[2001:db8::10]:554/live", StreamAddress.Clean(new Uri("rtsp://10.0.0.5:554/live"), device).OriginalString);
+        Assert.Equal("rtsp://[2001:db8::10]:554/live", StreamAddress.Clean(new Uri("rtsp://198.51.100.5:554/live"), device).OriginalString);
         Assert.Equal("rtsp://192.0.2.10:554/live", StreamAddress.Clean(new Uri("rtsp://[2001:db8::10]:554/live"), Device).OriginalString);
     }
 
     [Fact]
     public void An_rtsps_address_stays_rtsps()
     {
-        Uri cleaned = StreamAddress.Clean(new Uri("rtsps://u:p@10.0.0.5:322/live"), Device);
+        Uri cleaned = StreamAddress.Clean(new Uri("rtsps://u:p@198.51.100.5:322/live"), Device);
 
         Assert.Equal("rtsps://192.0.2.10:322/live", cleaned.OriginalString);
     }
@@ -115,7 +115,7 @@ public class StreamAddressTests
     {
         string path = new('a', 100_000);
 
-        Uri cleaned = StreamAddress.Clean(new Uri($"rtsp://u:p@10.0.0.5/{path}?x=1&password=y"), Device);
+        Uri cleaned = StreamAddress.Clean(new Uri($"rtsp://u:p@198.51.100.5/{path}?x=1&password=y"), Device);
 
         Assert.Equal($"rtsp://192.0.2.10/{path}?x=1", cleaned.OriginalString);
     }

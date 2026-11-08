@@ -855,7 +855,7 @@ function FindStep({
               label="Ranges to scan"
               labelAfter={
                 <InfoTip about="the ranges to scan" placement="bottom" align="start">
-                  Private networks such as 192.168.1.0/24, at most a /16 each and 65536 addresses
+                  Local networks such as 192.0.2.0/24, at most a /16 each and 65536 addresses
                   together. The first is this server’s own /24; the others hold cameras already
                   found or adopted.
                 </InfoTip>
@@ -1145,12 +1145,12 @@ function FindStep({
               label="Network to scan"
               labelAfter={
                 <InfoTip about="scanning" placement="bottom" align="start">
-                  A private network such as 192.168.1.0/24, at most a /16. Several may be separated
+                  A local network such as 192.0.2.0/24, at most a /16. Several may be separated
                   by commas.
                 </InfoTip>
               }
               name="scan-range"
-              placeholder="192.168.1.0/24"
+              placeholder="192.0.2.0/24"
               autoComplete="off"
               {...MACHINE_TEXT}
               value={range}

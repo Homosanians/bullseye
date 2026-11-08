@@ -65,14 +65,14 @@ public class OnvifMessagesTests
               <env:Body><d:ProbeMatches><d:ProbeMatch>
                 <d:Types>dn:NetworkVideoTransmitter</d:Types>
                 <d:Scopes>onvif://www.onvif.org/type/video_encoder onvif://www.onvif.org/name/HiWatch%20DS-I250 onvif://www.onvif.org/hardware/DS-I250</d:Scopes>
-                <d:XAddrs>http://[fe80::1]/onvif/device_service http://192.168.1.64/onvif/device_service</d:XAddrs>
+                <d:XAddrs>http://[fe80::1]/onvif/device_service http://192.0.2.64/onvif/device_service</d:XAddrs>
               </d:ProbeMatch></d:ProbeMatches></env:Body>
             </env:Envelope>
             """;
 
         DiscoveredDevice device = Assert.Single(OnvifMessages.ParseProbeMatches(Reply));
 
-        Assert.Equal(new Uri("http://192.168.1.64/onvif/device_service"), device.DeviceService);
+        Assert.Equal(new Uri("http://192.0.2.64/onvif/device_service"), device.DeviceService);
         Assert.Equal("HiWatch DS-I250", device.Name);
         Assert.Equal("DS-I250", device.Hardware);
     }
@@ -119,9 +119,9 @@ public class OnvifMessagesTests
     [Fact]
     public void The_media_service_address_comes_from_capabilities()
     {
-        string reply = $"<s:Envelope {Envelope}><s:Body><Capabilities><tt:Media><tt:XAddr>http://192.168.1.64/onvif/Media</tt:XAddr></tt:Media></Capabilities></s:Body></s:Envelope>";
+        string reply = $"<s:Envelope {Envelope}><s:Body><Capabilities><tt:Media><tt:XAddr>http://192.0.2.64/onvif/Media</tt:XAddr></tt:Media></Capabilities></s:Body></s:Envelope>";
 
-        Assert.Equal(new Uri("http://192.168.1.64/onvif/Media"), OnvifMessages.ParseMediaServiceAddress(reply));
+        Assert.Equal(new Uri("http://192.0.2.64/onvif/Media"), OnvifMessages.ParseMediaServiceAddress(reply));
         Assert.Null(OnvifMessages.ParseMediaServiceAddress("<a/>"));
     }
 
@@ -149,9 +149,9 @@ public class OnvifMessagesTests
     [Fact]
     public void The_stream_address_is_read_and_a_missing_one_is_an_error()
     {
-        string reply = $"<s:Envelope {Envelope}><s:Body><MediaUri><tt:Uri> rtsp://192.168.1.64:554/Streaming/Channels/101?transportmode=unicast </tt:Uri></MediaUri></s:Body></s:Envelope>";
+        string reply = $"<s:Envelope {Envelope}><s:Body><MediaUri><tt:Uri> rtsp://192.0.2.64:554/Streaming/Channels/101?transportmode=unicast </tt:Uri></MediaUri></s:Body></s:Envelope>";
 
-        Assert.Equal(new Uri("rtsp://192.168.1.64:554/Streaming/Channels/101?transportmode=unicast"), OnvifMessages.ParseStreamUri(reply));
+        Assert.Equal(new Uri("rtsp://192.0.2.64:554/Streaming/Channels/101?transportmode=unicast"), OnvifMessages.ParseStreamUri(reply));
         Assert.Throws<OnvifException>(() => OnvifMessages.ParseStreamUri("<a/>"));
         Assert.Throws<OnvifException>(() => OnvifMessages.ParseStreamUri("garbage"));
     }

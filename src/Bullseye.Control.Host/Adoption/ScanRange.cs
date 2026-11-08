@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Adoption;
 /// <summary>
 /// An IPv4 network the wizard may scan for cameras: one the box reaches cameras on
 /// (<see cref="CameraNetwork.MayReach"/>, judged at its first and last address), no larger than
-/// <see cref="LargestPrefix"/> (65536 addresses). Written as <c>192.168.1.0/24</c>; an address
+/// <see cref="LargestPrefix"/> (65536 addresses). Written as <c>192.0.2.0/24</c>; an address
 /// alone means the /24 it is in.
 /// </summary>
 public sealed record ScanRange(IPAddress Network, int Prefix)
@@ -20,7 +20,7 @@ public sealed record ScanRange(IPAddress Network, int Prefix)
     public const int DefaultPrefix = 24;
 
     /// <summary>What a range must be, in words for the person who typed it.</summary>
-    public const string Rule = "Give a private IPv4 network such as 192.168.1.0/24, at most a /16 (65536 addresses).";
+    public const string Rule = "Give a local IPv4 network such as 192.0.2.0/24, at most a /16 (65536 addresses).";
 
     /// <summary>The number of addresses in the network.</summary>
     public long Size => 1L << (32 - Prefix);

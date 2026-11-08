@@ -106,7 +106,7 @@ public sealed record SettingsLayer
     public bool? NetworkScan { get; init; }
 
     /// <summary>
-    /// <c>discovery.network_scan_range</c>: the network that scan covers, as <c>192.168.1.0/24</c>;
+    /// <c>discovery.network_scan_range</c>: the network that scan covers, as <c>192.0.2.0/24</c>;
     /// the empty text means the box's own network. Global only. Which networks are allowed is the
     /// scan's own rule, which the host checks before saving.
     /// </summary>

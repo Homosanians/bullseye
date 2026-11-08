@@ -9,7 +9,7 @@ namespace Bullseye.Tests.Unit.Ingest;
 /// </summary>
 public sealed class BackchannelDescriptionTests
 {
-    private static readonly Uri Address = new("rtsp://10.0.50.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif");
+    private static readonly Uri Address = new("rtsp://198.51.100.7:554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif");
 
     /// <summary>The backchannel a Dahua DH-IPC-PT1239HP-PV describes on its proto=Onvif address.</summary>
     private const string Dahua = """

@@ -1364,7 +1364,7 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
   return (
     <SettingRow
       label={label}
-      info="A private network such as 192.168.1.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
+      info="A local network such as 192.0.2.0/24, at most a /16; several may be separated by commas. Empty: the server's own network, or the one of its address in BULLSEYE_CERT_ADDRESSES."
       path={path}
       error={scope.errors[path]}
       {...caption(scope, 'global', path, label, (saved) =>
@@ -1381,7 +1381,7 @@ function ScanRangeSetting({ scope, suggested }: SectionProps & { suggested: stri
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="off"
-            placeholder={suggested ?? '192.168.1.0/24'}
+            placeholder={suggested ?? '192.0.2.0/24'}
             aria-invalid={ids.invalid ? true : undefined}
             aria-describedby={ids.describedBy}
             value={value}

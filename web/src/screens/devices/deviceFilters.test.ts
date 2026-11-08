@@ -34,7 +34,7 @@ function device(id: string, overrides: Partial<Device> = {}): Device {
     name: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
     status: 'online',
     model: 'Dome 2K',
-    address: '192.168.1.20',
+    address: '192.0.2.20',
     linkQuality: null,
     lastEventAt: null,
     recordingMode: 'always',

@@ -43,7 +43,7 @@ public class SettingsCodecTests
         [SettingPaths.TlsTrust] = "\"require_trusted\"",
         [SettingPaths.Multicast] = "false",
         [SettingPaths.NetworkScan] = "true",
-        [SettingPaths.NetworkScanRange] = "\"192.168.1.0/24\"",
+        [SettingPaths.NetworkScanRange] = "\"192.0.2.0/24\"",
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",

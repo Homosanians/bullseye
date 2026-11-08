@@ -26,7 +26,7 @@ import { Settings } from './Settings';
  * Settings for adding cameras (Task 50): certificate trust for HTTPS cameras in the
  * wizard, in the camera panel and in Settings › Cameras, and the search strategy
  * that Add camera follows when it opens. The mock's Loft answers ONVIF over HTTPS on 443 at
- * 10.0.8.40 with a made-up self-signed certificate.
+ * 198.51.100.40 with a made-up self-signed certificate.
  */
 
 interface Call {
@@ -83,7 +83,7 @@ function renderWizard(box = createMockControlPlane()) {
 
 async function probeLoft(user: ReturnType<typeof userEvent.setup>) {
   const find = await screen.findByRole('dialog', { name: 'Add camera' });
-  await user.type(within(find).getByLabelText('Add by address'), '10.0.8.40');
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.40');
   await user.click(within(find).getByRole('button', { name: 'Find' }));
   return find;
 }
@@ -106,7 +106,7 @@ test('an HTTPS camera shows its grouped fingerprint, subject and dates before an
   await user.click(within(trust).getByRole('button', { name: 'Trust this certificate' }));
 
   const login = await screen.findByRole('dialog', { name: 'New camera found' });
-  expect(login).toHaveTextContent('10.0.8.40');
+  expect(login).toHaveTextContent('198.51.100.40');
   const sent = calls.find(
     (call) => call.method === 'POST' && call.path === 'discovery/cameras/found-loft/certificate',
   );
@@ -262,7 +262,7 @@ test('with the network scan on, opening Add camera starts it, and it can be canc
   const { client } = recorder(box);
   const settings = await client.getSettings();
   await client.updateSettings({
-    values: { 'discovery.network_scan': true, 'discovery.network_scan_range': '10.0.8.0/24' },
+    values: { 'discovery.network_scan': true, 'discovery.network_scan_range': '198.51.100.0/24' },
     revision: settings.revision,
   });
   const { calls } = renderWizard(box);
@@ -271,7 +271,7 @@ test('with the network scan on, opening Add camera starts it, and it can be canc
   await waitFor(() => {
     expect(
       calls.find((call) => call.method === 'POST' && call.path === 'discovery/scan')?.body,
-    ).toBe(JSON.stringify({ kind: 'network', range: '10.0.8.0/24' }));
+    ).toBe(JSON.stringify({ kind: 'network', range: '198.51.100.0/24' }));
   });
   await user.click(await within(find).findByRole('button', { name: 'Cancel scan' }));
   await waitFor(() => {
