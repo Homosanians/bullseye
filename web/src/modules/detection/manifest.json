@@ -1,0 +1,37 @@
+{
+  "schema": 2,
+  "id": "detection",
+  "version": "1.0.0",
+  "name": "Object detection",
+  "signing": "bullseye",
+  "licence": { "flag": "detection", "kind": "free" },
+  "switch": { "setting": "detection.enabled", "scopes": ["global", "camera"] },
+  "settings": [
+    "detection.enabled",
+    "detection.wake",
+    "detection.motion_sensitivity",
+    "detection.motion_event_sensitivity",
+    "detection.rate_fps",
+    "detection.labels",
+    "detection.min_score",
+    "detection.min_box_height",
+    "detection.ptz_away_alerts",
+    "detection.model",
+    "detection.keep_weak",
+    "detection.weak_floor",
+    "detection.weak_days"
+  ],
+  "screens": [
+    { "id": "intelligence", "route": "/settings/intelligence", "menu": "settings" },
+    { "id": "zones", "route": "/settings/cameras", "menu": "none" }
+  ],
+  "searchFilters": ["server_analytics"],
+  "eventKinds": ["server_analytics.person", "server_analytics.vehicle", "server_analytics.animal"],
+  "api": { "prefix": "/api/v1/detection" },
+  "tables": [],
+  "models": ["detect"],
+  "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
+  "placement": { "requires": ["cpu"], "prefers": ["intel_gpu"] },
+  "permissions": [{ "name": "footage.read", "level": "sensitive" }],
+  "contributes": { "settings": [] }
+}

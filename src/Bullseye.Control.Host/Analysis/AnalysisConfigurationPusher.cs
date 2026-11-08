@@ -13,7 +13,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// settings save (the configuration holds the <c>detection.</c> and <c>analysis.</c> settings), a camera's zone list, a camera added or
 /// removed, and the AI host reached again. Then it rebuilds the configuration, sets the supervisor's marker from it, and pushes it when it
 /// differs from the last one pushed (a new version) or the AI host is new to it (the same version again). While nothing changes it does
-/// nothing, and while no camera uses the detector it pushes nothing and the AI host is not dialled.
+/// nothing, and while no module has work for it (no camera on the detector, no camera with a module such as plates on, 1f D18) it
+/// pushes nothing and the AI host is not dialled.
 /// <para>
 /// It also keeps the one watch of the AI host's results open, which is what notices the AI host coming and going, and hands each result
 /// to <see cref="AnalysisResultsIngest"/> (Task 13): one stream, so no result is read twice and none is missed between two watchers.
@@ -70,7 +71,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         try
         {
             AnalysisPlan plan = Build();
-            if (!plan.AnyDetector)
+            if (!plan.NeedsAiHost)
             {
                 await LetGoAsync(plan, cancellation).ConfigureAwait(false);
                 return;
@@ -102,7 +103,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     }
 
     /// <summary>
-    /// The change to no camera on the detector: one final configuration without cameras, under a new
+    /// The change to no work for the AI host (for the detector; 1f D18 for modules): one final
+    /// configuration without cameras, under a new
     /// version, so that an AI host on another machine stops reading the feeds, then the marker goes, which closes the watch and drops the
     /// pooled connection. A local AI host gets the same push before the supervisor stops it: one way for both, and harmless. The final
     /// push is tried once; after it nothing dials.
@@ -112,7 +114,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         CancelRetry();
         try
         {
-            if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector))
+            // A camera that had the detector or a module on: an AI host elsewhere stops reading its feed and refuses its tier-2 jobs.
+            if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector || camera.Modules.Count > 0))
             {
                 var empty = new Wire.AnalysisConfiguration { SiteId = plan.SiteId, Model = plan.Model, HwDecode = plan.HardwareDecode };
                 NewVersion(empty);
@@ -125,7 +128,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
         finally
         {
-            // Whatever the final push came to, the marker goes: no camera uses the detector.
+            // Whatever the final push came to, the marker goes: no module has work.
             _marker.Update(false);
         }
     }
@@ -256,10 +259,15 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
         }
 
-        // A module whose manifest failed is off everywhere: the AI host refuses its jobs.
-        IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : [.. _modules.All.Where(module => !_modules.IsFailed(module))];
+        // A module whose manifest failed, or whose licence is not granted, is off everywhere: it neither starts the AI host (1f D18) nor
+        // gets tier-2 jobs, which the AI host refuses.
+        IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : Working(_modules);
         return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras, modules);
     }
+
+    /// <summary>The modules that may run: neither failed nor unlicensed. Only these start the AI host and get tier-2 jobs.</summary>
+    internal static IReadOnlyList<ModuleManifest> Working(ModuleRegistry registry) =>
+        [.. registry.All.Where(module => !registry.IsFailed(module) && ModuleLicence.IsGranted(module.Id))];
 
     /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>
     private void ArmRetry()

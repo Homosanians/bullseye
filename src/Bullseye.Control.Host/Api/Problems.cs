@@ -257,6 +257,13 @@ public static class Problems
     /// </summary>
     public const string ModuleDataShared = "urn:bullseye:problem:module-data-shared";
 
+    /// <summary>
+    /// 409 (1f Task 4 review): deleting a module's data that other modules' rows hang from (plates' reads of detection's objects) without
+    /// naming how many go with it. The <c>dependents</c> extension lists them by module, what and how many; the request is sent again
+    /// with <c>dependents</c> set to their total, so nothing is removed that the confirmation did not say.
+    /// </summary>
+    public const string ModuleDataDependents = "urn:bullseye:problem:module-data-dependents";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

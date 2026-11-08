@@ -53,7 +53,10 @@ test('the menu has Modules before System, and the table lists the modules the bo
   const table = await screen.findByRole('table', { name: 'Modules' });
   expect(within(table).getByRole('button', { name: 'Licence plates' })).toBeInTheDocument();
   expect(within(table).getByRole('button', { name: 'Face recognition' })).toBeInTheDocument();
-  expect(within(table).getAllByText('Free')).toHaveLength(2);
+  // Detection is a module too (1f Task 4): the demo box detects on its last camera.
+  expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
+  expect(within(table).getAllByText('Free')).toHaveLength(3);
+  expect(await within(table).findByText('1 camera')).toBeInTheDocument();
   expect(within(table).getAllByText('Off')).toHaveLength(2);
 });
 
@@ -74,9 +77,10 @@ test("ticking some cameras turns the switch on for each of them, through the pag
   expect((await api.getSettings()).values).toContainEqual(
     expect.objectContaining({ path: 'analysis.plates', value: false }),
   );
+  // Plates' and detection's (the demo box detects on its last camera).
   expect(
-    within(await screen.findByRole('table', { name: 'Modules' })).getByText('1 camera'),
-  ).toBeInTheDocument();
+    within(await screen.findByRole('table', { name: 'Modules' })).getAllByText('1 camera'),
+  ).toHaveLength(2);
   // The module is on now: its data cannot be deleted until it is off again.
   expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
 });

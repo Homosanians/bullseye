@@ -81,6 +81,10 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('growing') === '1'
         ? { growing: true }
         : {}),
+      // ?detection=off starts with detection off on every camera: its screens are not drawn.
+      ...(new URLSearchParams(window.location.search).get('detection') === 'off'
+        ? { detection: false }
+        : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },

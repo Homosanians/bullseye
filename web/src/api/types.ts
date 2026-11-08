@@ -48,6 +48,8 @@ export interface ProblemDetails {
   errors?: FieldError[];
   /** Extension member of `PROBLEM_CAMERA_UNREACHABLE` from a probe: the ports asked and their answers. */
   tried?: PortTried[];
+  /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
+  dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
   certificate?: CameraCertificate | null;
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED`: the found camera to trust it for. */
@@ -271,6 +273,11 @@ export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 409: deleting the data of a failed module whose manifest names another module's (its id, an own table). */
 export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shared';
+/**
+ * 409: deleting a module's data that other modules' rows hang from without confirming how many
+ * (`dependents` = their total): the `dependents` extension lists them (1f Task 4 review).
+ */
+export const PROBLEM_MODULE_DATA_DEPENDENTS = 'urn:bullseye:problem:module-data-dependents';
 
 // ---------- Session ----------
 
@@ -2520,6 +2527,7 @@ export interface ApiRoutes {
    * Admin, audited: deletes everything the module made (its reads, crops, lists' members it
    * made). Answers while the module is off. Query `confirm`: the module's id again. 204.
    */
+  'GET modules/{id}/data': Route<undefined, ModuleDataInfo>;
   'DELETE modules/{id}/data': Route<undefined, undefined>;
   /** Admin. The tier-2 backlog per camera and module, the hour's use and tonight's budget. */
   'GET tier2/backlog': Route<undefined, Tier2Backlog>;
@@ -3224,6 +3232,7 @@ export const PHASE_1E_ROUTES = [
 /** The routes Phase 1f adds (the plate pictures are media routes, below). */
 export const PHASE_1F_ROUTES = [
   'GET modules',
+  'GET modules/{id}/data',
   'DELETE modules/{id}/data',
   'GET tier2/backlog',
   'GET plates/reads',
@@ -3799,6 +3808,22 @@ export interface ModuleScreen {
  * null until the tier-2 queue exists. Its screens, search filters, event kinds and
  * settings exist in this app only while it is on.
  */
+/**
+ * Rows of another module that go with a module's data: `count` rows of `what` (`enrichments`,
+ * `tier2_jobs`), which are `module`'s, named `moduleName` (1f Task 4 review).
+ */
+export interface ModuleDataDependent {
+  module: string;
+  moduleName: string;
+  what: string;
+  count: number;
+}
+
+/** `GET modules/{id}/data`: what deleting the module's data would take with it; empty for most. */
+export interface ModuleDataInfo {
+  dependents: ModuleDataDependent[];
+}
+
 export interface ModuleInfo {
   id: string;
   version: string;
