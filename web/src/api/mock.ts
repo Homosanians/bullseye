@@ -8,6 +8,7 @@
  */
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
+import { mockCatalogResponse } from './mockI18n';
 import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
@@ -2092,6 +2093,8 @@ export function createMockControlPlane(
       const sharing = new Headers(init?.headers).get('X-Bullseye-Share');
       const clip = /^devices\/([^/?]+)\/clip\?/.exec(target);
       if (clip) return Promise.resolve(clipResponse(decodeURIComponent(clip[1] ?? ''), target));
+      const catalog = mockCatalogResponse(target);
+      if (catalog) return Promise.resolve(catalog);
       return new Promise((resolve) => {
         setTimeout(() => {
           shareToken = sharing;
