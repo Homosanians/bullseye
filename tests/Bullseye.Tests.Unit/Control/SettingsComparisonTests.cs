@@ -93,6 +93,10 @@ public class SettingsComparisonTests
         [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
         [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
+        [SettingPaths.FaceMatchThreshold] = s => s with { FaceMatchThreshold = 0.6 },
+        [SettingPaths.FaceMinSize] = s => s with { FaceMinSize = 60 },
+        [SettingPaths.FaceMiddleTier] = s => s with { FaceMiddleTier = MiddleTierMode.Off },
+        [SettingPaths.EmbeddingDays] = s => s with { EmbeddingDays = 30 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

@@ -103,6 +103,10 @@ public static class SettingPaths
     public const string PlateMinConfidence = "plates.min_confidence";
     public const string PlateMinHeight = "plates.min_height";
     public const string EventLeadIn = "playback.event_lead_in";
+    public const string FaceMatchThreshold = "faces.match_threshold";
+    public const string FaceMinSize = "faces.min_size";
+    public const string FaceMiddleTier = "faces.middle_tier";
+    public const string EmbeddingDays = "analysis.embedding_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -388,6 +392,21 @@ public static class SettingCatalog
     public static SettingInfo EventLeadIn { get; } = new(
         SettingPaths.EventLeadIn, GlobalOnly, "seconds", "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.");
 
+    // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
+    // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
+    public static SettingInfo FaceMatchThreshold { get; } = new(
+        SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. Not calibrated yet: the starting value is provisional until reviewed matches calibrate it.");
+
+    public static SettingInfo FaceMinSize { get; } = new(
+        SettingPaths.FaceMinSize, GlobalAndCamera, "pixels", "Faces shorter than this many pixels on the main stream's picture are not compared, 16 to 400. The middle tier may still use them within a track.");
+
+    public static SettingInfo FaceMiddleTier { get; } = new(
+        SettingPaths.FaceMiddleTier, GlobalAndCamera, "mode", "Combine the face crops of one track, checked by body re-identification within that track, to name or suggest small faces: auto (on for cameras whose main stream is 4 MP or less), on or off.");
+
+    // Embedding retention (1h Q5): face vectors of people who are not enrolled; an enrolled person's samples stay until they are deleted.
+    public static SettingInfo EmbeddingDays { get; } = new(
+        SettingPaths.EmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -487,6 +506,10 @@ public static class SettingCatalog
         PlateMinConfidence,
         PlateMinHeight,
         EventLeadIn,
+        FaceMatchThreshold,
+        FaceMinSize,
+        FaceMiddleTier,
+        EmbeddingDays,
     ];
 }
 

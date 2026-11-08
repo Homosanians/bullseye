@@ -5,32 +5,16 @@ import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import { PLATES_MODULE } from '../../api/mockPhase1f';
-import type { ModuleInfo } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
 import { CATALOG } from './search/catalog';
 
 /*
- * Face recognition once its module is on: the box here has a faces module that is on (it arrives
- * in 1h), so its rows and its search entry are drawn where they belong. Without it they are
- * hidden, as the first test shows.
+ * Face recognition follows its module (1h Task 2): off on a new box, so its rows and its search
+ * entry are hidden, as the first test shows. Switched on for one camera (Yard), the module is on,
+ * and its rows are drawn where they belong: the switch in the Detection card and a camera's
+ * Detection group, the module's own settings in their contributed card and group.
  */
-const FACES: ModuleInfo = {
-  ...PLATES_MODULE,
-  id: 'faces',
-  name: 'Faces',
-  switch: 'analysis.face_recognition',
-  settings: ['analysis.face_recognition', 'analysis.unknown_face_days'],
-  screens: [],
-  searchFilters: [],
-  eventKinds: [],
-  apiPrefix: '/api/v1/faces',
-  contributes: { settings: [] },
-  on: true,
-  onCameras: [],
-  state: 'on',
-};
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -44,8 +28,13 @@ function Routed() {
   return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
 }
 
-function renderPage({ faces = true }: { faces?: boolean } = {}) {
-  const box = createMockControlPlane(Date.now(), faces ? { modules: [FACES] } : {});
+async function renderPage({ faces = true }: { faces?: boolean } = {}) {
+  const box = createMockControlPlane(Date.now());
+  if (faces) {
+    await createApiClient({ fetch: box.fetch }).updateCameraSettings('yard', {
+      values: { 'analysis.face_recognition': true },
+    });
+  }
   const writes: string[] = [];
   const fetch: Fetch = (input, init) => {
     const method = init?.method ?? 'GET';
@@ -83,14 +72,14 @@ beforeEach(() => {
 });
 
 test('the face rows stay hidden until a faces module is on', async () => {
-  renderPage({ faces: false });
+  await renderPage({ faces: false });
   const card = await screen.findByRole('region', { name: 'Detection' });
   await within(card).findByRole('radiogroup', { name: 'Woken by' });
   expect(within(card).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
 
   document.body.innerHTML = '';
   window.location.hash = '#/settings?q=face recognition';
-  renderPage({ faces: false });
+  await renderPage({ faces: false });
   await waitFor(() => {
     expect(
       screen.queryByRole('list', { name: 'Settings found' }) ??
@@ -100,9 +89,22 @@ test('the face rows stay hidden until a faces module is on', async () => {
   expect(screen.queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
 });
 
+test('face settings rows appear only while faces are on', async () => {
+  await renderPage({ faces: false });
+  await screen.findByRole('region', { name: 'Detection' });
+  expect(screen.queryByRole('region', { name: 'Face recognition' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: 'Match threshold' })).toBeNull();
+
+  document.body.innerHTML = '';
+  await renderPage();
+  const card = await screen.findByRole('region', { name: 'Face recognition' });
+  expect(within(card).getByRole('spinbutton', { name: 'Match threshold' })).toHaveValue(50);
+  expect(within(card).getByRole('spinbutton', { name: 'Minimum face height' })).toHaveValue(80);
+});
+
 test('the face switch is on the Intelligence page in the Detection card, and writes the global layer', async () => {
   const user = userEvent.setup();
-  const { writes } = renderPage();
+  const { writes } = await renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });
   const face = await within(card).findByRole('switch', { name: 'Face recognition' });
   expect(face).not.toBeChecked();
@@ -119,7 +121,7 @@ test('the face switch is on the Intelligence page in the Detection card, and wri
 
 test('General keeps the privacy rows and has no face switch', async () => {
   window.location.hash = '#/settings/general';
-  renderPage();
+  await renderPage();
   const form = await screen.findByRole('form', { name: 'General' });
   expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toBeInTheDocument();
   expect(
@@ -133,16 +135,16 @@ test('the search finds face recognition in the Detection card', async () => {
     'intelligence.detection',
   );
   window.location.hash = '#/settings?q=face recognition';
-  renderPage();
+  await renderPage();
   const found = await screen.findByRole('list', { name: 'Settings found' });
-  expect(
-    await within(found).findByRole('switch', { name: 'Face recognition' }),
-  ).toBeInTheDocument();
+  // The switch is found where it is drawn: the Detection card, and the module's own card on
+  // Settings › Modules, as every module's switch is.
+  expect(await within(found).findAllByRole('switch', { name: 'Face recognition' })).toHaveLength(2);
 });
 
 test("a camera's face switch is in its Detection group, not under Advanced, and writes the camera layer", async () => {
   const user = userEvent.setup();
-  const { writes } = renderPage();
+  const { writes } = await renderPage();
   const { panel, group } = await cameraDetection(user);
   const face = within(group).getByRole('switch', { name: 'Face recognition' });
   expect(within(panel).getAllByRole('switch', { name: 'Face recognition' })).toEqual([face]);

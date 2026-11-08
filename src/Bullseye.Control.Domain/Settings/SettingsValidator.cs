@@ -123,6 +123,19 @@ public static class SettingLimits
     public const int MinPlateHeight = 8;
 
     public const int MaxPlateHeight = 200;
+
+    /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99 of similarity to an enrolled person's closest sample.</summary>
+    public const double MinFaceMatchThreshold = 0.2;
+
+    public const double MaxFaceMatchThreshold = 0.99;
+
+    /// <summary><c>faces.min_size</c>: 16 to 400 pixels of face height on the main stream's picture.</summary>
+    public const int MinFaceSize = 16;
+
+    public const int MaxFaceSize = 400;
+
+    /// <summary><c>analysis.embedding_days</c>: up to ten years; 0 keeps them as long as their objects.</summary>
+    public const int MaxEmbeddingDays = 3650;
 }
 
 /// <summary>
@@ -354,6 +367,14 @@ public static class SettingsValidator
         check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
         check.Level(SettingCatalog.EventLeadIn, layer.EventLeadIn is not null);
         check.Range(SettingPaths.EventLeadIn, layer.EventLeadIn, TimeSpan.Zero, SettingLimits.MaxEventLeadIn);
+        check.Level(SettingCatalog.FaceMatchThreshold, layer.FaceMatchThreshold is not null);
+        check.Number(SettingPaths.FaceMatchThreshold, layer.FaceMatchThreshold, SettingLimits.MinFaceMatchThreshold, SettingLimits.MaxFaceMatchThreshold, string.Empty);
+        check.Level(SettingCatalog.FaceMinSize, layer.FaceMinSize is not null);
+        check.Whole(SettingPaths.FaceMinSize, layer.FaceMinSize, SettingLimits.MinFaceSize, SettingLimits.MaxFaceSize, " pixels");
+        check.Level(SettingCatalog.FaceMiddleTier, layer.FaceMiddleTier is not null);
+        check.Defined(SettingPaths.FaceMiddleTier, layer.FaceMiddleTier);
+        check.Level(SettingCatalog.EmbeddingDays, layer.EmbeddingDays is not null);
+        check.Whole(SettingPaths.EmbeddingDays, layer.EmbeddingDays, 0, SettingLimits.MaxEmbeddingDays, " days");
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.

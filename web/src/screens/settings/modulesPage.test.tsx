@@ -41,8 +41,9 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(labels.indexOf('Modules')).toBe(labels.indexOf('System') - 1);
   const table = await screen.findByRole('table', { name: 'Modules' });
   expect(within(table).getByRole('button', { name: 'Licence plates' })).toBeInTheDocument();
-  expect(within(table).getByText('Free')).toBeInTheDocument();
-  expect(within(table).getByText('Off')).toBeInTheDocument();
+  expect(within(table).getByRole('button', { name: 'Face recognition' })).toBeInTheDocument();
+  expect(within(table).getAllByText('Free')).toHaveLength(2);
+  expect(within(table).getAllByText('Off')).toHaveLength(2);
 });
 
 test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {

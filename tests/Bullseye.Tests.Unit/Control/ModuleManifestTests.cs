@@ -133,6 +133,75 @@ public class ModuleManifestTests
     }
 
     [Fact]
+    public void The_faces_manifest_is_the_plans_contract()
+    {
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+
+        Assert.Equal(SettingPaths.FaceRecognition, faces.Switch.Setting);
+        Assert.True(faces.Switch.PerCamera);
+        Assert.Equal([SettingPaths.FaceRecognition, SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier], faces.Settings);
+        Assert.Equal("/api/v1/faces", faces.ApiPrefix);
+        Assert.Equal(["face_detect", "face_embed", "face_quality", "reid"], faces.Models);
+        Assert.Equal(["server_analytics.face"], faces.EventKinds);
+        Assert.Equal(["person", "unknown_faces"], faces.SearchFilters);
+        Assert.Contains(faces.Tables, table => table is { Database: "control", Table: "faces_samples", Shared: false });
+        Assert.False(faces.Budget.Measured);
+        Assert.Equal(new ModulePermission("footage.read", "sensitive"), Assert.Single(faces.Permissions));
+        Assert.Empty(ModuleRegistry.Builtin().Failed);
+    }
+
+    [Fact]
+    public void The_faces_module_is_off_on_a_new_box()
+    {
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        var fresh = new View(BuiltInDefaults.Settings, new Dictionary<string, EffectiveSettings>());
+
+        Assert.False(BuiltInDefaults.Settings.FaceRecognition);
+        Assert.False(ModuleState.IsOn(faces, fresh, ["gate", "drive"]));
+        Assert.Empty(ModuleState.OnCameras(faces, fresh, ["gate", "drive"]));
+    }
+
+    [Fact]
+    public void A_newly_adopted_camera_has_face_recognition_off()
+    {
+        // Faces on for one camera: a camera adopted after it, with no layer of its own, resolves off.
+        var globalLayer = new SettingsLayer();
+        var drive = new SettingsLayer { FaceRecognition = true };
+        EffectiveSettings adopted = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, new SettingsLayer(), null).Settings;
+        EffectiveSettings onCamera = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, drive, null).Settings;
+
+        Assert.False(adopted.FaceRecognition);
+        Assert.True(onCamera.FaceRecognition);
+        ModuleManifest faces = ModuleRegistry.Builtin().Find("faces")!;
+        var view = new View(BuiltInDefaults.Settings, new Dictionary<string, EffectiveSettings> { ["drive"] = onCamera, ["new"] = adopted });
+        Assert.Equal(["drive"], ModuleState.OnCameras(faces, view, ["drive", "new"]));
+    }
+
+    [Fact]
+    public void The_face_settings_start_at_their_starting_values_and_take_a_camera_override()
+    {
+        Assert.Equal(0.5, BuiltInDefaults.Settings.FaceMatchThreshold);
+        Assert.Equal(80, BuiltInDefaults.Settings.FaceMinSize);
+        Assert.Equal(MiddleTierMode.Auto, BuiltInDefaults.Settings.FaceMiddleTier);
+        Assert.Equal(14, BuiltInDefaults.Settings.EmbeddingDays);
+        foreach (string path in new[] { SettingPaths.FaceMatchThreshold, SettingPaths.FaceMinSize, SettingPaths.FaceMiddleTier, SettingPaths.EmbeddingDays })
+        {
+            SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);
+            Assert.True(info.AllowedAt(SettingLayer.Global) && info.AllowedAt(SettingLayer.Camera), path);
+            Assert.False(info.AllowedAt(SettingLayer.Mode), path);
+        }
+
+        IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(
+            new SettingsLayer { FaceMatchThreshold = 0.1, FaceMinSize = 8, FaceMiddleTier = (MiddleTierMode)9, EmbeddingDays = -1 }, SettingLayer.Camera);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMatchThreshold);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMinSize);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.FaceMiddleTier);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.EmbeddingDays);
+        Assert.Empty(SettingsValidator.Validate(
+            new SettingsLayer { FaceMatchThreshold = 0.6, FaceMinSize = 60, FaceMiddleTier = MiddleTierMode.Off, EmbeddingDays = 0 }, SettingLayer.Camera));
+    }
+
+    [Fact]
     public void Prefixes_overlap_by_whole_segments_only()
     {
         Assert.True(ModuleManifestRules.Overlap("/api/v1/plates", "/api/v1/plates"));

@@ -143,6 +143,12 @@ public static class SettingsComparison
         // The lead-in is read with each session answer.
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
 
+        // Face recognition's thresholds are read by the tier-2 queue with each job, the embedding retention by its sweep.
+        Live(SettingPaths.FaceMatchThreshold, before.FaceMatchThreshold == after.FaceMatchThreshold);
+        Live(SettingPaths.FaceMinSize, before.FaceMinSize == after.FaceMinSize);
+        Live(SettingPaths.FaceMiddleTier, before.FaceMiddleTier == after.FaceMiddleTier);
+        Live(SettingPaths.EmbeddingDays, before.EmbeddingDays == after.EmbeddingDays);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

@@ -97,6 +97,10 @@ public class SettingsCodecTests
         [SettingPaths.PlateMinConfidence] = "0.8",
         [SettingPaths.PlateMinHeight] = "30",
         [SettingPaths.EventLeadIn] = "7",
+        [SettingPaths.FaceMatchThreshold] = "0.6",
+        [SettingPaths.FaceMinSize] = "60",
+        [SettingPaths.FaceMiddleTier] = "\"off\"",
+        [SettingPaths.EmbeddingDays] = "30",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

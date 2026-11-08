@@ -134,6 +134,10 @@ public static class SettingsResolver
             PlateMinConfidence = pass.Value(SettingCatalog.PlateMinConfidence, layer => layer.PlateMinConfidence, defaults.PlateMinConfidence),
             PlateMinHeight = pass.Value(SettingCatalog.PlateMinHeight, layer => layer.PlateMinHeight, defaults.PlateMinHeight),
             EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
+            FaceMatchThreshold = pass.Value(SettingCatalog.FaceMatchThreshold, layer => layer.FaceMatchThreshold, defaults.FaceMatchThreshold),
+            FaceMinSize = pass.Value(SettingCatalog.FaceMinSize, layer => layer.FaceMinSize, defaults.FaceMinSize),
+            FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),
+            EmbeddingDays = pass.Value(SettingCatalog.EmbeddingDays, layer => layer.EmbeddingDays, defaults.EmbeddingDays),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

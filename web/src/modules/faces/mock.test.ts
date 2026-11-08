@@ -1,0 +1,125 @@
+import { expect, test } from 'vitest';
+import { ApiError, createApiClient } from '../../api/client';
+import { createMockControlPlane } from '../../api/mock';
+import { PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from '../../api/types';
+
+const NOW = Date.parse('2026-11-04T12:00:00Z');
+
+function box() {
+  return createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+}
+
+async function on() {
+  const api = box();
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  return api;
+}
+
+async function problemOf(call: Promise<unknown>) {
+  const error: unknown = await call.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof ApiError)) throw new Error('expected an ApiError');
+  return error.problem;
+}
+
+const faces = async (api: ReturnType<typeof box>) =>
+  (await api.listModules()).find((module) => module.id === 'faces');
+
+test('face recognition is a module that is off on a new box, and on for one camera is on', async () => {
+  const api = box();
+  expect(await faces(api)).toMatchObject({
+    on: false,
+    state: 'off',
+    onCameras: [],
+    switch: 'analysis.face_recognition',
+    apiPrefix: '/api/v1/faces',
+  });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  expect(await faces(api)).toMatchObject({ on: true, state: 'on', onCameras: ['gate'] });
+});
+
+test('a write while face recognition is off answers module-off, and its reads still answer', async () => {
+  const api = box();
+  expect((await problemOf(api.createFaceList({ name: 'VIP' }))).type).toBe(PROBLEM_MODULE_OFF);
+  expect(await api.listFaceLists()).toHaveLength(1);
+  expect((await api.listFaceSightings()).items).toHaveLength(3);
+});
+
+test('every claim carries its method and confidence, and none is "high" before calibration', async () => {
+  const api = box();
+  const { items } = await api.listFaceSightings();
+  const named = items.find((one) => one.identity !== null);
+  expect(named).toMatchObject({ method: 'face', confidence: 0.82, word: 'likely' });
+  expect(named?.lists.map((list) => list.name)).toEqual(['Staff']);
+  const suggested = items.find((one) => one.suggestion !== null);
+  expect(suggested).toMatchObject({ identity: null, method: 'face_crops_body', word: null });
+  expect(items.every((one) => one.word !== 'high')).toBe(true);
+  expect((await api.listFaceSightings({ unknown: true })).items).toHaveLength(2);
+  expect((await api.listFaceSightings({ list: 'face-list-staff' })).items).toHaveLength(1);
+});
+
+test('a sighting enrols a person, who goes on a list and shows there', async () => {
+  const api = await on();
+  const person = await api.createFaceIdentity({ name: 'Person C', sightingId: 'face-3' });
+  expect(person.samples).toHaveLength(1);
+  expect(person.samples[0]).toMatchObject({ source: 'sighting', sightingId: 'face-3' });
+  const list = await api.createFaceList({ name: 'VIP' });
+  await api.addFaceListMember(list.id, { identityId: person.id });
+  expect((await api.listFaceListMembers(list.id)).map((member) => member.name)).toEqual([
+    'Person C',
+  ]);
+  await api.removeFaceListMember(list.id, person.id);
+  expect(await api.listFaceListMembers(list.id)).toEqual([]);
+});
+
+test('a sample is removed by both ids', async () => {
+  const api = await on();
+  const sample = await api.addFaceSample('person-b', { sightingId: 'face-3' });
+  expect((await api.getFaceIdentity('person-b')).samples).toHaveLength(2);
+  await api.removeFaceSample('person-b', sample.id);
+  expect((await api.getFaceIdentity('person-b')).samples).toHaveLength(1);
+});
+
+test('deleting a person takes their samples, list rows and every sighting that named or suggested them', async () => {
+  const api = await on();
+  await api.deleteFaceIdentity('person-a');
+  expect((await api.listFaceIdentities()).map((person) => person.id)).toEqual(['person-b']);
+  expect(await api.listFaceListMembers('face-list-staff')).toEqual([]);
+  expect((await api.listFaceSightings()).items.map((one) => one.id)).toEqual(['face-3']);
+});
+
+test('naming an unknown group makes one person on the lists chosen, and the group is gone', async () => {
+  const api = await on();
+  const [group] = await api.listUnknownFaceGroups();
+  expect(group).toMatchObject({ count: 3, cameras: ['gate'] });
+  const person = await api.nameFaceGroup(group?.id ?? '', {
+    name: 'Person D',
+    listIds: ['face-list-staff'],
+  });
+  expect(person.samples).toHaveLength(3);
+  expect(person.lists.map((list) => list.name)).toEqual(['Staff']);
+  expect(await api.listUnknownFaceGroups()).toEqual([]);
+});
+
+test('calibration proposes nothing until enough matches are reviewed', async () => {
+  const api = await on();
+  await api.setFaceVerdict('face-1', 'right');
+  expect(await api.getFaceCalibration()).toEqual({
+    reviewed: 1,
+    wrong: 0,
+    proposed: null,
+    current: 0.5,
+    calibrated: false,
+  });
+  expect((await problemOf(api.acceptFaceCalibration())).status).toBe(409);
+  expect((await problemOf(api.setFaceVerdict('face-3', 'wrong'))).type).toBe(PROBLEM_VALIDATION);
+});
+
+test("the module's data goes with its delete-all", async () => {
+  const api = box();
+  await api.deleteModuleData('faces');
+  expect((await api.listFaceSightings()).items).toEqual([]);
+  expect(await api.listFaceIdentities()).toEqual([]);
+});

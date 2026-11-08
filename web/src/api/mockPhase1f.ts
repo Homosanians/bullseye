@@ -6,11 +6,14 @@
  * A module is on where its switch setting is on (1f D2): globally or for any camera, read from the
  * mock's own settings, so saving `analysis.plates` turns plates on here as on the box. While a
  * module is off, a write to its API answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
- * A test can add modules of its own (`extraModules`), such as a faces module that is on.
+ * A test can add modules of its own (`extraModules`). Face recognition's routes are its module's
+ * mock (`web/src/modules/faces/mock.ts`), served here because this mock knows whether it is on.
  *
  * The seed (all made up, in no real format: no real plate is ever in git): two reads on `gate`,
  * "ZZ 1001" (on the list "Staff", the vehicle "Grey van") and "QA 2002"; one list, "Staff".
  */
+import facesManifest from '../modules/faces/manifest.json';
+import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
 import platesManifest from '../modules/plates/manifest.json';
 import {
   PHASE_1F_ROUTES,
@@ -71,12 +74,14 @@ export interface Phase1fEnv {
   /** A setting's global value, and a camera's effective value. */
   globalValue(path: string): unknown;
   cameraValue(cameraId: string, path: string): unknown;
+  /** The signed-in user's name. */
+  userName(): string;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
 }
 
 export interface Phase1f {
-  handlers: Phase1fHandlers;
+  handlers: Phase1fHandlers & FacesHandlers;
 }
 
 /** A module's manifest (`module.schema.json`), the fields `GET modules` lists. */
@@ -141,6 +146,9 @@ export function moduleFromManifest(
  */
 export const PLATES_MODULE = moduleFromManifest(platesManifest);
 
+/** The face recognition module (1h) as `GET modules` lists it, from its manifest's copy in its folder. */
+export const FACES_MODULE = moduleFromManifest(facesManifest);
+
 const NAME_MAX = 64;
 const TEXT_MAX = 16;
 
@@ -198,8 +206,24 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       state: on && base.licensed ? 'on' : 'off',
     };
   }
-  const modules = () => [moduleOf(PLATES_MODULE), ...(env.extraModules ?? [])];
+  const modules = () => [
+    moduleOf(PLATES_MODULE),
+    moduleOf(FACES_MODULE),
+    ...(env.extraModules ?? []),
+  ];
   const platesOn = () => moduleOf(PLATES_MODULE).on;
+
+  const faces = createFacesMock({
+    now: env.now,
+    mayPlayBack: (camera) => env.mayPlayBack(camera),
+    isAdmin: () => env.isAdmin(),
+    isOn: () => moduleOf(FACES_MODULE).on,
+    threshold: () => {
+      const value = env.globalValue('faces.match_threshold');
+      return typeof value === 'number' ? value : 0.5;
+    },
+    userName: () => env.userName(),
+  });
 
   /** The refusal of a write to the plates' API: admins only, and only while plates are on. */
   function refuseWrite(): Answer<never> | null {
@@ -276,7 +300,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     tonight: { from: '01:00', to: '06:00', budgetSeconds: 3600, usedSeconds: 0 },
   });
 
-  const handlers: Phase1fHandlers = {
+  const handlers: Phase1fHandlers & FacesHandlers = {
+    ...faces.handlers,
     'GET modules': () => ok(200, modules()),
 
     'DELETE modules/{id}/data': (_request, id, query) => {
@@ -299,6 +324,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         vehicles.clear();
         for (const list of lists.values()) list.members = [];
       }
+      if (id === FACES_MODULE.id) faces.deleteAll();
       return noContent;
     },
 
