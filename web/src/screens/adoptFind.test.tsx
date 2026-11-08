@@ -154,7 +154,9 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await within(find).findByRole('button', { name: /Quay/ }, SCAN_WAIT);
-  expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent('198.51.100.20:8899');
+  expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent(
+    '198.51.100.20:8899',
+  );
   // The HTTPS camera is found on the port it serves ONVIF over TLS on.
   expect(within(find).getByRole('button', { name: /Loft/ })).toHaveTextContent('198.51.100.40:443');
   // The live region is filled after it renders.

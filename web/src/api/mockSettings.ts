@@ -932,7 +932,7 @@ function rangeSize(text: string): number | null {
   const first = parts.reduce((sum, part) => sum * 256 + part, 0);
   const base = first - (first % size);
   const local = (n: number) => {
-    const [a = 0, b = 0, c = 0] = [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255];
+    const [a, b, c] = [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255];
     return (
       a === 10 ||
       (a === 172 && b >= 16 && b <= 31) ||

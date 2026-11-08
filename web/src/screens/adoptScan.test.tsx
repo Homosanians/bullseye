@@ -204,7 +204,11 @@ test('a scan on open of more than one /24 asks first, as a typed one does', asyn
 });
 
 test('a scan on open of up to one /24 starts at once', async () => {
-  const { calls } = renderFind({ suggested: '198.51.100.0/24', scanOnOpen: true, networkScan: true });
+  const { calls } = renderFind({
+    suggested: '198.51.100.0/24',
+    scanOnOpen: true,
+    networkScan: true,
+  });
 
   await waitFor(() => {
     expect(scanCalls(calls)).toHaveLength(1);
