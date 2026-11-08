@@ -8,8 +8,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// <summary>
 /// What the detection module made (1f Task 4), for "Delete this module's data": the events and objects of our source
 /// (<see cref="AnalysisSources.ServerAnalytics"/>) with their best frames, their links, the rules' matches and marks of them, and the
-/// wrong-detection marks with their copies, all in one transaction. Other modules' rows that hang from our objects (plates' reads in
-/// <c>enrichments</c>, their <c>tier2_jobs</c>) go with them: <see cref="Dependents"/> names them before, and the deletion counts them by
+/// wrong-detection marks with their copies, all in one transaction. Other modules' rows that hang from our objects (plates' and faces' rows in
+/// <c>enrichments</c>, <c>tier2_jobs</c> and <c>embeddings</c>, with their crops) go with them: <see cref="Dependents"/> names them before, and the deletion counts them by
 /// module. A camera's own events and objects stay (sources never merge), and so do server motion's events and the zones: zones are
 /// the camera's settings, kept like the module's settings.
 /// </summary>
@@ -33,10 +33,20 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
     public IReadOnlyList<ModuleDataDependent> Dependents() =>
         [.. events.DependentsOf(AnalysisSources.ServerAnalytics).Select(dependent => new ModuleDataDependent(dependent.Module, dependent.Table, dependent.Count))];
 
-    public IReadOnlyDictionary<string, int> Delete()
+    public ModuleDataOwnerDeletion Delete(int expectedDependents)
     {
-        SourceDeletion deletion = events.DeleteSource(AnalysisSources.ServerAnalytics, (connection, transaction) =>
-            new Dictionary<string, int>(StringComparer.Ordinal) { ["logs.wrong_detections"] = WrongDetectionStore.DeleteRows(connection, transaction) });
+        SourceDeletion deletion = events.DeleteSource(
+            AnalysisSources.ServerAnalytics,
+            (connection, transaction) =>
+                new Dictionary<string, int>(StringComparer.Ordinal) { ["logs.wrong_detections"] = WrongDetectionStore.DeleteRows(connection, transaction) },
+            expectedDependents);
+        IReadOnlyList<ModuleDataDependent> dependents =
+            [.. deletion.Dependents.Where(dependent => dependent.Count > 0).Select(dependent => new ModuleDataDependent(dependent.Module, dependent.Table, dependent.Count))];
+        if (deletion.Refused)
+        {
+            return new ModuleDataOwnerDeletion(new Dictionary<string, int>(), dependents, Refused: true);
+        }
+
         marks.DeleteCopies();
         var deleted = new Dictionary<string, int>(StringComparer.Ordinal)
         {
@@ -49,12 +59,6 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
             deleted[name] = count;
         }
 
-        // Another module's rows, by module: "logs.enrichments (plates)".
-        foreach (SourceDependent dependent in deletion.Dependents)
-        {
-            deleted[$"{Logs}.{dependent.Table} ({dependent.Module})"] = dependent.Count;
-        }
-
-        return deleted;
+        return new ModuleDataOwnerDeletion(deleted, dependents, Refused: false);
     }
 }

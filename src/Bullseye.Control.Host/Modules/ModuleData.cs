@@ -5,8 +5,20 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Modules;
 
-/// <summary>What a deletion did: the rows gone by <c>database.table</c>, and the database that failed, if one did.</summary>
-public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure);
+/// <summary>
+/// What a deletion did: the rows gone by <c>database.table</c>, and the database that failed, if one did. <see cref="Dependents"/> are the
+/// other modules' rows that went with it, as deleted. <see cref="Refused"/>: those rows were not the ones the confirmation named, so
+/// nothing went, and <see cref="Dependents"/> are the rows as they are now.
+/// </summary>
+public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure)
+{
+    public IReadOnlyList<ModuleDataDependent> Dependents { get; init; } = [];
+
+    public bool Refused { get; init; }
+}
+
+/// <summary>What a data owner deleted: rows by <c>database.table</c>, other modules' rows as deleted, or a refusal (the count changed).</summary>
+public sealed record ModuleDataOwnerDeletion(IReadOnlyDictionary<string, int> Rows, IReadOnlyList<ModuleDataDependent> Dependents, bool Refused);
 
 /// <summary>
 /// What a core module made that its manifest's <c>tables</c> cannot name: its rows in the core's tables, told apart by their source
@@ -26,8 +38,11 @@ public interface IModuleDataOwner
     /// </summary>
     IReadOnlyList<ModuleDataDependent> Dependents();
 
-    /// <summary>Deletes the module's data and what hangs from it; returns the rows gone by <c>database.table</c>.</summary>
-    IReadOnlyDictionary<string, int> Delete();
+    /// <summary>
+    /// Deletes the module's data and what hangs from it, in one transaction that counts the other modules' rows again first: when they
+    /// are not <paramref name="expectedDependents"/>, nothing goes and the answer is refused with the rows as they are now.
+    /// </summary>
+    ModuleDataOwnerDeletion Delete(int expectedDependents);
 }
 
 /// <summary>Rows of another module that go with a module's data: <paramref name="Count"/> rows of <paramref name="What"/>, <paramref name="Module"/>'s.</summary>
@@ -66,9 +81,10 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
 
     /// <summary>
     /// Deletes the module's rows, one transaction per database: all of a database's tables go together or none do. Returns how many
-    /// went, by <c>database.table</c>, and the failure of a database that did not go (the ones before it stay deleted).
+    /// went, by <c>database.table</c>, and the failure of a database that did not go (the ones before it stay deleted). Its data owner
+    /// goes first, so other modules' rows that are not <paramref name="expectedDependents"/> stop it before anything is deleted.
     /// </summary>
-    public ModuleDataDeletion Delete(ModuleManifest module)
+    public ModuleDataDeletion Delete(ModuleManifest module, int expectedDependents = 0)
     {
         ArgumentNullException.ThrowIfNull(module);
         foreach (ModuleTable table in module.Tables.Where(table => !TableName.IsMatch(table.Table)))
@@ -77,6 +93,32 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         }
 
         var deleted = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dependents = new List<ModuleDataDependent>();
+        foreach (IModuleDataOwner owner in _owners.Where(owner => owner.ModuleId == module.Id))
+        {
+            ModuleDataOwnerDeletion done;
+            try
+            {
+                done = owner.Delete(expectedDependents);
+            }
+            catch (SqliteException failure)
+            {
+                return new ModuleDataDeletion(deleted, owner.Tables.Count > 0 ? owner.Tables[0].Database : "logs", failure);
+            }
+
+            if (done.Refused)
+            {
+                return new ModuleDataDeletion(deleted, null, null) { Dependents = done.Dependents, Refused = true };
+            }
+
+            foreach ((string name, int count) in done.Rows)
+            {
+                deleted[name] = count;
+            }
+
+            dependents.AddRange(done.Dependents);
+        }
+
         foreach (IGrouping<string, ModuleTable> database in module.Tables.GroupBy(table => table.Database, StringComparer.Ordinal))
         {
             Func<Func<SqliteConnection, SqliteTransaction, Dictionary<string, int>>, Dictionary<string, int>> write = database.Key switch
@@ -103,7 +145,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             }
             catch (SqliteException failure)
             {
-                return new ModuleDataDeletion(deleted, database.Key, failure);
+                return new ModuleDataDeletion(deleted, database.Key, failure) { Dependents = dependents };
             }
 
             if (files.Count > 0)
@@ -112,22 +154,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             }
         }
 
-        foreach (IModuleDataOwner owner in _owners.Where(owner => owner.ModuleId == module.Id))
-        {
-            try
-            {
-                foreach ((string name, int count) in owner.Delete())
-                {
-                    deleted[name] = count;
-                }
-            }
-            catch (SqliteException failure)
-            {
-                return new ModuleDataDeletion(deleted, owner.Tables.Count > 0 ? owner.Tables[0].Database : "logs", failure);
-            }
-        }
-
-        return new ModuleDataDeletion(deleted, null, null);
+        return new ModuleDataDeletion(deleted, null, null) { Dependents = dependents };
     }
 
     private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId, List<string> files)

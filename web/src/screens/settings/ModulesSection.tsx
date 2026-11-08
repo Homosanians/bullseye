@@ -425,10 +425,7 @@ function ModulePanel({
                 void deleteData();
               }}
             >
-              <p>
-                Deletes everything {module.name} made: its rows in the shared tables and its own
-                tables. This cannot be undone. Its settings are kept.
-              </p>
+              <p>{t('moduleData.deletes', { module: module.name })}</p>
               {dependents.list.map((one) => (
                 <p key={`${one.module}-${one.what}`}>{dependentWords(t, one)}</p>
               ))}
@@ -477,6 +474,7 @@ function dependentWords(t: TFunction, one: ModuleDataDependent): string {
   const values = { count: one.count, module: one.moduleName };
   if (one.what === 'enrichments') return t('moduleData.alsoResults', values);
   if (one.what === 'tier2_jobs') return t('moduleData.alsoJobs', values);
+  if (one.what === 'embeddings') return t('moduleData.alsoVectors', values);
   return t('moduleData.alsoRows', values);
 }
 

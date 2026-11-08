@@ -373,7 +373,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>
-    /// What hangs from one source's objects: enrichments and tier-2 jobs, by the module whose they are. Read in
+    /// What hangs from one source's objects: enrichments (plate reads, faces), tier-2 jobs and vectors (<c>embeddings</c>), by the
+    /// module whose they are. Read in
     /// <paramref name="transaction"/> when given, so a deletion counts exactly what it deletes.
     /// </summary>
     public static IReadOnlyList<SourceDependent> DependentsOf(SqliteConnection connection, SqliteTransaction? transaction, string source)
@@ -384,6 +385,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         command.CommandText =
             "SELECT module, 'enrichments', COUNT(*) FROM enrichments WHERE object_id IN (SELECT id FROM objects WHERE source = $source) GROUP BY module"
             + " UNION ALL SELECT module, 'tier2_jobs', COUNT(*) FROM tier2_jobs WHERE object_id IN (SELECT id FROM objects WHERE source = $source) GROUP BY module"
+            + " UNION ALL SELECT module, 'embeddings', COUNT(*) FROM embeddings WHERE owner_kind = 'object'"
+            + " AND owner_id IN (SELECT id FROM objects WHERE source = $source) GROUP BY module"
             + " ORDER BY 1, 2;";
         command.Parameters.AddWithValue("$source", source);
         using SqliteDataReader reader = command.ExecuteReader();
@@ -406,12 +409,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
     /// <summary>
     /// Deletes everything of one source: its events, with their objects, the rules' matches, marks and verdicts, as the purge does,
-    /// then the objects of the source that no such event held; with them their links from either side, the enrichments and tier-2
-    /// jobs that hang from them (other modules' rows, counted by module first), and the review items left empty. <paramref name="also"/>
-    /// runs in the same transaction and returns its own counts. The best frames and crops go last, once the rows are gone. Another
-    /// source's events and objects stay: a link to one of them goes, the object stays (sources never merge).
+    /// then the objects of the source that no such event held; with them their links from either side, the enrichments, tier-2
+    /// jobs and vectors that hang from them (other modules' rows, counted by module first), and the review items left empty.
+    /// <paramref name="also"/> runs in the same transaction and returns its own counts. The best frames and crops go last, once the rows
+    /// are gone. Another source's events and objects stay: a link to one of them goes, the object stays (sources never merge).
     /// </summary>
-    public SourceDeletion DeleteSource(string source, Func<SqliteConnection, SqliteTransaction, IReadOnlyDictionary<string, int>>? also = null)
+    /// <param name="expectedDependents">How many other modules' rows the confirmation named. Counted again inside the transaction: when
+    /// it differs, nothing is deleted and the answer is <see cref="SourceDeletion.Refused"/> with the rows as they are now.</param>
+    public SourceDeletion DeleteSource(string source, Func<SqliteConnection, SqliteTransaction, IReadOnlyDictionary<string, int>>? also = null,
+        int? expectedDependents = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         var frames = new List<string>();
@@ -419,6 +425,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         SourceDeletion deleted = database.Write((connection, transaction) =>
         {
             IReadOnlyList<SourceDependent> dependents = DependentsOf(connection, transaction, source);
+            if (expectedDependents is { } expected && dependents.Sum(dependent => dependent.Count) != expected)
+            {
+                return new SourceDeletion(0, 0, 0, dependents, new Dictionary<string, int>()) { Refused = true };
+            }
+
             var removed = new List<string>();
             using (SqliteCommand events = connection.CreateCommand())
             {
@@ -754,13 +765,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 /// the camera whose kept verdict keeps footage (F8 item 7: a keep-footage rule's filter passed them); <paramref name="StartedBefore"/>, when
 /// given, only those that started before it.
 /// </summary>
+public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);
+
 /// <summary>Rows of a module that hang from one source's objects: <paramref name="Count"/> rows of <paramref name="Table"/>.</summary>
 public sealed record SourceDependent(string Module, string Table, int Count);
 
 /// <summary>
 /// What <see cref="EventStore.DeleteSource"/> deleted: events, objects and links of the source, the other modules' rows that hung from
-/// them, and the counts of what ran with it in the same transaction.
+/// them (as deleted), and the counts of what ran with it in the same transaction. <see cref="Refused"/>: the other modules' rows were not
+/// those the confirmation named, so nothing went, and <paramref name="Dependents"/> are the rows as they are now.
 /// </summary>
-public sealed record SourceDeletion(int Events, int Objects, int Links, IReadOnlyList<SourceDependent> Dependents, IReadOnlyDictionary<string, int> Also);
-
-public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);
+public sealed record SourceDeletion(int Events, int Objects, int Links, IReadOnlyList<SourceDependent> Dependents, IReadOnlyDictionary<string, int> Also)
+{
+    public bool Refused { get; init; }
+}

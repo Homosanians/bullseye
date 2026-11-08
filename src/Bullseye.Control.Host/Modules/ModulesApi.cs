@@ -168,34 +168,33 @@ public static class ModulesApi
                 extensions: new Dictionary<string, object?> { ["module"] = live.Id });
         }
 
-        // Other modules' rows that hang from its data go only when the confirmation said how many (nothing removed silently).
-        IReadOnlyList<ModuleDataDependentModel> hanging = Dependents(registry, data, module);
-        int total = hanging.Sum(dependent => dependent.Count);
-        if (total > 0 && dependents != total)
+        // Other modules' rows that hang from its data go only when the confirmation said how many (nothing removed silently). They are
+        // counted again inside the deletion's transaction: a count that changed since stops it before anything goes.
+        ModuleDataDeletion deletion = data.Delete(module, dependents ?? 0);
+        if (deletion.Refused)
         {
+            IReadOnlyList<ModuleDataDependentModel> now = Named(registry, deletion.Dependents);
+            int total = now.Sum(dependent => dependent.Count);
             return Problems.Of(
                 StatusCodes.Status409Conflict,
                 Problems.ModuleDataDependents,
                 $"Other modules' data goes with {module.Name}'s",
                 $"{total} rows of other modules hang from {module.Name}'s data. Confirm them by their count.",
-                extensions: new Dictionary<string, object?> { ["module"] = module.Id, ["dependents"] = hanging });
+                extensions: new Dictionary<string, object?> { ["module"] = module.Id, ["dependents"] = now });
         }
 
-        ModuleDataDeletion deletion = data.Delete(module);
         string user = context.SignedInUser()?.Name ?? "-";
         int rows = deletion.Deleted.Values.Sum();
         // Audited whatever the outcome: a database that failed keeps all its rows, one that went before it stays gone.
         context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
             ? $"{user} deleted the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables. Its settings are kept."
             : $"{user} deleted part of the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables; the {deletion.FailedDatabase} database failed and kept its rows.");
-        // Each other module whose rows went with it is audited as its own deletion.
-        foreach (IGrouping<string, ModuleDataDependentModel> other in hanging.GroupBy(dependent => dependent.Module, StringComparer.Ordinal))
+        // Each other module whose rows went with it is audited as its own deletion, by the rows actually deleted.
+        foreach (IGrouping<string, ModuleDataDependentModel> other in Named(registry, deletion.Dependents).GroupBy(dependent => dependent.Module, StringComparer.Ordinal))
         {
             ModuleDataDependentModel first = other.First();
             string rowsOf = string.Join(", ", other.Select(dependent => $"{dependent.Count} rows of {dependent.What}"));
-            context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
-                ? $"{user} deleted data of {first.ModuleName} with the data of {module.Name}: {rowsOf}."
-                : $"{user} deleted the data of {module.Name}, which may have taken data of {first.ModuleName} with it ({rowsOf}); a database failed.");
+            context.Record(AuditActions.ModuleDataDeleted, $"{user} deleted data of {first.ModuleName} with the data of {module.Name}: {rowsOf}.");
         }
 
         if (deletion.Failure is not null)
@@ -208,8 +207,11 @@ public static class ModulesApi
 
     /// <summary>What of other modules goes with the module's data, each with the name of the module whose rows they are.</summary>
     private static IReadOnlyList<ModuleDataDependentModel> Dependents(ModuleRegistry registry, ModuleData data, ModuleManifest module) =>
+        Named(registry, data.DependentsOf(module));
+
+    private static IReadOnlyList<ModuleDataDependentModel> Named(ModuleRegistry registry, IEnumerable<ModuleDataDependent> dependents) =>
     [
-        .. data.DependentsOf(module).Select(dependent => new ModuleDataDependentModel(
+        .. dependents.Select(dependent => new ModuleDataDependentModel(
             dependent.Module, registry.Find(dependent.Module)?.Name ?? dependent.Module, dependent.What, dependent.Count)),
     ];
 

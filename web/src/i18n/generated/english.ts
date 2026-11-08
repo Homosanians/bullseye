@@ -13,6 +13,10 @@ export const english = {
       info: "What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Under When woken by, any of the last three can be ticked together. At least one source stays on; choose Always to analyse all the time.",
     },
     moduleData: {
+      deletes:
+        'Deletes everything {module} made: its rows in the shared tables and its own tables. This cannot be undone. Its settings are kept.',
+      alsoVectors:
+        'This also removes {count, plural, one {# search vector} other {# search vectors}} of {module}.',
       alsoResults:
         'This also removes {count, plural, one {# result} other {# results}} of {module}.',
       alsoJobs:

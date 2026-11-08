@@ -395,6 +395,9 @@ public class ModulesApiTests
               ('n-2', 'o-cam', 'plates', 'plate', 'server_analytics', 'm', '1', 'QA2002', 1);
             INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, enqueued_ms) VALUES
               ('j-1', 'o-loose', 'gate', 'plates', 'detection', 1000, 2000, 'queued', 1);
+            INSERT INTO embeddings (id, owner_kind, owner_id, module, kind, model, model_version, dim, vector, created_ms) VALUES
+              ('v-1', 'object', 'o-ours', 'faces', 'face', 'm', '1', 1, X'0000', 1),
+              ('v-2', 'object', 'o-cam', 'faces', 'face', 'm', '1', 1, X'0000', 1);
             """);
 
         JsonElement detection = (await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules")).EnumerateArray()
@@ -406,30 +409,42 @@ public class ModulesApiTests
         using HttpResponseMessage unsaid = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection");
         JsonElement refusal = await unsaid.Content.ReadFromJsonAsync<JsonElement>();
         string unsaidLeft = Scalar(logs, "SELECT COUNT(*) FROM objects");
-        using HttpResponseMessage whileOff = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection&dependents=2");
+        // A read that came after the confirmation was drawn: counted again in the deletion's transaction, so nothing goes.
+        Run(logs, "INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, created_ms) VALUES ('n-3', 'o-ours', 'plates', 'plate', 'server_analytics', 'm', '1', 'ZZ1003', 2);");
+        using HttpResponseMessage changed = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection&dependents=3");
+        JsonElement changedRefusal = await changed.Content.ReadFromJsonAsync<JsonElement>();
+        string changedLeft = Scalar(logs, "SELECT COUNT(*) FROM objects");
+        using HttpResponseMessage whileOff = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection&dependents=4");
 
         Assert.Equal("off", detection.GetProperty("state").GetString());
         Assert.Contains(detection.GetProperty("tables").EnumerateArray(), table => table.GetProperty("table").GetString() == "objects");
         Assert.Equal(HttpStatusCode.Conflict, whileOn.StatusCode);
         // Plates' read of our object and its job hang from detection's data: said first, and nothing goes until the count is confirmed.
         Assert.Equal(
-            ["plates enrichments 1", "plates tier2_jobs 1"],
+            ["faces embeddings 1", "plates enrichments 1", "plates tier2_jobs 1"],
             before.GetProperty("dependents").EnumerateArray().Select(d => $"{d.GetProperty("module").GetString()} {d.GetProperty("what").GetString()} {d.GetProperty("count").GetInt32()}"));
-        Assert.Equal("Licence plates", before.GetProperty("dependents")[0].GetProperty("moduleName").GetString());
+        Assert.Equal("Licence plates", before.GetProperty("dependents")[1].GetProperty("moduleName").GetString());
         Assert.Equal(HttpStatusCode.Conflict, unsaid.StatusCode);
         Assert.Equal(Problems.ModuleDataDependents, refusal.GetProperty("type").GetString());
-        Assert.Equal(2, refusal.GetProperty("dependents").GetArrayLength());
+        Assert.Equal(3, refusal.GetProperty("dependents").GetArrayLength());
         Assert.Equal("3", unsaidLeft);
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal(2, changedRefusal.GetProperty("dependents")[1].GetProperty("count").GetInt32());
+        Assert.Equal("3", changedLeft);
         Assert.Equal(HttpStatusCode.NoContent, whileOff.StatusCode);
         Assert.Equal("n-2", Scalar(logs, "SELECT group_concat(id) FROM enrichments"));
         Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM tier2_jobs"));
+        Assert.Equal("v-2", Scalar(logs, "SELECT group_concat(id) FROM embeddings"));
         Assert.Equal("e-cam", Scalar(logs, "SELECT group_concat(id) FROM events"));
         Assert.Equal("o-cam", Scalar(logs, "SELECT group_concat(id) FROM objects"));
         Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM object_links"));
         Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM wrong_detections"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("the data of Object detection", StringComparison.Ordinal));
-        Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("data of Licence plates with the data of Object detection", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted"
+            && entry.Description.Contains("data of Licence plates with the data of Object detection: 2 rows of enrichments, 1 rows of tier2_jobs", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted"
+            && entry.Description.Contains("data of Face recognition with the data of Object detection: 1 rows of embeddings", StringComparison.Ordinal));
     }
 
     private static void Run(LogDatabase logs, string sql) => logs.Write((connection, transaction) =>
