@@ -26,7 +26,8 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 /// the time an event started (<see cref="EventIds"/>), so a page is "the rows below this id".
 /// </summary>
 /// <param name="bestFrames">Where the best frames of the purged objects are deleted, after the purge commits; none when null.</param>
-public sealed class EventStore(LogDatabase database, TimeProvider time, BestFrameStore? bestFrames = null)
+/// <param name="crops">Where the crops of the purged objects' enrichments are deleted, after the purge commits; none when null.</param>
+public sealed class EventStore(LogDatabase database, TimeProvider time, BestFrameStore? bestFrames = null, IEnrichmentCrops? crops = null)
 {
     private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
 
@@ -298,14 +299,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// <remarks>
     /// The objects of exactly the events removed go in the same transaction (Phase 1c Task 14), found by their event ids through
     /// <c>objects_by_event</c>, with their links, and then the closed review items those objects leave empty, with their review marks
-    /// (1d Task 13): the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The best frames of
-    /// the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
+    /// (1d Task 13): the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The enrichments and
+    /// tier-2 jobs of those objects go too (1f Task 10: a plate read follows event retention, Q5). The best frames and enrichment crops
+    /// of the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
     /// </remarks>
     public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
         kept ??= [];
         var frames = new List<string>();
+        var cropRefs = new List<string>();
         int purged = database.Write((connection, transaction) =>
         {
             var removed = new List<string>();
@@ -333,13 +336,19 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             byCount.Parameters.AddWithValue("$keep", keepAtMost);
             ReadIds(byCount, removed);
             frames.Clear();
-            PurgeObjects(connection, transaction, removed, frames);
+            cropRefs.Clear();
+            PurgeObjects(connection, transaction, removed, frames, cropRefs);
             return removed.Count;
         });
 
         if (frames.Count > 0)
         {
             bestFrames?.Delete(frames);
+        }
+
+        if (cropRefs.Count > 0)
+        {
+            crops?.Delete(cropRefs);
         }
 
         return purged;
@@ -352,7 +361,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// Removes the objects of the events <paramref name="eventIds"/>, in batches through <c>objects_by_event</c>, then those of the
     /// review items they belonged to that are closed and hold no object any more. Runs in the purge's own transaction.
     /// </summary>
-    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> frames)
+    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> frames,
+        List<string> cropRefs)
     {
         var items = new List<string>();
         var objects = new List<string>();
@@ -416,6 +426,28 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             }
 
             command.ExecuteNonQuery();
+
+            // Their enrichments (through enrichments_by_object) with the crops they name, and their tier-2 jobs (tier2_jobs_by_object).
+            using SqliteCommand derived = connection.CreateCommand();
+            derived.Transaction = transaction;
+            derived.CommandText = EnrichmentsDelete(count);
+            for (int n = 0; n < count; n++)
+            {
+                derived.Parameters.AddWithValue($"$o{n}", objects[at + n]);
+            }
+
+            using SqliteDataReader reader = derived.ExecuteReader();
+            do
+            {
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(0))
+                    {
+                        cropRefs.Add(reader.GetString(0));
+                    }
+                }
+            }
+            while (reader.NextResult());
         }
 
         for (int at = 0; at < items.Count; at += ObjectBatch)
@@ -447,6 +479,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     {
         string names = Names("$o", count);
         return $"DELETE FROM object_links WHERE object_id_a IN ({names}) OR object_id_b IN ({names});";
+    }
+
+    /// <summary>
+    /// The statements that remove the enrichments of <paramref name="count"/> objects, <c>$o0</c> on, returning the crop each names,
+    /// and then their tier-2 jobs.
+    /// </summary>
+    internal static string EnrichmentsDelete(int count)
+    {
+        string names = Names("$o", count);
+        return $"DELETE FROM enrichments WHERE object_id IN ({names}) RETURNING crop_ref; DELETE FROM tier2_jobs WHERE object_id IN ({names});";
     }
 
     /// <summary>

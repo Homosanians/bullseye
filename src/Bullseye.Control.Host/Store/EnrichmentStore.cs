@@ -1,0 +1,179 @@
+using System.Security.Cryptography;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>
+/// One enrichment of one of our objects: what a module's model said about it, with the model and its version, the
+/// value as JSON per kind, and the folded search key and crop when the kind has them.
+/// </summary>
+/// <param name="Source">What the enrichment was made from, e.g. <c>recorded</c> for the recorded main stream.</param>
+/// <param name="At">The moment of the footage it was read at, when it was one.</param>
+public sealed record Enrichment(
+    string Id,
+    string ObjectId,
+    string Module,
+    string Kind,
+    string Source,
+    string Model,
+    string ModelVersion,
+    string Value,
+    double? Confidence,
+    string? SearchKey,
+    string? CropRef,
+    DateTimeOffset? At,
+    DateTimeOffset Created);
+
+/// <summary>Where the crops an enrichment names are deleted, after the rows naming them are gone (Task 12's crop store).</summary>
+public interface IEnrichmentCrops
+{
+    void Delete(IReadOnlyList<string> cropRefs);
+}
+
+/// <summary>
+/// The enrichments of our objects: <c>enrichments</c> in <c>logs.sqlite</c> (1f Task 10). Every row carries the module that made it
+/// (Q2), so a module's data is deleted by its manifest (<see cref="Modules.ModuleData"/>). Rows go with their objects in the events
+/// purge (<see cref="EventStore.Purge"/>), so a read follows event retention (Q5). May be used from several threads at once.
+/// </summary>
+public sealed class EnrichmentStore(LogDatabase database, TimeProvider time)
+{
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private const string Columns = "id, object_id, module, kind, source, model, model_version, value, confidence, search_key, crop_ref, at_ms, created_ms";
+
+    /// <summary>A new enrichment id: a global id (1d D30) that sorts by when it was made.</summary>
+    public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
+
+    /// <summary>Adds one enrichment.</summary>
+    public void Add(Enrichment enrichment)
+    {
+        ArgumentNullException.ThrowIfNull(enrichment);
+        database.Write((connection, transaction) =>
+        {
+            Insert(connection, transaction, enrichment);
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// Replaces the object's enrichments of one module and kind by <paramref name="fresh"/> in one transaction (D15: a re-index, or a
+    /// later pass that read better). Returns the crops the old rows named and the new ones do not, for the caller to delete after.
+    /// </summary>
+    public IReadOnlyList<string> Replace(string objectId, string module, string kind, IReadOnlyList<Enrichment> fresh)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(fresh);
+        if (fresh.Any(row => row.ObjectId != objectId || row.Module != module || row.Kind != kind))
+        {
+            throw new ArgumentException("Every new row must be of the object, module and kind it replaces.", nameof(fresh));
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            var gone = new List<string>();
+            using (SqliteCommand delete = connection.CreateCommand())
+            {
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind RETURNING crop_ref;";
+                delete.Parameters.AddWithValue("$object", objectId);
+                delete.Parameters.AddWithValue("$module", module);
+                delete.Parameters.AddWithValue("$kind", kind);
+                using SqliteDataReader reader = delete.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(0))
+                    {
+                        gone.Add(reader.GetString(0));
+                    }
+                }
+            }
+
+            foreach (Enrichment row in fresh)
+            {
+                Insert(connection, transaction, row);
+            }
+
+            var kept = fresh.Select(row => row.CropRef).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            return (IReadOnlyList<string>)[.. gone.Where(crop => !kept.Contains(crop)).Distinct(StringComparer.Ordinal)];
+        });
+    }
+
+    /// <summary>The object's enrichments, of one module when <paramref name="module"/> is given, oldest first.</summary>
+    public IReadOnlyList<Enrichment> ForObject(string objectId, string? module = null)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM enrichments WHERE object_id = $object AND ($module IS NULL OR module = $module) ORDER BY created_ms, id;";
+        command.Parameters.AddWithValue("$object", objectId);
+        command.Parameters.AddWithValue("$module", (object?)module ?? DBNull.Value);
+        return Read(command);
+    }
+
+    /// <summary>The enrichments of one kind whose folded search key is exactly <paramref name="searchKey"/>, newest first.</summary>
+    public IReadOnlyList<Enrichment> ByKey(string kind, string searchKey, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(searchKey);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM enrichments WHERE kind = $kind AND search_key = $key ORDER BY id DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$key", searchKey);
+        command.Parameters.AddWithValue("$limit", limit);
+        return Read(command);
+    }
+
+    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            INSERT INTO enrichments ({Columns})
+            VALUES ($id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created);
+            """;
+        command.Parameters.AddWithValue("$id", row.Id);
+        command.Parameters.AddWithValue("$object", row.ObjectId);
+        command.Parameters.AddWithValue("$module", row.Module);
+        command.Parameters.AddWithValue("$kind", row.Kind);
+        command.Parameters.AddWithValue("$source", row.Source);
+        command.Parameters.AddWithValue("$model", row.Model);
+        command.Parameters.AddWithValue("$version", row.ModelVersion);
+        command.Parameters.AddWithValue("$value", row.Value);
+        command.Parameters.AddWithValue("$confidence", (object?)row.Confidence ?? DBNull.Value);
+        command.Parameters.AddWithValue("$key", (object?)row.SearchKey ?? DBNull.Value);
+        command.Parameters.AddWithValue("$crop", (object?)row.CropRef ?? DBNull.Value);
+        command.Parameters.AddWithValue("$at", (object?)row.At?.ToUnixTimeMilliseconds() ?? DBNull.Value);
+        command.Parameters.AddWithValue("$created", row.Created.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+    }
+
+    private static List<Enrichment> Read(SqliteCommand command)
+    {
+        var rows = new List<Enrichment>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new Enrichment(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetDouble(8),
+                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.IsDBNull(11) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12))));
+        }
+
+        return rows;
+    }
+}

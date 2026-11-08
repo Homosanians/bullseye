@@ -13,10 +13,14 @@
   "api": { "prefix": "/api/v1/faces" },
   "tables": [
     { "database": "logs", "table": "enrichments", "shared": true },
+    { "database": "logs", "table": "tier2_jobs", "shared": true },
+    { "database": "logs", "table": "tier2_usage", "shared": true },
     { "database": "control", "table": "identities", "shared": true },
     { "database": "control", "table": "identity_members", "shared": true },
     { "database": "control", "table": "lists", "shared": true },
     { "database": "control", "table": "list_members", "shared": true },
+    { "database": "control", "table": "list_cooldowns", "shared": true },
+    { "database": "control", "table": "reindex_runs", "shared": true },
     { "database": "control", "table": "faces_samples", "shared": false }
   ],
   "models": ["face_detect", "face_embed", "face_quality", "reid"],

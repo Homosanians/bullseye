@@ -9,16 +9,21 @@ namespace Bullseye.Control.Domain.Modules;
 public static class ModuleTableRules
 {
     /// <summary>
-    /// The core tables a module may share, each with a <c>module</c> column naming whose a row is: the enrichments and the identities and
-    /// lists of 1f (plates now, faces later). A table not listed here is never shared.
+    /// The core tables a module may share, each with a <c>module</c> column naming whose a row is: the enrichments, the tier-2 queue, its
+    /// use and the re-index runs, and the identities and lists with their cooldowns, of 1f (plates now, faces later). A table not listed
+    /// here is never shared. The cameras' sub-to-main offsets (<c>camera_stream_offsets</c>) are the core's, never a module's.
     /// </summary>
     public static IReadOnlySet<(string Database, string Table)> Shared { get; } = new HashSet<(string, string)>
     {
         ("logs", "enrichments"),
+        ("logs", "tier2_jobs"),
+        ("logs", "tier2_usage"),
         ("control", "identities"),
         ("control", "identity_members"),
         ("control", "lists"),
         ("control", "list_members"),
+        ("control", "list_cooldowns"),
+        ("control", "reindex_runs"),
     };
 
     /// <summary>The problems of one manifest's tables alone.</summary>
