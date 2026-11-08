@@ -31,17 +31,84 @@ test('at phone width, Settings says how notices reach me and Events what notifie
   await fontsReady(page);
   await expectNoSidewaysScroll(page);
 
-  // The Events page's Notifications tab: the system filters first, each editable in place.
+  // The Events page's Notifications tab: the box's own notices first, a switch on each row.
   await page.goto('./#/events/notifications');
-  await expect(page.getByRole('heading', { name: 'What notifies me' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Notices sent' })).toBeVisible();
-  const system = page.getByRole('list', { name: 'System notices' });
-  await expect(system.getByRole('listitem').first()).toContainText('Camera offline');
-  await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
-  await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
-  await expect(system.getByRole('listitem').first()).toContainText('Normal');
+  const box = page.getByRole('list', { name: 'The box' });
+  await expect(box.getByRole('listitem').first()).toContainText('Camera offline');
+  await box.getByRole('switch', { name: 'Camera offline' }).click();
+  await expect(box.getByRole('switch', { name: 'Camera offline' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(box.getByRole('listitem').first()).toContainText('Normal');
   await expectNoSidewaysScroll(page);
 });
+
+/** Where the brief's screenshots go, when a run asks for them (NOTIF_SHOTS_DIR). */
+const SHOTS = process.env.NOTIF_SHOTS_DIR;
+
+for (const [width, height] of [
+  [1280, 900],
+  [375, 812],
+] as const) {
+  test(`at ${String(width)} px, the Notifications tab groups, names plainly and opens a row's panel`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('./#/events/notifications');
+    const box = page.getByRole('list', { name: 'The box' });
+    await expect(box.getByRole('listitem').first()).toContainText('Camera offline');
+    await expect(box.locator('[data-icon-tile]').first()).toBeVisible();
+    const system = page.getByRole('list', { name: 'System' });
+    await expect(system).toContainText('Motion (camera alarms)');
+    await expect(system.locator('[data-icon-tile]')).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Group by' })).toBeVisible();
+    const words = (await page.locator('main').textContent()) ?? '';
+    expect(words).not.toMatch(/system:|onvif_profile|server_analytics|[·›]|Loading/);
+    // A switch subscribes: Camera offline and Gate on, the rest stays quieter.
+    const shared = page.getByRole('list', { name: 'Shared' });
+    for (const on of [
+      box.getByRole('switch', { name: 'Camera offline' }),
+      box.getByRole('switch', { name: 'Storage problem' }),
+      shared.getByRole('switch', { name: 'Gate' }),
+    ]) {
+      await on.click();
+      await expect(on).toHaveAttribute('aria-checked', 'true');
+    }
+    await expect(box.getByRole('listitem').first()).toContainText('Normal');
+    // Each row keeps to its 52 px at least, and nothing runs off the page.
+    const row = await box.getByRole('listitem').first().boundingBox();
+    expect(row?.height ?? 0).toBeGreaterThanOrEqual(52);
+    await fontsReady(page);
+    await expectNoSidewaysScroll(page);
+    await page
+      .getByRole('heading', { name: 'Notifications', exact: true })
+      .scrollIntoViewIfNeeded();
+    if (SHOTS !== undefined)
+      await page.screenshot({ path: `${SHOTS}/list-${String(width)}-dark.png` });
+
+    // A press on a row opens its panel.
+    await shared.getByRole('button', { name: /^Gate/ }).click();
+    const panel =
+      width < 768
+        ? page.getByRole('dialog', { name: 'Gate' })
+        : page.getByRole('complementary', { name: 'Gate' });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Send a test' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Pause 1 h' })).toBeVisible();
+    await expect(panel.getByRole('link', { name: 'Edit the filter' })).toBeVisible();
+    await expect(panel).not.toContainText('›');
+    const shown = await panel.boundingBox();
+    expect((shown?.x ?? 0) + (shown?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+    if (SHOTS !== undefined)
+      await page.screenshot({ path: `${SHOTS}/panel-${String(width)}-dark.png` });
+    await panel.getByRole('button', { name: 'Send a test' }).click();
+    await expect(panel.getByRole('button', { name: /Sent/ })).toBeVisible();
+  });
+}
 
 for (const [width, height] of [
   [1280, 900],

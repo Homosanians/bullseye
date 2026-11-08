@@ -244,6 +244,7 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
   const [words, setWords] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
+  const phone = useMediaQuery(PHONE_QUERY);
 
   const rows = useMemo(
     () => (mine === null ? [] : noticeRows(filters.filters, me?.id, mine, activity)),
@@ -283,7 +284,11 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
   };
 
   return (
-    <section className={tab.tab} aria-labelledby="notifications-title">
+    <section
+      className={tab.tab}
+      aria-labelledby="notifications-title"
+      data-docked={open !== null && !phone ? '' : undefined}
+    >
       <div className={tab.head}>
         <h2 id="notifications-title" className={tab.title}>
           Notifications

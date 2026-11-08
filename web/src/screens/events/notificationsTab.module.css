@@ -10,6 +10,11 @@
   min-width: 0;
 }
 
+/* With a row's panel docked, the list ends before the panel's 400 px: its switches stay in reach. */
+.tab[data-docked] {
+  max-width: calc(100vw - var(--size-rail) - var(--size-side-panel) - 2 * var(--space-4));
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;
