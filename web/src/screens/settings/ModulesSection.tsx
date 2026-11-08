@@ -43,13 +43,13 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
 };
 
 /** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
-const STATE_WORDS: Partial<
-  Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>
-> = {
+const stateWords = (
+  t: TFunction,
+): Partial<Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>> => ({
   failed: { text: 'Failed', tone: 'danger' },
   needs_models: { text: 'Needs models', tone: 'warning' },
-  no_worker: { text: 'No worker can run this', tone: 'warning' },
-};
+  no_worker: { text: t('modulePlacement.noWorker'), tone: 'warning' },
+});
 
 /** A permission's words, by its name; a name this app does not know reads as it is. */
 const PERMISSION_WORDS: Readonly<Record<string, string>> = {
@@ -127,7 +127,8 @@ function CamerasCell({
   cameraIds: readonly string[];
 }) {
   const on = useReach(module, global, cameraIds);
-  const state = STATE_WORDS[module.state];
+  const { t } = useTranslation('core');
+  const state = stateWords(t)[module.state];
   if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
@@ -144,6 +145,16 @@ const runsOn = (t: TFunction, module: ModuleInfo) =>
  */
 const switchBlocked = (module: ModuleInfo) =>
   !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
+
+/** The note under its switch: why it cannot run, or null. */
+const switchWhy = (t: TFunction, language: string, module: ModuleInfo): string | null =>
+  !module.licensed
+    ? 'Not licensed'
+    : module.state === 'failed'
+      ? 'Its manifest did not pass'
+      : module.state === 'no_worker'
+        ? noWorkerWhy(t, language, module)
+        : null;
 
 /** Why no worker can run it: the hardware its manifest requires that no worker has. */
 function noWorkerWhy(t: TFunction, language: string, module: ModuleInfo): string {
@@ -239,18 +250,12 @@ function ModulePanel({
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const blocked = switchBlocked(module);
-  const why = !module.licensed
-    ? 'Not licensed'
-    : module.state === 'failed'
-      ? 'Its manifest did not pass'
-      : module.state === 'no_worker'
-        ? noWorkerWhy(t, i18n.language, module)
-        : null;
+  const why = switchWhy(t, i18n.language, module);
   const elsewhere = module.contributes.settings
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
-  const state = STATE_WORDS[module.state];
+  const state = stateWords(t)[module.state];
 
   async function deleteData() {
     setDeleting(true);
@@ -442,6 +447,7 @@ export function ModuleSwitchesCard({
   scope: SettingsScope;
   module: string;
 }) {
+  const { t, i18n } = useTranslation('core');
   const modules = useModules();
   const shown = modules.filter(
     (module) => module.id === id && module.switch !== '' && scope.stored(module.switch),
@@ -457,7 +463,7 @@ export function ModuleSwitchesCard({
           path={module.switch}
           label={module.name}
           disabled={switchBlocked(module)}
-          note={module.licensed ? null : 'Not licensed'}
+          note={switchWhy(t, i18n.language, module)}
         />
       ))}
       <ModuleSettings target="modules" module={id} scope={scope} />

@@ -1,5 +1,6 @@
 using Bullseye.Ai.Host.Tier2;
 using Bullseye.Contracts.Ai;
+using Bullseye.Tests.Unit.Storage;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
@@ -27,5 +28,44 @@ public class WorkerInfoProbeTests
 
         Assert.Equal(["nvidia", "amd", "0x1af4"], info.Accelerators.Select(a => a.Vendor));
         Assert.Equal(["cpu"], info.Runtimes);
+    }
+
+    [Fact]
+    public void A_render_node_counts_only_when_its_dev_node_is_there_as_sysfs_shows_host_nodes_in_a_container()
+    {
+        using var root = new TempDirectory();
+        void SysNode(string name, string vendor, string device)
+        {
+            string folder = Path.Combine(root.Path, "sys", "class", "drm", name, "device");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "vendor"), vendor + "\n");
+            File.WriteAllText(Path.Combine(folder, "device"), device + "\n");
+        }
+
+        SysNode("renderD128", "0x8086", "0x46A8");
+        SysNode("renderD129", "0x10de", "0x2684");
+        Directory.CreateDirectory(Path.Combine(root.Path, "dev", "dri"));
+        File.WriteAllText(Path.Combine(root.Path, "dev", "dri", "renderD128"), string.Empty);
+
+        Assert.Equal([("0x8086", "0x46a8")], WorkerInfoProbe.RenderNodes(root.Path));
+
+        // With no dev node at all (a container given no GPU), no accelerator and no openvino-gpu.
+        File.Delete(Path.Combine(root.Path, "dev", "dri", "renderD128"));
+        WorkerInfo info = WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(2, 1L << 30, WorkerInfoProbe.RenderNodes(root.Path), OpenVinoLibrary: true));
+        Assert.Empty(info.Accelerators);
+        Assert.Equal(["cpu", "openvino-cpu"], info.Runtimes);
+    }
+
+    [Fact]
+    public void A_remote_worker_keeps_one_id_across_restarts_or_takes_its_configured_name()
+    {
+        using var data = new TempDirectory();
+
+        string first = WorkerInfoProbe.RemoteWorkerId(data.Path, null);
+        string again = WorkerInfoProbe.RemoteWorkerId(data.Path, " ");
+
+        Assert.StartsWith("worker-", first, StringComparison.Ordinal);
+        Assert.Equal(first, again);
+        Assert.Equal("analysis-1", WorkerInfoProbe.RemoteWorkerId(data.Path, "analysis-1"));
     }
 }

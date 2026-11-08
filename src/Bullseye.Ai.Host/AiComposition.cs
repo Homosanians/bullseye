@@ -109,7 +109,7 @@ public static class AiComposition
             services.GetRequiredService<AnalysisRuntime>(),
             services.GetRequiredService<GpuFigures>(),
             Tier2.WorkerInfoProbe.ForThisMachine(
-                options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Environment.MachineName,
+                options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Tier2.WorkerInfoProbe.RemoteWorkerId(options.DataDirectory, options.WorkerName),
                 DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable).OpenVinoLibrary)));
         configure?.Invoke(builder);
 

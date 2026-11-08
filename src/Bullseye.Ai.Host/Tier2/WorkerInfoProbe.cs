@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
 
 namespace Bullseye.Ai.Host.Tier2;
@@ -19,7 +20,8 @@ public static class WorkerInfoProbe
     /// <summary>The worker id of the AI host on the box's own socket.</summary>
     public const string LocalWorker = "local";
 
-    private const string DrmClass = "/sys/class/drm";
+    /// <summary>The file under the data directory that keeps a remote worker's id across restarts and container rebuilds.</summary>
+    public const string WorkerIdFile = "ai/worker-id";
 
     /// <summary>The files and figures the probe reads: the seam the tests fill.</summary>
     /// <param name="RenderNodes">Each DRM render node's PCI vendor and device ids as their sysfs files hold them (<c>0x8086</c>).</param>
@@ -27,12 +29,12 @@ public static class WorkerInfoProbe
     public sealed record Inputs(int CpuCores, long RamBytes, IReadOnlyList<(string Vendor, string Device)> RenderNodes, bool OpenVinoLibrary);
 
     /// <summary>Probes this machine.</summary>
-    /// <param name="workerId"><see cref="LocalWorker"/> on the box's socket; the machine's name for a remote AI host.</param>
+    /// <param name="workerId"><see cref="LocalWorker"/> on the box's socket; <see cref="RemoteWorkerId"/> for a remote AI host.</param>
     /// <param name="openVinoLibrary">The plugin library's path from the configuration, or null.</param>
     public static WorkerInfo ForThisMachine(string workerId, string? openVinoLibrary) => From(workerId, new Inputs(
         Environment.ProcessorCount,
         GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
-        OperatingSystem.IsLinux() ? ReadRenderNodes() : [],
+        OperatingSystem.IsLinux() ? RenderNodes("/") : [],
         openVinoLibrary is { Length: > 0 } && File.Exists(openVinoLibrary)));
 
     /// <summary>The worker info of these inputs.</summary>
@@ -71,23 +73,58 @@ public static class WorkerInfoProbe
         var other => other,
     };
 
-    /// <summary>The render nodes' vendor and device ids; a node whose files cannot be read is left out.</summary>
-    private static List<(string Vendor, string Device)> ReadRenderNodes()
+    /// <summary>
+    /// A remote worker's id, stable across restarts: the configured name (<c>BULLSEYE_AI_WORKER_NAME</c>) when there is one, else an
+    /// id made once and kept in <see cref="WorkerIdFile"/> under the data directory. Never the machine's name, which in a container
+    /// is a random hostname that changes with every rebuild.
+    /// </summary>
+    public static string RemoteWorkerId(string dataDirectory, string? configured)
     {
+        ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
+        if (configured?.Trim() is { Length: > 0 } name)
+        {
+            return name;
+        }
+
+        string path = Path.Combine(dataDirectory, WorkerIdFile);
+        if (File.Exists(path) && File.ReadAllText(path).Trim() is { Length: > 0 } kept)
+        {
+            return kept;
+        }
+
+        string made = "worker-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, made + "\n");
+        return made;
+    }
+
+    /// <summary>
+    /// The render nodes under <paramref name="root"/> (<c>/</c> on the machine; a fake tree in tests): each
+    /// <c>sys/class/drm/renderD*</c> whose <c>dev/dri</c> node exists and opens for reading, with its PCI vendor and device ids. sysfs
+    /// shows the host's nodes inside a container too, so a node not passed in, or not ours to open, is not counted.
+    /// </summary>
+    public static IReadOnlyList<(string Vendor, string Device)> RenderNodes(string root)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(root);
         var nodes = new List<(string, string)>();
         try
         {
-            foreach (string node in Directory.EnumerateDirectories(DrmClass, "renderD*").Order(StringComparer.Ordinal))
+            foreach (string node in Directory.EnumerateDirectories(Path.Combine(root, "sys", "class", "drm"), "renderD*").Order(StringComparer.Ordinal))
             {
                 try
                 {
+                    using (File.Open(Path.Combine(root, "dev", "dri", Path.GetFileName(node)), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        // Only that it opens: no ioctl, nothing read.
+                    }
+
                     string vendor = File.ReadAllText(Path.Combine(node, "device", "vendor"));
                     string device = File.ReadAllText(Path.Combine(node, "device", "device"));
                     nodes.Add((vendor.Trim(), device.Trim().ToLower(CultureInfo.InvariantCulture)));
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    // Not a PCI device, or not ours to read: not counted.
+                    // Not in this container, not a PCI device, or not ours to open: not counted.
                 }
             }
         }
