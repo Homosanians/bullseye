@@ -348,10 +348,13 @@ function parseRange(range: string): { base: number; prefix: number } | null {
   const parts = match.slice(1, 5).map(Number);
   const prefix = match[5] === undefined ? 24 : Number(match[5]);
   if (parts.some((part) => part > 255) || prefix < 16 || prefix > 32) return null;
-  if (!isPrivate(parts.join('.'))) return null;
   const number = parts.reduce((sum, part) => sum * 256 + part, 0);
   const size = 2 ** (32 - prefix);
-  return { base: number - (number % size), prefix };
+  const base = number - (number % size);
+  const dotted = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  // Judged at its first and last address, as the server does.
+  if (!isPrivate(dotted(base)) || !isPrivate(dotted(base + size - 1))) return null;
+  return { base, prefix };
 }
 
 function inRange(address: string, range: { base: number; prefix: number }): boolean {
@@ -1486,7 +1489,7 @@ export function createMockControlPlane(
           {
             path: 'range',
             message:
-              'Give a private IPv4 network such as 192.0.2.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.',
+              'Give a local IPv4 network such as 192.0.2.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.',
           },
         ]);
       }

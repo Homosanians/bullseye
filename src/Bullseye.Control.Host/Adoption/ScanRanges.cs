@@ -22,7 +22,7 @@ public static class ScanRanges
     public const int MaxLength = 256;
 
     /// <summary>What a list must be, in words for the person who typed it.</summary>
-    public const string Rule = "Give a private IPv4 network such as 192.0.2.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.";
+    public const string Rule = "Give a local IPv4 network such as 192.0.2.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.";
 
     /// <summary>
     /// The ranges of <paramref name="text"/>, in order and each once; null when it is empty, when any

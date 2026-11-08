@@ -39,7 +39,7 @@ public static class DiscoveryApi
     /// <summary>The largest body of a probe or a scan.</summary>
     public const int MaxBodyBytes = 1024;
 
-    private const string AddressRule = "Give the camera's IP address or host name on your local network, optionally with a port (such as 192.168.1.20:8899).";
+    private const string AddressRule = "Give the camera's IP address or host name on your local network, optionally with a port (such as 192.0.2.20:8899).";
 
     private const string PortRule = "Give a port from 1 to 65535, or leave it empty to try the usual ONVIF ports.";
 

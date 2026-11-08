@@ -915,7 +915,7 @@ function isTimeZone(value: SettingData): boolean {
 
 /** The server's words for a scan range it would not scan (`SettingsValidator.NetworkScanRangeRule`). */
 export const NETWORK_SCAN_RANGE_RULE =
-  "Give a private IPv4 network such as 192.0.2.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
+  "Give a local IPv4 network such as 192.0.2.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
 
 /** The most addresses a list of ranges covers, and the most ranges in it. */
 export const SCAN_MAX_ADDRESSES = 65536;
@@ -928,14 +928,21 @@ function rangeSize(text: string): number | null {
   const parts = match.slice(1, 5).map(Number);
   const prefix = match[5] === undefined ? 24 : Number(match[5]);
   if (parts.some((part) => part > 255) || prefix < 16 || prefix > 32) return null;
-  const [a = 0, b = 0, c = 0] = parts;
-  const private4 =
-    a === 10 ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && (b === 168 || (b === 0 && c === 2))) ||
-    (a === 198 && b === 51 && c === 100) ||
-    (a === 203 && b === 0 && c === 113);
-  return private4 ? 2 ** (32 - prefix) : null;
+  const size = 2 ** (32 - prefix);
+  const first = parts.reduce((sum, part) => sum * 256 + part, 0);
+  const base = first - (first % size);
+  const local = (n: number) => {
+    const [a = 0, b = 0, c = 0] = [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255];
+    return (
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 168 || (b === 0 && c === 2))) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113)
+    );
+  };
+  // Judged at its first and last address, as the server does.
+  return local(base) && local(base + size - 1) ? size : null;
 }
 
 /** A private IPv4 network, or a comma-separated list of them, as the scan takes it. */

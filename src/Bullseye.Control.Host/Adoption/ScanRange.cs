@@ -20,7 +20,7 @@ public sealed record ScanRange(IPAddress Network, int Prefix)
     public const int DefaultPrefix = 24;
 
     /// <summary>What a range must be, in words for the person who typed it.</summary>
-    public const string Rule = "Give a private IPv4 network such as 192.0.2.0/24, at most a /16 (65536 addresses).";
+    public const string Rule = "Give a local IPv4 network such as 192.0.2.0/24, at most a /16 (65536 addresses).";
 
     /// <summary>The number of addresses in the network.</summary>
     public long Size => 1L << (32 - Prefix);
