@@ -74,6 +74,13 @@ export function plainFilterName(filter: Pick<SavedFilter, 'builtIn' | 'name'>): 
   return filter.name;
 }
 
+/** A logged notice's filter by its plain name; one deleted since is "A filter no longer listed". */
+export function loggedFilterName(
+  filter: Pick<SavedFilter, 'builtIn' | 'name'> | undefined,
+): string {
+  return filter ? plainFilterName(filter) : 'A filter no longer listed';
+}
+
 export const LEVEL_NAMES: Readonly<Record<NoticeLevel, string>> = {
   normal: 'Normal',
   important: 'Important',

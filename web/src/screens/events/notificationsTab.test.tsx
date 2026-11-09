@@ -13,6 +13,7 @@ import {
   groupsByCamera,
   groupsByKind,
   lastFiredText,
+  loggedFilterName,
   noticeRows,
   plainFilterName,
   valueText,
@@ -420,4 +421,14 @@ test('notices sent show the filter, its revision, the channel, the level and the
   ).toEqual(['Sent', 'To', 'Filter', 'Revision', 'Channel', 'Level', 'Result']);
   const [first] = within(table).getAllByRole('row').slice(1);
   expect(first).toHaveTextContent(/AdminAll events1PushCriticalSent/);
+});
+
+test('notifications sent name a system filter plainly, and one gone as no longer listed', () => {
+  expect(
+    loggedFilterName(
+      filter({ builtIn: 'system:recorder_unreachable', name: 'Recorder unreachable' }),
+    ),
+  ).toBe('Recorder not answering');
+  expect(loggedFilterName(filter({ name: 'Front door' }))).toBe('Front door');
+  expect(loggedFilterName(undefined)).toBe('A filter no longer listed');
 });

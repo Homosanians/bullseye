@@ -147,6 +147,41 @@ public sealed class RetiredSystemFiltersTests
         Assert.Equal(1, Count(host, $"SELECT COUNT(*) FROM meta WHERE key = '{RetiredSystemFilters.DoneKey}';"));
     }
 
+    [Fact]
+    public async Task An_audit_that_fails_after_the_removal_is_logged_as_the_audits_alone()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        Seed(host, User(host, "anna"));
+        var logged = new KeptLogger();
+        var migration = new RetiredSystemFilters(host.Services.GetRequiredService<ControlDatabase>(), logged, new ThrowingAudit());
+
+        await migration.StartAsync(CancellationToken.None);
+
+        // The filters are gone and the key written: the log never says nothing was changed.
+        Assert.Equal(0, Count(host, $"SELECT COUNT(*) FROM filters WHERE id IN ({InRetired});"));
+        Assert.Null(migration.Run());
+        Assert.Contains(logged.Lines, line => line.Contains("removed 3 system filters", StringComparison.Ordinal));
+        Assert.Contains(logged.Lines, line => line.Contains("audit", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(logged.Lines, line => line.Contains("nothing was changed", StringComparison.Ordinal));
+    }
+
+    private sealed class ThrowingAudit : IAuditLog
+    {
+        public void Write(AuditEntry entry) => throw new InvalidOperationException("The audit queue is gone.");
+    }
+
+    private sealed class KeptLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
+    }
+
     private sealed class KeptAudit : IAuditLog
     {
         public List<AuditEntry> Entries { get; } = [];

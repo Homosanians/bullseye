@@ -932,6 +932,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: removing the system filters that could never notify failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void RetiredFiltersFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the system filters that could never notify were removed, but writing its audit entry failed ({ErrorType})")]
+    public static partial void RetiredFiltersAuditFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
     public static partial void ListFiltersMade(ILogger logger, int count);
 

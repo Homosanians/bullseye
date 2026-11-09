@@ -1,6 +1,6 @@
 /*
  * A kind's glyph: its pictogram alone (Lucide's 24 px grid, 2 px stroke, round caps), 16 px, in
- * its tone, never filled; no source swatch beside it (the dots made the icon
+ * the secondary text colour, never filled; no source swatch beside it (the dots made the icon
  * harder to read).
  */
 .kindGlyph {
@@ -24,30 +24,10 @@
   height: calc(var(--space-3) + var(--space-0-5));
 }
 
-.kindGlyph[data-tone='neutral'],
-.kindGlyph[data-tone='muted'] {
-  --glyph-color: var(--color-text-tertiary);
-}
-
-.kindGlyph[data-tone='accent'] {
-  --glyph-color: var(--color-accent);
-}
-
-.kindGlyph[data-tone='warning'] {
-  --glyph-color: var(--color-status-warning);
-}
-
-.kindGlyph[data-tone='danger'] {
-  --glyph-color: var(--color-status-danger);
-}
-
-.kindGlyph[data-tone='series2'] {
-  --glyph-color: var(--color-series-2);
-}
-
-.kindGlyph[data-tone='series3'] {
-  --glyph-color: var(--color-series-3);
-}
+/*
+ * One colour for every kind:
+ * the pictogram tells the kinds apart, so the tone no longer colours the glyph.
+ */
 
 /* The swatch of a source alone (a legend line, a fold's sources): 12 px, 10 px small, neutral. */
 .sourceSwatch {

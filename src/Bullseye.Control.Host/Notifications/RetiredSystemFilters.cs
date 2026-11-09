@@ -32,22 +32,38 @@ public sealed class RetiredSystemFilters(ControlDatabase database, ILogger logge
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        RetiredFilters? removed;
         try
         {
-            if (Run() is { Filters: > 0 } removed)
-            {
-                ControlLog.RetiredFiltersRemoved(logger, removed.Filters, removed.Subscriptions, removed.Places);
-                audit?.Write(new AuditEntry(AuditActions.FilterChanged, "done", "system", null, null, null, null,
-                    string.Create(CultureInfo.InvariantCulture,
-                        $"Removed {removed.Filters} system filters of Bullseye's detector that could never notify, with their {removed.Subscriptions} subscriptions; its alerts are told through their alert rules' filters."),
-                    null));
-            }
+            removed = Run();
         }
 #pragma warning disable CA1031 // A failed migration writes nothing and is tried again at the next start; it must never stop the host.
         catch (Exception error)
 #pragma warning restore CA1031
         {
             ControlLog.RetiredFiltersFailed(logger, error.GetType().Name);
+            return Task.CompletedTask;
+        }
+
+        if (removed is not { Filters: > 0 })
+        {
+            return Task.CompletedTask;
+        }
+
+        // The removal is stored: what follows can fail only on its own, never as "nothing was changed".
+        ControlLog.RetiredFiltersRemoved(logger, removed.Filters, removed.Subscriptions, removed.Places);
+        try
+        {
+            audit?.Write(new AuditEntry(AuditActions.FilterChanged, "done", "system", null, null, null, null,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Removed {removed.Filters} system filters of Bullseye's detector that could never notify, with their {removed.Subscriptions} subscriptions; its alerts are told through their alert rules' filters."),
+                null));
+        }
+#pragma warning disable CA1031 // The filters are removed; an audit that fails must not undo or hide that.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.RetiredFiltersAuditFailed(logger, error.GetType().Name);
         }
 
         return Task.CompletedTask;

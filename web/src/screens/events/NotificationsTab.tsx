@@ -39,6 +39,7 @@ import {
   groupsByCamera,
   groupsByKind,
   lastFiredText,
+  loggedFilterName,
   noticeRows,
   plainFilterName,
   searched,
@@ -53,12 +54,13 @@ import tab from './notificationsTab.module.css';
 export const SEARCH_FROM_ROWS = 10;
 
 /** The box's own notices' tiles (approved): the only rows with an icon. */
+/** One tone for every tile: the pictograms tell them apart. */
 const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTileTone }>> = {
-  camera_offline: { icon: VideoOff, tone: 'danger' },
-  camera_online: { icon: Video, tone: 'success' },
-  recorder_unreachable: { icon: ServerCrash, tone: 'warning' },
-  bullseye_offline: { icon: PowerOff, tone: 'danger' },
-  storage_problem: { icon: HardDrive, tone: 'warning' },
+  camera_offline: { icon: VideoOff, tone: 'neutral' },
+  camera_online: { icon: Video, tone: 'neutral' },
+  recorder_unreachable: { icon: ServerCrash, tone: 'neutral' },
+  bullseye_offline: { icon: PowerOff, tone: 'neutral' },
+  storage_problem: { icon: HardDrive, tone: 'neutral' },
 };
 
 /** My subscriptions and my notices per filter, read once and kept as the tab changes them. */
@@ -508,7 +510,7 @@ export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>
 }
 
 /**
- * Notices sent (R6): mine, and everyone's for an administrator: the filter, its
+ * Notifications sent (R6): mine, and everyone's for an administrator: the filter, its
  * revision, the channel, the level and the result, newest first. The owner: "Keep a log for pushes to see the truth".
  */
 export function NoticeLogCard() {
@@ -557,19 +559,17 @@ export function NoticeLogCard() {
     );
   };
   const filterName = (id: string) =>
-    filters.find(id)?.name ??
-    filters.lists.system.find((filter) => filter.id === id)?.name ??
-    'A filter no longer listed';
+    loggedFilterName(filters.find(id) ?? filters.lists.system.find((filter) => filter.id === id));
 
   return (
-    <SettingGroup title="Notices sent">
+    <SettingGroup title="Notifications sent">
       <p className={styles.subscriptionNote}>
-        {isAdmin ? "Everyone's notices" : 'Your notices'}, newest first, with the revision of the
-        filter each was sent by.
+        {isAdmin ? "Everyone's notifications" : 'Your notifications'}, newest first, with the
+        revision of the filter each was sent by.
       </p>
-      {failed && <p className={styles.subscriptionNote}>The notices could not be read.</p>}
+      {failed && <p className={styles.subscriptionNote}>The notifications could not be read.</p>}
       {rows !== null && rows.length === 0 && (
-        <EmptyState icon={BellOff}>No notices sent yet</EmptyState>
+        <EmptyState icon={BellOff}>No notifications sent yet</EmptyState>
       )}
       {rows !== null && rows.length > 0 && (
         <div className={styles.noticeTableWrap}>
@@ -605,9 +605,9 @@ export function NoticeLogCard() {
         </div>
       )}
       {next !== undefined && (
-        <Button variant="link" onClick={more}>
-          Older notices
-        </Button>
+        <div className={styles.noticeMore}>
+          <Button onClick={more}>Load more</Button>
+        </div>
       )}
     </SettingGroup>
   );
