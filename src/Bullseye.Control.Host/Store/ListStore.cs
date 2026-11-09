@@ -90,14 +90,18 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
         return ReadLists(command);
     }
 
-    /// <summary>Changes a list's name, cooldown and rule. False when there is no such list or the name is taken in its module.</summary>
-    public bool Update(string id, string name, TimeSpan? cooldown, string? ruleId)
+    /// <summary>
+    /// Changes a list's name, cooldown and rule. False when there is no such list or the name is taken in its module. <paramref name="changed"/>,
+    /// when given, runs in the same transaction after the change with the list as it was (1f Task 14: its filter's name follows it).
+    /// </summary>
+    public bool Update(string id, string name, TimeSpan? cooldown, string? ruleId, Action<SqliteConnection, SqliteTransaction, IdentityList>? changed = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ThrowIfNegative(cooldown);
         return database.Write((connection, transaction) =>
         {
+            IdentityList? before = Get(connection, transaction, id);
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -108,22 +112,47 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$name", name);
             command.Parameters.AddWithValue("$cooldown", Seconds(cooldown));
             command.Parameters.AddWithValue("$rule", (object?)ruleId ?? DBNull.Value);
-            return command.ExecuteNonQuery() == 1;
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return false;
+            }
+
+            changed?.Invoke(connection, transaction, before!);
+            return true;
         });
     }
 
-    /// <summary>Deletes a list with its members and cooldowns; its identities stay. False when there was none.</summary>
-    public bool Delete(string id)
+    /// <summary>
+    /// Deletes a list with its members and cooldowns; its identities stay. False when there was none. <paramref name="gone"/>, when given, runs
+    /// in the same transaction with the list as it was (1f Task 14: its filter goes with it); a failure there keeps the list.
+    /// </summary>
+    public bool Delete(string id, Action<SqliteConnection, SqliteTransaction, IdentityList>? gone = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         return database.Write((connection, transaction) =>
         {
+            IdentityList? before = Get(connection, transaction, id);
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM lists WHERE id = $id;";
             command.Parameters.AddWithValue("$id", id);
-            return command.ExecuteNonQuery() == 1;
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return false;
+            }
+
+            gone?.Invoke(connection, transaction, before!);
+            return true;
         });
+    }
+
+    private static IdentityList? Get(SqliteConnection connection, SqliteTransaction transaction, string id)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {ListColumns} FROM lists WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return ReadLists(command).SingleOrDefault();
     }
 
     /// <summary>

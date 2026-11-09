@@ -1,20 +1,15 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules;
-using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
-using Bullseye.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Control.Host.Modules;
@@ -102,7 +97,6 @@ public static class ModuleListsApi
     public const int PageSize = FeedApi.DefaultLimit;
 
     private const int MaxBodyBytes = 16 * 1024;
-    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
     private const string ApiRoot = "/api/v1/";
 
     public static void Map(RouteGroupBuilder api, ModuleRegistry registry)
@@ -297,54 +291,16 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
+        // The list's filter is made with it (Q1); its maker's subscription too, unless an API token made it.
         string? creator = context.SignedInUser()?.Id;
-        if (lists.Create(module.Id, name, born: creator is null ? null : (connection, transaction, made) => Born(connection, transaction, made, creator)) is not { } list)
+        if (lists.Create(module.Id, name, born: (connection, transaction, made) =>
+                ListFilters.Make(connection, transaction, made, creator, creator is null ? [] : [creator])) is not { } list)
         {
             return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
 
         context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
         return Results.Created((string?)null, ListModel(lists, list));
-    }
-
-    /// <summary>
-    /// The filter born with a list (1f Q1): a public filter of one condition, <c>list_match</c> on the list, named after it,
-    /// at the filter's own urgency (normal until an admin sets one), and its creator's subscription on, following the level's channels. In the
-    /// list's own transaction; its id is the list's rule.
-    /// </summary>
-    private static string Born(SqliteConnection connection, SqliteTransaction transaction, IdentityList list, string creator)
-    {
-        DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(list.Created.ToUnixTimeMilliseconds());
-        var filter = new Filter(GlobalIds.New(now, Random), FreeFilterName(connection, transaction, list.Name), null, FilterVisibility.Public, null,
-            new FilterConditions([new ListMatchCondition([list.Id])]), 1, creator, now, now);
-        FilterStore.Insert(connection, transaction, filter);
-        FilterStore.PlaceForEveryone(connection, transaction, filter.Id);
-        SubscriptionStore.Insert(connection, transaction, new Subscription(GlobalIds.New(now, Random), creator, filter.Id, [], NoticeLevel.Normal, null, null,
-            SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
-        {
-            FollowsLevel = true,
-            Nudge = 0,
-        }, now);
-        return filter.Id;
-    }
-
-    /// <summary>The list's name as a public filter's, cut to a filter name's length; with a number when a public filter has it already.</summary>
-    private static string FreeFilterName(SqliteConnection connection, SqliteTransaction transaction, string name)
-    {
-        // The filters' unique index folds ASCII letters only, as SQLite's lower() does.
-        static string Key(string text) => string.Concat(text.Select(c => c is >= 'A' and <= 'Z' ? (char)(c + 32) : c));
-        var taken = new HashSet<string>(
-            FilterStore.All(connection, transaction).Where(filter => filter.OwnerUserId is null && filter.BuiltIn is null).Select(filter => Key(filter.Name)),
-            StringComparer.Ordinal);
-        string Cut(string text) => text.Length <= FilterLimits.MaxNameLength ? text : text[..FilterLimits.MaxNameLength].TrimEnd();
-        string candidate = Cut(name);
-        for (int n = 2; taken.Contains(Key(candidate)); n++)
-        {
-            string suffix = string.Create(CultureInfo.InvariantCulture, $" {n}");
-            candidate = Cut(name)[..Math.Min(Cut(name).Length, FilterLimits.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
-        }
-
-        return candidate;
     }
 
     private static async Task<IResult> RenameList(HttpContext context, ModuleManifest module, ListStore lists, string id)
@@ -366,7 +322,10 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        if (!lists.Update(id, name, list.Cooldown, list.RuleId))
+        // Its filter's name follows it while it still bears the old one (1f Task 14), in the same transaction.
+        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (!lists.Update(id, name, list.Cooldown, list.RuleId, (connection, transaction, before) =>
+                ListFilters.Rename(connection, transaction, before.RuleId, before.Name, name, now)))
         {
             return lists.Get(id) is null ? Problems.Missing("The list") : Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
@@ -387,15 +346,10 @@ public static class ModuleListsApi
         }
 
         int members = lists.Members(id).Count;
-        if (!lists.Delete(id))
+        // The filter born with it (Q1) goes in the same transaction, with its subscriptions: it matched this list only.
+        if (!lists.Delete(id, (connection, transaction, before) => ListFilters.Delete(connection, transaction, before.RuleId)))
         {
             return Problems.Missing("The list");
-        }
-
-        // The filter born with it (Q1) goes too, with its subscriptions: it matched this list only.
-        if (list.RuleId is { } born)
-        {
-            _ = context.RequestServices.GetRequiredService<FilterStore>().Remove(born);
         }
 
         context.Record(AuditActions.ListChanged,

@@ -344,6 +344,70 @@ public sealed class ListMatchNoticeTests
     }
 
     [Fact]
+    public async Task A_camera_scoped_user_on_the_lists_filter_is_told_only_of_their_own_cameras()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord carl = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.NoneExcept("drive"), CameraScope.None, "a-long-enough-password"));
+        string filterId = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Anna
+            && services.GetRequiredService<FilterStore>().Find(subscription.FilterId)!.Name == "Banned").FilterId;
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random), carl.Id, filterId, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+
+        await ReadAsync(box, camera: "gate");
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == carl.Id);
+
+        await ReadAsync(box, camera: "drive");
+        Assert.Equal("drive", Assert.Single(box.Walk.Push.Calls, call => call.UserId == carl.Id).Notice.CameraId);
+        Assert.Equal(2, Pushes(box).Count);
+    }
+
+    [Fact]
+    public void A_list_match_counts_towards_the_hourly_cap()
+    {
+        var coalescer = new NoticeCoalescer();
+        DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(20000);
+        string list = NotificationTriggers.ForListMatch("l-banned");
+        for (int i = 0; i < NoticeCoalescer.MaxPerHour; i++)
+        {
+            Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(i)).Send);
+        }
+
+        CoalesceDecision over = coalescer.Offer("anna", list, "gate", now.AddMinutes(2));
+        Assert.False(over.Send);
+        Assert.True(over.Summarise);
+        // It shares the camera events' bucket: a person alert is held by the same cap.
+        Assert.False(coalescer.Offer("anna", "server_analytics.person", "drive", now.AddMinutes(3)).Send);
+        Assert.True(coalescer.Offer("anna", list, "gate", now.AddHours(1).AddMinutes(1)).Send);
+    }
+
+    [Fact]
+    public void A_lists_cooldown_survives_a_restart()
+    {
+        using var harness = new LogsHarness();
+        string path = Path.Combine(harness.Directory.Path, ControlDatabase.FileName);
+        DateTimeOffset now = harness.Time.GetUtcNow();
+        string list, vehicle;
+        using (ControlDatabase before = ControlDatabase.Open(path))
+        {
+            list = new ListStore(before, harness.Time).Create("plates", "Banned")!.Id;
+            vehicle = new IdentityStore(before, harness.Time).Create("plates", "plate", null, "admin").Id;
+            Assert.True(new ListCooldowns(before).Offer(list, vehicle, "drive", now, TimeSpan.FromMinutes(2)).Push);
+        }
+
+        using ControlDatabase after = ControlDatabase.Open(path);
+        var cooldowns = new ListCooldowns(after);
+
+        Assert.False(cooldowns.Offer(list, vehicle, "drive", now.AddSeconds(30), TimeSpan.FromMinutes(2)).Push);
+        Assert.Equal(new ListCooldownDecision(true, 1), cooldowns.Offer(list, vehicle, "drive", now.AddMinutes(3), TimeSpan.FromMinutes(2)));
+    }
+
+    [Fact]
     public void A_list_match_is_held_by_neither_the_cameras_break_nor_the_five_minute_window()
     {
         var coalescer = new NoticeCoalescer();

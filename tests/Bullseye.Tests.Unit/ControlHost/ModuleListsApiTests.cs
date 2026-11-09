@@ -370,6 +370,76 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task A_list_and_its_filter_are_deleted_in_one_transaction()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        string rule = lists.Get(list)!.RuleId!;
+
+        // A failure while the filter goes keeps the list too.
+        Assert.Throws<InvalidOperationException>(() => lists.Delete(list, (connection, transaction, before) =>
+        {
+            ListFilters.Delete(connection, transaction, before.RuleId);
+            throw new InvalidOperationException("The disk is gone.");
+        }));
+
+        Assert.NotNull(lists.Get(list));
+        Assert.NotNull(host.Services.GetRequiredService<FilterStore>().Find(rule));
+    }
+
+    [Fact]
+    public async Task Renaming_a_list_renames_its_filter_while_the_filter_still_bears_the_old_name()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        string rule = host.Services.GetRequiredService<ListStore>().Get(list)!.RuleId!;
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Blacklist" })).StatusCode);
+        Assert.Equal("Blacklist", filters.Find(rule)!.Name);
+
+        // An admin named the filter themselves: a rename of the list leaves it.
+        Filter named = filters.Find(rule)!;
+        Assert.NotNull(filters.Change(rule, "Cars to stop", null, named.Visibility).Filter);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Stop list" })).StatusCode);
+        Assert.Equal("Cars to stop", filters.Find(rule)!.Name);
+    }
+
+    [Fact]
+    public async Task A_list_made_by_no_signed_in_user_still_gets_its_filter_with_no_subscription()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+
+        IdentityList list = lists.Create("plates", "Banned", born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, null, []))!;
+
+        Assert.NotNull(host.Services.GetRequiredService<FilterStore>().Find(list.RuleId!));
+        Assert.Empty(host.Services.GetRequiredService<SubscriptionStore>().List(null, list.RuleId));
+    }
+
+    [Fact]
+    public async Task Lists_made_before_their_filters_get_one_at_start_with_every_admin_subscribed()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        IdentityList old = lists.Create("plates", "Banned")!;
+        string viaApp = await NewList(host, "VIP");
+        string viaAppRule = lists.Get(viaApp)!.RuleId!;
+        ListFilterBackfill backfill = host.Services.GetRequiredService<ListFilterBackfill>();
+
+        Assert.Equal(1, backfill.Run());
+        Assert.Equal(0, backfill.Run());
+
+        string rule = lists.Get(old.Id)!.RuleId!;
+        Filter filter = host.Services.GetRequiredService<FilterStore>().Find(rule)!;
+        Assert.Equal([old.Id], Assert.IsType<ListMatchCondition>(Assert.Single(filter.Conditions!.All)).Lists);
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        Assert.True(host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule)!.FollowsLevel);
+        Assert.Equal(viaAppRule, lists.Get(viaApp)!.RuleId);
+    }
+
+    [Fact]
     public async Task The_list_match_condition_is_absent_while_plates_are_off()
     {
         await using ControlHostFixture host = await StartAsync();
