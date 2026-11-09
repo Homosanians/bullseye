@@ -53,6 +53,9 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>Where each module's answers go when a job is done (1f Task 12: the plate reads); a module with none is only settled.</summary>
+    public IReadOnlyList<ITier2Results> Results { get; init; } = [];
     private readonly ILogger _logger;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
@@ -368,6 +371,14 @@ public sealed class Tier2Dispatcher : BackgroundService
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
+                if (!Store(job, reply))
+                {
+                    _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                    break;
+                }
+
+                _queue.Complete(job.Id);
+                break;
             case ("no_footage", "empty"):
                 _queue.Complete(job.Id);
                 break;
@@ -404,6 +415,27 @@ public sealed class Tier2Dispatcher : BackgroundService
             default:
                 _queue.Retry(job, countAttempt: true, now + RetryAfter);
                 break;
+        }
+    }
+
+    /// <summary>Hands a done job's answer to its module's results; false when they could not be stored, so the job is tried again.</summary>
+    private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        ITier2Results? results = Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
+        if (results is null || reply.Enrichments.Count == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            results.Accept(job, reply);
+            return true;
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+            return false;
         }
     }
 

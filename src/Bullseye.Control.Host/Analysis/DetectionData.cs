@@ -22,6 +22,12 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
 
     public string ModuleId => Id;
 
+    /// <summary>
+    /// The kinds of our source that are other modules' events (their manifests' <c>tier2.event</c>, 1f D11), with the module whose they
+    /// are: they go with our events, counted as that module's dependents.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ModuleKinds { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     public IReadOnlyList<ModuleTable> Tables { get; } =
     [
         new(Logs, "events", Shared: true),
@@ -31,7 +37,7 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
     ];
 
     public IReadOnlyList<ModuleDataDependent> Dependents() =>
-        [.. events.DependentsOf(AnalysisSources.ServerAnalytics).Select(dependent => new ModuleDataDependent(dependent.Module, dependent.Table, dependent.Count))];
+        [.. events.DependentsOf(AnalysisSources.ServerAnalytics, ModuleKinds).Select(dependent => new ModuleDataDependent(dependent.Module, dependent.Table, dependent.Count))];
 
     public ModuleDataOwnerDeletion Delete(int expectedDependents)
     {
@@ -39,7 +45,8 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
             AnalysisSources.ServerAnalytics,
             (connection, transaction) =>
                 new Dictionary<string, int>(StringComparer.Ordinal) { ["logs.wrong_detections"] = WrongDetectionStore.DeleteRows(connection, transaction) },
-            expectedDependents);
+            expectedDependents,
+            ModuleKinds);
         IReadOnlyList<ModuleDataDependent> dependents =
             [.. deletion.Dependents.Where(dependent => dependent.Count > 0).Select(dependent => new ModuleDataDependent(dependent.Module, dependent.Table, dependent.Count))];
         if (deletion.Refused)

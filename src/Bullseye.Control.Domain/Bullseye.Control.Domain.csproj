@@ -2,4 +2,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 1f Task 12: the first-party module manifests, read for the event kinds their tier-2 work makes (EventRecordPaths.ModuleKinds). -->
+    <EmbeddedResource Include="..\Bullseye.Control.Host\Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

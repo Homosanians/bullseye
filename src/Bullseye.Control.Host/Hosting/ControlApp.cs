@@ -570,7 +570,11 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>(),
             AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<AlertRuleStore>()),
             services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<AlertMatchStore>()));
+            services.GetRequiredService<AlertMatchStore>())
+        {
+            // 1f Task 12: a vehicle's plate jobs are queued as its track is stored.
+            Tracks = services.GetRequiredService<Tier2.Tier2Enqueuer>(),
+        });
         // 1d Task 15c: the stays rules' clock, each second.
         builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
         // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
@@ -650,12 +654,31 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         // 1d Task 13: the one owner of <data>/objects/, whose files the purge deletes after it commits.
         builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
-        // 1f Task 10: the purge deletes the crops of the enrichments it removes through IEnrichmentCrops, once Task 12 registers one.
+        // 1f Task 12: the one owner of <data>/crops/, a folder per module, each capped by its manifest's tier2.cropCapMiB (D12); every
+        // delete of an enrichment's or a sample's row deletes its crop through it after the commit, and its sweep takes the files no row names.
+        builder.Services.AddSingleton(services => new EnrichmentCropStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<ModuleRegistry>().All
+                .Where(module => module.Tier2 is { CropCapMiB: > 0 })
+                .ToDictionary(module => module.Id, module => (long)module.Tier2!.CropCapMiB << 20, StringComparer.Ordinal)));
+        builder.Services.AddSingleton<IEnrichmentCrops>(services => services.GetRequiredService<EnrichmentCropStore>());
+        builder.Services.AddHostedService(services => new Tier2.EnrichmentCropSweep(
+            services.GetRequiredService<EnrichmentCropStore>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        // 1f Task 10: the purge deletes the crops of the enrichments it removes through IEnrichmentCrops.
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
-        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>()));
+        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>())
+        {
+            // 1f Task 12: the modules' events of our source (their tier2.event) go with ours, counted as theirs.
+            ModuleKinds = services.GetRequiredService<ModuleRegistry>().All
+                .Where(module => module.Tier2?.EventParts.Source == Domain.Analysis.AnalysisSources.ServerAnalytics)
+                .ToDictionary(module => module.Tier2!.EventParts.Kind, module => module.Id, StringComparer.Ordinal),
+        });
         builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
             services.GetServices<IModuleDataOwner>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -680,6 +703,32 @@ public static class ControlApp
             grants.TryRotate();
             return grants;
         });
+        // 1f Task 12: the modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
+        builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
+        [
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null).Select(module => new Tier2.EnrichmentIngest(
+                module,
+                services.GetRequiredService<EnrichmentStore>(),
+                services.GetRequiredService<EnrichmentCropStore>(),
+                services.GetRequiredService<ObjectStore>(),
+                services.GetRequiredService<EventStore>(),
+                services.GetRequiredService<OpenEvents>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>())),
+        ]);
+        builder.Services.AddSingleton(services => new Tier2.Tier2Enqueuer(
+            services.GetRequiredService<ModuleRegistry>().All,
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<EnrichmentStore>(),
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),
@@ -692,17 +741,8 @@ public static class ControlApp
             services.GetRequiredService<Tier2.StreamOffsetRecorder>(),
             services.GetRequiredService<AnalysisSupervisorMarker>())
         {
-            ModuleOn = (camera, module) =>
-            {
-                if (module == Bullseye.Control.Domain.Modules.ModuleTableRules.Core)
-                {
-                    return true;
-                }
-
-                ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
-                return registry.Find(module) is { } manifest && !registry.IsFailed(manifest)
-                    && Bullseye.Control.Domain.Modules.ModuleState.IsOnIn(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings);
-            },
+            ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
@@ -1283,6 +1323,19 @@ public static class ControlApp
         {
             CryptographicOperations.ZeroMemory(key);
         }
+    }
+
+    /// <summary>The control host's word on whether a module is on for a camera: its switch, and not failed; the core always.</summary>
+    private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
+    {
+        if (module == Domain.Modules.ModuleTableRules.Core)
+        {
+            return true;
+        }
+
+        ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+        return registry.Find(module) is { } manifest && !registry.IsFailed(manifest)
+            && Domain.Modules.ModuleState.IsOnIn(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings);
     }
 
     /// <summary>What the alert rules read of a camera when one of its tracks could alert: the rules, its zones, its detector's switch and labels, and the box's zone.</summary>

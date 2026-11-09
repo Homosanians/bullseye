@@ -76,6 +76,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     private readonly SettingsStore? _settings;
     private readonly AlertMatchStore? _matches;
 
+    /// <summary>Told of each object stored, after its alert (1f Task 12: the tier-2 enqueuer); none when null.</summary>
+    public ITrackListener? Tracks { get; init; }
+
     // Which of our kinds each camera's settings record, read again only after a save; used under _gate only.
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
@@ -521,6 +524,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             Alert(stored, change, firstSeen: seenMoving);
             KeepAwake(stored, change);
             WriteFacts(stored, change, seenMoving, end);
+            Tracks?.Stored(stored, change.Phase);
         }
 
         if (ended)
@@ -575,6 +579,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             Alert(stored, change, seenMoving);
             KeepAwake(stored, change);
             WriteFacts(stored, change, seenMoving, changed.End);
+            Tracks?.Stored(stored, change.Phase);
         }
 
         if (ended)

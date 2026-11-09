@@ -35,6 +35,7 @@ public class ModuleContributionTests
         manifest["settings"] = new JsonArray(DemoSwitch, DemoLevel, DemoWorker);
         manifest["api"]!["prefix"] = "/api/v1/demo";
         manifest["tables"] = new JsonArray();
+        manifest.Remove("tier2");
         manifest["contributes"] = new JsonObject
         {
             ["settings"] = new JsonArray(
