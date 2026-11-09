@@ -49,6 +49,7 @@ import { pictureLabel, useStageZoom } from '../useStageZoom';
 import { useZoneClock } from '../useZoneClock';
 import { ZoomBadge, ZoomControl } from '../ZoomControl';
 import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
+import { AddToCaseButton } from '../cases/AddToCaseDialog';
 import {
   CLIP_SPEEDS,
   clipWindowOf,
@@ -848,6 +849,17 @@ function PlayerBody({
                 />
               </button>
             </span>
+            {/* The clip as the download takes it, into a case. */}
+            {playable && cameraId !== null && (
+              <AddToCaseButton
+                cameraId={cameraId}
+                cameraName={title}
+                playheadMs={shownMs}
+                stream={shownRole}
+                range={{ startMs: clip.fromMs, endMs: clip.toMs }}
+                className={styles.playerButton}
+              />
+            )}
             {playable && timelineHref !== null && (
               <a
                 className={styles.playerButton}
