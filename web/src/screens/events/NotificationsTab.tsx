@@ -30,7 +30,14 @@ import { formatDateTime } from '../../time/boxTime';
 import { filterHref } from './eventsAddress';
 import { NotificationPanel } from './NotificationPanel';
 import { NoticeGroups, useMyNotices } from './NoticeGroups';
-import { groupsByCamera, groupsByKind, noticeRows, searched } from './notificationRows';
+import {
+  groupsByCamera,
+  groupsByKind,
+  loggedFilterName,
+  noticeRows,
+  plainFilterName,
+  searched,
+} from './notificationRows';
 import styles from '../settings/notifications.module.css';
 import tab from './notificationsTab.module.css';
 
@@ -174,6 +181,7 @@ export function NotificationsList({
 /** One subscription's row: the filter, the subscription in words, and its form in place. */
 function SubscriptionRow({
   filter,
+  filterName,
   subscription,
   onSave,
   onLeave,
@@ -197,9 +205,9 @@ function SubscriptionRow({
       <div className={styles.subscriptionHead}>
         <span className={styles.subscriptionName}>
           {filter !== null && !isSystemFilter(filter) ? (
-            <a href={filterHref(filter.id)}>{filter.name}</a>
+            <a href={filterHref(filter.id)}>{filterName}</a>
           ) : (
-            (filter?.name ?? 'A filter')
+            filterName
           )}
         </span>
         <span className={styles.subscriptionWords}>
@@ -326,7 +334,7 @@ export function OthersSubscriptionsCard() {
               <SubscriptionRow
                 key={subscription.id}
                 filter={filter}
-                filterName={filter?.name ?? subscription.filterId}
+                filterName={filter ? plainFilterName(filter) : 'A filter'}
                 subscription={subscription}
                 pause={false}
                 others
@@ -357,7 +365,7 @@ export function OthersSubscriptionsCard() {
           { value: '', label: 'Choose a filter…' },
           ...offered
             .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
-            .map((filter) => ({ value: filter.id, label: filter.name })),
+            .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
         ]}
         value={adding}
         onChange={(event) => {
@@ -410,7 +418,7 @@ export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>
 }
 
 /**
- * Notices sent (R6): mine, and everyone's for an administrator: the filter, its
+ * Notifications sent (R6): mine, and everyone's for an administrator: the filter, its
  * revision, the channel, the level and the result, newest first. The owner: "Keep a log for pushes to see the truth".
  */
 export function NoticeLogCard() {
@@ -459,19 +467,17 @@ export function NoticeLogCard() {
     );
   };
   const filterName = (id: string) =>
-    filters.find(id)?.name ??
-    filters.lists.system.find((filter) => filter.id === id)?.name ??
-    'A filter no longer listed';
+    loggedFilterName(filters.find(id) ?? filters.lists.system.find((filter) => filter.id === id));
 
   return (
-    <SettingGroup title="Notices sent">
+    <SettingGroup title="Notifications sent">
       <p className={styles.subscriptionNote}>
-        {isAdmin ? "Everyone's notices" : 'Your notices'}, newest first, with the revision of the
-        filter each was sent by.
+        {isAdmin ? "Everyone's notifications" : 'Your notifications'}, newest first, with the
+        revision of the filter each was sent by.
       </p>
-      {failed && <p className={styles.subscriptionNote}>The notices could not be read.</p>}
+      {failed && <p className={styles.subscriptionNote}>The notifications could not be read.</p>}
       {rows !== null && rows.length === 0 && (
-        <EmptyState icon={BellOff}>No notices sent yet</EmptyState>
+        <EmptyState icon={BellOff}>No notifications sent yet</EmptyState>
       )}
       {rows !== null && rows.length > 0 && (
         <div className={styles.noticeTableWrap}>
@@ -507,9 +513,9 @@ export function NoticeLogCard() {
         </div>
       )}
       {next !== undefined && (
-        <Button variant="link" onClick={more}>
-          Older notices
-        </Button>
+        <div className={styles.noticeMore}>
+          <Button onClick={more}>Load more</Button>
+        </div>
       )}
     </SettingGroup>
   );

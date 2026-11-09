@@ -80,7 +80,7 @@ On the flat "What notifies me" list: "looks terrible". The approved design (`scr
   - last a plain link "Edit the filter", no "›".
   **Don't:** the whole subscription form with its own Save, a "Level" label, a duration field cut to "The came…", or the two actions as faint text links.
 - **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
-- "Notices sent" and, for an administrator, "Subscriptions of others" follow the list as before.
+- "Notifications sent" and, for an administrator, "Subscriptions of others" follow the list as before.
 
 **Do:** groups, plain names, the urgency under the name, a muted time and a switch at the right. **Don't:** one flat list under "What notifies me" with raw names (`server_analytics.person`), "Push, normal" on every row and "Change" or "Notify me" links.
 

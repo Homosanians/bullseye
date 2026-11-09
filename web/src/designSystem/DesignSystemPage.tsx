@@ -2565,7 +2565,7 @@ function NotificationsTabPattern() {
               </li>
               <li className={notificationsTabStyles.item}>
                 <SwitchRow
-                  label="Person (Bullseye detections)"
+                  label="Motion (camera alarms)"
                   detail="Off"
                   checked={on.person === true}
                   quiet={on.person !== true}
@@ -2580,7 +2580,7 @@ function NotificationsTabPattern() {
         bad={{
           example: old([
             <span key="h">What notifies me</span>,
-            <span key="a">server_analytics.person Push, normal Change</span>,
+            <span key="a">onvif_profile_t.motion Push, normal Change</span>,
             <span key="b">Gate Push, normal Notify me</span>,
           ]),
           why: 'No flat list of raw names with "Push, normal" on every row and Change or Notify me links.',
@@ -2596,7 +2596,7 @@ function NotificationsTabPattern() {
                   label="Camera offline"
                   detail="Critical, 2 other people subscribed"
                   meta="22:14"
-                  leading={<IconTile icon={VideoOff} tone="danger" />}
+                  leading={<IconTile icon={VideoOff} tone="neutral" />}
                   checked={on.offline === true}
                   quiet={on.offline !== true}
                   onOpen={() => undefined}

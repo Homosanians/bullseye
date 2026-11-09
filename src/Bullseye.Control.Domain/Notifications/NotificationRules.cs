@@ -199,9 +199,9 @@ public static class NotificationRules
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
     /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> Started gives its own name; <c>bullseye_offline</c> Ended gives its own unless the
-    /// outage is quiet or planned (a clean stop or an update); a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
-    /// on the update that brings its alert (<see cref="AlertData.Zone"/> among <see cref="EventChange.NewFacts"/>), which the alert rule writes once. Anything else (another update,
-    /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
+    /// outage is quiet or planned (a clean stop or an update); a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its alert rule's
+    /// row, <c>alert_rule.&lt;id&gt;</c>, only on the update that brings the rule's match (<see cref="AlertData.Match"/> among <see cref="EventChange.NewFacts"/>). Anything else (another update,
+    /// another source, an event about a camera that names none, an old <c>server_analytics</c> event whose alert names no rule) gives null. Whether a camera event may alert on its camera is
     /// <see cref="CameraEventGate"/>'s, asked by the dispatcher, which knows the camera's settings.
     /// </summary>
     public static string? TriggerOf(EventChange change)
@@ -211,16 +211,10 @@ public static class NotificationRules
         if (e.Source == AnalysisSources.ServerAnalytics)
         {
             // Our detector's events notify only through the alert rules: each update that brings a push-on rule's match. An
-            // event alerted before the rules existed holds only its zone's alert, which gives the detector's own row.
-            if (e.Data.TryGetValue(AlertData.Rule, out string? rule))
-            {
-                return change.Phase == EventPhase.Updated && e.CameraId is not null && rule.Length > 0 && change.NewFacts.Contains(AlertData.Match)
-                    ? NotificationTriggers.ForAlertRule(rule)
-                    : null;
-            }
-
-            return change.Phase == EventPhase.Updated && e.CameraId is not null && e.Data.ContainsKey(AlertData.Zone) && change.NewFacts.Contains(AlertData.Zone)
-                ? NotificationTriggers.ForCameraEvent(e.Source, e.Kind)
+            // event alerted before the rules existed holds only its zone's alert: it is read, never told.
+            return e.Data.TryGetValue(AlertData.Rule, out string? rule) && change.Phase == EventPhase.Updated && e.CameraId is not null
+                && rule.Length > 0 && change.NewFacts.Contains(AlertData.Match)
+                ? NotificationTriggers.ForAlertRule(rule)
                 : null;
         }
 

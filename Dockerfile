@@ -42,13 +42,17 @@ RUN dotnet restore src/Bullseye.Media.Host/Bullseye.Media.Host.csproj --runtime 
 COPY src/ src/
 # The UI text catalogs: the control host embeds locales/<lang>/<ns>.json from the repository's root.
 COPY locales/ locales/
+# The commit the image is built from (deploy/lan.sh passes it). It ends the hosts' informational version (1.0.0+<commit>),
+# so a start after a deploy is told apart from a plain restart (RunJournal: a clean stop is "updated" when the version changed).
+# Empty, the version is the bare 1.0.0. Declared after the restore, so a new commit keeps the restore layers cached.
+ARG BULLSEYE_COMMIT=
 # The AI host brings ONNX Runtime's native library for the architecture through the package's runtimes/<rid>/native/. Its
 # built-in models.json is not kept beside it: /app/models holds the one copy, with the model files (the models stage).
-RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj \
+RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/media \
- && dotnet publish src/Bullseye.Control.Host/Bullseye.Control.Host.csproj \
+ && dotnet publish src/Bullseye.Control.Host/Bullseye.Control.Host.csproj -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/control \
- && dotnet publish src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj -p:BULLSEYE_E2E="$BULLSEYE_E2E" \
+ && dotnet publish src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj -p:BULLSEYE_E2E="$BULLSEYE_E2E" -p:SourceRevisionId="$BULLSEYE_COMMIT" \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/ai \
  && rm -rf /out/ai/models \
  && test -s /out/ai/libonnxruntime.so

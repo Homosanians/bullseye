@@ -64,7 +64,7 @@ export const MAX_CARDS = 8;
 const SUGGESTIONS = ['disk', 'retention', 'audio', 'faces', 'theme'];
 
 const THEME_WORDS: Record<ThemeChoice, string> = {
-  system: 'Follow the system',
+  system: 'System',
   light: 'Light',
   dark: 'Dark',
 };

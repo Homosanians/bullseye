@@ -159,6 +159,11 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
                     else
                     {
                         filterId = SystemFilters.IdOf(row.Trigger);
+                        if (!filters.ContainsKey(filterId))
+                        {
+                            // Our detector's old rows have no system filter (they never fire): nothing to subscribe to.
+                            continue;
+                        }
 
                         // Today the built-in camera events rule stands for every camera event's row: its mute and its armed-only are theirs.
                         rule = SystemFilters.IsCameraEvent(row.Trigger) ? cameraEvents : null;
