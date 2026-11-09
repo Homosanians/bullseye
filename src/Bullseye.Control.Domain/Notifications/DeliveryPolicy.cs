@@ -105,7 +105,7 @@ public static class DeliveryPolicies
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(plan);
         plan = plan with { Channels = [.. (plan.Channels ?? []).Where(channel => request.Channels.Contains(channel, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal)] };
-        if (request.Level == NoticeLevel.Critical)
+        if (Urgencies.TimingLevel(request.Subscription, request.Level) == NoticeLevel.Critical)
         {
             plan = new DeliveryPlan(plan.Channels.Count > 0 ? plan.Channels : BaseChannels(request), NoticeDelivery.Sent);
         }
@@ -149,7 +149,7 @@ public static class DeliveryPolicies
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(plan);
-            return plan with { Outcome = request.Settings.Decide(request.Level, request.Now, request.UserZone, request.BoxZone) };
+            return plan with { Outcome = request.Settings.Decide(Urgencies.TimingLevel(request.Subscription, request.Level), request.Now, request.UserZone, request.BoxZone) };
         }
     }
 }

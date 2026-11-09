@@ -36,13 +36,19 @@ export function levelLine(
   t: TFunction,
   level: NoticeLevel,
   delivery: DeliverySettings | null,
+  /** A critical filter's guarantee kept below critical: the level's channels, critical's timing. */
+  guaranteed = false,
 ): string | null {
   if (delivery === null) return null;
   const name = levelName(t, level);
   const channels = delivery.channels[level];
-  if (channels.length === 0) return t('urgency.line.none', { level: name });
-  const words = channels.map((one) => channelName(t, one)).join(', ');
-  if (level === 'critical') return t('urgency.line.critical', { level: name, channels: words });
+  if (channels.length === 0 && !guaranteed) return t('urgency.line.none', { level: name });
+  const words = (channels.length === 0 ? delivery.channels.critical : channels)
+    .map((one) => channelName(t, one))
+    .join(', ');
+  if (level === 'critical' || guaranteed)
+    return t('urgency.line.critical', { level: name, channels: words });
+
   if (level === 'important') return t('urgency.line.important', { level: name, channels: words });
   return t('urgency.line.normal', { level: name, channels: words });
 }
@@ -51,10 +57,11 @@ export function levelLine(
  * The "For me" choices: as the filter, one level louder, one quieter; a nudge of two the
  * migration kept is offered only while it is the current one, so it is never rewritten unasked.
  */
-export function nudgeOptions(t: TFunction, current: number) {
+export function nudgeOptions(t: TFunction, current: number, quieter = true) {
   return [
     ...(current <= -2 ? [{ value: '-2', label: t('urgency.quieterTwo') }] : []),
-    { value: '-1', label: t('urgency.quieter') },
+    // An administrator's mandatory subscription is never quieter than the filter (owner to confirm), unless it is already.
+    ...(quieter || current < 0 ? [{ value: '-1', label: t('urgency.quieter') }] : []),
     { value: '0', label: t('urgency.follows') },
     { value: '1', label: t('urgency.louder') },
     ...(current >= 2 ? [{ value: '2', label: t('urgency.louderTwo') }] : []),

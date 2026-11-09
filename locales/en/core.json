@@ -149,7 +149,9 @@
     "movingOnly": "Only moving objects",
     "movingInfo": "On: an object counts only when it entered the zones picked under Where while moving, or, on a whole picture, when it was seen moving. Counted from when it was turned on.",
     "leastDefault": "Camera's default",
-    "percent": "{value}%"
+    "percent": "{value}%",
+    "sameObjectAdded": "Now the object in a zone must be the one with the label.",
+    "tooMany": "Too many conditions to save: at most {max}. Pick fewer cameras or zones."
   },
   "modulePlacement": {
     "thisBox": "This box",

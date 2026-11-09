@@ -194,12 +194,12 @@ public static class SubscriptionSync
 
                 // The level this route writes is the level it goes at: its nudge is the one that keeps it under the filter's urgency.
                 int nudge = Urgencies.NudgeFor(level, FilterRuleReader.UrgencyOf(filterRules, filterId));
-                if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Nudge == nudge && had.Break == pause)
+                if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && (had.Nudge is null || had.Nudge == nudge) && had.Break == pause)
                 {
                     continue;
                 }
 
-                Execute(connection, transaction, "UPDATE subscriptions SET channels = CASE follows_level WHEN 1 THEN '[]' ELSE $channels END, level = $level, nudge = $nudge, break_ms = $break, updated_ms = $now WHERE id = $id;",
+                Execute(connection, transaction, "UPDATE subscriptions SET channels = CASE follows_level WHEN 1 THEN '[]' ELSE $channels END, level = $level, nudge = CASE WHEN nudge IS NULL THEN NULL ELSE $nudge END, nudge_kept = CASE WHEN nudge IS NULL THEN 0 ELSE 1 END, break_ms = $break, updated_ms = $now WHERE id = $id;",
                     ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)), ("$nudge", nudge),
                     ("$break", pause is { } span ? (long)span.TotalMilliseconds : DBNull.Value), ("$now", now.ToUnixTimeMilliseconds()));
                 changed++;

@@ -535,7 +535,8 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new UrgencyMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
-            services.GetRequiredService<IAuditLog>()));
+            services.GetRequiredService<IAuditLog>(),
+            !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
         builder.Services.AddHostedService(services => services.GetRequiredService<UrgencyMigration>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),

@@ -806,6 +806,11 @@ public sealed class ControlDatabase : IDisposable
         // migration sets its nudge, so no one's delivery changes on the day it runs.
         """
         ALTER TABLE subscriptions ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
+        -- 1: the nudge is the one the migration kept (a level from before), so a quieter one under a critical filter still goes as it went;
+        -- 0: the user's own (a quieter nudge keeps the critical guarantee).
+        ALTER TABLE subscriptions ADD COLUMN nudge_kept INTEGER NOT NULL DEFAULT 0 CHECK (nudge_kept IN (0, 1));
+        -- An audience "everyone" gives people added later the admin's nudge of the filter's urgency; null: one from before, at its level.
+        ALTER TABLE filter_audiences ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
         """,
     ];
 

@@ -78,7 +78,7 @@ test('search alerts list the urgent ones first under urgent, then each day once,
     now,
     'UTC',
   );
-  expect(days.map((day) => day.heading)).toEqual(['Urgent', 'Today', 'Yesterday']);
+  expect(days.map((day) => day.heading)).toEqual(['Critical', 'Today', 'Yesterday']);
   expect(days[0]?.hits.map((one) => one.event.id)).toEqual(['u-old', 'u-today']);
   // A day comes once even when its results are apart in the list (a page of urgent ones between).
   const apart = daysOf(

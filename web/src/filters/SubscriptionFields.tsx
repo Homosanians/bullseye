@@ -26,6 +26,8 @@ const PAUSE_HOURS = [1, 8, 24, 168];
  */
 export interface NotifyDraft {
   nudge: number;
+  /** The nudge keeps a level from before (it goes as that level went); false once I choose one. */
+  kept: boolean;
   breakSeconds: number | null;
   /** `keep` (as it is), `none` (not paused) or hours from the save. */
   pause: string;
@@ -37,6 +39,7 @@ export interface NotifyDraft {
 /** What turning Notify me on starts with: the filter's urgency, by the level's channels in Settings. */
 export const NEW_NOTIFY: NotifyDraft = {
   nudge: 0,
+  kept: false,
   breakSeconds: null,
   pause: 'keep',
   custom: false,
@@ -47,6 +50,7 @@ export function notifyDraftOf(subscription: FilterSubscription | null): NotifyDr
   if (subscription === null) return NEW_NOTIFY;
   return {
     nudge: subscription.nudge,
+    kept: subscription.nudgeKept === true,
     breakSeconds: subscription.breakSeconds,
     pause: 'keep',
     custom: !subscription.followsLevel,
@@ -117,6 +121,7 @@ function pauseWords(t: TFunction, hours: number): string {
 export function SubscriptionFields({
   draft,
   urgency,
+  mayGoQuieter = true,
   onChange,
   pausedUntil,
   errors,
@@ -124,6 +129,8 @@ export function SubscriptionFields({
   draft: NotifyDraft;
   /** The filter's urgency, which the nudge moves. */
   urgency: NoticeLevel;
+  /** False for an administrator's mandatory subscription: never quieter than the filter. */
+  mayGoQuieter?: boolean;
   onChange: (draft: NotifyDraft) => void;
   /** The pause as stored, for its words. */
   pausedUntil: string | null;
@@ -211,19 +218,24 @@ export function SubscriptionFields({
           label={t('urgency.forMe')}
           info={`${t('urgency.forMeInfo')} ${t('filters.notify.criticalNote')}`}
           error={errors.nudge ?? errors.level}
-          note={levelLine(t, level, delivery)}
+          note={levelLine(
+            t,
+            level,
+            delivery,
+            urgency === 'critical' && level !== 'critical' && !draft.kept,
+          )}
         >
           {(ids) => (
             <Select
               id={ids.controlId}
               label={t('urgency.forMe')}
               hideLabel
-              options={nudgeOptions(t, draft.nudge)}
+              options={nudgeOptions(t, draft.nudge, mayGoQuieter)}
               value={String(draft.nudge)}
               invalid={ids.invalid}
               describedBy={ids.describedBy}
               onChange={(event) => {
-                put({ nudge: Number(event.target.value) });
+                put({ nudge: Number(event.target.value), kept: false });
               }}
             />
           )}

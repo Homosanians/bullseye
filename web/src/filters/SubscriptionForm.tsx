@@ -186,7 +186,7 @@ export function SubscriptionForm({
       <div className={styles.filtersField}>
         <Select
           label={t('urgency.forMe')}
-          options={nudgeOptions(t, nudge)}
+          options={nudgeOptions(t, nudge, value?.policy !== 'mandatory')}
           value={String(nudge)}
           invalid={(errors.nudge ?? errors.level) !== undefined}
           onChange={(event) => {

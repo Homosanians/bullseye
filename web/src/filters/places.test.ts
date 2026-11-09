@@ -2,8 +2,11 @@ import { expect, test } from 'vitest';
 import type { FilterCondition } from '../api/types';
 import { mockPasses } from '../api/mockFilters';
 import {
+  conditionCount,
   convertLegacy,
+  placesCarryLabel,
   placesOf,
+  placesWithoutLabel,
   placesSummary,
   withPlaces,
   withPlacesSynced,
@@ -48,14 +51,15 @@ test('a camera with zones is an OR group: across cameras it is OR, never camera 
   expect(withPlaces(all, placesOf(all).places)).toEqual(all);
 });
 
-test('each group carries the object condition, so the object in the zone is the one with the label', () => {
+test('a zoned group carries the object condition, so the object in the zone is the one with the label', () => {
   const person: FilterCondition = { kind: 'label', include: ['person'], leaveOut: [] };
   const all = withPlaces([person], FENCE_OR_DUNE);
   expect(all).toEqual([
     {
       kind: 'any_of',
       groups: [
-        [{ kind: 'camera', include: ['fence'], leaveOut: [] }, person],
+        // The whole picture binds no object: no copy (only a least confidence needs one, F7).
+        [{ kind: 'camera', include: ['fence'], leaveOut: [] }],
         [
           { kind: 'camera', include: ['drive'], leaveOut: [] },
           { kind: 'zone', include: [{ id: 'z-drive' }], leaveOut: [] },
@@ -74,6 +78,49 @@ test('each group carries the object condition, so the object in the zone is the 
   expect(JSON.stringify(withPlacesSynced(all.filter((one) => one.kind !== 'label')))).not.toContain(
     'label',
   );
+});
+
+test('the object condition is copied only where it changes the events', () => {
+  const any: FilterCondition = { kind: 'label', include: [], leaveOut: [] };
+  expect(JSON.stringify(withPlaces([any], FENCE_OR_DUNE)[0])).not.toContain('label');
+  const least: FilterCondition = { kind: 'label', include: [], leaveOut: [], minConfidence: 0.4 };
+  const group = withPlaces([least], FENCE_OR_DUNE)[0];
+  expect(group?.kind === 'any_of' && group.groups.every((one) => one.includes(least))).toBe(true);
+});
+
+test('a filter saved without the copies is never narrowed by an edit elsewhere, only by Where', () => {
+  const person: FilterCondition = { kind: 'label', include: ['person'], leaveOut: [] };
+  const old: FilterCondition[] = [...withPlaces([], FENCE_OR_DUNE), person];
+  expect(placesWithoutLabel(old)).toBe(true);
+  expect(withPlacesSynced(old)).toEqual(old);
+  const edited = withPlaces(old, { ...FENCE_OR_DUNE, moving: true });
+  expect(placesCarryLabel(edited)).toBe(true);
+  expect(placesWithoutLabel(edited)).toBe(false);
+});
+
+test('conditions are counted as the box counts them, OR-group members too', () => {
+  expect(conditionCount(withPlaces([], FENCE_OR_DUNE))).toBe(4);
+});
+
+test('an older filter that would pass the 32-condition limit is kept as it is', () => {
+  const many = new Map(
+    Array.from({ length: 9 }, (_, at) => [
+      `z${String(at)}`,
+      { name: `Z${String(at)}`, cameraId: `c${String(at)}` },
+    ]),
+  );
+  const legacy: FilterCondition[] = [
+    { kind: 'label', include: ['person'], leaveOut: [] },
+    { kind: 'zone', include: [...many.keys()].map((id) => ({ id })), leaveOut: [] },
+    { kind: 'moving', zones: [...many.keys()].map((id) => ({ id })) },
+  ];
+  expect(convertLegacy(legacy, many)).toBeNull();
+  const few = new Map([...many].slice(0, 3));
+  const small: FilterCondition[] = [
+    { kind: 'label', include: ['person'], leaveOut: [] },
+    { kind: 'zone', include: [...few.keys()].map((id) => ({ id })), leaveOut: [] },
+  ];
+  expect(convertLegacy(small, few)).not.toBeNull();
 });
 
 test('only moving objects: inside each group over its zones, and on the whole picture with none', () => {

@@ -1,4 +1,4 @@
-import type { FilterCondition, FilterZonePick } from '../api/types';
+import { FILTER_CONDITIONS_MAX, type FilterCondition, type FilterZonePick } from '../api/types';
 
 /*
  * Where an event must be (2026-11-09: zones are
@@ -14,7 +14,7 @@ import type { FilterCondition, FilterZonePick } from '../api/types';
  *   anywhere), and `moving` never stands in for the zone: it reads the track's visits, the zone the
  *   object (and the PTZ whole picture differs), so a zoned group keeps both.
  * - A zone is bound to the object it holds, the label too, only inside one group: each group
- *   carries the object condition again, so the object in the zone is the one with the label (and a
+ *   carries the object condition again where it binds, so the object in the zone is the one with the label (and a
  *   least confidence of its own still lets weak detections through, F7).
  * An older filter's separate `zone` (and its `moving` over the same zones, a migrated Enters rule)
  * is moved into the cameras by `convertLegacy` when the editor opens it; what cannot be moved
@@ -91,10 +91,10 @@ function groupsOf(condition: FilterCondition): GroupParts[] | null {
     if (one === null) return null;
     parts.push(one);
   }
-  // The switch and the object condition are in every group or in none: one choice for all.
-  const even = (key: 'moving' | 'label') =>
-    parts.every((one) => one[key] !== undefined) || parts.every((one) => one[key] === undefined);
-  return even('moving') && even('label') ? parts : null;
+  // The switch is in every group or in none: one choice for all. The object condition is where it
+  // binds (`withPlaces`), so it may be in some groups only.
+  const moving = parts.filter((one) => one.moving !== undefined).length;
+  return moving === 0 || moving === parts.length ? parts : null;
 }
 
 /** An `any_of` the places wrote: each group a camera list, or one camera and its zones. */
@@ -190,7 +190,14 @@ export function withPlaces(
     // A camera condition left only to leave cameras out is kept as it was.
     made = whole ?? (old !== null && old.leaveOut.length > 0 ? { ...old, include: [] } : null);
   } else {
-    const shared: FilterCondition[] = label === undefined ? [] : [label];
+    // The object condition again only where it changes the events, so the shape stays small: in a
+    // zoned group when it names labels or a least confidence (the object in the zone is the one with
+    // the label); in the whole-picture group only for a least confidence (weak detections, F7).
+    const binds =
+      label !== undefined &&
+      (label.include.length > 0 || label.leaveOut.length > 0 || label.minConfidence !== undefined);
+    const shared: FilterCondition[] = label !== undefined && binds ? [label] : [];
+    const sharedWhole: FilterCondition[] = label?.minConfidence !== undefined ? [label] : [];
     made = {
       kind: 'any_of',
       groups: [
@@ -199,7 +206,7 @@ export function withPlaces(
           : [
               [
                 { kind: 'camera', include: [...places.whole], leaveOut: [] } as FilterCondition,
-                ...shared,
+                ...sharedWhole,
                 ...(places.moving ? [movingOver([])] : []),
               ],
             ]),
@@ -235,8 +242,39 @@ export function withPlaces(
 
 /** The places written again with the conditions as they are now: the object condition each group carries follows the Objects card. */
 export function withPlacesSynced(all: readonly FilterCondition[]): FilterCondition[] {
-  if (!all.some(isPlacesGroup)) return [...all];
+  // Only groups that carry it already: a filter saved without the copies is reshaped by an edit of
+  // Where alone (`withPlaces`), never silently narrowed by an edit elsewhere.
+  if (!placesCarryLabel(all)) return [...all];
   return withPlaces(all, placesOf(all).places);
+}
+
+/** Some of the cameras' own groups carry the object condition again (the same-object shape). */
+export function placesCarryLabel(all: readonly FilterCondition[]): boolean {
+  const group = all.find(isPlacesGroup);
+  const parts = group === undefined ? null : groupsOf(group);
+  return parts !== null && parts.some((one) => one.label !== undefined);
+}
+
+/**
+ * Groups saved without the object condition where it would bind (before 2026-11-09): an edit of
+ * Where writes it into them, so the object in the zone must then be the one with the label.
+ */
+export function placesWithoutLabel(all: readonly FilterCondition[]): boolean {
+  if (!all.some(isPlacesGroup) || placesCarryLabel(all)) return false;
+  return JSON.stringify(withPlaces(all, placesOf(all).places)) !== JSON.stringify(all);
+}
+
+/** How many conditions the box counts, the members of OR groups too (`FILTER_CONDITIONS_MAX`). */
+export function conditionCount(all: readonly FilterCondition[]): number {
+  return all.reduce(
+    (count, one) =>
+      count +
+      1 +
+      (one.kind === 'any_of'
+        ? one.groups.reduce((inside, group) => inside + conditionCount(group), 0)
+        : 0),
+    0,
+  );
 }
 
 /**
@@ -248,7 +286,8 @@ export function withPlacesSynced(all: readonly FilterCondition[]): FilterConditi
  * changing the events: a second zone condition, zones left out or not found, "moving" over other
  * zones or with no zone condition (moving it would add one), moving anywhere beside a zone, cameras
  * left out or already in the cameras' own group, cameras or zones I may not see, the PTZ whole
- * picture with no camera named (it counts on every camera). It then stays a condition of its own.
+ * picture with no camera named (it counts on every camera), more conditions than the box takes. It
+ * then stays a condition of its own.
  */
 export function convertLegacy(
   all: readonly FilterCondition[],
@@ -308,11 +347,13 @@ export function convertLegacy(
   const rest = all.filter(
     (one, index) => index !== zoneAt && index !== movingAt && one.kind !== 'camera',
   );
-  return withPlaces(
+  const moved = withPlaces(
     rest,
     { whole: [], zoned, moving: moving !== undefined },
     moving === undefined ? { zone } : { zone, moving },
   );
+  // Past the box's limit it could never be saved: kept as it is.
+  return conditionCount(moved) > FILTER_CONDITIONS_MAX ? null : moved;
 }
 
 /** "Fence, whole picture or Dune, in the Dune zone". */

@@ -290,6 +290,7 @@ export function NotifyMeGroup({ then }: { then: ThenState }) {
         <SubscriptionFields
           draft={notify.draft}
           urgency={mine.urgency}
+          mayGoQuieter={subscription?.policy !== 'mandatory'}
 
           onChange={(draft) => {
             then.setNotify({ on: true, draft });

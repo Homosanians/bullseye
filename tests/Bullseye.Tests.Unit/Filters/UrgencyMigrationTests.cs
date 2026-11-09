@@ -29,6 +29,12 @@ public sealed class UrgencyMigrationTests
         ControlHostFixture host = await ControlHostFixture.StartAsync();
         // The box ran it at start, empty: a box from before a project decision has not.
         Execute(host, $"DELETE FROM meta WHERE key = '{UrgencyMigration.DoneKey}';");
+        // Past the old rules' own migrations, which it waits for.
+        foreach (string key in new[] { Bullseye.Control.Host.Alerts.FilterRuleMigration.DoneKey, SubscriptionMigration.ResyncKey, Bullseye.Control.Host.Alerts.CameraAlarmsMigration.DoneKey })
+        {
+            Execute(host, $"INSERT INTO meta (key, value) VALUES ('{key}', '1') ON CONFLICT (key) DO NOTHING;");
+        }
+
         foreach (string filter in Filters)
         {
             // The system filter may be the box's own already.
@@ -146,7 +152,10 @@ public sealed class UrgencyMigrationTests
         // Nor later: the rule that was off for a while comes back on, and still no notice goes otherwise.
         host.Time.Advance(TimeSpan.FromHours(2));
         Assert.Equal(before, Notices(host));
-        Assert.Equal((3, 0, 10), (move.Rules, move.Dropped, move.Subscriptions));
+        // Every subscription without a nudge, the users' own system subscriptions included, is given one.
+        Assert.Equal((3, 0), (move.Rules, move.Dropped));
+        Assert.True(move.Subscriptions >= 10);
+        Assert.DoesNotContain(host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.Nudge is null);
     }
 
     [Fact]
@@ -166,6 +175,25 @@ public sealed class UrgencyMigrationTests
         Assert.Equal(0, Of(host, critical).Nudge);
         // A system filter has no urgency rule (normal): a critical subscription of it keeps critical, two levels louder, never clamped.
         Assert.Equal(2, Of(host, system).Nudge);
+    }
+
+    [Fact]
+    public async Task It_waits_for_the_old_rules_own_migrations_and_until_then_a_new_subscription_goes_at_its_level()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Execute(host, $"DELETE FROM meta WHERE key = '{SubscriptionMigration.ResyncKey}';");
+        string anna = User(host, "anna");
+        // Written by an old route before the filter's urgency rule exists in its final form: no nudge yet.
+        Assert.True(host.Services.GetRequiredService<SubscriptionStore>().Add(
+            new Subscription("early", anna, "f-urgent", PushOnly, NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
+        UrgencyMigration migration = host.Services.GetRequiredService<UrgencyMigration>();
+
+        Assert.Null(migration.Run());
+        Assert.Null(Of(host, "early").Nudge);
+
+        Execute(host, $"INSERT INTO meta (key, value) VALUES ('{SubscriptionMigration.ResyncKey}', '1');");
+        Assert.NotNull(migration.Run());
+        Assert.Equal((-1, true), (Of(host, "early").Nudge, Of(host, "early").NudgeKept));
     }
 
     [Fact]

@@ -3497,6 +3497,11 @@ export interface FilterSubscription {
    * moved by it.
    */
   nudge: number;
+  /**
+   * The nudge keeps a level from before (the migration's, an older app's): it goes as that level
+   * went. False: my own; a quieter one under a critical filter keeps the critical guarantee.
+   */
+  nudgeKept?: boolean;
   /** The filter's urgency now. */
   urgency: NoticeLevel;
 }

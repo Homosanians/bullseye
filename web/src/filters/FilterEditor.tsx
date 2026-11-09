@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
+  FILTER_CONDITIONS_MAX,
   FILTER_NAME_MAX,
   RULE_STAYS_MAX_SECONDS,
   type FeedFilter,
@@ -68,7 +69,10 @@ import {
 } from './FilterFields';
 import {
   convertLegacy,
+  conditionCount,
   isPlacesGroup,
+  placesCarryLabel,
+  placesWithoutLabel,
   placesOf,
   withPlaces,
   withPlacesSynced,
@@ -243,7 +247,9 @@ export function FilterEditor({
   // Anything to put back (Discard), and what Save may write: a filter I may not change is never
   // written (its edited conditions go only by Save as copy); my notifications always may be.
   const dirty = filterDirty || then.dirty;
-  const saveable = (writable && filterDirty) || then.dirty;
+  // More conditions than the box takes (the members of OR groups count): Save is off, the reason on it.
+  const tooMany = conditionCount(draft.all) > FILTER_CONDITIONS_MAX;
+  const saveable = ((writable && filterDirty) || then.dirty) && !tooMany;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
@@ -589,6 +595,10 @@ export function FilterEditor({
           admin={isAdmin}
           onChange={putPlaces}
         />
+        {/* Groups saved without the object condition get it with an edit of Where: said once. */}
+        {placesWithoutLabel(base.conditions.all) && placesCarryLabel(all) && (
+          <SettingNote>{t('filterWhere.sameObjectAdded')}</SettingNote>
+        )}
         {hiddenNotes
           .filter((note) => {
             const one = all[note.index];
@@ -916,6 +926,7 @@ export function FilterEditor({
           <Button
             variant="primary"
             disabled={!saveable}
+            title={tooMany ? t('filterWhere.tooMany', { max: FILTER_CONDITIONS_MAX }) : undefined}
             busy={busy}
             saveFailure={refusals.of('save')}
             onClick={() => {

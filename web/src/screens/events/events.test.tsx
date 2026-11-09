@@ -460,7 +460,7 @@ test('a row is one line: a bell when it notifies me, the name, its count; no bad
     return row;
   });
   expect(within(door).getByTitle('Notifies you')).toBeInTheDocument();
-  expect(within(door).queryByText('Urgent')).toBeNull();
+  expect(within(door).queryByText('Critical')).toBeNull();
   expect(within(door).getByTitle('Front door people')).toBeInTheDocument();
   const mine = within(filtersNav())
     .getByRole('button', { name: /^My cars/ })
@@ -538,13 +538,13 @@ test('on a filter that notifies me, the pane shows only Why is this here?; opene
   expect(within(pane).queryByText(/paused until/)).toBeNull();
 });
 
-test("a saved filter's urgent events come first under Urgent, as Alerts had them", async () => {
+test("a saved filter's urgent events come first under Critical, as Alerts had them", async () => {
   renderEvents('?filter=rule-door', 1600);
   await screen.findByText(/results?$/);
   await waitFor(() => {
     expect(current()).toHaveAttribute('data-event-id', 'e-urgent');
   });
-  expect(screen.getByRole('heading', { name: 'Urgent' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Critical' })).toBeInTheDocument();
 });
 
 test('on a phone the editor is its own full-screen sheet, named for the filter, not inside the Filters sheet', async () => {

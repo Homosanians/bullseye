@@ -123,6 +123,12 @@ public sealed record SubscriptionModel(
     /// </summary>
     public int Nudge { get; init; }
 
+    /// <summary>
+    /// True when <see cref="Nudge"/> keeps a level from before (the migration's, or an older app's): it goes as that level went. False: the user's own,
+    /// and a quieter one under a critical filter keeps the critical guarantee (owner to confirm).
+    /// </summary>
+    public bool NudgeKept { get; init; }
+
     /// <summary>The filter's urgency now: <c>normal</c>, <c>important</c> or <c>critical</c>.</summary>
     public string Urgency { get; init; } = "normal";
 }
@@ -156,10 +162,15 @@ public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, strin
 /// A public filter's audience: <c>everyone</c>, users made later included, given the admin's subscription at
 /// <paramref name="Channels"/> and <paramref name="Level"/>; or <c>chosen</c>, the subscriptions as they stand (both left out).
 /// </summary>
-public sealed record FilterAudienceModel(string Audience, IReadOnlyList<string>? Channels, string? Level);
+public sealed record FilterAudienceModel(string Audience, IReadOnlyList<string>? Channels, string? Level)
+{
+    /// <summary>The nudge of the filter's urgency people added later get; null: an audience from before, at <see cref="Level"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Nudge { get; init; }
+}
 
 /// <summary>An audience as sent: <c>everyone</c> with its channels (at least one) and level (left out: normal), or <c>chosen</c>.</summary>
-public sealed record FilterAudienceRequest(string? Audience, IReadOnlyList<string?>? Channels, string? Level);
+public sealed record FilterAudienceRequest(string? Audience, IReadOnlyList<string?>? Channels, string? Level, int? Nudge = null);
 
 /// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
 public sealed record AdminSubscriptionRequest(
@@ -951,7 +962,9 @@ public static class FiltersApi
     }
 
     private static FilterAudienceModel AudienceModel(FilterAudience? audience) =>
-        audience is null ? new FilterAudienceModel("chosen", null, null) : new FilterAudienceModel("everyone", audience.Channels, NoticeLevels.Name(audience.Level));
+        audience is null
+            ? new FilterAudienceModel("chosen", null, null)
+            : new FilterAudienceModel("everyone", audience.Channels, NoticeLevels.Name(audience.Level)) { Nudge = audience.Nudge };
 
     private static IResult GetAudience(string id, FilterStore filters, SubscriptionStore subscriptions) =>
         filters.Find(id) is { Visibility: FilterVisibility.Public } filter && !IsSystem(filter)
@@ -997,7 +1010,15 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        var everyone = new FilterAudience(filter.Id, draft!.Channels, draft.Level, admin.User.Id);
+        // People added later get the admin's nudge of the filter's urgency (owner to confirm): the one sent, an older app's
+        // level as the nudge that keeps it, or the filter's own.
+        (int? audienceNudge, FieldError? wrongNudge) = NudgeOf(sent.Nudge, sent.Level, UrgencyOf(context, filter.Id));
+        if (wrongNudge is not null)
+        {
+            return Problems.Invalid(wrongNudge);
+        }
+
+        var everyone = new FilterAudience(filter.Id, draft!.Channels, draft.Level, admin.User.Id) { Nudge = audienceNudge ?? 0 };
         subscriptions.SetAudience(filter.Id, everyone, admin.User.Id);
         AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, $"set the filter {filter.Name} to notify everyone, including people added later", "audience everyone");
         return Results.Ok(AudienceModel(everyone));
@@ -1369,9 +1390,18 @@ public static class FiltersApi
         }
 
         int? kept = given ?? before?.Nudge ?? (before is null ? 0 : null);
-        Subscription nudged = draft with { Nudge = kept };
+        // An admin-set mandatory subscription never goes quieter than the filter (owner to confirm); one it has already is kept.
+        if (before is { Policy: SubscriptionPolicy.Mandatory } && kept < 0 && kept != before.Nudge)
+        {
+            return (null, new FieldError("nudge", "An administrator set this notification: it may not be quieter than the filter."));
+        }
+
+        // The nudge the migration kept, or an older app's level, goes as that level went; one the user chooses keeps a critical filter's guarantee.
+        bool keptByLevel = nudge is null && given is not null;
+        bool same = before is not null && kept == before.Nudge;
+        Subscription nudged = draft with { Nudge = kept, NudgeKept = keptByLevel || (same && before!.NudgeKept) };
         // With a nudge, its stored level is the one it goes at; one from before with none keeps its own level (the migration gives it one).
-        return (kept is null ? nudged with { Level = before?.Level ?? draft.Level } : Urgencies.Effective(nudged, urgency), null);
+        return (kept is null ? nudged with { Level = before?.Level ?? draft.Level } : Urgencies.Effective(nudged, urgency) with { Guaranteed = false }, null);
     }
 
     /// <summary>The filter's urgency, from its rules.</summary>
@@ -1583,6 +1613,7 @@ public static class FiltersApi
     {
         Nudge = subscription.Nudge ?? Urgencies.NudgeFor(subscription.Level, urgency),
         Urgency = NoticeLevels.Name(urgency),
+        NudgeKept = subscription.Nudge is null || subscription.NudgeKept,
     };
 
     private static FilterRuleModel Model(FilterRule rule) => new(

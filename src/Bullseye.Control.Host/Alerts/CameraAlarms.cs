@@ -219,7 +219,12 @@ public sealed partial class CameraAlarmsMigration(
             bool on = builtin?.Enabled != false;
             string[] cameras = [.. CameraIds(connection, transaction)];
             // A subscription that follows its level is read by the channels it goes by: what the conversion copies is always an override.
-            IReadOnlyList<Subscription> subscriptions = [.. SubscriptionStore.All(connection, transaction).Select(subscription => subscription.FollowsLevel
+            // Each at the level it goes at (its filter's urgency with its nudge); the copies are written by that level, and
+            // their nudge is worked out again against the filter they land on (Channels).
+            IReadOnlyList<FilterRule> rulesBefore = FilterRuleStore.All(connection, transaction);
+            IReadOnlyList<Subscription> subscriptions = [.. SubscriptionStore.All(connection, transaction)
+                .Select(subscription => Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(rulesBefore, subscription.FilterId)))
+                .Select(subscription => subscription.FollowsLevel
                 ? subscription with { Channels = subscription.Resolved(DeliverySettingsStore.Of(connection, transaction, subscription.UserId), channels), FollowsLevel = false }
                 : subscription)];
             Dictionary<string, string> systemTrigger = NotificationTriggers.All.Where(IsCameraOwn)
@@ -481,8 +486,9 @@ public sealed partial class CameraAlarmsMigration(
     /// <summary>
     /// The one place the conversion sets a subscription's channels. Today a subscription carries its channels; once PR 158's urgency → channels
     /// table and its per-subscription override land, this keeps them as an override only where they differ from the user's table.
+    /// Its nudge is left to the write, which takes the one that keeps its level under the filter it lands on.
     /// </summary>
-    private static Subscription Channels(Subscription subscription) => subscription with { FollowsLevel = false };
+    private static Subscription Channels(Subscription subscription) => subscription with { FollowsLevel = false, Nudge = null };
 
     private static string Shape(Subscription s) => string.Create(CultureInfo.InvariantCulture,
         $"{string.Join(",", s.Channels.Order(StringComparer.Ordinal))} {s.Level} {s.Break} {s.PausedUntil?.ToUnixTimeMilliseconds()}");

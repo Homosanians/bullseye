@@ -53,6 +53,17 @@ public sealed class FilterRulesTests
     }
 
     [Fact]
+    public void A_users_own_quieter_nudge_on_a_critical_filter_lowers_the_channels_but_keeps_the_guarantee_and_a_kept_one_goes_as_before()
+    {
+        var mine = new Subscription("s", "u", "f", [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { Nudge = -1 };
+        Subscription own = Urgencies.Effective(mine, NoticeLevel.Critical);
+        Assert.Equal((NoticeLevel.Important, true, NoticeLevel.Critical), (own.Level, own.Guaranteed, Urgencies.TimingLevel(own, own.Level)));
+        Subscription kept = Urgencies.Effective(mine with { NudgeKept = true }, NoticeLevel.Critical);
+        Assert.Equal((NoticeLevel.Important, false, NoticeLevel.Important), (kept.Level, kept.Guaranteed, Urgencies.TimingLevel(kept, kept.Level)));
+        Assert.False(Urgencies.Effective(mine, NoticeLevel.Important).Guaranteed);
+    }
+
+    [Fact]
     public void A_subscription_from_before_with_no_nudge_goes_at_its_own_level()
     {
         var old = new Subscription("s", "u", "f", [], NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null);

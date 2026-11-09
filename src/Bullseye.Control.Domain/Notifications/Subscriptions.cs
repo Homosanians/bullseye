@@ -64,6 +64,15 @@ public sealed record Subscription(
     /// </summary>
     public int? Nudge { get; init; }
 
+    /// <summary>True when <see cref="Nudge"/> is the one <c>UrgencyMigration</c> kept from a level of before, not the user's own choice.</summary>
+    public bool NudgeKept { get; init; }
+
+    /// <summary>
+    /// Not stored: set by <see cref="Urgencies.Effective"/> when the filter is critical and the user's own nudge made it quieter. The
+    /// notice goes by the quieter level's channels, but keeps the critical guarantee (never held or paused, at least one channel).
+    /// </summary>
+    public bool Guaranteed { get; init; }
+
     /// <summary>The channels the old routes know: what <see cref="Resolved"/> reads a following subscription's level by.</summary>
     public static IReadOnlyList<string> MatrixChannels { get; } = ["push", "email"];
 
@@ -142,12 +151,24 @@ public static class Urgencies
     /// <summary>The nudge that keeps <paramref name="level"/> under a filter at <paramref name="urgency"/>: what the migration and an old client's level write.</summary>
     public static int NudgeFor(NoticeLevel level, NoticeLevel urgency) => (int)level - (int)urgency;
 
-    /// <summary>The subscription as it goes now: its <see cref="Subscription.Level"/> the level of <see cref="LevelOf"/>.</summary>
+    /// <summary>
+    /// The subscription as it goes now: its <see cref="Subscription.Level"/> the level of <see cref="LevelOf"/>, and
+    /// <see cref="Subscription.Guaranteed"/> when a critical filter's guarantee holds below critical: the user's own quieter nudge lowers
+    /// the channels, never the guarantee (owner to confirm). A nudge the migration kept goes as its level went before.
+    /// </summary>
     public static Subscription Effective(Subscription subscription, NoticeLevel urgency)
     {
         ArgumentNullException.ThrowIfNull(subscription);
         NoticeLevel level = LevelOf(subscription, urgency);
-        return level == subscription.Level ? subscription : subscription with { Level = level };
+        bool guaranteed = urgency == NoticeLevel.Critical && level != NoticeLevel.Critical && subscription.Nudge is not null && !subscription.NudgeKept;
+        return level == subscription.Level && guaranteed == subscription.Guaranteed ? subscription : subscription with { Level = level, Guaranteed = guaranteed };
+    }
+
+    /// <summary>The level whose rules of time a notice follows (quiet hours, pause, the guarantee): critical while guaranteed.</summary>
+    public static NoticeLevel TimingLevel(Subscription subscription, NoticeLevel level)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        return subscription.Guaranteed ? NoticeLevel.Critical : level;
     }
 }
 

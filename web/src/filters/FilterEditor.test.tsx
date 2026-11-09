@@ -1125,6 +1125,61 @@ test("an older zone by name is not moved while a camera's zones could not be rea
   expect(within(cameras).queryByRole('combobox', { name: 'Gate: where' })).toBeNull();
 });
 
+test('a filter saved without the object in its zones keeps it until Where is edited, then says so', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(
+    {
+      ...DOOR,
+      hiddenCameras: 0,
+      conditions: {
+        version: 1,
+        all: [
+          {
+            kind: 'any_of',
+            groups: [
+              [
+                { kind: 'camera', include: ['gate'], leaveOut: [] },
+                { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+              ],
+            ],
+          },
+          { kind: 'label', include: ['person'], leaveOut: [] },
+        ],
+      },
+    },
+    box,
+  );
+  const words = 'Now the object in a zone must be the one with the label.';
+  const objects = await card('Objects');
+  // An edit elsewhere never narrows it.
+  await user.click(within(objects).getByRole('button', { name: /Vehicle/ }));
+  expect(screen.queryByText(words)).toBeNull();
+  const cameras = await card('Cameras');
+  await user.click(within(cameras).getByRole('checkbox', { name: 'Yard' }));
+  expect(await within(cameras).findByText(words)).toBeInTheDocument();
+});
+
+test('more conditions than the box takes: Save is off, the reason on the button', async () => {
+  const many = Array.from({ length: 33 }, (_, at) => [
+    { kind: 'source' as const, include: [`s${String(at)}`], leaveOut: [] },
+  ]);
+  const { user } = edit(
+    {
+      ...DOOR,
+      hiddenCameras: 0,
+      conditions: { version: 1, all: [{ kind: 'any_of', groups: many }] },
+    },
+    stubBox(),
+  );
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+  const save = screen.getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+  expect(save).toHaveAttribute(
+    'title',
+    expect.stringMatching(/^Too many conditions to save: at most 32/),
+  );
+});
+
 test("a condition's zones are only those of the cameras picked", async () => {
   const yardZone = { ...ZONE_OF_GATE, id: 'y-path', name: 'Path' };
   const box = stubBox(
