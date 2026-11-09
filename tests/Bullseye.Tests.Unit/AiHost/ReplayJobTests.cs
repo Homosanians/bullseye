@@ -315,6 +315,7 @@ public class ReplayJobTests
         List<TraceRecord> detector = [.. rig.Records.Where(r => r.Stage == TraceCodes.Stage.Detector)];
         Assert.NotEmpty(detector);
         Assert.All(detector, r => Assert.Equal(0.5f, r.Line, 3));
+        Assert.All(detector, r => Assert.Equal("detected", r.Code));
         Assert.Contains(detector, r => r.AtUnixMs >= ReplayRig.Ms(5));
     }
 
@@ -330,6 +331,7 @@ public class ReplayJobTests
         TraceRecord gap = Assert.Single(rig.Records, r => r.Stage == TraceCodes.Stage.Gap);
         Assert.Equal(ReplayRig.Ms(2.9), gap.AtUnixMs);
         Assert.Equal(5.1f, gap.Value, 2);
+        Assert.Equal("no_footage", gap.Code);
         Assert.Equal(ReplayStates.Done, rig.End?.State);
 
         // The unit after the gap breaks the timeline, as live marks a loss; the replay goes on after it.

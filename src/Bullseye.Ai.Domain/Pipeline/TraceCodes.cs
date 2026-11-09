@@ -31,6 +31,12 @@ public static class TraceCodes
 
     public static string Zone(bool entered) => entered ? "entered" : "left";
 
+    /// <summary>The detector's boxes for a frame, before the pipeline's own checks.</summary>
+    public const string Detected = "detected";
+
+    /// <summary>A span with no footage, from the record's time to the next frame (or the batch's end).</summary>
+    public const string NoFootage = "no_footage";
+
     /// <summary>
     /// A motion sample's verdict: the picture is settling after a whole-frame change (a floodlight, the IR cut filter), so a share
     /// over the line wakes nothing; motion is active; or the picture is quiet.

@@ -108,6 +108,7 @@ public sealed class ReplayTraceRecorder : IPipelineTrace
         }
 
         record.Stage = TraceCodes.Stage.Detector;
+        record.Code = TraceCodes.Detected;
         record.Line = _leastScore;
         float best = 0;
         foreach (Detection detection in raw)
@@ -175,6 +176,7 @@ public sealed class ReplayTraceRecorder : IPipelineTrace
         }
 
         record.Stage = TraceCodes.Stage.Gap;
+        record.Code = TraceCodes.NoFootage;
         record.Value = (float)(end - start).TotalSeconds;
     }
 
