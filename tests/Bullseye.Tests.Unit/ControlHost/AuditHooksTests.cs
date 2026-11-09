@@ -53,7 +53,8 @@ public sealed class AuditHooksTests
         using HttpResponseMessage signedOut = await host.Client.DeleteAsync("api/v1/session");
         Assert.Equal(HttpStatusCode.NoContent, signedOut.StatusCode);
 
-        IReadOnlyList<StoredAudit> rows = await RowsAsync(host);
+        // The start's own system rows (a one-time migration) are not what this test is about.
+        IReadOnlyList<StoredAudit> rows = [.. (await RowsAsync(host)).Where(row => row.ActorKind != "system")];
 
         Assert.Equal([AuditActions.SignInRefused, AuditActions.SignIn, AuditActions.SignOut], rows.Select(row => row.Action));
         Assert.Equal("A sign-in was refused.", rows[0].Description);
@@ -176,7 +177,7 @@ public sealed class AuditHooksTests
         using HttpResponseMessage deleted = await host.Client.DeleteAsync($"api/v1/users/{id}");
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (changed.StatusCode, password.StatusCode, deleted.StatusCode));
 
-        IReadOnlyList<StoredAudit> rows = [.. (await RowsAsync(host)).Where(row => row.Action != AuditActions.SignIn)];
+        IReadOnlyList<StoredAudit> rows = [.. (await RowsAsync(host)).Where(row => row.Action != AuditActions.SignIn && row.ActorKind != "system")];
 
         Assert.Equal([AuditActions.UserCreated, AuditActions.UserChanged, AuditActions.PasswordChanged, AuditActions.UserDeleted], rows.Select(row => row.Action));
         Assert.All(rows, row => Assert.Equal(ControlHostFixture.AdminUser, row.ActorName));
