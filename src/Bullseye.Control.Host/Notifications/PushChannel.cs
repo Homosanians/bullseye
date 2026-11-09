@@ -90,14 +90,14 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     /// <summary>
     /// Sends <paramref name="notice"/> to one device only (a device's "Send a test"), as a notice goes to each of the
     /// user's devices: a push that gets through clears the device's "Not getting through", one that fails counts, and a device the
-    /// service says is gone is deleted.
+    /// service says is gone is deleted. A refused test never prunes the device (<see cref="PruneAfterRefusals"/>): only real notices do.
     /// </summary>
     public async Task<PushSendResult> DeliverToDeviceAsync(PushSubscriptionRecord device, Notice notice, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(notice);
         string urgency = notice.Silent ? "normal" : UrgencyOf(notice.Trigger);
-        return await SendOneAsync(device, PayloadFor(notice), urgency, cancellation).ConfigureAwait(false);
+        return await SendOneAsync(device, PayloadFor(notice), urgency, cancellation, prune: false).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -199,7 +199,7 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         return bytes.Length <= WebPushCrypto.MaxPlaintextBytes ? bytes : null;
     }
 
-    private async Task<PushSendResult> SendOneAsync(PushSubscriptionRecord device, byte[] payload, string urgency, CancellationToken cancellation)
+    private async Task<PushSendResult> SendOneAsync(PushSubscriptionRecord device, byte[] payload, string urgency, CancellationToken cancellation, bool prune = true)
     {
         PushSendResult result;
         try
@@ -230,7 +230,7 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
                 break;
             default:
                 subscriptions.Failed(device.Id);
-                if (result.Outcome == PushOutcome.Failed && result.Status is 400 or 403
+                if (prune && result.Outcome == PushOutcome.Failed && result.Status is 400 or 403
                     && subscriptions.Find(device.Id) is { } failing && failing.Failures >= PruneAfterRefusals)
                 {
                     subscriptions.Gone(device.Id);

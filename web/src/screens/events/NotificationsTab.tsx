@@ -19,7 +19,7 @@ import { Icon } from '../../components/Icon';
 import { SearchField } from '../../components/SearchField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import {
   CHANNEL_WORDS,
@@ -269,6 +269,7 @@ function SubscriptionRow({
  * subscription for someone (`may_leave`), change it or remove it; each such write is audited.
  */
 export function OthersSubscriptionsCard() {
+  const { t } = useTranslation('core');
   const api = useApi();
   const { me } = usePermissions();
   const filters = useFilters();
@@ -317,14 +318,20 @@ export function OthersSubscriptionsCard() {
   if (users.length === 0) return null;
   return (
     <SettingGroup title="Subscriptions of others">
-      <Select
-        label="User"
-        options={users.map((user) => ({ value: user.id, label: user.name }))}
-        value={chosen}
-        onChange={(event) => {
-          setUserId(event.target.value);
-        }}
-      />
+      <SettingRow label={t('othersSubscriptions.user')}>
+        {(ids) => (
+          <Select
+            id={ids.controlId}
+            label={t('othersSubscriptions.user')}
+            hideLabel
+            options={users.map((user) => ({ value: user.id, label: user.name }))}
+            value={chosen}
+            onChange={(event) => {
+              setUserId(event.target.value);
+            }}
+          />
+        )}
+      </SettingRow>
       {all === null ? null : (
         <ul className={styles.subscriptionList} aria-label="Their subscriptions">
           {theirs.length === 0 && (
@@ -365,19 +372,25 @@ export function OthersSubscriptionsCard() {
           })}
         </ul>
       )}
-      <Select
-        label="Subscribe them to"
-        options={[
-          { value: '', label: 'Choose a filter…' },
-          ...offered
-            .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
-            .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
-        ]}
-        value={adding}
-        onChange={(event) => {
-          setAdding(event.target.value);
-        }}
-      />
+      <SettingRow label={t('othersSubscriptions.subscribeTo')}>
+        {(ids) => (
+          <Select
+            id={ids.controlId}
+            label={t('othersSubscriptions.subscribeTo')}
+            hideLabel
+            options={[
+              { value: '', label: t('othersSubscriptions.chooseFilter') },
+              ...offered
+                .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
+                .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
+            ]}
+            value={adding}
+            onChange={(event) => {
+              setAdding(event.target.value);
+            }}
+          />
+        )}
+      </SettingRow>
       {adding !== '' && (
         <SubscriptionForm
           key={`${chosen}:${adding}`}

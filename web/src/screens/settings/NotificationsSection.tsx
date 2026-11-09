@@ -237,6 +237,7 @@ function DeviceRow({
  * person has, each named by them.
  */
 export function PushDevicesCard() {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [state, setState] = useState<PushState | null>(null);
   const [devices, setDevices] = useState<PushDevice[] | null>(null);
@@ -244,6 +245,8 @@ export function PushDevicesCard() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [contactSet, setContactSet] = useState(true);
+  /** A device the push service says is gone, removed by its test: said at the card, as it left. */
+  const [removed, setRemoved] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -409,6 +412,9 @@ export function PushDevicesCard() {
                 }}
                 onTested={(after) => {
                   // As the box has it now: the warning cleared when it got through, gone when removed.
+                  setRemoved(
+                    after === null ? t('pushDevices.removed', { device: device.label }) : null,
+                  );
                   setDevices((list) =>
                     after === null
                       ? (list ?? []).filter((one) => one.id !== device.id)
@@ -419,6 +425,7 @@ export function PushDevicesCard() {
             ))}
           </ul>
         )}
+        <ErrorAlert>{removed}</ErrorAlert>
       </SettingGroup>
     </>
   );

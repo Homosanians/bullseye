@@ -197,7 +197,20 @@ test('a device sends a test to itself: busy, then Sent on the button, and the wa
 
   const row = await screen.findByRole('listitem');
   expect(within(row).getByText('Not getting through')).toBeVisible();
+  // The answer is held until the busy button has been seen.
+  let release: () => void = () => undefined;
+  const send = harness.api.testPushDevice.bind(harness.api);
+  vi.spyOn(harness.api, 'testPushDevice').mockImplementation(async (id) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return send(id);
+  });
   await user.click(within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }));
+  expect(
+    within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }),
+  ).toHaveAttribute('aria-busy', 'true');
+  release();
 
   expect(
     await within(row).findByRole('button', { name: 'Send a test to Safari on iPhone' }),
@@ -230,6 +243,35 @@ test('a test that does not get through is marked on its button with the reason, 
   });
   expect(button).toHaveAttribute('title', 'The push service refused the test.');
   expect(screen.queryByText('The push service refused the test.')).toBeNull();
+});
+
+test('a device the push service says is gone is removed, and the card says so in an alert that stays', async () => {
+  const harness = setup({
+    devices: [SAFARI],
+    answers: {
+      'POST notifications/push/subscriptions/d1/test': {
+        sent: false,
+        problem: 'The device is no longer set up for push, so it was removed.',
+        device: null,
+      },
+    },
+  });
+  const user = userEvent.setup();
+  show(<PushDevicesCard />, harness);
+
+  const row = await screen.findByRole('listitem');
+  await user.click(within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('listitem')).toBeNull();
+  });
+  const alerts = screen.getAllByRole('alert');
+  expect(
+    alerts.some(
+      (one) =>
+        one.textContent === 'Safari on iPhone no longer takes notifications, so it was removed',
+    ),
+  ).toBe(true);
 });
 
 test('a refused test is marked on its button', async () => {

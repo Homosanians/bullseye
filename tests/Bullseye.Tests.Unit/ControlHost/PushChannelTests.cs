@@ -16,6 +16,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class PushChannelTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 8, 0, 0, TimeSpan.Zero);
+    private static readonly string[] PushOnly = ["push"];
 
     private static async Task<(ControlHostFixture Host, FakePushSender Sender, UserRecord Admin)> HostAsync(string? contact = "admin@example.com")
     {
@@ -247,6 +248,57 @@ public sealed class PushChannelTests
         host.Time.Advance(SubscriptionNoticesApi.TestEvery);
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync(TestOf(phone), null)).StatusCode);
         Assert.Equal(2, sender.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_test_never_prunes_the_device_only_real_notices_do()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        string phone = Add(host, admin, "phone");
+        PushSubscriptionStore store = host.Services.GetRequiredService<PushSubscriptionStore>();
+        for (int failure = 0; failure < PushChannel.PruneAfterRefusals; failure++)
+        {
+            store.Failed(phone);
+        }
+
+        sender.Answer = _ => new PushSendResult(PushOutcome.Failed, null, 403);
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (_, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsync(TestOf(phone), null));
+
+        Assert.False(answer.GetProperty("sent").GetBoolean());
+        Assert.Equal(phone, answer.GetProperty("device").GetProperty("id").GetString());
+        Assert.NotNull(store.Find(phone));
+
+        // A real notice refused the same way prunes it.
+        await Channel(host).DeliverAsync(admin, NoticeOf(), CancellationToken.None);
+        Assert.Null(store.Find(phone));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_test_and_a_subscription_test_share_one_gate(bool subscriptionFirst)
+    {
+        (ControlHostFixture host, _, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        string phone = Add(host, admin, "phone");
+        await UsersApiTests.SignInAdminAsync(host);
+        string door = await FiltersApiTests.MakeAsync(host.Client, "Door", "public");
+        using HttpResponseMessage put = await host.Client.PutAsJsonAsync($"{FiltersApiTests.Filters}/{door}/subscription", new { channels = PushOnly, level = "normal" });
+        put.EnsureSuccessStatusCode();
+        string subscription = (await FiltersApiTests.JsonOf(put)).GetProperty("id").GetString()!;
+        string first = subscriptionFirst ? $"api/v1/subscriptions/{subscription}/test" : TestOf(phone);
+        string second = subscriptionFirst ? TestOf(phone) : $"api/v1/subscriptions/{subscription}/test";
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync(first, null)).StatusCode);
+        using HttpResponseMessage soon = await host.Client.PostAsync(second, null);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, soon.StatusCode);
+        Assert.Equal("urn:bullseye:problem:too-many-tests", (await FiltersApiTests.JsonOf(soon)).GetProperty("type").GetString());
+        host.Time.Advance(SubscriptionNoticesApi.TestEvery);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync(second, null)).StatusCode);
     }
 
     [Fact]

@@ -11,6 +11,12 @@ export const english = {
       sendTestTo: 'Send a test to {device}',
       sent: 'Sent',
       notSent: 'It was not sent.',
+      removed: '{device} no longer takes notifications, so it was removed',
+    },
+    othersSubscriptions: {
+      user: 'User',
+      subscribeTo: 'Subscribe them to',
+      chooseFilter: 'Choose a filter…',
     },
     cameraNotifications: {
       tab: 'Notifications',
