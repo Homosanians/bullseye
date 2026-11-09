@@ -3455,6 +3455,21 @@ export interface ExplainNotice {
   channel: string;
   level: NoticeLevel;
   result: string;
+  /** What the user's delivery settings did with it. */
+  delivery: NoticeDelivery;
+  /** Why it was held back or reached no one, as the box decided it then. */
+  reason?: ExplainReason;
+}
+/**
+ * Why a notice was held back or reached no one: a code (`break`, `own_break`, `window`,
+ * `hourly_cap`, `retry_dropped`, `channels_off`, `not_set_up`; a newer box may add more), when
+ * the push that started a break or the window went (`since`), and the limit then in force: the
+ * break or window in seconds, or the hourly cap in notices.
+ */
+export interface ExplainReason {
+  code: string;
+  since?: string;
+  limit?: number;
 }
 /**
  * "Why is this here?" worked out when asked: the filter as I may read it, its
@@ -3616,7 +3631,7 @@ export interface NoticeLogRow {
   /** What the user's delivery settings did with it: held and paused were not sent. */
   delivery: NoticeDelivery;
 }
-export const NOTICE_DELIVERIES = ['sent', 'silent', 'held', 'paused'] as const;
+export const NOTICE_DELIVERIES = ['sent', 'silent', 'held', 'paused', 'no_channel'] as const;
 export type NoticeDelivery = (typeof NOTICE_DELIVERIES)[number];
 /** Newest first; `next` is the id to give as `before`. */
 export interface NoticeLogPage {

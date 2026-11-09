@@ -21705,7 +21705,9 @@
           "filterRevision",
           "channel",
           "level",
-          "result"
+          "result",
+          "delivery",
+          "reason"
         ],
         "type": "object",
         "properties": {
@@ -21744,6 +21746,48 @@
           },
           "result": {
             "type": "string"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExplainReasonModel"
+              }
+            ]
+          }
+        }
+      },
+      "ExplainReasonModel": {
+        "required": [
+          "code",
+          "since",
+          "limit"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "since": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

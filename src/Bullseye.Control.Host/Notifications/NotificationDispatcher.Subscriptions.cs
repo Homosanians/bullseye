@@ -274,9 +274,11 @@ public sealed partial class NotificationDispatcher
                 if (!_channels.Values.Any(Wanted))
                 {
                     // No channel of the level can reach the user (none on, no device, no address): the notice never vanishes, it is
-                    // logged as reaching no one, once per track.
+                    // logged as reaching no one, once per track, with which of the two it was.
+                    string why = _channels.Values.Any(channel => plan.Channels.Contains(channel.Name, StringComparer.Ordinal))
+                        ? NoticeReasons.NotSetUp : NoticeReasons.ChannelsOff;
                     _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, DeliveryStates.NoChannel,
-                        subscription.Level, DeliveryStates.NoChannel, NoticeDelivery.NoChannel));
+                        subscription.Level, DeliveryStates.NoChannel, NoticeDelivery.NoChannel, new NoticeReason(why)));
                     continue;
                 }
 
@@ -336,10 +338,11 @@ public sealed partial class NotificationDispatcher
                 CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope);
                 if (!decision.Send)
                 {
+                    NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
                     foreach (INotificationChannel channel in taken)
                     {
                         _store.FinishDelivery(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, null);
-                        _notices!.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now);
+                        _notices!.Finish(e.Id, phase, user.Id, channel.Name, DeliveryStates.Skipped, now, reason: heldBy);
                         _held.Add(1);
                     }
 
@@ -409,7 +412,7 @@ public sealed partial class NotificationDispatcher
                 || channel.UnavailableReason(user) is not null)
             {
                 _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
-                _notices!.Finish(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, now);
+                _notices!.Finish(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, now, reason: new NoticeReason(NoticeReasons.RetryDropped));
                 continue;
             }
 
@@ -422,7 +425,9 @@ public sealed partial class NotificationDispatcher
             if (!plan.Channels.Contains(channel.Name, StringComparer.Ordinal) || !NoticeDeliveries.Goes(decided))
             {
                 _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
-                _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, now, NoticeDeliveries.Goes(decided) ? null : decided);
+                // Held or paused says why in its delivery; a channel no longer chosen is a retry no longer wanted.
+                _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, now,
+                    NoticeDeliveries.Goes(decided) ? null : decided, NoticeDeliveries.Goes(decided) ? new NoticeReason(NoticeReasons.RetryDropped) : null);
                 continue;
             }
 

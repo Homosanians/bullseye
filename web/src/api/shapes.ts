@@ -223,6 +223,7 @@ import {
   type EventExplain,
   type ExplainCondition,
   type ExplainNotice,
+  type ExplainReason,
   EXPLAIN_STATES,
   type NoticeLogRow,
   type SavedFilter,
@@ -2547,6 +2548,12 @@ const isExplainCondition = (value: unknown): value is ExplainCondition =>
   (value.score === undefined || isNumber(value.score)) &&
   (value.zonesEntered === undefined || isStringArray(value.zonesEntered));
 
+const isExplainReason = (value: unknown): value is ExplainReason =>
+  isRecord(value) &&
+  isString(value.code) &&
+  (value.since === undefined || isIso(value.since)) &&
+  (value.limit === undefined || isNumber(value.limit));
+
 const isExplainNotice = (value: unknown): value is ExplainNotice =>
   isRecord(value) &&
   isIso(value.at) &&
@@ -2557,7 +2564,9 @@ const isExplainNotice = (value: unknown): value is ExplainNotice =>
   isNumber(value.filterRevision) &&
   isString(value.channel) &&
   isOneOf(NOTICE_LEVELS, value.level) &&
-  isString(value.result);
+  isString(value.result) &&
+  isOneOf(NOTICE_DELIVERIES, value.delivery) &&
+  (value.reason === undefined || isExplainReason(value.reason));
 
 export const isEventExplain = (value: unknown): value is EventExplain =>
   isRecord(value) &&

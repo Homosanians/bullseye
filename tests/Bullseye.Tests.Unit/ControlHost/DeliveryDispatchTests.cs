@@ -230,6 +230,42 @@ public sealed class DeliveryDispatchTests
 
         Assert.Empty(Calls(walk, anna));
         Assert.Equal([(DeliveryStates.NoChannel, DeliveryStates.NoChannel, NoticeDelivery.NoChannel)], Log(walk, anna));
+        Assert.Equal(new NoticeReason(NoticeReasons.NotSetUp), walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 1).Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_notice_whose_level_has_every_channel_off_is_logged_as_channels_off()
+    {
+        (AlertWalk walk, string anna, Subscription tamper) = await StartAsync(NoticeLevel.Normal);
+        await using AlertWalk owned = walk;
+        Execute(walk, $"UPDATE subscriptions SET follows_level = 1 WHERE id = '{tamper.Id}';");
+        Deliver(walk, anna, DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Normal] = new HashSet<string> { "push", "email" } },
+        });
+
+        await RaiseAsync(walk);
+
+        NoticeLogRow row = walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 1).Single();
+        Assert.Equal(DeliveryStates.NoChannel, row.Result);
+        Assert.Equal(new NoticeReason(NoticeReasons.ChannelsOff), row.Reason);
+    }
+
+    [Fact]
+    public async Task A_notice_the_window_holds_keeps_why_when_the_last_push_went_and_the_window()
+    {
+        (AlertWalk walk, string anna, _) = await StartAsync();
+        await using AlertWalk owned = walk;
+        DateTimeOffset first = walk.Host.Time.GetUtcNow();
+        await RaiseAsync(walk);
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+
+        await RaiseAsync(walk);
+
+        NoticeLogRow held = walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 1).Single();
+        Assert.Equal(DeliveryStates.Skipped, held.Result);
+        Assert.Equal(new NoticeReason(NoticeReasons.Window, first, (int)NoticeCoalescer.Window.TotalSeconds), held.Reason);
+        Assert.All(walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 4).Where(row => row.Result == DeliveryStates.Sent), row => Assert.Null(row.Reason));
     }
 
     [Fact]

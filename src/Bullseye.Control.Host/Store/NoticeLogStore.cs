@@ -16,7 +16,52 @@ public sealed record NoticeLogRow(
     string Channel,
     NoticeLevel Level,
     string Result,
-    NoticeDelivery Delivery = NoticeDelivery.Sent);
+    NoticeDelivery Delivery = NoticeDelivery.Sent,
+    NoticeReason? Reason = null);
+
+/// <summary>
+/// Why a notice was held back or reached no one, as the box decided it then: one of <see cref="NoticeReasons"/>; for a break or the window, when
+/// the push that started it went (<paramref name="Since"/>); and the limit in force, the break or window in seconds or the hourly cap in notices.
+/// </summary>
+public sealed record NoticeReason(string Code, DateTimeOffset? Since = null, int? Limit = null)
+{
+    /// <summary>What the coalescer's hold says; null for a notice it did not hold.</summary>
+    /// <param name="decision">The coalescer's answer.</param>
+    /// <param name="breakTime">The break it was offered with.</param>
+    public static NoticeReason? Of(CoalesceDecision decision, TimeSpan breakTime) => decision.HeldBy switch
+    {
+        HoldReason.Break => new(NoticeReasons.Break, decision.LastSent, (int)breakTime.TotalSeconds),
+        HoldReason.OwnBreak => new(NoticeReasons.OwnBreak, decision.LastSent, (int)breakTime.TotalSeconds),
+        HoldReason.Window => new(NoticeReasons.Window, decision.LastSent, (int)NoticeCoalescer.Window.TotalSeconds),
+        HoldReason.HourlyCap => new(NoticeReasons.HourlyCap, null, NoticeCoalescer.MaxPerHour),
+        _ => null,
+    };
+}
+
+/// <summary>The codes of <see cref="NoticeReason"/>, as the notice log keeps them; the web words them.</summary>
+public static class NoticeReasons
+{
+    /// <summary>The camera's break between pushes (<c>notifications.break_time</c>).</summary>
+    public const string Break = "break";
+
+    /// <summary>The notice's own break: its subscription's break, or an alert rule's cooldown.</summary>
+    public const string OwnBreak = "own_break";
+
+    /// <summary>One notice per user, trigger and camera in <see cref="NoticeCoalescer.Window"/>.</summary>
+    public const string Window = "window";
+
+    /// <summary>The user's <see cref="NoticeCoalescer.MaxPerHour"/> notices in an hour.</summary>
+    public const string HourlyCap = "hourly_cap";
+
+    /// <summary>A retry no longer wanted when it was due: its subscription, user, event or channel no longer allowed it.</summary>
+    public const string RetryDropped = "retry_dropped";
+
+    /// <summary>No channel reached the user: every channel of the notice's level is off.</summary>
+    public const string ChannelsOff = "channels_off";
+
+    /// <summary>No channel reached the user: the level's channels are on, but none is set up for them (no device, no address).</summary>
+    public const string NotSetUp = "not_set_up";
+}
 
 /// <summary>
 /// The notice log in the log database (R6: "Keep a log for pushes to see the truth"), keyed as the delivery log is
@@ -25,7 +70,7 @@ public sealed record NoticeLogRow(
 /// </summary>
 public sealed class NoticeLogStore(LogDatabase database)
 {
-    private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result, delivery";
+    private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result, delivery, reason, reason_since_ms, reason_limit";
 
     /// <summary>Writes the row of a notice about to go; false when that notice (event, phase, user, channel) has a row already.</summary>
     public bool Begin(NoticeLogRow row)
@@ -37,7 +82,7 @@ public sealed class NoticeLogStore(LogDatabase database)
             command.Transaction = transaction;
             command.CommandText = $"""
                 INSERT OR IGNORE INTO notice_log ({Columns}, updated_ms)
-                VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $delivery, $at);
+                VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $delivery, $reason, $since, $limit, $at);
                 """;
             command.Parameters.AddWithValue("$at", row.At.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$user", row.UserId);
@@ -51,12 +96,16 @@ public sealed class NoticeLogStore(LogDatabase database)
             command.Parameters.AddWithValue("$level", NoticeLevels.Name(row.Level));
             command.Parameters.AddWithValue("$result", row.Result);
             command.Parameters.AddWithValue("$delivery", NoticeDeliveries.Name(row.Delivery));
+            AddReason(command, row.Reason);
             return command.ExecuteNonQuery() > 0;
         });
     }
 
-    /// <summary>The notice's result as its delivery goes on; with <paramref name="delivery"/>, what the user's delivery settings did with it too (a retry in quiet hours).</summary>
-    public void Finish(string eventId, string phase, string userId, string channel, string result, DateTimeOffset now, NoticeDelivery? delivery = null)
+    /// <summary>
+    /// The notice's result as its delivery goes on; with <paramref name="delivery"/>, what the user's delivery settings did with it too (a retry in
+    /// quiet hours); with <paramref name="reason"/>, why it was held back.
+    /// </summary>
+    public void Finish(string eventId, string phase, string userId, string channel, string result, DateTimeOffset now, NoticeDelivery? delivery = null, NoticeReason? reason = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         database.Write((connection, transaction) =>
@@ -64,11 +113,14 @@ public sealed class NoticeLogStore(LogDatabase database)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE notice_log SET result = $result, delivery = COALESCE($delivery, delivery), updated_ms = $now
+                UPDATE notice_log SET result = $result, delivery = COALESCE($delivery, delivery),
+                    reason = COALESCE($reason, reason), reason_since_ms = CASE WHEN $reason IS NULL THEN reason_since_ms ELSE $since END,
+                    reason_limit = CASE WHEN $reason IS NULL THEN reason_limit ELSE $limit END, updated_ms = $now
                 WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;
                 """;
             command.Parameters.AddWithValue("$result", result);
             command.Parameters.AddWithValue("$delivery", delivery is { } kept ? NoticeDeliveries.Name(kept) : DBNull.Value);
+            AddReason(command, reason);
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$event", eventId);
             command.Parameters.AddWithValue("$phase", phase);
@@ -179,7 +231,8 @@ public sealed class NoticeLogStore(LogDatabase database)
                 reader.GetString(9),
                 NoticeLevels.Parse(reader.GetString(10)) ?? NoticeLevel.Normal,
                 reader.GetString(11),
-                NoticeDeliveries.Parse(reader.GetString(12)))));
+                NoticeDeliveries.Parse(reader.GetString(12)),
+                ReasonAt(reader, 13))));
         }
 
         return rows;
@@ -203,9 +256,25 @@ public sealed class NoticeLogStore(LogDatabase database)
                 reader.GetString(8),
                 NoticeLevels.Parse(reader.GetString(9)) ?? NoticeLevel.Normal,
                 reader.GetString(10),
-                NoticeDeliveries.Parse(reader.GetString(11))));
+                NoticeDeliveries.Parse(reader.GetString(11)),
+                ReasonAt(reader, 12)));
         }
 
         return rows;
     }
+
+    private static void AddReason(SqliteCommand command, NoticeReason? reason)
+    {
+        command.Parameters.AddWithValue("$reason", (object?)reason?.Code ?? DBNull.Value);
+        command.Parameters.AddWithValue("$since", reason?.Since is { } since ? since.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$limit", (object?)reason?.Limit ?? DBNull.Value);
+    }
+
+    /// <summary>The reason in the three columns from <paramref name="at"/>: code, since, limit; null when the row has none.</summary>
+    private static NoticeReason? ReasonAt(SqliteDataReader reader, int at) => reader.IsDBNull(at)
+        ? null
+        : new NoticeReason(
+            reader.GetString(at),
+            reader.IsDBNull(at + 1) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(at + 1)),
+            reader.IsDBNull(at + 2) ? null : (int)reader.GetInt64(at + 2));
 }
