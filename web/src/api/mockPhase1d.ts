@@ -56,6 +56,7 @@ import {
   type Zone,
 } from './types';
 import type { MockEventFacts } from './mockFilters';
+import { createMockModels } from './mockModels';
 import {
   MOCK_ALERT_RULES,
   forbidden,
@@ -94,6 +95,8 @@ export interface Phase1dEnv {
   hasCamera(cameraId: string): boolean;
   /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** The model `detection.model` names now (the model library's In use); the default's when not given. */
+  detectionModel?: () => string;
   /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
   /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
@@ -706,7 +709,14 @@ export function createMockPhase1d(env: Phase1dEnv): {
     return [];
   };
 
+  const models = createMockModels({
+    mayManageSystem: () => env.mayManageSystem(),
+    detectionModel: () => env.detectionModel?.() ?? 'yolo26n',
+  });
+
   const handlers: Phase1dHandlers = {
+    ...models,
+
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
       if (!env.maySeeCamera(id)) return forbidden();

@@ -48,6 +48,8 @@ export interface ProblemDetails {
   errors?: FieldError[];
   /** Extension member of `PROBLEM_CAMERA_UNREACHABLE` from a probe: the ports asked and their answers. */
   tried?: PortTried[];
+  /** Extension member of `PROBLEM_MODEL_LIBRARY`: why, as a code (`MODEL_LIBRARY_REASONS`). */
+  reason?: string;
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -2490,6 +2492,30 @@ export interface ApiRoutes {
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
   'GET intelligence': Route<undefined, IntelligenceStatus>;
+  /** 1d Task 18b: the model library. Needs `ManageSystem`. */
+  'GET intelligence/models': Route<undefined, ModelLibrary>;
+  /**
+   * Downloads a catalogue model from the catalogue's own address (202); `GET intelligence/models`
+   * shows its progress. 404; 409 (`reason`); 507 `NoSpace`.
+   */
+  'POST intelligence/models/{name}/download': Route<undefined, undefined>;
+  /** Stops a running download (204). 404. */
+  'DELETE intelligence/models/{name}/download': Route<undefined, undefined>;
+  /**
+   * An upload, the body the file (`application/octet-stream`). A catalogue model's file must have the
+   * catalogue's hash; another name adds a custom model of the query's `family`, which waits for its
+   * confirmation. 404; 409; 413; 422; 507.
+   */
+  'PUT intelligence/models/{name}': Route<Blob, ModelCard>;
+  /** Confirms a custom model after its test (204): `detection.model` may name it from then on. 404; 409. */
+  'POST intelligence/models/{name}/confirm': Route<undefined, undefined>;
+  /** Removes a model (204); never the image's own (`BuiltIn`), nor the one in use (`InUse`). 404; 409. */
+  'DELETE intelligence/models/{name}': Route<undefined, undefined>;
+  /**
+   * Runs a model once on a picture: the body its BGR rows, `width` and `height` in the query, at
+   * most `MODEL_TEST_MAX_SIDE` on the long side. 404; 409 (`Busy`, `NotRun`); 422; 503 `PROBLEM_AI_UNAVAILABLE`.
+   */
+  'POST intelligence/models/{name}/test': Route<Blob, ModelTest>;
   /**
    * Phase 1d. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
    * `unreviewed`), `from`, `to`, `before` (a row id), `limit` (1 to `FEED_MAX_LIMIT`), and the one filter (`FEED_FILTER_QUERY`;
@@ -2877,6 +2903,92 @@ export interface ObjectModel {
   ptzAway: boolean;
   links: { objectId: string; reason: string; score: number | null }[];
 }
+/** A model's state in the library (1d Task 18b). `unconfirmed`: a custom model waiting for its test and confirmation. */
+export const MODEL_STATES = [
+  'built_in',
+  'installed',
+  'not_installed',
+  'downloading',
+  'unconfirmed',
+] as const;
+export type ModelState = (typeof MODEL_STATES)[number];
+/** The `reason` of `PROBLEM_MODEL_LIBRARY`. */
+export const MODEL_LIBRARY_REASONS = [
+  'BuiltIn',
+  'NoSource',
+  'Present',
+  'Running',
+  'HashDiffers',
+  'TooLarge',
+  'BadName',
+  'BadFamily',
+  'Taken',
+  'InUse',
+  'NotPending',
+  'NotFound',
+  'NotRun',
+  'NoSpace',
+  'Busy',
+  'CutOff',
+] as const;
+export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];
+/** The longest side of a test picture, and its most pixels. */
+export const MODEL_TEST_MAX_SIDE = 1280;
+export const MODEL_TEST_MAX_PIXELS = 1280 * 960;
+
+/** One model of the library (1d Task 18b). Codes, never prose: the page says them in its own words. */
+export interface ModelCard {
+  name: string;
+  version: string;
+  /** `detect`, or a module's task. */
+  task: string;
+  /** The module whose manifest lists the task; null when none does. */
+  module: string | null;
+  family: string;
+  /** Bytes. */
+  size: number;
+  licence: string;
+  licenceUrl: string | null;
+  trainingData: string;
+  state: ModelState;
+  custom: boolean;
+  /** The catalogue has a public address for its file; otherwise it comes only as an upload. */
+  downloadable: boolean;
+  /** `detection.model` may name it. */
+  offered: boolean;
+  /** `detection.model` names it now. */
+  inUse: boolean;
+  /** Bytes downloaded so far, while it downloads. */
+  done: number | null;
+  /** One inference on this box, measured while the cameras use it. */
+  inferenceMs: number | null;
+  /** The AI host did not take it at its last send; it is sent again after a while. */
+  notTakenByAiHost: boolean;
+}
+
+export interface ModelLibrary {
+  models: ModelCard[];
+  /** The detector families a custom model may be. */
+  customFamilies: string[];
+}
+
+/** One thing a test found; the box as shares of the picture. */
+export interface ModelTestDetection {
+  label: string;
+  subLabel: string | null;
+  score: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ModelTest {
+  detections: ModelTestDetection[];
+  inferenceMs: number;
+  device: string;
+}
+
 export interface IntelligenceStatus {
   running: boolean;
   siteId: string;
@@ -3209,6 +3321,13 @@ export const PHASE_1D_ROUTES = [
   'PUT devices/{id}/zones',
   'DELETE intelligence/wrong-detections',
   'GET intelligence',
+  'GET intelligence/models',
+  'POST intelligence/models/{name}/download',
+  'DELETE intelligence/models/{name}/download',
+  'PUT intelligence/models/{name}',
+  'POST intelligence/models/{name}/confirm',
+  'DELETE intelligence/models/{name}',
+  'POST intelligence/models/{name}/test',
   'GET alert-rules',
   'POST alert-rules',
   'PUT alert-rules/{id}',

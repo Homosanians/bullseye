@@ -5,6 +5,9 @@ import {
   isEventSearchResponse,
   isFootageDays,
   isIntelligenceStatus,
+  isModelCard,
+  isModelLibrary,
+  isModelTest,
   isSystemMetrics,
   isSystemCodecs,
   isZoneList,
@@ -144,6 +147,9 @@ import type {
   EventSearchResponse,
   FootageDays,
   IntelligenceStatus,
+  ModelCard,
+  ModelLibrary,
+  ModelTest,
   AlertRule,
   AlertRuleDraft,
   AlertWhy,
@@ -640,6 +646,22 @@ export interface ApiClient {
   /** Clears the whole wrong-detection dataset (D29). */
   clearWrongDetections(): Promise<void>;
   getIntelligence(): Promise<IntelligenceStatus>;
+  /** The model library (1d Task 18b). */
+  getModelLibrary(): Promise<ModelLibrary>;
+  /** Starts a catalogue model's download from the catalogue's own address. */
+  downloadModel(name: string): Promise<void>;
+  stopModelDownload(name: string): Promise<void>;
+  /** Uploads a model's file; a name the catalogue does not have needs the custom model's `family`. */
+  uploadModel(name: string, file: Blob, family?: string): Promise<ModelCard>;
+  confirmModel(name: string): Promise<void>;
+  removeModel(name: string): Promise<void>;
+  /** Runs the model once on a picture given as BGR rows. */
+  testModel(
+    name: string,
+    width: number,
+    height: number,
+    bgr: Uint8Array<ArrayBuffer>,
+  ): Promise<ModelTest>;
   /** The alert rules, in order. */
   listAlertRules(): Promise<AlertRule[]>;
   /** Makes a rule (admins); push starts off. 422 on a refused field. */
@@ -884,6 +906,13 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT devices/{id}/zones': isZoneList,
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
+  'GET intelligence/models': isModelLibrary,
+  'POST intelligence/models/{name}/download': null,
+  'DELETE intelligence/models/{name}/download': null,
+  'PUT intelligence/models/{name}': isModelCard,
+  'POST intelligence/models/{name}/confirm': null,
+  'DELETE intelligence/models/{name}': null,
+  'POST intelligence/models/{name}/test': isModelTest,
   'GET alert-rules': isAlertRuleList,
   'POST alert-rules': isAlertRule,
   'PUT alert-rules/{id}': isAlertRule,
@@ -1142,6 +1171,8 @@ function createCaller(
 
     // A PTZ command says which tab it comes from (PTZ round 2): every control of one tab is one holder of the camera.
     const ptz = template.includes('/ptz/');
+    // A file goes as it is (a model's upload, a test picture's rows); every other body is JSON.
+    const raw = body instanceof Blob;
     let response: Response;
     try {
       response = await send(`${baseUrl}/${path}${search}`, {
@@ -1150,9 +1181,11 @@ function createCaller(
           Accept: 'application/json',
           ...headers,
           ...(ptz ? { [PTZ_CLIENT_HEADER]: PTZ_CLIENT_ID } : {}),
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(body === undefined
+            ? {}
+            : { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
         signal,
         // A Stop sent as the tab closes still reaches the box.
         ...(route === 'POST devices/{id}/ptz/stop' ? { keepalive: true } : {}),
@@ -1755,6 +1788,30 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getIntelligence() {
       return call('GET intelligence', null, undefined);
+    },
+    getModelLibrary() {
+      return call('GET intelligence/models', null, undefined);
+    },
+    downloadModel(name) {
+      return call('POST intelligence/models/{name}/download', name, undefined);
+    },
+    stopModelDownload(name) {
+      return call('DELETE intelligence/models/{name}/download', name, undefined);
+    },
+    uploadModel(name, file, family) {
+      return call('PUT intelligence/models/{name}', name, file, family ? { family } : undefined);
+    },
+    confirmModel(name) {
+      return call('POST intelligence/models/{name}/confirm', name, undefined);
+    },
+    removeModel(name) {
+      return call('DELETE intelligence/models/{name}', name, undefined);
+    },
+    testModel(name, width, height, bgr) {
+      return call('POST intelligence/models/{name}/test', name, new Blob([bgr]), {
+        width: String(width),
+        height: String(height),
+      });
     },
     listAlertRules() {
       return call('GET alert-rules', null, undefined);

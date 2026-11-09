@@ -1,0 +1,81 @@
+/* Settings › Intelligence › Models (1d Task 18b): a card per model, as many to a row as fit. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--space-4);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+.task {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* The card's actions sit at its foot, whatever its facts' height. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.fileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  margin: 0;
+}
+
+/* The picture as tested, the boxes over it as shares of its size. */
+.picture {
+  position: relative;
+  line-height: 0;
+}
+
+.picture img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+}
+
+.box {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+}
+
+.boxLabel {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 0 var(--space-1);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-badge);
+  line-height: 1.5;
+  white-space: nowrap;
+}

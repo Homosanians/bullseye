@@ -6,7 +6,7 @@ import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
+import { ConfirmAction } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
@@ -23,7 +23,6 @@ import {
   WeakDetectionRows,
   DetectionRows,
   useDetectionGroupDrawn,
-  MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
   useWake,
@@ -33,7 +32,6 @@ import {
   AloneOrSomeCell,
   AloneOrSomeSetting,
   caption,
-  ChoiceSetting,
   choiceText,
   current,
   NumberSetting,
@@ -49,6 +47,7 @@ import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
 import { modulesOn, useModules } from '../../modules/useModules';
 import { navigate } from '../../navigation';
 import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
+import { ModelLibrarySection } from './ModelLibrary';
 import { SectionForm } from './SectionForm';
 import { sectionPaths, settingPlaces } from './sectionPaths';
 import type { SettingsScope } from './useSettingsScope';
@@ -635,84 +634,14 @@ function StatusCard({
   );
 }
 
-function modelLabel(model: IntelligenceStatus['models'][number]): string {
-  const facts = [model.family, model.version === '' ? '' : `version ${model.version}`].filter(
-    (fact) => fact !== '',
-  );
-  return facts.length === 0 ? model.name : `${model.name} (${facts.join(', ')})`;
-}
-
 /** A registry fact as recorded; an empty one says so. */
 function recorded(fact: string): string {
   return fact === '' ? 'Not recorded' : fact;
 }
 
-function ModelCard({ scope, status }: { scope: SettingsScope; status: IntelligenceStatus | null }) {
-  const [asking, setAsking] = useState<string | null>(null);
-  // Confirmed: the choice is written as soon as its edit is in the layer.
-  const saveModel = useRef(false);
-  useEffect(() => {
-    if (!saveModel.current || scope.draft[MODEL_PATH] === undefined) return;
-    saveModel.current = false;
-    scope.save([MODEL_PATH]);
-  });
-  const value = choiceText(current(scope, MODEL_PATH));
-  const models = status?.models ?? [];
-  // The reset to the default model is a switch too: it asks the same question before it is written.
-  const resetting = scope.draft[MODEL_PATH]?.inherit === true;
-  const target = asking ?? (resetting ? value : null);
-  const choices = [
-    ...models.map((model) => ({
-      value: model.name,
-      label: model.refused === null ? modelLabel(model) : `${modelLabel(model)}, refused`,
-      disabled: model.refused !== null && model.name !== value,
-      // Only a refused entry has an (i): why the AI host refused it. Licence and training data are
-      // the loaded model's facts, on the Detection status card.
-      ...(model.refused === null ? {} : { info: model.refused }),
-    })),
-    ...(value !== '' && !models.some((model) => model.name === value)
-      ? [{ value, label: `${value} (not in the AI host's list)` }]
-      : []),
-  ];
-  return (
-    <SettingGroup title="Model">
-      <ChoiceSetting
-        scope={scope}
-        layer="global"
-        path={MODEL_PATH}
-        label={MODEL_LABEL}
-        look="radios"
-        choices={choices}
-        onChoose={(next) => {
-          if (next !== value) setAsking(next);
-          return false;
-        }}
-      />
-      {target !== null && (
-        <ConfirmDialog
-          title={`Switch the model to ${target}?`}
-          confirmLabel="Switch the model"
-          onCancel={() => {
-            if (asking === null) scope.discard([MODEL_PATH]);
-            setAsking(null);
-          }}
-          onConfirm={() => {
-            if (asking !== null) scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
-            setAsking(null);
-            saveModel.current = true;
-          }}
-        >
-          Live tracks end and the new model loads; objects already stored keep their model.
-        </ConfirmDialog>
-      )}
-    </SettingGroup>
-  );
-}
-
-/** The model card alone (a search result): it reads the AI host's list itself. */
+/** The model library alone (a search result). */
 export function IntelligenceModelCard({ scope }: { scope: SettingsScope }) {
-  const { status } = useIntelligence();
-  return <ModelCard scope={scope} status={status} />;
+  return <ModelLibrarySection scope={scope} />;
 }
 
 /** The global detection settings: their card on the page, and alone as a search result. */
@@ -959,7 +888,7 @@ export function IntelligenceSection({
       )}
       {!detecting && !contributed && !tier2 && <DetectionOff />}
       <SectionForm scope={scope} name="Intelligence">
-        {detecting && <ModelCard scope={scope} status={status} />}
+        {detecting && <ModelLibrarySection scope={scope} />}
         <DetectionCard scope={scope} />
         <ModuleSettings target="intelligence" scope={scope} />
       </SectionForm>

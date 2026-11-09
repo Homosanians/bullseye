@@ -449,53 +449,89 @@ test('the camera table and the camera panel write the same override', async () =
   expect(within(woken).getByRole('checkbox', { name: 'Camera events' })).toBeChecked();
 });
 
-test('the model select writes detection model after one confirmation; only a refused entry has an (i), with its reason', async () => {
-  const user = userEvent.setup();
-  const { writes } = renderPage((status) => ({
-    ...status,
-    models: [
-      ...status.models,
-      {
-        name: 'dfine-n',
-        version: '2',
-        family: 'detr',
-        licence: 'Apache-2.0',
-        trainingData: 'Objects365 and COCO',
-        refused: null,
-      },
-    ],
-  }));
-  const models = await screen.findByRole('region', { name: 'Model' });
-  await within(models).findByRole('radio', { name: /dfine-n/ });
-  // A refused entry is greyed, its reason in its own (i) beside its radio; an entry that is fine
-  // has no (i), and no licence is said in the picker (it is the Detection status card's).
-  const tipOf = (name: RegExp) => {
-    const radio = within(models).getByRole('radio', { name });
-    // An option with an (i) is wrapped with it; one without sits straight in the radio group.
-    const option = radio.closest('label')?.parentElement;
-    return option && option.getAttribute('role') !== 'radiogroup'
-      ? within(option).getByRole('tooltip', { hidden: true })
-      : null;
-  };
-  expect(tipOf(/yolo11n/)).toBeNull();
-  expect(tipOf(/dfine-n/)).toBeNull();
-  expect(within(models).getByRole('radio', { name: /mock-large/ })).toBeDisabled();
-  expect(tipOf(/mock-large/)).toHaveTextContent('The file does not match its pinned SHA-256.');
-  // No note line under the radios restates it.
-  expect(within(models).queryByText(/is refused/)).toBeNull();
-  expect(models).not.toHaveTextContent(/licen[cs]e|trained on/i);
+/** The model library's card of one model. */
+async function modelCard(name: string) {
+  const library = await screen.findByRole('region', { name: 'Models' });
+  return within(library).findByRole('region', { name });
+}
 
-  await user.click(within(models).getByRole('radio', { name: /dfine-n/ }));
-  const dialog = await screen.findByRole('dialog', { name: 'Switch the model to dfine-n?' });
+test('the model library shows a card per model: what it does, size and licence before install, never a file name or a refusal', async () => {
+  renderPage();
+  const builtIn = await modelCard('yolo26n');
+  expect(builtIn).toHaveTextContent('Finds people, vehicles and animals');
+  expect(builtIn).toHaveTextContent('In use');
+  const upload = await modelCard('dfine-n');
+  expect(upload).toHaveTextContent('Not installed');
+  expect(upload).toHaveTextContent('Apache-2.0');
+  expect(upload).toHaveTextContent('15.5 MB');
+  expect(within(upload).getByRole('button', { name: 'Upload the file to install' })).toBeEnabled();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  expect(library).not.toHaveTextContent(/refused|\.onnx|models directory|·/i);
+  // A module's models show only while the module is on.
+  expect(within(library).queryByRole('region', { name: 'oim-v9t-384' })).toBeNull();
+});
+
+test('an uploaded model joins the library and is chosen after one confirmation', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const card = await modelCard('yolo11n');
+  const input = card.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(10_741_396)], 'model.onnx'));
+  await within(card).findByRole('button', { name: 'Use this model' });
+  expect(card).toHaveTextContent('Installed');
+  expect(writes.some((write) => write.startsWith('PUT intelligence/models/yolo11n'))).toBe(true);
+
+  await user.click(within(card).getByRole('button', { name: 'Use this model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Switch the model to yolo11n?' });
   expect(dialog).toHaveTextContent(
     'Live tracks end and the new model loads; objects already stored keep their model.',
   );
   expect(writes.some((write) => write.includes('detection.model'))).toBe(false);
   await user.click(within(dialog).getByRole('button', { name: 'Switch the model' }));
   await waitFor(() => {
-    expect(lastWrite(writes, 'PATCH settings')).toContain('"detection.model":"dfine-n"');
+    expect(lastWrite(writes, 'PATCH settings')).toContain('"detection.model":"yolo11n"');
   });
-  expect(screen.queryByRole('dialog', { name: /Switch the model/ })).toBeNull();
+});
+
+test('a file that is not the model refuses on its button, never in a line of text', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const card = await modelCard('yolo11n');
+  const input = card.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(10)], 'other.onnx'));
+  const button = within(card).getByRole('button', { name: 'Upload the file to install' });
+  await waitFor(() => {
+    expect(button).toHaveAttribute('title', "This file is not the model's published file.");
+  });
+  expect(card).toHaveTextContent('Not installed');
+});
+
+test('a custom model is uploaded with its output format, then waits for its test before it is added', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await user.click(await within(library).findByRole('button', { name: 'Add a custom model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a custom model' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'my-yard');
+  await user.click(within(dialog).getByRole('radio', { name: 'YOLO' }));
+  const input = dialog.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(1500)], 'mine.onnx'));
+  expect(dialog).toHaveTextContent('Chosen, 1.50 KB');
+  expect(dialog).not.toHaveTextContent('mine.onnx');
+  await user.click(within(dialog).getByRole('button', { name: 'Upload' }));
+
+  const test = await screen.findByRole('dialog', { name: 'Test my-yard on a picture' });
+  expect(lastWrite(writes, 'PUT intelligence/models/my-yard')).toContain('family=yolo');
+  // Added only after a test: the confirmation waits for one.
+  expect(within(test).getByRole('button', { name: 'Add to the library' })).toBeDisabled();
+  await user.click(within(test).getByRole('button', { name: 'Remove it' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Test my-yard on a picture' })).toBeNull();
+  });
+  expect(lastWrite(writes, 'DELETE intelligence/models/my-yard')).toBeDefined();
 });
 
 test('a camera shedding more than a tenth of its frames gets the camera motion suggestion', async () => {
