@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
@@ -17,7 +18,7 @@ public class AlertRulesTests
     private static readonly CameraZones Gate = new([GateZone, StreetZone], true, DetectorLabels.All);
     private static readonly CameraZones Yard = new([YardGate], true, DetectorLabels.All);
 
-    private static Rule NewRule(string id, int position = 0, RuleConditions? conditions = null, Priority priority = Priority.Normal, WeekSchedule? schedule = null,
+    private static Rule NewRule(string id, int position = 0, RuleConditions? conditions = null, NoticeLevel priority = NoticeLevel.Normal, WeekSchedule? schedule = null,
         double? minScore = null, bool enabled = true, bool ptzAway = false) =>
         new(id, id, enabled, null, conditions ?? RuleConditions.Any, RuleTrigger.Enters, schedule, minScore, priority, true, null, false, ptzAway, null, [], position);
 
@@ -105,7 +106,7 @@ public class AlertRulesTests
     public void Urgent_rules_come_first_then_position()
     {
         RuleConditions gate = InZones(ZonePick.ById("z-gate"));
-        Rule first = NewRule("first", 0, gate), second = NewRule("second", 1, gate), urgent = NewRule("urgent", 2, gate, Priority.Urgent);
+        Rule first = NewRule("first", 0, gate), second = NewRule("second", 1, gate), urgent = NewRule("urgent", 2, gate, NoticeLevel.Critical);
 
         Assert.Equal(["urgent", "first", "second"], Ids(Facts(entered: "z-gate"), Gate, second, urgent, first));
     }

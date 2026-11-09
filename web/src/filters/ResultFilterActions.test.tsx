@@ -59,7 +59,7 @@ const explain = (notices: ExplainNotice[]): EventExplain => ({
     { index: 4, kind: 'kind', state: 'not_matched' },
   ],
   notices,
-  urgent: false,
+  urgency: 'normal',
   keepsFootage: true,
 });
 

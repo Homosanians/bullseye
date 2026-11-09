@@ -144,17 +144,17 @@ export function conditionCount(filter: FeedFilter, time: FeedTime = 'any'): numb
   ];
   let count = 0;
   for (const pick of lists) count += (pick?.include.length ?? 0) + (pick?.leaveOut.length ?? 0);
-  return count + (filter.priority ? 1 : 0) + (time === 'any' ? 0 : 1);
+  return count + (filter.urgency ? 1 : 0) + (time === 'any' ? 0 : 1);
 }
 
 /**
- * The parts of a filter that mean something for what is listed: the rules and the priority are an
+ * The parts of a filter that mean something for what is listed: the rules and the urgency are an
  * alert's; a list of detections or events would find nothing under them.
  */
 export function filterFor(show: FeedShow, filter: FeedFilter): FeedFilter {
   if (show === 'alerts') return filter;
   const rest = { ...filter };
   delete rest.rules;
-  delete rest.priority;
+  delete rest.urgency;
   return rest;
 }

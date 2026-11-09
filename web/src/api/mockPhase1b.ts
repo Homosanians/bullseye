@@ -792,7 +792,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'user',
     'Admin',
     null,
-    'Admin added the priority rule to the filter Front door.',
+    'Admin added the urgency rule to the filter Front door.',
   );
   addAudit(
     119,

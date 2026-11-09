@@ -98,11 +98,11 @@ public sealed class LogDatabaseTests
         Assert.Equal(
             [
                 "alert_marks", "alert_marks_by_user",
-                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_priority", "alert_matches_by_rule", "alert_matches_by_time",
+                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time", "alert_matches_by_urgency",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "embeddings", "embeddings_by_kind", "embeddings_by_module", "embeddings_by_owner",
                 "enrichments", "enrichments_by_crop", "enrichments_by_key", "enrichments_by_module", "enrichments_by_object",
-                "event_verdicts", "event_verdicts_urgent",
+                "event_verdicts", "event_verdicts_critical",
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_cameras", "events_kinds", "events_open",
                 "meta",
                 "notice_log", "notice_log_by_subscription", "notice_log_by_time", "notice_log_by_user",
@@ -114,7 +114,36 @@ public sealed class LogDatabaseTests
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(15, LogDatabase.SchemaVersion);
+        Assert.Equal(16, LogDatabase.SchemaVersion);
+    }
+
+    [Fact]
+    public void The_urgency_migration_names_matches_and_verdicts_by_urgency_and_keeps_every_value()
+    {
+        // Priority becomes urgency and urgent becomes critical, in the matches and the verdicts; a verdict's urgent filters are
+        // its critical ones. Every row stays, with every other value.
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(15)]))
+        {
+            Run(old, """
+                INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, start_ms, trigger, updated_ms)
+                VALUES ('m1', 'r-door', 'Door', 'urgent', 'gate', 'e1', 1, 'enters', 1), ('m2', 'r-yard', 'Yard', 'normal', 'yard', 'e2', 2, 'stays', 2);
+                INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms)
+                VALUES ('e1', 'urgent', 1, '["f-door"]', '["f-door"]', 3), ('e2', 'normal', 0, '["f-yard"]', '[]', 4);
+                """);
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal("m1|Door|critical|enters,m2|Yard|normal|stays",
+            Scalar(database, "SELECT group_concat(id || '|' || rule_name || '|' || urgency || '|' || trigger, ',') FROM (SELECT * FROM alert_matches ORDER BY id);"));
+        Assert.Equal("""e1|critical|1|["f-door"]|["f-door"]|3,e2|normal|0|["f-yard"]|[]|4""",
+            Scalar(database, "SELECT group_concat(event_id || '|' || urgency || '|' || keeps || '|' || filters || '|' || critical || '|' || updated_ms, ',') FROM (SELECT * FROM event_verdicts ORDER BY event_id);"));
+        Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM pragma_table_info('event_verdicts') WHERE name IN ('priority', 'urgent');"));
+        Assert.Throws<SqliteException>(() => Run(database, "UPDATE event_verdicts SET urgency = 'urgent' WHERE event_id = 'e2';"));
+        Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'event_verdicts_critical';"));
     }
 
     [Fact]
@@ -213,7 +242,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(15, LogDatabase.SchemaVersion);
+        Assert.Equal(16, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],

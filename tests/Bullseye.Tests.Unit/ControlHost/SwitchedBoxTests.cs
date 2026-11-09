@@ -133,7 +133,7 @@ public sealed class SwitchedBoxTests
             enabled = true,
             conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
             trigger = new { kind = "enters" },
-            priority = "normal",
+            urgency = "normal",
             push = true,
             cooldownSeconds = cooldown,
         };
@@ -180,7 +180,7 @@ public sealed class SwitchedBoxTests
             enabled = true,
             conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
             trigger = new { kind = "enters" },
-            priority = "normal",
+            urgency = "normal",
         };
 
         string id = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync("api/v1/alert-rules", Rule("At the gate"))).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
@@ -215,7 +215,7 @@ public sealed class SwitchedBoxTests
             enabled = true,
             conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
             trigger = new { kind = "enters" },
-            priority = "normal",
+            urgency = "normal",
             push = false,
         };
 

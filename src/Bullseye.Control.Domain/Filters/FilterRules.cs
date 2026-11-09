@@ -99,11 +99,8 @@ public abstract record FilterRuleParams
 /// <summary>The params of a <see cref="FilterRuleKinds.Urgency"/> rule.</summary>
 public sealed record UrgencyParams(NoticeLevel Level) : FilterRuleParams
 {
-    /// <summary>An alert rule's priority as a filter's urgency: urgent is critical, normal is normal.</summary>
-    public static UrgencyParams FromPriority(Priority priority) => new(priority == Priority.Urgent ? NoticeLevel.Critical : NoticeLevel.Normal);
-
-    /// <summary>True for the urgent mark of the feed and the notices' "Urgent:": critical, the old Urgent.</summary>
-    public bool Urgent => Level == NoticeLevel.Critical;
+    /// <summary>True for the critical mark of the feed and the notices' "Critical:" (the old Urgent).</summary>
+    public bool Critical => Level == NoticeLevel.Critical;
 
     protected override void Write(Utf8JsonWriter json)
     {
@@ -145,19 +142,19 @@ public sealed record FilterRule(
     public bool Acts(DateTimeOffset now) => On && (OffUntil is not { } until || now >= until) && Params is not null;
 }
 
-/// <summary>What the rules make of one event: its priority, and whether its footage is event footage.</summary>
-public readonly record struct RuleVerdict(Priority Priority, bool KeepsFootage)
+/// <summary>What the rules make of one event: its urgency (normal or critical), and whether its footage is event footage.</summary>
+public readonly record struct RuleVerdict(NoticeLevel Urgency, bool KeepsFootage)
 {
     /// <summary>No rule acts on the event: normal, and its footage is kept as any other counted event's.</summary>
-    public static RuleVerdict None => new(Priority.Normal, false);
+    public static RuleVerdict None => new(NoticeLevel.Normal, false);
 
-    /// <summary>The verdict of either: urgent when one is, keeping when one keeps. A verdict, once given at an event's change, never goes back.</summary>
+    /// <summary>The verdict of either: critical when one is, keeping when one keeps. A verdict, once given at an event's change, never goes back.</summary>
     public RuleVerdict With(RuleVerdict other) =>
-        new(Priority == Priority.Urgent || other.Priority == Priority.Urgent ? Priority.Urgent : Priority.Normal, KeepsFootage || other.KeepsFootage);
+        new(Urgency == NoticeLevel.Critical || other.Urgency == NoticeLevel.Critical ? NoticeLevel.Critical : NoticeLevel.Normal, KeepsFootage || other.KeepsFootage);
 }
 
 /// <summary>
-/// The reader of the rules on filters (F4): an event's priority and whether it keeps footage. Only the filters that carry a rule
+/// The reader of the rules on filters (F4): an event's urgency and whether it keeps footage. Only the filters that carry a rule
 /// that acts are checked (R7), each once, in memory against the event. Pure.
 /// </summary>
 public static class FilterRuleReader
@@ -171,7 +168,7 @@ public static class FilterRuleReader
 
     /// <summary>
     /// A filter's urgency: its urgency rule's level, normal with none. The rules being off for everyone for a while does not
-    /// move it: that switch acts on the feed's urgent mark and the footage kept, as it always did, never on where a notice goes.
+    /// move it: that switch acts on the feed's critical mark and the footage kept, as it always did, never on where a notice goes.
     /// </summary>
     public static NoticeLevel UrgencyOf(IEnumerable<FilterRule> rules, string filterId)
     {
@@ -225,8 +222,8 @@ public static class FilterRuleReader
             {
                 verdict = verdict.With(rule.Params switch
                 {
-                    UrgencyParams urgency => new RuleVerdict(urgency.Urgent ? Priority.Urgent : Priority.Normal, false),
-                    KeepFootageParams => new RuleVerdict(Priority.Normal, true),
+                    UrgencyParams urgency => new RuleVerdict(urgency.Critical ? NoticeLevel.Critical : NoticeLevel.Normal, false),
+                    KeepFootageParams => new RuleVerdict(NoticeLevel.Normal, true),
                     _ => RuleVerdict.None,
                 });
             }

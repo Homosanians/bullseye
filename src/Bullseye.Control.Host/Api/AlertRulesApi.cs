@@ -5,6 +5,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
@@ -37,6 +38,7 @@ public sealed record RuleTriggerModel(string Kind, int? StaysSeconds);
 /// strings of 24 <c>0</c>/<c>1</c>, Monday first, on the box's clock; null is always. <paramref name="CooldownSeconds"/> null is the camera's
 /// break, 0 none. <paramref name="Summary"/> says the rule in words. Cameras the user may not see are left out of the conditions and counted
 /// in <paramref name="HiddenCameras"/>. <paramref name="MutedUntil"/> is the asking user's own mute of the rule, or null.
+/// <paramref name="Urgency"/> is <c>normal</c> or <c>critical</c>.
 /// </summary>
 public sealed record AlertRuleModel(
     string Id,
@@ -47,7 +49,7 @@ public sealed record AlertRuleModel(
     RuleTriggerModel Trigger,
     IReadOnlyList<string>? Schedule,
     double? MinScore,
-    string Priority,
+    string Urgency,
     bool Push,
     int? CooldownSeconds,
     bool PtzAwayWholeFrame,
@@ -71,7 +73,9 @@ public sealed record RuleTriggerRequest(string? Kind, int? StaysSeconds);
 /// <summary>
 /// A rule as <c>POST alert-rules</c>, <c>PUT alert-rules/{id}</c> and the preview take it: the whole rule; what is left out takes its
 /// starting value (on, every camera, Enters, always, normal, push off, the camera's break). <paramref name="Builtin"/> is read
-/// by the preview only, to preview the built-in rule; a rule is never made built-in.
+/// by the preview only, to preview the built-in rule; a rule is never made built-in. <paramref name="Urgency"/> is <c>normal</c> or
+/// <c>critical</c>; <paramref name="Priority"/> is its name before (<c>normal</c> or <c>urgent</c>), still read for one release
+/// from a cached app and never answered.
 /// </summary>
 public sealed record AlertRuleRequest(
     string? Name,
@@ -80,11 +84,12 @@ public sealed record AlertRuleRequest(
     RuleTriggerRequest? Trigger,
     IReadOnlyList<string?>? Schedule,
     double? MinScore,
-    string? Priority,
+    string? Urgency,
     bool? Push,
     int? CooldownSeconds,
     bool? PtzAwayWholeFrame,
-    string? Builtin = null);
+    string? Builtin = null,
+    string? Priority = null);
 
 /// <summary>Every rule's id, in the order wanted.</summary>
 public sealed record RuleOrderRequest(IReadOnlyList<string>? Ids);
@@ -574,16 +579,17 @@ public static class AlertRulesApi
             errors.Add(new FieldError("schedule", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
         }
 
-        Priority priority = Priority.Normal;
-        switch (request.Priority)
+        // A cached app of before a project decision sends priority (urgent is critical); the new name wins when both come.
+        NoticeLevel urgency = NoticeLevel.Normal;
+        switch (request.Urgency ?? request.Priority)
         {
             case null or "normal":
                 break;
-            case "urgent":
-                priority = Priority.Urgent;
+            case "critical" or "urgent":
+                urgency = NoticeLevel.Critical;
                 break;
             default:
-                errors.Add(new FieldError("priority", "Must be normal or urgent."));
+                errors.Add(new FieldError(request.Urgency is null ? "priority" : "urgency", "Must be normal or critical."));
                 break;
         }
 
@@ -596,7 +602,7 @@ public static class AlertRulesApi
             trigger,
             schedule,
             request.MinScore,
-            priority,
+            urgency,
             request.Push ?? false,
             request.CooldownSeconds is { } cooldown ? TimeSpan.FromSeconds(cooldown) : null,
             existing?.ArmedOnly ?? false,
@@ -691,7 +697,7 @@ public static class AlertRulesApi
     }
 
     /// <summary>
-    /// R9, F5b: once switched, the new tables are the truth, so a rule reads its filter's name and its filter's priority rule (written through
+    /// R9, F5b: once switched, the new tables are the truth, so a rule reads its filter's name and its filter's urgency rule (written through
     /// <c>filters/{id}</c> and <c>filters/{id}/rules</c>, or synced from this route). Before the switch, as stored.
     /// </summary>
     private static IEnumerable<Rule> FromFilters(IReadOnlyList<Rule> rules, HttpContext context)
@@ -702,13 +708,13 @@ public static class AlertRulesApi
         }
 
         Dictionary<string, Domain.Filters.Filter> filters = context.RequestServices.GetRequiredService<FilterStore>().All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
-        Dictionary<string, Priority> priorities = context.RequestServices.GetRequiredService<FilterRuleStore>().All()
+        Dictionary<string, NoticeLevel> urgencies = context.RequestServices.GetRequiredService<FilterRuleStore>().All()
             .Where(rule => rule.Params is Domain.Filters.UrgencyParams)
             .GroupBy(rule => rule.FilterId, StringComparer.Ordinal)
-            // The old rules' two priorities: a critical filter is urgent; important and normal are normal.
-            .ToDictionary(group => group.Key, group => ((Domain.Filters.UrgencyParams)group.First().Params!).Urgent ? Priority.Urgent : Priority.Normal, StringComparer.Ordinal);
+            // The old rules' two urgencies: a critical filter is critical; important and normal are normal.
+            .ToDictionary(group => group.Key, group => ((Domain.Filters.UrgencyParams)group.First().Params!).Critical ? NoticeLevel.Critical : NoticeLevel.Normal, StringComparer.Ordinal);
         return rules.Select(rule => filters.TryGetValue(rule.Id, out Domain.Filters.Filter? filter) && filter.BuiltIn is null
-            ? rule with { Name = filter.Name, Priority = priorities.TryGetValue(rule.Id, out Priority priority) ? priority : rule.Priority }
+            ? rule with { Name = filter.Name, Urgency = urgencies.TryGetValue(rule.Id, out NoticeLevel urgency) ? urgency : rule.Urgency }
             : rule);
     }
 
@@ -731,7 +737,7 @@ public static class AlertRulesApi
             new RuleTriggerModel(rule.Trigger.Kind == RuleTriggerKind.Stays ? "stays" : "enters", rule.Trigger.StaysSeconds),
             rule.Schedule?.Days,
             rule.MinScore,
-            AlertRuleStore.PriorityName(rule.Priority),
+            AlertRuleStore.UrgencyName(rule.Urgency),
             rule.Push,
             rule.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null,
             rule.PtzAwayWholeFrame,

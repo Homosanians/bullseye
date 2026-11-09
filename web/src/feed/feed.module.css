@@ -113,7 +113,7 @@
   border-radius: var(--radius-control);
 }
 
-/* A day's label, kept at the top while its rows scroll; "Urgent" heads the urgent alerts. */
+/* A day's label, kept at the top while its rows scroll; "Critical" heads the critical alerts. */
 .feedDay {
   position: sticky;
   top: 0;
@@ -177,8 +177,8 @@
   line-clamp: 2;
 }
 
-/* "Urgent" in words, in the danger colour (a colour always with a word); only the kind is bold. */
-.feedUrgent {
+/* "Critical" in words, in the danger colour (a colour always with a word); only the kind is bold. */
+.feedCritical {
   color: var(--color-status-danger);
 }
 

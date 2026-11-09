@@ -22,10 +22,10 @@ public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> P
 /// <see cref="DoneKey"/>, after F3's subscriptions (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for F2's backfill). It
 /// never stops the host: a failure writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">
-/// <item><b>Priority:</b> each rule's filter gets a <see cref="FilterRuleKinds.Urgency"/> rule of the rule's <c>alertPriority</c> (urgent is critical).</item>
+/// <item><b>Urgency:</b> each rule's filter gets a <see cref="FilterRuleKinds.Urgency"/> rule of the rule's urgency (critical, the old urgent).</item>
 /// <item><b>Keep footage</b>: wherever the rule's matches make "alert" footage today. Every rule but the built-in camera events
 /// rule makes its match's review item an alert, push or not (<c>AnalysisResultsIngest.Record</c>); the built-in rule's matches are camera events,
-/// which have no review item, so their footage was never alert footage, and its filter gets the priority only.</item>
+/// which have no review item, so their footage was never alert footage, and its filter gets the urgency only.</item>
 /// <item><b>On or off:</b> a rule switched off matched nothing, so its filter's rules are off.</item>
 /// <item><b>Mutes are not read:</b> a mute is notifications only, for everyone, admins included; it stays its
 /// user's own subscription's pause (F3), and the filter's rules start on. Turning rules off for everyone is the admin's explicit
@@ -95,7 +95,7 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
                     continue;
                 }
 
-                var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, UrgencyParams.FromPriority(rule.Priority)) };
+                var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, new UrgencyParams(rule.Urgency)) };
                 if (rule.Builtin is null)
                 {
                     rules.Add((FilterRuleKinds.KeepFootage, new KeepFootageParams()));

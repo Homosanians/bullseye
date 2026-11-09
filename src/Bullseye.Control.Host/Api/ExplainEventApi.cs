@@ -40,7 +40,8 @@ public sealed record ExplainNoticeModel(
 /// <summary>
 /// "Why is this here?" for one event in one filter, worked out when asked: the filter as the caller may read it, its
 /// conditions re-checked against the stored event, whether the filter changed after the event (<c>asItIsNow</c>: checked against the filter as
-/// it is now, at <c>revision</c>), the event's notices the caller may read, and whether the event was urgent in this filter and keeps footage.
+/// it is now, at <c>revision</c>), the event's notices the caller may read, the event's urgency in this filter (<c>normal</c> or
+/// <c>critical</c>) and whether it keeps footage.
 /// </summary>
 public sealed record ExplainEventModel(
     string EventId,
@@ -49,7 +50,7 @@ public sealed record ExplainEventModel(
     bool AsItIsNow,
     IReadOnlyList<ExplainConditionModel> Conditions,
     IReadOnlyList<ExplainNoticeModel> Notices,
-    bool Urgent,
+    string Urgency,
     bool KeepsFootage);
 
 /// <summary>
@@ -126,7 +127,7 @@ public static class ExplainEventApi
             [.. lines.Select(line => new ExplainConditionModel(line.Index, line.Kind, StateName(line.State), line.Score,
                 line.ZonesEntered is { } entered ? [.. entered.Select(zone => zoneNames.GetValueOrDefault(zone, "A removed zone"))] : null))],
             noticed,
-            verdict.Urgent.Contains(stored.Id, StringComparer.Ordinal),
+            verdict.Critical.Contains(stored.Id, StringComparer.Ordinal) ? "critical" : "normal",
             verdict.Verdict.KeepsFootage));
     }
 

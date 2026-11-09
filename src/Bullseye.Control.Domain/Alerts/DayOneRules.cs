@@ -102,7 +102,7 @@ public static class DayOneRules
         bool silent = labels.Count == 0;
         IReadOnlyList<string> covered = silent ? camera.DetectorLabels : labels;
         return Split(zone.Name, covered, users, newId, names, position, camera.Name, (name, some, id, at) => new AlertRule(
-            id, name, !silent, null, conditions(some), RuleTrigger.Enters, zone.Schedule, null, Priority.Normal, Push: true, null, false,
+            id, name, !silent, null, conditions(some), RuleTrigger.Enters, zone.Schedule, null, NoticeLevel.Normal, Push: true, null, false,
             camera.PtzAwayAlerts, zone.Id, Triggers(some), at));
     }
 
@@ -118,12 +118,12 @@ public static class DayOneRules
                 // One rule for every label says nothing of labels: the camera's own detector labels decide.
                 Labels = some.Count == DetectorLabels.All.Count ? Pick.Any<string>() : new Pick<string>(some, []),
             },
-            RuleTrigger.Enters, null, null, Priority.Normal, Push: true, null, false, false, null, Triggers(some), at));
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, Push: true, null, false, false, null, Triggers(some), at));
     }
 
     /// <summary>The built-in rule "Camera events ticked Alert" (1d question 6): its conditions are the Event types tree's Alert column.</summary>
     public static AlertRule CameraEventsRule(string id, int position) => new(
-        id, CameraEventsName, true, BuiltinRules.CameraEvents, RuleConditions.Any, RuleTrigger.Enters, null, null, Priority.Normal, Push: true,
+        id, CameraEventsName, true, BuiltinRules.CameraEvents, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Normal, Push: true,
         null, false, false, null, [], position);
 
     /// <summary>The detector's matrix row of a label: <c>server_analytics.&lt;label&gt;</c>.</summary>

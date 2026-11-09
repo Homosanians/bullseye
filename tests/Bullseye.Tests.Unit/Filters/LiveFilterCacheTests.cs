@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Tests.Unit.Filters;
@@ -9,7 +10,7 @@ public sealed class LiveFilterCacheTests
 {
     private static Rule Stays(int seconds, bool enabled = true) => new("r", "Loitering", enabled, null,
         RuleConditions.Any with { Zones = Pick.Only(ZonePick.ByName("Gate")) }, new RuleTrigger(RuleTriggerKind.Stays, seconds), null, null,
-        Priority.Normal, true, null, false, false, null, [], 0);
+        NoticeLevel.Normal, true, null, false, false, null, [], 0);
 
     private static FilterContext Zones(string name) => new([new("gate", "z-gate", name)], TimeZoneInfo.Utc);
 

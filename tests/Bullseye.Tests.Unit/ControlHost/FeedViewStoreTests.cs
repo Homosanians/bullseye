@@ -60,10 +60,16 @@ public sealed class FeedViewStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
-        using HttpResponseMessage first = await host.Client.PostAsJsonAsync(Views, new { name = "Street", filter = new { zones = new { leaveOut = new[] { new { name = "Street" } } }, priority = "urgent" } });
+        using HttpResponseMessage first = await host.Client.PostAsJsonAsync(Views, new { name = "Street", filter = new { zones = new { leaveOut = new[] { new { name = "Street" } } }, urgency = "critical" } });
         using HttpResponseMessage second = await host.Client.PostAsJsonAsync(Views, new { name = "Gate" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "STREET" })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "Bad", filter = new { priority = "loud" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "Bad", filter = new { urgency = "loud" } })).StatusCode);
+        // A cached app of before a project decision still sends priority for one release; the answer says urgency only.
+        JsonElement old = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync(Views, new { name = "Old", filter = new { priority = "urgent" } })).Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("critical", old.GetProperty("filter").GetProperty("urgency").GetString());
+        Assert.False(old.GetProperty("filter").TryGetProperty("priority", out _));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "Old bad", filter = new { priority = "loud" } })).StatusCode);
+        (await host.Client.DeleteAsync($"{Views}/{old.GetProperty("id").GetString()}")).EnsureSuccessStatusCode();
         string a = JsonDocument.Parse(await first.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
         string b = JsonDocument.Parse(await second.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
 
@@ -72,7 +78,7 @@ public sealed class FeedViewStoreTests
         JsonElement list = JsonDocument.Parse(await ordered.Content.ReadAsStringAsync()).RootElement;
         Assert.Equal(["Gate", "Street"], list.EnumerateArray().Select(view => view.GetProperty("name").GetString()));
         JsonElement street = list[1].GetProperty("filter");
-        Assert.Equal(("Street", "urgent"), (street.GetProperty("zones").GetProperty("leaveOut")[0].GetProperty("name").GetString(), street.GetProperty("priority").GetString()));
+        Assert.Equal(("Street", "critical"), (street.GetProperty("zones").GetProperty("leaveOut")[0].GetProperty("name").GetString(), street.GetProperty("urgency").GetString()));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PutAsJsonAsync($"{Views}/order", new { ids = new[] { a } })).StatusCode);
     }
 }

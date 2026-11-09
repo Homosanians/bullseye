@@ -1135,7 +1135,7 @@ public static class FiltersApi
             return refused;
         }
 
-        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"changed the {stored.Kind} rule of the filter {filter.Name}", "rule changed");
+        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"changed the {Shown(stored.Kind)} rule of the filter {filter.Name}", "rule changed");
         return Results.Ok(Model(rules.Of(id).First(rule => rule.Id == ruleId)));
     }
 
@@ -1157,7 +1157,7 @@ public static class FiltersApi
             return refused;
         }
 
-        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"removed the {stored.Kind} rule of the filter {filter.Name}", "rule removed");
+        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"removed the {Shown(stored.Kind)} rule of the filter {filter.Name}", "rule removed");
         return Results.NoContent();
     }
 
