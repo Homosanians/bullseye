@@ -305,6 +305,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       vehicle: vehicle ? { id: vehicle.id, name: vehicle.name } : null,
       cropUrl: `api/v1/plates/reads/${read.id}/crop`,
       contextUrl: `api/v1/plates/reads/${read.id}/context`,
+      cropKept: true,
+      contextKept: true,
     };
   };
   /** `?` is one character and `*` any run, over the folded text (1f D9; the edit-distance match is the server's). */

@@ -121,6 +121,9 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["line crossed, one line one way"] = (Of(new LineCrossedCondition(Pick.Only("Gate line"), LineCrossedCondition.AToB)), false),
         ["line crossed, leave one out, the camera's"] = (Of(new LineCrossedCondition(new Pick<string>([], ["Fence"]), null, LineCrossedCondition.FromCamera)), false),
         ["counted (the built-in Camera events)"] = (Of(new CountedCondition()), false),
+        ["list match, one list"] = (Of(new ListMatchCondition(["l-vip"])), false),
+        ["list match, either of two, one gone"] = (Of(new ListMatchCondition(["l-banned", "l-gone"])), false),
+        ["list match in an OR group, or a person"] = (Of(new AnyOfCondition([[new ListMatchCondition(["l-vip"])], [new KindCondition(Pick.Only("person"))]])), false),
         ["Stays as backfilled: label, zone and dwell"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch"))), new DwellCondition([ZonePick.ByName("Porch")], 30)), false),
         ["OR group of facts"] = (Of(new AnyOfCondition([[new FirstStepCondition()], [new CountedCondition()]])), false),
         ["F3: moving into a zone with the score at the entry"] = (Of(new MovingCondition([ZonePick.ByName("Street"), ZonePick.ByName("Porch")], MinScore: 0.5)), false),
@@ -336,7 +339,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             events.Add((i % 5) switch
             {
                 0 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "person", start, [new("person", score, entered, away)], facts),
-                1 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "car", start, [new("car", score, entered, away)], facts),
+                1 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "car", start, [new("car", score, entered, away)], WithLists(facts, i)),
                 2 => new FilterEvent(id, camera, "onvif_profile_t", "motion", start, []),
                 3 when i % 10 == 8 => new FilterEvent(id, camera, "onvif_profile_m", CameraEventKinds.LineCross, start, [], LineFactsOf(i, start)),
                 3 => new FilterEvent(id, camera, "onvif_profile_m", "person", start, [new("person", null, entered)]),
@@ -403,6 +406,30 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         }
 
         return steps;
+    }
+
+    /// <summary>
+    /// 1f Task 13: the lists a read matched (<see cref="ListMatchCondition.DataKey"/>), varied with <paramref name="i"/>: one list, two, none,
+    /// unreadable, not an array, or not written at all.
+    /// </summary>
+    private static Dictionary<string, string> WithLists(IReadOnlyDictionary<string, string> facts, int i)
+    {
+        var data = new Dictionary<string, string>(facts, StringComparer.Ordinal);
+        string? lists = (i / 5 % 6) switch
+        {
+            0 => "[\"l-banned\"]",
+            1 => "[\"l-banned\",\"l-vip\"]",
+            2 => "[]",
+            3 => "not json",
+            4 => "{\"x\":\"l-vip\"}",
+            _ => null,
+        };
+        if (lists is not null)
+        {
+            data[ListMatchCondition.DataKey] = lists;
+        }
+
+        return data;
     }
 
     /// <summary>A camera's line crossing: one of two lines, one way, the other, or the way not said.</summary>

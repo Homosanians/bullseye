@@ -234,6 +234,9 @@ public sealed partial class ModuleRegistry
                     ? new ModuleTier2(Text(tier2, "kind"), Texts(tier2, "labels"), Text(tier2, "event"), Text(tier2, "minConfidence"),
                         tier2.GetProperty("text").GetBoolean(), tier2.GetProperty("moments").GetInt32(), tier2.GetProperty("cropCapMiB").GetInt32())
                     : null,
+                Identities = root.TryGetProperty("identities", out JsonElement identities)
+                    ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
+                    : null,
             };
         }
     }

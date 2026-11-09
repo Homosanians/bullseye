@@ -34,6 +34,7 @@
     "moments": 3,
     "cropCapMiB": 512
   },
+  "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [

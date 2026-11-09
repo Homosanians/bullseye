@@ -152,6 +152,17 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         return ReadMembers(command);
     }
 
+    /// <summary>Every member of the module's identities, oldest first: what its reads are matched against.</summary>
+    public IReadOnlyList<IdentityMember> MembersOf(string module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {MemberColumns} FROM identity_members WHERE module = $module ORDER BY created_ms, id;";
+        command.Parameters.AddWithValue("$module", module);
+        return ReadMembers(command);
+    }
+
     /// <summary>
     /// The module's identities with a member whose folded form is <paramref name="searchKey"/> ("Add to list" finds the known vehicle
     /// a read belongs to, D13), oldest first.

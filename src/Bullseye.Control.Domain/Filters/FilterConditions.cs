@@ -171,6 +171,18 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
 
                     break;
+                case ListMatchCondition listMatch:
+                    if (listMatch.Lists.Count is 0 or > AlertRuleRules.MaxEntries)
+                    {
+                        problems.Add(new RuleProblem(at + ".lists", Invariant($"Give 1 to {AlertRuleRules.MaxEntries} lists.")));
+                    }
+
+                    if (listMatch.Lists.Any(id => id.Length == 0 || id.Trim().Length != id.Length))
+                    {
+                        problems.Add(new RuleProblem(at + ".lists", "Must not be empty or start or end with a space."));
+                    }
+
+                    break;
                 case AnyOfCondition anyOf when nested:
                     problems.Add(new RuleProblem(at, "An OR group cannot hold another."));
                     break;
@@ -324,6 +336,15 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     break;
                 case CountedCondition:
                     break;
+                case ListMatchCondition listMatch:
+                    json.WriteStartArray("lists");
+                    foreach (string id in listMatch.Lists)
+                    {
+                        json.WriteStringValue(id);
+                    }
+
+                    json.WriteEndArray();
+                    break;
                 case AnyOfCondition anyOf:
                     json.WriteStartArray("groups");
                     foreach (IReadOnlyList<FilterCondition> inner in anyOf.Groups)
@@ -470,6 +491,11 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 return directionOk && sourceOk && ReadPick(item) is { } lines ? new LineCrossedCondition(lines, direction, lineSource) : null;
             case CountedCondition.Name:
                 return new CountedCondition();
+            case ListMatchCondition.Name:
+                return item.TryGetProperty("lists", out JsonElement lists) && lists.ValueKind == JsonValueKind.Array
+                    && lists.EnumerateArray().All(id => id.ValueKind == JsonValueKind.String)
+                    ? new ListMatchCondition([.. lists.EnumerateArray().Select(id => id.GetString()!)])
+                    : null;
             case AnyOfCondition.Name:
                 if (!item.TryGetProperty("groups", out JsonElement groups) || groups.ValueKind != JsonValueKind.Array)
                 {
