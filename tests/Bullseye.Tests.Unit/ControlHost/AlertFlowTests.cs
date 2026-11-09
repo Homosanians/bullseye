@@ -261,6 +261,44 @@ public sealed class AlertFlowTests
         Assert.Equal(woken, ai.Triggers.Count);
     }
 
+    /// <summary>
+    /// Live wakes as <see cref="CameraEventWake"/> sent them before <c>CameraWakeSchedule</c> existed, captured on that code: the
+    /// schedule must not move one of them.
+    /// </summary>
+    [Fact]
+    public async Task Live_wakes_are_unchanged_by_the_schedule()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.CameraEvents]);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        OpenEvents open = walk.Host.Services.GetRequiredService<OpenEvents>();
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+
+        // An event that ends 12 s in: woken at 0, 5 and 10 s, ten seconds each.
+        BoxEvent motion = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
+        await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(2));
+        BoxEvent ended = open.Close(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1")!;
+        await wake.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal([10, 15, 20], ai.Triggers.Select(trigger => (trigger.Until - now).TotalSeconds));
+
+        // An event whose end never comes, under the default events.max_duration of 10 min: 120 wakes, the last at 595 s.
+        DateTimeOffset second = walk.Host.Time.GetUtcNow();
+        BoxEvent person = open.Ensure(CameraEventSources.ProfileM, CameraEventKinds.Person, "gate", "p1", EventSeverity.Info, "Person");
+        await wake.HandleAsync(new EventChange(person, EventPhase.Started), CancellationToken.None);
+        for (int tick = 0; tick < 200; tick++)
+        {
+            walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        double[] untils = [.. ai.Triggers.Skip(3).Select(trigger => (trigger.Until - second).TotalSeconds)];
+        Assert.Equal(120, untils.Length);
+        Assert.Equal((10, 605), (untils[0], untils[^1]));
+    }
+
     [Fact]
     public async Task An_alert_item_never_goes_back_to_detection()
     {
