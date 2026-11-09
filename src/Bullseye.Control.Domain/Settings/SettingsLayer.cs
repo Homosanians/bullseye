@@ -834,7 +834,7 @@ public static class BuiltInDefaults
 
         // Licence plates (1f): off; the reader's thresholds are the 1f spike's starting values.
         Plates = false,
-        PlateMinConfidence = 0.9,
+        PlateMinConfidence = 0.6,
         PlateMinHeight = 24,
 
         // The tier-2 budget (1f Task 1's starting values, owner to confirm on the box).
