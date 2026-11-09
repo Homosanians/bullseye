@@ -366,7 +366,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
     private static BoxEvent SystemEvent(AlertWalk walk, string kind, string? camera, bool quiet = false)
     {
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
-        var data = new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Reason] = OutageData.Updated };
+        var data = new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Reason] = OutageData.LostPower };
         if (quiet)
         {
             data[OutageData.Quiet] = "true";
