@@ -52,12 +52,13 @@ import tab from './notificationsTab.module.css';
 export const SEARCH_FROM_ROWS = 10;
 
 /** The box's own notices' tiles (approved): the only rows with an icon. */
+/** One tone for every tile: the pictograms tell them apart. */
 const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTileTone }>> = {
-  camera_offline: { icon: VideoOff, tone: 'danger' },
-  camera_online: { icon: Video, tone: 'success' },
-  recorder_unreachable: { icon: ServerCrash, tone: 'warning' },
-  bullseye_offline: { icon: PowerOff, tone: 'danger' },
-  storage_problem: { icon: HardDrive, tone: 'warning' },
+  camera_offline: { icon: VideoOff, tone: 'neutral' },
+  camera_online: { icon: Video, tone: 'neutral' },
+  recorder_unreachable: { icon: ServerCrash, tone: 'neutral' },
+  bullseye_offline: { icon: PowerOff, tone: 'neutral' },
+  storage_problem: { icon: HardDrive, tone: 'neutral' },
 };
 
 /** My subscriptions and my notices per filter, read once and kept as the tab changes them. */
