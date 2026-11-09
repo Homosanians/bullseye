@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
+  MODEL_MAX_FILE_BYTES,
   MODEL_TEST_MAX_PIXELS,
   MODEL_TEST_MAX_SIDE,
   PROBLEM_AI_UNAVAILABLE,
@@ -19,6 +20,8 @@ import { Card } from '../../components/Card';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { Group, Groups } from '../../components/Grouping';
 import { InfoTip } from '../../components/InfoTip';
+import { Select } from '../../components/Select';
+import { Skeleton } from '../../components/Skeleton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import {
@@ -34,6 +37,7 @@ import { useModules, modulesOn } from '../../modules/useModules';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { DETECTION } from '../../modules/detection/detection';
+import { moduleTaskWords } from '../../modules/modelTasks';
 import { MODEL_LABEL, MODEL_PATH } from './DetectionSettings';
 import { choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
@@ -54,6 +58,8 @@ export function modelReason(t: T, error: unknown): string {
       const said = reasonWords(t, reason);
       if (said !== null) return said;
     }
+    // The server's own body limit answers 413 with no reason of the library's.
+    if (error.problem.status === 413) return t('modelLibrary.reasonTooLarge');
   }
   const problem = describeError(error);
   return [problem.title, problem.detail].filter(Boolean).join('. ');
@@ -67,8 +73,8 @@ function reasonWords(t: T, reason: string | undefined): string | null {
       return t('modelLibrary.reasonNoSource');
     case 'Present':
       return t('modelLibrary.reasonPresent');
-    case 'Running':
-      return t('modelLibrary.reasonRunning');
+    case 'NoFile':
+      return t('modelLibrary.reasonNoFile');
     case 'HashDiffers':
       return t('modelLibrary.reasonHashDiffers');
     case 'TooLarge':
@@ -98,17 +104,10 @@ function reasonWords(t: T, reason: string | undefined): string | null {
   }
 }
 
+/** What a model does: the detector's in the core's words, a module's in its module's. */
 function taskWords(t: T, task: string): string {
-  switch (task) {
-    case 'detect':
-      return t('modelLibrary.taskDetect');
-    case 'plate_detect':
-      return t('modelLibrary.taskPlateDetect');
-    case 'plate_ocr':
-      return t('modelLibrary.taskPlateOcr');
-    default:
-      return t('modelLibrary.taskOther');
-  }
+  if (task === 'detect') return t('modelLibrary.taskDetect');
+  return moduleTaskWords(task) ?? t('modelLibrary.taskOther');
 }
 
 function formatWords(t: T, family: string): string {
@@ -128,7 +127,11 @@ function stateBadge(t: T, model: ModelCard) {
   if (model.inUse) return <Badge tone="accent">{t('modelLibrary.inUse')}</Badge>;
   switch (model.state) {
     case 'built_in':
-      return <Badge variant="subtle">{t('modelLibrary.stateBuiltIn')}</Badge>;
+      return (
+        <Badge variant="subtle" tone="neutral">
+          {t('modelLibrary.stateBuiltIn')}
+        </Badge>
+      );
     case 'installed':
       return (
         <Badge variant="subtle">
@@ -140,7 +143,11 @@ function stateBadge(t: T, model: ModelCard) {
     case 'unconfirmed':
       return <Badge tone="warning">{t('modelLibrary.stateUnconfirmed')}</Badge>;
     default:
-      return <Badge variant="subtle">{t('modelLibrary.stateNotInstalled')}</Badge>;
+      return (
+        <Badge variant="subtle" tone="neutral">
+          {t('modelLibrary.stateNotInstalled')}
+        </Badge>
+      );
   }
 }
 
@@ -148,6 +155,8 @@ function stateBadge(t: T, model: ModelCard) {
 export function useModelLibrary() {
   const api = useApi();
   const [library, setLibrary] = useState<Library | null>(null);
+  /** The last read failed: `forbidden` for a user who may not manage the box, else `failed`. */
+  const [failure, setFailure] = useState<'forbidden' | 'failed' | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -160,10 +169,16 @@ export function useModelLibrary() {
       (next) => {
         if (mounted.current) {
           setLibrary((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
+          setFailure(null);
         }
       },
-      () => {
-        // The cards stay as they were; the next read tries again.
+      (error: unknown) => {
+        // Cards already drawn stay as they were; the next read tries again.
+        if (mounted.current) {
+          setFailure(
+            error instanceof ApiError && error.problem.status === 403 ? 'forbidden' : 'failed',
+          );
+        }
       },
     );
   }, [api]);
@@ -180,7 +195,7 @@ export function useModelLibrary() {
       clearInterval(timer);
     };
   }, [refresh, downloading]);
-  return { library, refresh };
+  return { library, failure, refresh };
 }
 
 /** A hidden file picker, opened by a button. */
@@ -216,35 +231,51 @@ function ModelTile({
   const { t } = useTranslation('core');
   const api = useApi();
   const failures = useSaveFailures();
-  const [busy, setBusy] = useState(false);
+  // What the card waits for: an action's answer, then the library's next read showing its state, so
+  // a button never flickers back between the two (Install, then Installing).
+  const [busy, setBusy] = useState<{ key: string; from: ModelCard['state'] } | null>(null);
+  // The state moved on: what the card waited for has come.
+  if (busy !== null && model.state !== busy.from) setBusy(null);
+  const aborts = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      aborts.current?.abort();
+    },
+    [],
+  );
   const act = (key: string, label: string, run: () => Promise<unknown>) => {
-    setBusy(true);
+    setBusy({ key, from: model.state });
     return run().then(
       () => {
         failures.succeed(key);
-        setBusy(false);
         onChanged();
       },
       (error: unknown) => {
         failures.fail(key, label, modelReason(t, error));
-        setBusy(false);
+        setBusy(null);
         onChanged();
       },
     );
   };
   const upload = useFilePicker('.onnx', (file) => {
-    void act('install', t('modelLibrary.uploadToInstall'), () => api.uploadModel(model.name, file));
+    const label = t('modelLibrary.uploadToInstall');
+    // Checked before a byte goes: the server takes no larger file.
+    if (file.size > MODEL_MAX_FILE_BYTES) {
+      failures.fail('install', label, t('modelLibrary.reasonTooLarge'));
+      return;
+    }
+    const controller = new AbortController();
+    aborts.current = controller;
+    void act('install', label, () =>
+      api.uploadModel(model.name, file, undefined, controller.signal),
+    );
   });
+  const busyOn = (key: string) => busy?.key === key;
   const percent =
     model.done === null || model.size === 0 ? 0 : Math.floor((model.done * 100) / model.size);
   const detector = model.task === 'detect';
   const facts = [
     { key: 'size', label: t('modelLibrary.size'), value: formatBytes(model.size) },
-    {
-      key: 'licence',
-      label: t('modelLibrary.licence'),
-      value: model.licence === 'not recorded' ? t('modelLibrary.notRecorded') : model.licence,
-    },
     ...(detector && model.inUse
       ? [
           {
@@ -266,12 +297,19 @@ function ModelTile({
         {model.custom ? `, ${formatWords(t, model.family)}` : ''}
       </p>
       <KeyValueList items={facts} />
+      {/* The licence under the facts, at the card's width: it is often a sentence. */}
+      <div className={styles.licence}>
+        <span className={styles.licenceLabel}>{t('modelLibrary.licence')}</span>
+        <span>
+          {model.licence === 'not recorded' ? t('modelLibrary.notRecorded') : model.licence}
+        </span>
+      </div>
       {model.notTakenByAiHost && <Callout tone="warning">{t('modelLibrary.notTaken')}</Callout>}
       <div className={styles.actions}>
         {model.state === 'not_installed' && model.downloadable && (
           <Button
             type="button"
-            busy={busy}
+            busy={busyOn('install')}
             saveFailure={failures.of('install')}
             onClick={() =>
               void act('install', t('modelLibrary.install'), () => api.downloadModel(model.name))
@@ -285,7 +323,7 @@ function ModelTile({
             {upload.picker}
             <Button
               type="button"
-              busy={busy}
+              busy={busyOn('install')}
               saveFailure={failures.of('install')}
               onClick={upload.open}
             >
@@ -301,6 +339,7 @@ function ModelTile({
             <Button
               type="button"
               variant="text"
+              busy={busyOn('stop')}
               saveFailure={failures.of('stop')}
               onClick={() =>
                 void act('stop', t('modelLibrary.stop'), () => api.stopModelDownload(model.name))
@@ -421,6 +460,14 @@ function CustomModelDialog({
   const [uploaded, setUploaded] = useState<string | null>(testing?.name ?? null);
   const [busy, setBusy] = useState<'upload' | 'test' | 'confirm' | 'discard' | null>(null);
   const [result, setResult] = useState<{ url: string; test: ModelTest } | null>(null);
+  // Closing the dialog stops an upload on its way.
+  const aborts = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      aborts.current?.abort();
+    },
+    [],
+  );
   const pick = useFilePicker('.onnx', setFile);
   const picture = useFilePicker('image/*', (chosen) => {
     if (uploaded === null) return;
@@ -482,12 +529,25 @@ function CustomModelDialog({
             />
           </Group>
           <Group label={t('modelLibrary.format')}>
-            <SegmentedControl
-              label={t('modelLibrary.format')}
-              options={families.map((value) => ({ value, label: formatWords(t, value) }))}
-              value={family}
-              onChange={setFamily}
-            />
+            {/* Two to four choices in a track; more go in a list (components.md). */}
+            {families.length <= 4 ? (
+              <SegmentedControl
+                label={t('modelLibrary.format')}
+                options={families.map((value) => ({ value, label: formatWords(t, value) }))}
+                value={family}
+                onChange={setFamily}
+              />
+            ) : (
+              <Select
+                label={t('modelLibrary.format')}
+                hideLabel
+                options={families.map((value) => ({ value, label: formatWords(t, value) }))}
+                value={family}
+                onChange={(event) => {
+                  setFamily(event.target.value);
+                }}
+              />
+            )}
           </Group>
           <Group label={t('modelLibrary.file')}>
             <div className={styles.fileRow}>
@@ -567,10 +627,20 @@ function CustomModelDialog({
               onClick={() => {
                 if (file === null) return;
                 const chosen = name.trim();
+                if (file.size > MODEL_MAX_FILE_BYTES) {
+                  failures.fail(
+                    'upload',
+                    t('modelLibrary.upload'),
+                    t('modelLibrary.reasonTooLarge'),
+                  );
+                  return;
+                }
+                const controller = new AbortController();
+                aborts.current = controller;
                 run(
                   'upload',
                   t('modelLibrary.upload'),
-                  () => api.uploadModel(chosen, file, family),
+                  () => api.uploadModel(chosen, file, family, controller.signal),
                   () => {
                     setUploaded(chosen);
                   },
@@ -628,7 +698,12 @@ function CustomModelDialog({
  */
 export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
   const { t } = useTranslation('core');
-  const { library, refresh } = useModelLibrary();
+  const { library, failure, refresh } = useModelLibrary();
+  const switchFailures = useSaveFailures();
+  // The model being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [seenPending, setSeenPending] = useState(false);
+  const [answer, setAnswer] = useState<{ saved: boolean; reason: string } | null>(null);
   const modules = useModules();
   const on = modulesOn(modules);
   const [asking, setAsking] = useState<string | null>(null);
@@ -640,6 +715,32 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
     saveModel.current = false;
     scope.save([MODEL_PATH]);
   });
+  // The save's answer, seen as its pending ends: on success the dialog closes and the cards are read
+  // again; on a refusal it stays, the reason on its button, and the choice is let go.
+  if (switching !== null && scope.pending && !seenPending) setSeenPending(true);
+  if (switching !== null && !scope.pending && seenPending) {
+    setSeenPending(false);
+    setSwitching(null);
+    const saved = scope.draft[MODEL_PATH] === undefined;
+    if (saved) setAsking(null);
+    const notice = scope.notice?.kind === 'failure' ? scope.notice.text : null;
+    setAnswer({
+      saved,
+      reason: scope.errors[MODEL_PATH] ?? notice ?? t('modelLibrary.reasonNotRun'),
+    });
+  }
+  useEffect(() => {
+    if (answer === null) return;
+    if (answer.saved) {
+      switchFailures.succeed('switch');
+      refresh();
+    } else {
+      switchFailures.fail('switch', t('modelLibrary.switchConfirm'), answer.reason);
+      scope.discard([MODEL_PATH]);
+    }
+    // Once per answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answer]);
   const inForce = choiceText(current(scope, MODEL_PATH));
   // What the cards say is in use is what is saved: a choice not yet written is not.
   const models = library?.models ?? [];
@@ -669,6 +770,32 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
   );
   const resetting = scope.draft[MODEL_PATH]?.inherit === true;
   const target = asking ?? (resetting ? inForce : null);
+  // The model in use when the library does not list it (a name saved before, or a box that cannot be read).
+  const unlisted =
+    inForce !== '' && library !== null && !models.some((model) => model.name === inForce);
+  const inUseAlone = (note: string | null) => (
+    <Card
+      title={inForce}
+      status={<Badge tone="accent">{t('modelLibrary.inUse')}</Badge>}
+      className={styles.tile}
+    >
+      {note !== null && <p className={styles.task}>{note}</p>}
+    </Card>
+  );
+
+  // A user who may not manage the box sees the model in use, read only, as before the library.
+  if (failure === 'forbidden') {
+    return (
+      <SettingGroup title={t('modelLibrary.title')} variant="plain">
+        <CompactRows value>
+          <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
+            <div className={styles.grid}>{inForce !== '' && inUseAlone(null)}</div>
+          </SettingRow>
+        </CompactRows>
+      </SettingGroup>
+    );
+  }
+
   return (
     <SettingGroup
       title={t('modelLibrary.title')}
@@ -691,7 +818,27 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
       {/* Compact: the cards go under their label at the page's width, as many to a line as fit. */}
       <CompactRows value>
         <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
-          {tiles(detectors)}
+          {library === null && failure === 'failed' ? (
+            <Callout tone="danger">
+              {t('modelLibrary.readFailed')}{' '}
+              <Button type="button" variant="link" onClick={refresh}>
+                {t('modelLibrary.tryAgain')}
+              </Button>
+            </Callout>
+          ) : library === null ? (
+            // The first read: the cards' places, never a line of words (README rule 24).
+            <div className={styles.grid} aria-hidden="true">
+              <Skeleton shape="block" height="10rem" />
+              <Skeleton shape="block" height="10rem" />
+            </div>
+          ) : (
+            <>
+              {unlisted && (
+                <div className={styles.grid}>{inUseAlone(t('modelLibrary.notInLibrary'))}</div>
+              )}
+              {tiles(detectors)}
+            </>
+          )}
         </SettingRow>
       </CompactRows>
       {byModule.map(({ module, models: own }) => (
@@ -704,19 +851,23 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
         <ConfirmDialog
           title={t('modelLibrary.switchTitle', { model: target })}
           confirmLabel={t('modelLibrary.switchConfirm')}
+          busy={switching !== null}
+          saveFailure={switchFailures.of('switch')}
           onCancel={() => {
+            if (switching !== null) return;
             if (asking === null) scope.discard([MODEL_PATH]);
             setAsking(null);
           }}
           onConfirm={() => {
             if (asking !== null) scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
-            setAsking(null);
+            setSwitching(target);
             saveModel.current = true;
           }}
         >
           {t('modelLibrary.switchBody')}
         </ConfirmDialog>
       )}
+      {switchFailures.announcer}
       {adding !== null && library !== null && (
         <CustomModelDialog
           families={library.customFamilies}

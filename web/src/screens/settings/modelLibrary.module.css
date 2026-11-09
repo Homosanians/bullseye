@@ -17,6 +17,18 @@
   color: var(--color-text-secondary);
 }
 
+/* The licence under the facts, at the card's width: its words often run to a sentence. */
+.licence {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+}
+
+.licenceLabel {
+  color: var(--color-text-secondary);
+}
+
 /* The card's actions sit at its foot, whatever its facts' height. */
 .actions {
   display: flex;

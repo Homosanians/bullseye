@@ -2917,7 +2917,7 @@ export const MODEL_LIBRARY_REASONS = [
   'BuiltIn',
   'NoSource',
   'Present',
-  'Running',
+  'NoFile',
   'HashDiffers',
   'TooLarge',
   'BadName',
@@ -2932,6 +2932,8 @@ export const MODEL_LIBRARY_REASONS = [
   'CutOff',
 ] as const;
 export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];
+/** The largest model file the box takes (`ModelLimits.MaxFileBytes`): a larger one is refused before a byte goes. */
+export const MODEL_MAX_FILE_BYTES = 512 * 1024 * 1024;
 /** The longest side of a test picture, and its most pixels. */
 export const MODEL_TEST_MAX_SIDE = 1280;
 export const MODEL_TEST_MAX_PIXELS = 1280 * 960;

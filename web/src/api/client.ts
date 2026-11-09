@@ -652,7 +652,7 @@ export interface ApiClient {
   downloadModel(name: string): Promise<void>;
   stopModelDownload(name: string): Promise<void>;
   /** Uploads a model's file; a name the catalogue does not have needs the custom model's `family`. */
-  uploadModel(name: string, file: Blob, family?: string): Promise<ModelCard>;
+  uploadModel(name: string, file: Blob, family?: string, signal?: AbortSignal): Promise<ModelCard>;
   confirmModel(name: string): Promise<void>;
   removeModel(name: string): Promise<void>;
   /** Runs the model once on a picture given as BGR rows. */
@@ -1798,8 +1798,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     stopModelDownload(name) {
       return call('DELETE intelligence/models/{name}/download', name, undefined);
     },
-    uploadModel(name, file, family) {
-      return call('PUT intelligence/models/{name}', name, file, family ? { family } : undefined);
+    uploadModel(name, file, family, signal) {
+      return call(
+        'PUT intelligence/models/{name}',
+        name,
+        file,
+        family ? { family } : undefined,
+        undefined,
+        signal,
+      );
     },
     confirmModel(name) {
       return call('POST intelligence/models/{name}/confirm', name, undefined);

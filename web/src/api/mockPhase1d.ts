@@ -56,7 +56,7 @@ import {
   type Zone,
 } from './types';
 import type { MockEventFacts } from './mockFilters';
-import { createMockModels } from './mockModels';
+import { catalogueModel, createMockModels } from './mockModels';
 import {
   MOCK_ALERT_RULES,
   forbidden,
@@ -513,20 +513,23 @@ export function createMockPhase1d(env: Phase1dEnv): {
 
   const intelligence = (): IntelligenceStatus => {
     const count = wrongCount();
+    // The model loaded is the one detection.model names, its facts the library's catalogue entry.
+    const inUse = env.detectionModel?.() ?? MODEL;
+    const entry = catalogueModel(inUse);
     return {
       running: true,
       siteId: 'site-mock-0001',
       device: 'openvino-gpu',
-      model: MODEL,
-      modelVersion: MODEL_VERSION,
+      model: inUse,
+      modelVersion: entry?.version ?? MODEL_VERSION,
       modelLoaded: true,
       models: [
         {
-          name: MODEL,
-          version: MODEL_VERSION,
-          family: 'yolo',
-          licence: 'Apache-2.0',
-          trainingData: 'COCO 2017',
+          name: inUse,
+          version: entry?.version ?? MODEL_VERSION,
+          family: entry?.family ?? 'yolo',
+          licence: entry?.licence ?? 'Apache-2.0',
+          trainingData: entry?.trainingData ?? 'COCO 2017',
           refused: null,
         },
         {

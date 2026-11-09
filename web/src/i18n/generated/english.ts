@@ -211,8 +211,6 @@ export const english = {
       title: 'Models',
       info: 'The models this box can run. Only the one that comes with the box is ready at first; you install any other here.',
       taskDetect: 'Finds people, vehicles and animals',
-      taskPlateDetect: 'Finds licence plates',
-      taskPlateOcr: 'Reads licence plates',
       taskOther: 'Used by a module',
       stateBuiltIn: 'Built in',
       stateInstalled: 'Installed',
@@ -266,7 +264,6 @@ export const english = {
       reasonBuiltIn: 'The model that comes with the box cannot be changed.',
       reasonNoSource: 'This model has no download. Upload its file instead.',
       reasonPresent: 'It is installed already.',
-      reasonRunning: 'It is being installed already.',
       reasonHashDiffers: "This file is not the model's published file.",
       reasonTooLarge: 'The file is too large.',
       reasonBadName:
@@ -281,6 +278,10 @@ export const english = {
       reasonBusy: 'Another test is running. Try again in a moment.',
       reasonCutOff: 'The upload was cut off. Try again.',
       reasonAiUnavailable: 'The AI host does not answer. It runs while a camera uses detection.',
+      reasonNoFile: 'This model has no file to install.',
+      readFailed: 'The models could not be read.',
+      tryAgain: 'Try again',
+      notInLibrary: 'Not in the library',
     },
   },
 } as const;

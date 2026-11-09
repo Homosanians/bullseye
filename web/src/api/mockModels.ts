@@ -7,6 +7,16 @@ import {
 } from './types';
 import { forbidden, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
 
+/** The modules' manifests: a model's module is the one whose manifest lists its task, as the server finds it. */
+const MANIFESTS = Object.values(
+  import.meta.glob<{ default: { id: string; models?: string[] } }>('../modules/*/manifest.json', {
+    eager: true,
+  }),
+).map((module) => module.default);
+
+const moduleOf = (task: string): string | null =>
+  MANIFESTS.find((manifest) => manifest.models?.includes(task))?.id ?? null;
+
 /** A download in the mock moves on by this share of the file at each read of the library. */
 const DOWNLOAD_STEP = 0.35;
 
@@ -16,7 +26,7 @@ function catalogue(): ModelCard[] {
     model: Partial<ModelCard> & Pick<ModelCard, 'name' | 'task' | 'family' | 'size'>,
   ): ModelCard => ({
     version: '1',
-    module: model.task === 'detect' ? 'detection' : 'plates',
+    module: moduleOf(model.task),
     licence: 'not recorded',
     licenceUrl: null,
     trainingData: 'not recorded',
@@ -80,6 +90,11 @@ function catalogue(): ModelCard[] {
       downloadable: true,
     }),
   ];
+}
+
+/** A catalogue model by name: the Detection status card's facts for the model in use come from the same entry. */
+export function catalogueModel(name: string): ModelCard | undefined {
+  return catalogue().find((model) => model.name === name);
 }
 
 const refused = (reason: ModelLibraryReason, status = 409) =>
@@ -160,7 +175,7 @@ export function createMockModels(env: MockModelsEnv) {
         const added: ModelCard = {
           name,
           task: 'detect',
-          module: 'detection',
+          module: moduleOf('detect'),
           downloadable: false,
           inUse: false,
           done: null,

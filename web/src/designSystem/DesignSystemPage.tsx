@@ -1730,12 +1730,13 @@ function CheckboxListsPattern() {
  */
 function ModelCards() {
   const facts = (size: string, licence: string) => (
-    <KeyValueList
-      items={[
-        { key: 'size', label: 'Size', value: size },
-        { key: 'licence', label: 'Licence', value: licence },
-      ]}
-    />
+    <>
+      <KeyValueList items={[{ key: 'size', label: 'Size', value: size }]} />
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <span style={{ color: 'var(--color-text-secondary)' }}>Licence</span>
+        <span>{licence}</span>
+      </div>
+    </>
   );
   return (
     <div
@@ -1749,7 +1750,14 @@ function ModelCards() {
         <p style={{ margin: 0 }}>Finds people, vehicles and animals</p>
         {facts('9.94 MB', 'Ultralytics licence')}
       </Card>
-      <Card title="dfine-n" status={<Badge variant="subtle">Not installed</Badge>}>
+      <Card
+        title="dfine-n"
+        status={
+          <Badge variant="subtle" tone="neutral">
+            Not installed
+          </Badge>
+        }
+      >
         <p style={{ margin: 0 }}>Finds people, vehicles and animals</p>
         {facts('15.5 MB', 'Apache-2.0')}
         <div>
@@ -1951,7 +1959,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ModelCards />,
-          why: 'models are a library of cards: what each does, its size and licence before it is installed, its state as a Badge, and Install or Upload on a Button, disabled while it installs with the progress as its label; a model with no download says "Upload the file to install", never "refused".',
+          why: 'models are a library of cards: what each does, its size and licence before it is installed, its state as a Badge, its licence under the facts, and Install or Upload on a Button, disabled while it installs with the progress as its label; a model with no download says "Upload the file to install", never "refused".',
         }}
         bad={{
           example: <ModelChoice explained={false} />,

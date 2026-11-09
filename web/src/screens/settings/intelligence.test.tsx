@@ -32,10 +32,16 @@ function renderPage(
   /** An answer of its own for a write (`PATCH devices/gate/settings`), instead of the mock's. */
   answerWrite?: (target: string) => Response | undefined,
   box: MockControlPlane = createMockControlPlane(Date.now()),
+  /** An answer of its own for a read (`GET intelligence/models`), instead of the mock's. */
+  answerRead?: (target: string) => Response | undefined,
 ) {
   const writes: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
+    if (method === 'GET') {
+      const own = answerRead?.(route(input));
+      if (own) return own;
+    }
     if (method !== 'GET') {
       writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
       const own = answerWrite?.(`${method} ${route(input)}`);
@@ -113,10 +119,11 @@ test('the page says where detection runs, the model and whether it is loaded', a
   renderPage((status) => ({ ...status, modelLoaded: false }));
   const status = await page();
   expect(await within(status).findByText('Intel GPU (OpenVINO)')).toBeInTheDocument();
-  expect(within(status).getByText(/yolo11n, version 1/)).toBeInTheDocument();
-  expect(within(status).getByText(/Apache-2\.0/)).toBeInTheDocument();
+  // The model loaded is the one in use in the library, with the same catalogue entry's facts.
+  expect(within(status).getByText(/yolo26n, version 2026-11-02-88690e11/)).toBeInTheDocument();
+  expect(within(status).getByText(/Ultralytics licence/)).toBeInTheDocument();
   expect(within(status).getByText('Trained on')).toBeInTheDocument();
-  expect(within(status).getByText('COCO 2017')).toBeInTheDocument();
+  expect(within(status).getByText('COCO train2017 (80 classes)')).toBeInTheDocument();
   expect(within(status).getByText('Model unloaded (loads on the next motion)')).toBeInTheDocument();
 });
 
@@ -506,6 +513,73 @@ test('a file that is not the model refuses on its button, never in a line of tex
     expect(button).toHaveAttribute('title', "This file is not the model's published file.");
   });
   expect(card).toHaveTextContent('Not installed');
+});
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+test("the library shows its cards' places while it is first read, and a failed read offers Try again", async () => {
+  const user = userEvent.setup();
+  let fail = true;
+  renderPage(undefined, undefined, undefined, undefined, (target) =>
+    target === 'intelligence/models' && fail
+      ? json(500, { type: 'about:blank', title: 'Broken', status: 500 })
+      : undefined,
+  );
+  const library = await screen.findByRole('region', { name: 'Models' });
+  const retry = await within(library).findByRole('button', { name: 'Try again' });
+  expect(library).toHaveTextContent('The models could not be read.');
+  fail = false;
+  await user.click(retry);
+  await modelCard('yolo26n');
+});
+
+test('a user who may not manage the box sees the model in use, read only', async () => {
+  renderPage(undefined, undefined, undefined, undefined, (target) =>
+    target === 'intelligence/models'
+      ? json(403, { type: 'urn:bullseye:problem:forbidden', title: 'No', status: 403 })
+      : undefined,
+  );
+  const card = await modelCard('yolo26n');
+  expect(card).toHaveTextContent('In use');
+  expect(within(card).queryByRole('button')).toBeNull();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  expect(within(library).queryByRole('button', { name: 'Add a custom model' })).toBeNull();
+});
+
+test('a model in use that the library does not list still shows as in use, not in the library', async () => {
+  renderPage(undefined, undefined, undefined, undefined, (target) =>
+    target === 'intelligence/models' ? json(200, { models: [], customFamilies: [] }) : undefined,
+  );
+  const card = await modelCard('yolo26n');
+  expect(card).toHaveTextContent('In use');
+  expect(card).toHaveTextContent('Not in the library');
+});
+
+test('a switch the box refuses keeps the dialog, its reason on the button', async () => {
+  const user = userEvent.setup();
+  renderPage(undefined, undefined, (target) =>
+    target.startsWith('PATCH settings')
+      ? json(422, {
+          type: 'urn:bullseye:problem:validation',
+          title: 'No',
+          status: 422,
+          errors: [{ path: 'detection.model', message: 'This model is not installed.' }],
+        })
+      : undefined,
+  );
+  const card = await modelCard('yolo11n');
+  const input = card.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(10_741_396)], 'model.onnx'));
+  await user.click(await within(card).findByRole('button', { name: 'Use this model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Switch the model to yolo11n?' });
+  const confirm = within(dialog).getByRole('button', { name: 'Switch the model' });
+  await user.click(confirm);
+  await waitFor(() => {
+    expect(confirm).toHaveAttribute('title', 'This model is not installed.');
+  });
+  expect(screen.getByRole('dialog', { name: 'Switch the model to yolo11n?' })).toBeInTheDocument();
 });
 
 test('a custom model is uploaded with its output format, then waits for its test before it is added', async () => {
