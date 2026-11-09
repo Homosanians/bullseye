@@ -11127,6 +11127,15 @@
                       "string"
                     ],
                     "format": "date-time"
+                  },
+                  "nudge": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)$",
+                    "type": [
+                      "null",
+                      "integer",
+                      "string"
+                    ],
+                    "format": "int32"
                   }
                 }
               }
@@ -11441,6 +11450,15 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "nudge": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)$",
+                    "type": [
+                      "null",
+                      "integer",
+                      "string"
+                    ],
+                    "format": "int32"
                   }
                 }
               }
@@ -11639,6 +11657,15 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "nudge": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)$",
+                    "type": [
+                      "null",
+                      "integer",
+                      "string"
+                    ],
+                    "format": "int32"
                   }
                 }
               }
@@ -21812,6 +21839,15 @@
               "null",
               "string"
             ]
+          },
+          "nudge": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -23638,6 +23674,9 @@
                 "$ref": "#/components/schemas/SubscriptionModel"
               }
             ]
+          },
+          "urgency": {
+            "type": "string"
           }
         }
       },
@@ -26535,6 +26574,20 @@
           },
           "followsLevel": {
             "type": "boolean"
+          },
+          "nudge": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nudgeKept": {
+            "type": "boolean"
+          },
+          "urgency": {
+            "type": "string"
           }
         }
       },
