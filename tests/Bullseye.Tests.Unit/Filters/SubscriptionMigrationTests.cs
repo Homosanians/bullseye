@@ -65,6 +65,13 @@ public sealed class SubscriptionMigrationTests : IDisposable
             foreach (RuleSetting row in notifications.Rules(user, admin).Where(row => row.Push || row.Email))
             {
                 string? filter = NotificationTriggers.AlertRuleOf(row.Trigger) is { } rule ? rule : SystemFilters.IdOf(row.Trigger);
+                if (row.Trigger.StartsWith("server_analytics.", StringComparison.Ordinal))
+                {
+                    // Our detector's old rows have no system filter (they never fire): no subscription.
+                    Assert.DoesNotContain(all, subscription => subscription.FilterId == filter);
+                    continue;
+                }
+
                 if (filter is "r-quiet")
                 {
                     // A rule that does not push sent nothing by its row: no subscription.

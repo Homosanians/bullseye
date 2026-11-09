@@ -13,6 +13,7 @@ import {
   groupsByCamera,
   groupsByKind,
   lastFiredText,
+  loggedFilterName,
   noticeRows,
   plainFilterName,
   valueText,
@@ -384,6 +385,21 @@ test('an admin sets subscriptions of others, per user', async () => {
   expect(listed.map((one) => [one.level, one.setBy])).toEqual([['important', 'admin']]);
 });
 
+test('subscriptions of others name a system filter plainly, never by its raw name', async () => {
+  const harness = setup();
+  show(<OthersSubscriptionsCard />, harness);
+  const user = userEvent.setup();
+  await screen.findByRole('combobox', { name: 'User' });
+  await chooseOption('User', 'Ann', user);
+  await chooseOption('Subscribe them to', 'Recorder not answering', user);
+  await user.click(screen.getByRole('button', { name: 'Subscribe them' }));
+  const theirs = await screen.findByRole('list', { name: 'Their subscriptions' });
+  await waitFor(() => {
+    expect(theirs).toHaveTextContent('Recorder not answering');
+  });
+  expect(theirs).not.toHaveTextContent('Recorder unreachable');
+});
+
 test('a viewer has no subscriptions of others', async () => {
   show(<OthersSubscriptionsCard />, setup('view'));
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -405,4 +421,14 @@ test('notices sent show the filter, its revision, the channel, the level and the
   ).toEqual(['Sent', 'To', 'Filter', 'Revision', 'Channel', 'Level', 'Result']);
   const [first] = within(table).getAllByRole('row').slice(1);
   expect(first).toHaveTextContent(/AdminAll events1PushCriticalSent/);
+});
+
+test('notifications sent name a system filter plainly, and one gone as no longer listed', () => {
+  expect(
+    loggedFilterName(
+      filter({ builtIn: 'system:recorder_unreachable', name: 'Recorder unreachable' }),
+    ),
+  ).toBe('Recorder not answering');
+  expect(loggedFilterName(filter({ name: 'Front door' }))).toBe('Front door');
+  expect(loggedFilterName(undefined)).toBe('A filter no longer listed');
 });

@@ -94,22 +94,23 @@ public sealed class SwitchedBoxTests
         // A viewer's defaults: camera offline by push, among others.
         Assert.Equal(["push"], subscriptions.Of(vic.Id, SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
 
-        // The admin's matrix through the old route: camera online off, storage by push only.
+        // The admin's matrix through the old route: storage off, camera online by push and e-mail (its own channels: storage follows its level,
+        // whose channels this route never sets).
         JsonElement rows = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules");
         object[] changed =
         [
             .. rows.EnumerateArray().Select(row => (object)new
             {
                 trigger = row.GetProperty("trigger").GetString(),
-                push = row.GetProperty("trigger").GetString() != NotificationTriggers.CameraOnline && row.GetProperty("push").GetBoolean(),
-                email = row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("email").GetBoolean(),
+                push = row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("push").GetBoolean(),
+                email = row.GetProperty("trigger").GetString() == NotificationTriggers.CameraOnline || (row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("email").GetBoolean()),
             }),
         ];
         JsonElement cameras = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("cameras");
         (await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new { rules = changed, cameras })).EnsureSuccessStatusCode();
         string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
-        Assert.Null(subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.CameraOnline)));
-        Assert.Equal(["push"], subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.StorageProblem))!.Channels);
+        Assert.Null(subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.StorageProblem)));
+        Assert.Equal(["push", "email"], subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.CameraOnline))!.Channels);
 
         // A subscription written through the new route is what the old route shows.
         string offline = SystemFilters.IdOf(NotificationTriggers.CameraOffline);

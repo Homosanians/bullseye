@@ -266,8 +266,6 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ['recorder_unreachable', 'Recorder unreachable'],
         ['storage_problem', 'Storage problem'],
         ['bullseye_offline', 'Bullseye offline'],
-        // Our detector's old row of one label, kept by a box after Camera alarms, named by its trigger.
-        ['server_analytics.person', 'server_analytics.person'],
       ] as const
     ).map(([trigger, name], at) =>
       builtIn(
@@ -275,12 +273,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         name,
         `${FILTER_SYSTEM_PREFIX}${trigger}`,
         [
-          {
-            kind: 'source',
-            include: [trigger.split('.')[1] ? (trigger.split('.')[0] ?? '') : 'system'],
-            leaveOut: [],
-          },
-          { kind: 'kind', include: [trigger.split('.')[1] ?? trigger], leaveOut: [] },
+          { kind: 'source', include: ['system'], leaveOut: [] },
+          { kind: 'kind', include: [trigger], leaveOut: [] },
         ],
       ),
     ),

@@ -39,7 +39,9 @@ import {
   groupsByCamera,
   groupsByKind,
   lastFiredText,
+  loggedFilterName,
   noticeRows,
+  plainFilterName,
   searched,
   valueText,
   type BoxTrigger,
@@ -271,6 +273,7 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
 /** One subscription's row: the filter, the subscription in words, and its form in place. */
 function SubscriptionRow({
   filter,
+  filterName,
   subscription,
   onSave,
   onLeave,
@@ -294,9 +297,9 @@ function SubscriptionRow({
       <div className={styles.subscriptionHead}>
         <span className={styles.subscriptionName}>
           {filter !== null && !isSystemFilter(filter) ? (
-            <a href={filterHref(filter.id)}>{filter.name}</a>
+            <a href={filterHref(filter.id)}>{filterName}</a>
           ) : (
-            (filter?.name ?? 'A filter')
+            filterName
           )}
         </span>
         <span className={styles.subscriptionWords}>
@@ -423,7 +426,7 @@ export function OthersSubscriptionsCard() {
               <SubscriptionRow
                 key={subscription.id}
                 filter={filter}
-                filterName={filter?.name ?? subscription.filterId}
+                filterName={filter ? plainFilterName(filter) : 'A filter'}
                 subscription={subscription}
                 pause={false}
                 others
@@ -454,7 +457,7 @@ export function OthersSubscriptionsCard() {
           { value: '', label: 'Choose a filter…' },
           ...offered
             .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
-            .map((filter) => ({ value: filter.id, label: filter.name })),
+            .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
         ]}
         value={adding}
         onChange={(event) => {
@@ -556,9 +559,7 @@ export function NoticeLogCard() {
     );
   };
   const filterName = (id: string) =>
-    filters.find(id)?.name ??
-    filters.lists.system.find((filter) => filter.id === id)?.name ??
-    'A filter no longer listed';
+    loggedFilterName(filters.find(id) ?? filters.lists.system.find((filter) => filter.id === id));
 
   return (
     <SettingGroup title="Notifications sent">
