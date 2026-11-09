@@ -71,8 +71,7 @@ export const english = {
       error: 'Error',
     },
     detectionLookback: {
-      label: 'Look back on motion',
-      info: 'When motion the server finds itself (Woken by: Motion) wakes the detector, it also looks at this many seconds before the wake, oldest first. A fast car can be halfway across the picture before motion builds up; looking back lets it be seen often enough to count. 0 to 3 seconds; 0 is off. More seconds keep more frames in memory for each camera.',
+      info: 'When motion the server finds itself (Woken by: Motion) wakes the detector, it also looks at this many seconds before the wake, oldest first. A fast car can be halfway across the picture before motion builds up; looking back lets it be seen often enough to count. 0 to 3 seconds; 0 is off. Each camera it looks back on keeps those frames in memory: about 3.5 MB at 1 second and 5 frames a second with the standard model, never more than 16 MB.',
       unit: 's',
     },
     detectionWeak: {

@@ -2,7 +2,6 @@ import { FlaskConical } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../../components/Badge';
-import { english } from '../../i18n/generated/english';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
 import { contributionsAt } from '../../modules/contributions';
 import { useDetectionShown } from '../../modules/detection/detection';
@@ -12,6 +11,7 @@ import {
   aloneOrSomeWords,
   AloneOrSomeSetting,
   ChecklistSetting,
+  current,
   NumberSetting,
   OnOffSetting,
   type AloneOrSomeShape,
@@ -31,11 +31,11 @@ export const DETECTION_PATHS = [
   'detection.labels',
   'detection.wake',
   'detection.motion_sensitivity',
+  'detection.motion_lookback_seconds',
   'detection.motion_event_sensitivity',
   'detection.rate_fps',
   'detection.min_score',
   'detection.min_box_height',
-  'detection.motion_lookback_seconds',
   'detection.ptz_away_alerts',
 ] as const;
 
@@ -125,11 +125,11 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.labels': 'Look for',
   'detection.wake': 'Woken by',
   'detection.motion_sensitivity': 'Motion sensitivity',
+  'detection.motion_lookback_seconds': 'Look back on motion',
   'detection.motion_event_sensitivity': 'Motion event sensitivity',
   'detection.rate_fps': 'Frames a second, at most',
   'detection.min_score': 'Least score',
   'detection.min_box_height': 'Smallest object',
-  'detection.motion_lookback_seconds': english.core.detectionLookback.label,
   'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
 };
 
@@ -164,6 +164,8 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
   const label = DETECTION_LABELS;
   const wake = useWake();
   const { t } = useTranslation('core');
+  const wakeNow = current(scope, 'detection.wake');
+  const wokenByMotion = Array.isArray(wakeNow) && wakeNow.includes('motion');
   return (
     <>
       <OnOffSetting
@@ -198,6 +200,20 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         min={1}
         max={100}
       />
+      {/* It does something only where the box's own motion wakes the detector; the global card lists it for every camera. */}
+      {(layer === 'global' || wokenByMotion) && (
+        <NumberSetting
+          scope={scope}
+          layer={layer}
+          path="detection.motion_lookback_seconds"
+          label={label['detection.motion_lookback_seconds']}
+          info={t('detectionLookback.info')}
+          unit={t('detectionLookback.unit')}
+          min={0}
+          max={3}
+          step="any"
+        />
+      )}
       {/* Bullseye motion's event sensitivity is an option of its events: Settings › Events. */}
       <NumberSetting
         scope={scope}
@@ -227,17 +243,6 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         unit="%"
         min={0}
         max={30}
-        step="any"
-      />
-      <NumberSetting
-        scope={scope}
-        layer={layer}
-        path="detection.motion_lookback_seconds"
-        label={t('detectionLookback.label')}
-        info={t('detectionLookback.info')}
-        unit={t('detectionLookback.unit')}
-        min={0}
-        max={3}
         step="any"
       />
       {ptz && (

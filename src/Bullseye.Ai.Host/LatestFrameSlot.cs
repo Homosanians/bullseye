@@ -25,7 +25,7 @@ public sealed class LatestFrameSlot
     private long _copies;
     private long _lookbacks;
     private int _buffers;
-    private int _lentReturns;
+    private readonly Queue<DecodedFrame> _lentReturns = new();
 
     public LatestFrameSlot(string cameraId)
     {
@@ -63,7 +63,7 @@ public sealed class LatestFrameSlot
     /// <summary>
     /// A frame from before a server-motion wake, lent by the camera's lookback ring: queued as it is, without a copy, ahead of the
     /// waiting frame, behind the lookback frames already queued. The camera's thread offers them oldest first, before the frame
-    /// that woke the detector. It is the ring's until it comes back (<see cref="TakeLentReturns"/>).
+    /// that woke the detector. It is the ring's until it comes back (<see cref="TryTakeLentReturn"/>).
     /// </summary>
     public void OfferLookback(DecodedFrame frame, DetectionPriority priority, long order)
     {
@@ -81,14 +81,12 @@ public sealed class LatestFrameSlot
         }
     }
 
-    /// <summary>Lookback frames given back since the last call, on whichever thread: the camera's thread hands the count to its ring.</summary>
-    public int TakeLentReturns()
+    /// <summary>A lookback frame given back, on whichever thread: the camera's thread hands each to the ring that lent it.</summary>
+    public bool TryTakeLentReturn([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DecodedFrame? frame)
     {
         lock (_gate)
         {
-            int returns = _lentReturns;
-            _lentReturns = 0;
-            return returns;
+            return _lentReturns.TryDequeue(out frame);
         }
     }
 
@@ -167,8 +165,10 @@ public sealed class LatestFrameSlot
         {
             if (frame.Lent)
             {
+                // The holder lets go of the ring's picture, so a ring dropped by new settings is not kept alive by it.
+                _lentReturns.Enqueue(frame.Frame);
+                frame.Release();
                 _lentSpare.Push(frame);
-                _lentReturns++;
             }
             else
             {
@@ -200,6 +200,13 @@ public sealed class SlotFrame
 
     /// <summary>A lookback frame: the ring's own picture, lent and not copied; its holder has no buffers.</summary>
     public bool Lent { get; private set; }
+
+    internal void Release()
+    {
+        Frame = null!;
+        Detections = [];
+        Lent = false;
+    }
 
     internal void Lend(DecodedFrame frame, DetectionPriority priority, long order)
     {

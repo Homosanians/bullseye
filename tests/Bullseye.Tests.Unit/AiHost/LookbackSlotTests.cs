@@ -62,12 +62,68 @@ public class LookbackSlotTests
             SlotFrame live = slot.Take()!;
             slot.Return(lent);
             slot.Return(live);
-            Assert.Equal(1, slot.TakeLentReturns());
-            Assert.Equal(0, slot.TakeLentReturns());
+            Assert.True(slot.TryTakeLentReturn(out DecodedFrame? back));
+            Assert.Same(older, back);
+            Assert.False(slot.TryTakeLentReturn(out _));
+
+            // The holder lets go of the ring's picture.
+            Assert.Null(lent.Frame);
+            Assert.False(lent.Lent);
         }
 
         // One picture buffer for the live frames; the lent frames' holders carry none.
         Assert.Equal(1, slot.Buffers);
+    }
+
+    [Fact]
+    public void A_ring_dropped_by_new_settings_is_collected_once_its_frames_are_back()
+    {
+        var slot = new LatestFrameSlot("cam");
+        long numbers = 0;
+        var driver = new CameraPipelineDriver(PipelineRig.Settings() with { MotionLookbackSeconds = 1 }, () => ++numbers, new PipelineRig());
+        WeakReference old = LendThenTurnOff(driver, slot);
+
+        // The worker is done: the holders go back to the slot, and the camera's thread hands each frame to the old ring.
+        while (slot.Take() is { } taken)
+        {
+            slot.Return(taken);
+        }
+
+        while (slot.TryTakeLentReturn(out DecodedFrame? back))
+        {
+            driver.ReturnLookback(back);
+        }
+
+        Assert.Equal(0, driver.Pipeline.RetiredRings);
+        driver.OnFrame(new SceneRenderer().Frame(PipelineRig.At(9)));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(old.IsAlive);
+    }
+
+    // A motion wake lends frames into the slot, then the lookback is turned off while they are out.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference LendThenTurnOff(CameraPipelineDriver driver, LatestFrameSlot slot)
+    {
+        var renderer = new SceneRenderer();
+        long order = 0;
+        for (int i = 0; i < 15 && slot.Lookbacks == 0; i++)
+        {
+            double s = i / 5.0;
+            FrameVerdict verdict = driver.OnFrame(renderer.Frame(PipelineRig.At(s), s >= 2 ? [PipelineRig.Walker(0.1 + (s * 0.1))] : []));
+            foreach (DecodedFrame frame in driver.Lookback)
+            {
+                slot.OfferLookback(frame, verdict.Priority, ++order);
+            }
+        }
+
+        Assert.True(slot.Lookbacks > 0);
+        var old = new WeakReference(driver.Pipeline.Ring);
+        driver.Apply(new DriverCommand.Reconfigure(PipelineRig.Settings() with { MotionLookbackSeconds = 0 }));
+        Assert.Null(driver.Pipeline.Ring);
+        Assert.Equal(1, driver.Pipeline.RetiredRings);
+        return old;
     }
 
     private static DecodedFrame Copy(DecodedFrame frame) =>

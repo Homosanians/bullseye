@@ -904,6 +904,23 @@ test('woken by: Always or When woken by, the sources under it enabled only for t
   });
 });
 
+test('a camera lists Look back on motion only while its own motion wakes the detector', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  expect(await within(card).findByRole('spinbutton', { name: 'Look back on motion' })).toHaveValue(
+    1,
+  );
+
+  const { group } = await cameraDetection(user);
+  expect(
+    within(group).getByRole('spinbutton', { name: 'Look back on motion' }),
+  ).toBeInTheDocument();
+  const woken = within(group).getByRole('radiogroup', { name: 'Woken by' });
+  await user.click(within(woken).getByRole('radio', { name: 'Always' }));
+  expect(within(group).queryByRole('spinbutton', { name: 'Look back on motion' })).toBeNull();
+});
+
 test('a camera panel sets what wakes its own detector and resets it to the global value', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();

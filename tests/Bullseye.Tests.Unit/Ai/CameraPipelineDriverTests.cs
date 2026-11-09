@@ -212,6 +212,81 @@ public class CameraPipelineDriverTests
         Assert.True(Lent(PipelineRig.Settings(source: MotionSource.Both) with { MotionLookbackSeconds = 1 }) > 0);
     }
 
+    [Fact]
+    public void Frames_lent_before_new_settings_go_back_to_the_ring_that_lent_them()
+    {
+        var driver = Driver(PipelineRig.Settings(rateFps: 5) with { MotionLookbackSeconds = 1 });
+        var renderer = new SceneRenderer();
+        List<DecodedFrame> first = [], second = [];
+        LookbackRing? firstRing = null;
+        for (int i = 0; i < 150; i++)
+        {
+            double s = i / 10.0;
+            if (s == 3)
+            {
+                // New settings while the first wake's frames are still with the worker: another ring, of 10 frames.
+                firstRing = driver.Pipeline.Ring;
+                driver.Apply(new DriverCommand.Reconfigure(PipelineRig.Settings(rateFps: 10) with { MotionLookbackSeconds = 1 }));
+                Assert.Equal(1, driver.Pipeline.RetiredRings);
+            }
+
+            driver.DecodeFrom(PipelineRig.At(s));
+            Box[] car = FastCar(s is >= 12 ? s - 10 : s);
+            driver.OnFrame(renderer.Frame(PipelineRig.At(s), car));
+            (s < 3 ? first : second).AddRange(driver.Lookback);
+        }
+
+        LookbackRing ring = driver.Pipeline.Ring!;
+        Assert.NotSame(firstRing, ring);
+        Assert.NotEmpty(first);
+        Assert.NotEmpty(second);
+        Assert.Equal(second.Count, ring.Lent);
+
+        // The first wake's frames come back: the new ring still waits for its own, and keeps nothing over them.
+        foreach (DecodedFrame frame in first)
+        {
+            driver.ReturnLookback(frame);
+        }
+
+        Assert.Equal(second.Count, ring.Lent);
+        Assert.Equal(0, driver.Pipeline.RetiredRings);
+        Assert.Equal(0, firstRing!.Lent);
+        foreach (DecodedFrame frame in second)
+        {
+            driver.ReturnLookback(frame);
+        }
+
+        Assert.Equal(0, ring.Lent);
+    }
+
+    [Fact]
+    public void A_camera_awake_a_long_while_gives_its_ring_buffers_back()
+    {
+        var driver = Driver(PipelineRig.Settings() with { MotionLookbackSeconds = 1 });
+        var renderer = new SceneRenderer();
+        int seconds = 4 + (int)LookbackRing.FreeAfterAwake.TotalSeconds;
+        for (int i = 0; i < seconds * 5; i++)
+        {
+            double s = i / 5.0;
+            driver.DecodeFrom(PipelineRig.At(s));
+
+            // Quiet, then something moving all the time.
+            driver.OnFrame(renderer.Frame(PipelineRig.At(s), s < 2 ? [] : [PipelineRig.Walker(0.1 + ((i % 20) * 0.03))]));
+            foreach (DecodedFrame frame in driver.Lookback.ToArray())
+            {
+                driver.ReturnLookback(frame);
+            }
+
+            if (s == 3)
+            {
+                Assert.True(driver.Pipeline.Ring!.Bytes > 0);
+            }
+        }
+
+        Assert.True(driver.Pipeline.MotionActive);
+        Assert.Equal(0, driver.Pipeline.Ring!.Bytes);
+    }
+
     // Quiet, then a car 0.25 wide crossing fast, gone 0.8 s after it came (4 frames at 5 a second): motion wakes the detector at its second, too late for the tracker to confirm and see it move.
     private static Box[] FastCar(double s) => s is >= 2 and < 2.7 ? [new Box((float)(0.1 + ((s - 2) * 0.4)), 0.4f, (float)(0.35 + ((s - 2) * 0.4)), 0.8f)] : [];
 
@@ -239,7 +314,10 @@ public class CameraPipelineDriverTests
                     driver.OnDetections(old, Detect(old, CameraPipeline.DetectorFloor), PipelineRig.Model);
                 }
 
-                driver.ReturnLookback(lookback.Count);
+                foreach (DecodedFrame old in lookback.ToArray())
+                {
+                    driver.ReturnLookback(old);
+                }
             }
 
             if (verdict.Due)

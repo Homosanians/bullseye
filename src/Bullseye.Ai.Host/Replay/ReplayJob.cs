@@ -15,7 +15,10 @@ namespace Bullseye.Ai.Host.Replay;
 /// fresh <see cref="CameraPipelineDriver"/> with the request's settings and its own track numbers from 1 decides which units are
 /// decoded and what goes to the detector. The camera events' wakes are applied as the footage reaches them, each as if it arrived
 /// at its time. A frame due for the detector waits for its detections at <see cref="DetectionPriority.Replay"/>, below every live
-/// camera, and they are applied before the next frame (live applies them a frame or more later: a known difference). The trace
+/// camera, and they are applied before the next frame (live applies them a frame or more later: a known difference). So are the
+/// frames from before a server-motion wake (<c>detection.motion_lookback_seconds</c>): each goes back to its ring as soon as its
+/// detections are applied, where live gives it back when the camera's thread next empties its inbox; the ring keeps no frame
+/// before all are back, and the camera stays awake (motion's end comes seconds later) well past either: a known difference. The trace
 /// goes back in batches of one second of footage; nothing is stored, no result reaches the result queue, no best frame is encoded,
 /// and no metric is recorded. The decoding thread runs at the lowest priority.
 /// </summary>
@@ -276,7 +279,7 @@ public sealed class ReplayJob : IDisposable
                 (IReadOnlyList<Detection> olderFound, DetectorIdentity olderModel) = _slot!.DetectAsync(older, stop).GetAwaiter().GetResult();
                 _model ??= olderModel;
                 _driver.OnDetections(older, olderFound, olderModel);
-                _driver.ReturnLookback(1);
+                _driver.ReturnLookback(older);
             }
 
             if (verdict.Due)

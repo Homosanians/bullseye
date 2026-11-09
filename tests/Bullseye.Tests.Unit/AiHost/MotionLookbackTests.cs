@@ -30,6 +30,44 @@ public class MotionLookbackTests
         Assert.Equal(reported, rig.Tracks("gate").Any(t => t.Phase == "confirmed"));
         Assert.Equal(seconds > 0, runner.Slot.Lookbacks > 0);
         Assert.Equal(0, runner.Slot.Shed);
-        Assert.Equal(0, runner.Slot.TakeLentReturns());
+        Assert.False(runner.Slot.TryTakeLentReturn(out _));
+        Assert.Equal(0, runner.Pipeline.Ring?.Lent ?? 0);
+        Assert.Equal(runner.Slot.Lookbacks, runner.Status().LookbackFramesTotal);
+    }
+
+    [Fact]
+    public async Task New_settings_while_the_worker_holds_lookback_frames_leave_them_to_the_ring_that_lent_them()
+    {
+        using var held = new ManualResetEventSlim(false);
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DetectGate = held });
+        CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 5, motionSource: "server");
+        camera.MotionLookbackSeconds = 1;
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", camera));
+        rig.Scenes["gate"] = FastCar;
+        CameraRunner runner = rig.Runtime.Runner("gate")!;
+        try
+        {
+            // The wake lends its frames; the worker holds the first of them.
+            rig.PumpUnits("gate", 0, 2.4, waitForWorker: false);
+            RuntimeRig.Until(() => runner.Slot.Lookbacks > 0 && rig.Factory.Built.Count == 1, "the worker to take a lookback frame");
+
+            // New settings (another ring, of 10 frames) reach the camera's thread while the frames are out.
+            CameraAnalysis faster = RuntimeRig.Camera("gate", rateFps: 10, motionSource: "server");
+            faster.MotionLookbackSeconds = 1;
+            await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-a", faster));
+            rig.PumpUnits("gate", 2.4, 2.6, waitForWorker: false);
+            RuntimeRig.Until(() => runner.Settings.RateFps == 10, "the new settings");
+            Assert.Equal(1, runner.Pipeline.RetiredRings);
+        }
+        finally
+        {
+            held.Set();
+        }
+
+        // The worker hands them back; the camera's thread gives each to the old ring, which then goes.
+        RuntimeRig.Until(() => runner.Slot.Waiting is null && runner.Delivered >= runner.Slot.Copies + runner.Slot.Lookbacks - runner.Slot.Shed, "the worker to hand back every frame");
+        rig.PumpUnits("gate", 2.6, 3, waitForWorker: false);
+        RuntimeRig.Until(() => runner.Pipeline.RetiredRings == 0, "the old ring to get its frames back and go");
+        Assert.Equal(0, runner.Pipeline.Ring!.Lent);
     }
 }

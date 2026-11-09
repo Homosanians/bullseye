@@ -1066,7 +1066,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'detection.motion_lookback_seconds',
     card: 'intelligence.detection',
     module: DETECTION,
-    label: english.core.detectionLookback.label,
+    label: DETECTION_LABELS['detection.motion_lookback_seconds'],
     help: english.core.detectionLookback.info,
     keywords: ['look back', 'lookback', 'fast car', 'missed', 'before motion'],
   },

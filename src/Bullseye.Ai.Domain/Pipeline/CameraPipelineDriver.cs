@@ -101,8 +101,8 @@ public sealed class CameraPipelineDriver
     /// </summary>
     public IReadOnlyList<DecodedFrame> Lookback => Pipeline.Lookback;
 
-    /// <summary>The detector is done with <paramref name="count"/> lookback frames (their detections used, or dropped).</summary>
-    public void ReturnLookback(int count) => Pipeline.ReturnLookback(count);
+    /// <summary>The detector is done with a lookback frame (its detections used, or dropped): it goes back to the ring that lent it.</summary>
+    public void ReturnLookback(DecodedFrame frame) => Pipeline.ReturnLookback(frame);
 
     /// <summary>A frame's detections, as <see cref="DriverCommand.Detections"/> without the command.</summary>
     public void OnDetections(DecodedFrame frame, IReadOnlyList<Detection.Detection> found, DetectorIdentity model) =>

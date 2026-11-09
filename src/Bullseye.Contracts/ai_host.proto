@@ -259,6 +259,9 @@ message CameraAnalysisStatus {
   bool lower_sub_fps_advised = 10;   // the camera's decoding takes a large share of the box: lower its sub stream to 5-10 fps
   string decode_path = 11;           // vaapi | software, from the last decoded frame (a fallback included); empty before the first
   optional int64 shed_frames_total = 12;  // frames shed since the camera's analysis started (D11): a running total; lower after a restart
+  // detection.motion_lookback_seconds: frames from before a server-motion wake sent to the detector since the camera's analysis
+  // started, each an inference more than the wake alone: a running total; lower after a restart
+  int64 lookback_frames_total = 13;
 }
 
 // Analysis replay (RunReplay). The control host builds the request: the camera's settings as live gets them, the read grant, the

@@ -86,6 +86,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     public LatestFrameSlot Slot => _slot;
 
+    /// <summary>The camera's pipeline, for the tests.</summary>
+    internal CameraPipeline Pipeline => _driver.Pipeline;
+
     /// <summary>The camera's decoding ended on an error; the other cameras go on.</summary>
     public bool Failed => _decoding.Failed;
 
@@ -144,6 +147,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 RateInForce = _driver.Pipeline.Settings.RateFps,
                 ShedFramesHour = _shedHour.Over(shed),
                 ShedFramesTotal = shed,
+                LookbackFramesTotal = _slot.Lookbacks,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
@@ -348,7 +352,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         // Lookback frames back from the worker (used here, or dropped there): the ring may keep frames again once all are.
-        if (_slot.TakeLentReturns() is > 0 and int back)
+        while (_slot.TryTakeLentReturn(out DecodedFrame? back))
         {
             _driver.ReturnLookback(back);
         }

@@ -99,7 +99,11 @@ public sealed class CameraPipeline
     private LookbackRing? _ring;
     private DateTimeOffset? _lastKeptAt;
     private bool _awake;
+    private DateTimeOffset _awakeSince;
     private readonly List<DecodedFrame> _lookback = [];
+
+    // Rings replaced by new settings with frames still lent: each is dropped once its last frame is back.
+    private readonly List<LookbackRing> _retired = [];
 
     /// <param name="nextTrackNumber">The AI host's one counter of track numbers (D30's <c>n</c>), shared by every camera.</param>
     /// <param name="trace">The verdicts' observer, with the reason of each; null in live analysis. It changes nothing the sink gets.</param>
@@ -156,8 +160,35 @@ public sealed class CameraPipeline
     /// </summary>
     public IReadOnlyList<DecodedFrame> Lookback => _lookback;
 
-    /// <summary>The detector is done with <paramref name="count"/> lookback frames: the ring may keep frames again once all are back.</summary>
-    public void ReturnLookback(int count) => _ring?.Return(count);
+    /// <summary>
+    /// The detector is done with a lookback frame: it goes back to the ring that lent it (the ring keeps frames again once all of
+    /// its own are back), the one in force or one new settings replaced.
+    /// </summary>
+    public void ReturnLookback(DecodedFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (_ring?.Return(frame) == true)
+        {
+            return;
+        }
+
+        // A frame lent before the settings changed goes back to the ring that lent it, never to the new one.
+        for (int i = 0; i < _retired.Count; i++)
+        {
+            if (_retired[i].Return(frame))
+            {
+                if (_retired[i].Lent == 0)
+                {
+                    _retired.RemoveAt(i);
+                }
+
+                return;
+            }
+        }
+    }
+
+    /// <summary>Old rings still waiting for lent frames, for the tests.</summary>
+    internal int RetiredRings => _retired.Count;
 
     /// <summary>The lookback ring, for the tests; null when the lookback is off.</summary>
     internal LookbackRing? Ring => _ring;
@@ -274,17 +305,19 @@ public sealed class CameraPipeline
         int capacity = settings.Always || settings.MotionSource == MotionSource.Camera || settings.MotionLookbackSeconds <= 0
             ? 0
             : (int)Math.Ceiling(settings.MotionLookbackSeconds * settings.RateFps);
-        if (capacity == 0)
-        {
-            _ring = null;
-        }
-        else if (_ring?.Capacity == capacity)
+        if (_ring?.Capacity == capacity)
         {
             _ring.Clear();
         }
         else
         {
-            _ring = new LookbackRing(capacity);
+            // The old ring goes; one with frames still lent waits for them, so their pictures are not written over.
+            if (_ring is { Lent: > 0 })
+            {
+                _retired.Add(_ring);
+            }
+
+            _ring = capacity == 0 ? null : new LookbackRing(capacity);
         }
 
         _lastKeptAt = null;
@@ -369,6 +402,16 @@ public sealed class CameraPipeline
         DateTimeOffset at = frame.At;
         bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true };
         bool woke = tierZero && !_awake;
+        if (woke)
+        {
+            _awakeSince = at;
+        }
+        else if (tierZero && _ring is not null && at - _awakeSince >= LookbackRing.FreeAfterAwake)
+        {
+            // Awake a long while: the ring's buffers go back until the camera sleeps again.
+            _ring.Free();
+        }
+
         _awake = tierZero;
         if (woke && _ring is not null && TierZeroCause(at) == GateCause.Motion)
         {
