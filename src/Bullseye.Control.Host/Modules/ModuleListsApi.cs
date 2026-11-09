@@ -1,15 +1,20 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Control.Host.Modules;
@@ -19,7 +24,7 @@ public sealed record ModuleNamedRef(string Id, string Name);
 
 /// <summary>
 /// A list of a module ("Blacklist", "VIP", "Staff"). <paramref name="RuleId"/> is the filter born with it that alerts for it (Q1, decisions
-/// 76 and 79): null until the list-match alert is wired (1f Task 14), so a list alerts nobody yet.
+/// 76 and 79; 1f Task 14): its one condition is the list's list_match, and its creator's subscription is on. Null for a list made before.
 /// </summary>
 public sealed record ModuleListModel(string Id, string Name, int MemberCount, string? RuleId);
 
@@ -97,6 +102,7 @@ public static class ModuleListsApi
     public const int PageSize = FeedApi.DefaultLimit;
 
     private const int MaxBodyBytes = 16 * 1024;
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
     private const string ApiRoot = "/api/v1/";
 
     public static void Map(RouteGroupBuilder api, ModuleRegistry registry)
@@ -291,13 +297,54 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        if (lists.Create(module.Id, name) is not { } list)
+        string? creator = context.SignedInUser()?.Id;
+        if (lists.Create(module.Id, name, born: creator is null ? null : (connection, transaction, made) => Born(connection, transaction, made, creator)) is not { } list)
         {
             return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
 
         context.Record(AuditActions.ListChanged, $"{User(context)} made the list {name} of {module.Name}.");
         return Results.Created((string?)null, ListModel(lists, list));
+    }
+
+    /// <summary>
+    /// The filter born with a list (1f Q1): a public filter of one condition, <c>list_match</c> on the list, named after it,
+    /// at the filter's own urgency (normal until an admin sets one), and its creator's subscription on, following the level's channels. In the
+    /// list's own transaction; its id is the list's rule.
+    /// </summary>
+    private static string Born(SqliteConnection connection, SqliteTransaction transaction, IdentityList list, string creator)
+    {
+        DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(list.Created.ToUnixTimeMilliseconds());
+        var filter = new Filter(GlobalIds.New(now, Random), FreeFilterName(connection, transaction, list.Name), null, FilterVisibility.Public, null,
+            new FilterConditions([new ListMatchCondition([list.Id])]), 1, creator, now, now);
+        FilterStore.Insert(connection, transaction, filter);
+        FilterStore.PlaceForEveryone(connection, transaction, filter.Id);
+        SubscriptionStore.Insert(connection, transaction, new Subscription(GlobalIds.New(now, Random), creator, filter.Id, [], NoticeLevel.Normal, null, null,
+            SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }, now);
+        return filter.Id;
+    }
+
+    /// <summary>The list's name as a public filter's, cut to a filter name's length; with a number when a public filter has it already.</summary>
+    private static string FreeFilterName(SqliteConnection connection, SqliteTransaction transaction, string name)
+    {
+        // The filters' unique index folds ASCII letters only, as SQLite's lower() does.
+        static string Key(string text) => string.Concat(text.Select(c => c is >= 'A' and <= 'Z' ? (char)(c + 32) : c));
+        var taken = new HashSet<string>(
+            FilterStore.All(connection, transaction).Where(filter => filter.OwnerUserId is null && filter.BuiltIn is null).Select(filter => Key(filter.Name)),
+            StringComparer.Ordinal);
+        string Cut(string text) => text.Length <= FilterLimits.MaxNameLength ? text : text[..FilterLimits.MaxNameLength].TrimEnd();
+        string candidate = Cut(name);
+        for (int n = 2; taken.Contains(Key(candidate)); n++)
+        {
+            string suffix = string.Create(CultureInfo.InvariantCulture, $" {n}");
+            candidate = Cut(name)[..Math.Min(Cut(name).Length, FilterLimits.MaxNameLength - suffix.Length)].TrimEnd() + suffix;
+        }
+
+        return candidate;
     }
 
     private static async Task<IResult> RenameList(HttpContext context, ModuleManifest module, ListStore lists, string id)
@@ -343,6 +390,12 @@ public static class ModuleListsApi
         if (!lists.Delete(id))
         {
             return Problems.Missing("The list");
+        }
+
+        // The filter born with it (Q1) goes too, with its subscriptions: it matched this list only.
+        if (list.RuleId is { } born)
+        {
+            _ = context.RequestServices.GetRequiredService<FilterStore>().Remove(born);
         }
 
         context.Record(AuditActions.ListChanged,
@@ -593,13 +646,23 @@ public static class ModuleListsApi
         return Results.Ok(new ModuleReadsPage(items, next));
     }
 
+    /// <summary>The address of a read's crop, relative to the app (<c>api/v1/&lt;module&gt;/reads/{id}/crop</c>): the reads' and a list match's push.</summary>
+    public static string CropPath(ModuleManifest module, string readId) => ReadPath(module, readId) + "/crop";
+
+    private static string ReadPath(ModuleManifest module, string readId)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(readId);
+        return module.ApiPrefix.TrimStart('/') + "/reads/" + Uri.EscapeDataString(readId);
+    }
+
     private static ModuleReadModel ReadModel(ModuleManifest module, TextRead row, IReadOnlyList<ModuleNamedRef> lists, Known? identity, EnrichmentCropStore crops)
     {
-        string url = module.ApiPrefix.TrimStart('/') + "/reads/" + Uri.EscapeDataString(row.Id);
+        string url = ReadPath(module, row.Id);
         bool cropKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(row.CropRef!) is not null;
         bool contextKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(EnrichmentCropStore.ContextOf(row.CropRef!)) is not null;
         ModuleNamedRef? vehicle = identity is null ? null : new ModuleNamedRef(identity.Identity.Id, identity.Identity.Name ?? (identity.Texts.Count > 0 ? identity.Texts[0] : string.Empty));
-        return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, url + "/crop", url + "/context",
+        return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, CropPath(module, row.Id), url + "/context",
             cropKept, contextKept);
     }
 

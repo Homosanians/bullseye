@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Bullseye.Control.Domain.Tier2;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
@@ -7,7 +8,7 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>
 /// A named list of identities: "Banned plates", "Family cars". <see cref="Cooldown"/> is the list's own wait
 /// between two pushes about one identity on one camera; null follows <c>notifications.break_time</c>. <see cref="RuleId"/> is the
-/// alert rule born with the list (Q1), once Task 14 makes it.
+/// filter born with the list (Q1, 1f Task 14), deleted with it; null for a list made before Task 14.
 /// </summary>
 public sealed record IdentityList(string Id, string Module, string Name, string? RuleId, TimeSpan? Cooldown, DateTimeOffset Created);
 
@@ -26,8 +27,11 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
     private const string ListColumns = "id, module, name, rule_id, cooldown_s, created_ms";
     private const string MemberColumns = "list_id, identity_id, module, added_ms, added_by";
 
-    /// <summary>Makes a list. Null when the module already has a list of that name.</summary>
-    public IdentityList? Create(string module, string name, TimeSpan? cooldown = null)
+    /// <summary>
+    /// Makes a list. Null when the module already has a list of that name. <paramref name="born"/>, when given, makes the list's filter in the
+    /// same transaction (1f Q1) and returns its id, kept as the list's <see cref="IdentityList.RuleId"/>.
+    /// </summary>
+    public IdentityList? Create(string module, string name, TimeSpan? cooldown = null, Func<SqliteConnection, SqliteTransaction, IdentityList, string>? born = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(module);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -44,7 +48,24 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$name", name);
             command.Parameters.AddWithValue("$cooldown", Seconds(cooldown));
             command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery() == 1 ? list : null;
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return null;
+            }
+
+            if (born is null)
+            {
+                return list;
+            }
+
+            string ruleId = born(connection, transaction, list);
+            using SqliteCommand rule = connection.CreateCommand();
+            rule.Transaction = transaction;
+            rule.CommandText = "UPDATE lists SET rule_id = $rule WHERE id = $id;";
+            rule.Parameters.AddWithValue("$rule", ruleId);
+            rule.Parameters.AddWithValue("$id", list.Id);
+            rule.ExecuteNonQuery();
+            return list with { RuleId = ruleId };
         });
     }
 
@@ -175,6 +196,31 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
         command.CommandText = $"SELECT {ListColumns} FROM lists WHERE id IN (SELECT list_id FROM list_members WHERE identity_id = $identity) ORDER BY name, id;";
         command.Parameters.AddWithValue("$identity", identityId);
         return ReadLists(command);
+    }
+
+    /// <summary>
+    /// Every text an identity on one of the module's lists is known by, with its list (1f Task 14): what a read is matched against. By list,
+    /// then by when the identity was put on it.
+    /// </summary>
+    public IReadOnlyList<ListEntry> Entries(string module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.list_id, m.identity_id, i.value FROM list_members m
+            JOIN identity_members i ON i.identity_id = m.identity_id AND i.module = m.module
+            WHERE m.module = $module ORDER BY m.list_id, m.added_ms, m.identity_id, i.created_ms, i.id;
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        var entries = new List<ListEntry>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            entries.Add(new ListEntry(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        return entries;
     }
 
     private static void ThrowIfNegative(TimeSpan? cooldown)

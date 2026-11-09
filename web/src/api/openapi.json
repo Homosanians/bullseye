@@ -23113,7 +23113,8 @@
       },
       "ModuleContributesModel": {
         "required": [
-          "settings"
+          "settings",
+          "filterConditions"
         ],
         "type": "object",
         "properties": {
@@ -23121,6 +23122,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ModuleSettingsContributionModel"
+            }
+          },
+          "filterConditions": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

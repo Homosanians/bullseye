@@ -75,6 +75,23 @@ public sealed partial class NotificationDispatcher
     private readonly DeliverySettingsStore? _delivery;
     private readonly DeliveryPipeline _pipeline;
 
+    /// <summary>The modules' lists (1f Task 14): a list match's list name and cooldown; null: no list match is told.</summary>
+    public ListStore? Lists { get; init; }
+
+    /// <summary>The lists' cooldowns (1f D14); null: no list match is held.</summary>
+    public ListCooldowns? Cooldowns { get; init; }
+
+    /// <summary>The modules: whose read a list match is, for the address of its crop; null: a list match's notice has no picture.</summary>
+    public Bullseye.Control.Host.Modules.ModuleRegistry? Registry { get; init; }
+
+    private readonly Lock _listGate = new();
+
+    /// <summary>
+    /// What the cooldown decided for each (event, list) lately: a later change of the same track (a better read) asks again and gets the same
+    /// answer, so one track is held or counted once. Forgotten after the longest break a camera may have.
+    /// </summary>
+    private readonly Dictionary<(string Event, string List), (ListCooldownDecision Decision, DateTimeOffset At)> _listDecided = [];
+
     /// <summary>Every channel the box sends by, in the grid's order: what the pipeline chooses among.</summary>
     private IReadOnlyList<string> ChannelNames => Api.DeliveryApi.ChannelsOf(_channels.Values);
 
@@ -343,7 +360,7 @@ public sealed partial class NotificationDispatcher
                     ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
                 }
 
-                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
+                Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak + found.Held, CameraName(e.CameraId)) with { Silent = decided == NoticeDelivery.Silent };
                 foreach (INotificationChannel channel in taken)
                 {
                     string state = await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
@@ -416,8 +433,11 @@ public sealed partial class NotificationDispatcher
         }
     }
 
-    /// <summary>What a filter notices of a change: the trigger its notice is worded by, the event as it is worded, and the rule's match.</summary>
-    private sealed record Noticing(string Trigger, BoxEvent Words, string? Match);
+    /// <summary>
+    /// What a filter notices of a change: the trigger its notice is worded by, the event as it is worded, and the rule's match. A list match
+    /// also carries how many matches its list's cooldown held since its last push.
+    /// </summary>
+    private sealed record Noticing(string Trigger, BoxEvent Words, string? Match, int Held = 0);
 
     /// <summary>
     /// What a filter notices of this change; null when nothing. A system filter: its own trigger, when the change gives it. A filter made from an
@@ -438,6 +458,11 @@ public sealed partial class NotificationDispatcher
             return null;
         }
 
+        if (filter.Conditions is { } conditions && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named)
+        {
+            return ListNoticing(named, change);
+        }
+
         if (_rules?.Find(filter.Id) is { Builtin: null } rule)
         {
             if (!rule.Push || e.CameraId is null || _matches?.ForEvent(e.Id).FirstOrDefault(row => row.RuleId == rule.Id) is not { } match)
@@ -449,6 +474,57 @@ public sealed partial class NotificationDispatcher
         }
 
         return change.Phase == EventPhase.Started && NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } row ? new Noticing(row, e, null) : null;
+    }
+
+    /// <summary>
+    /// What a filter with a <c>list_match</c> notices (1f Task 14): a read on one of its lists, at the read's first change and at each better
+    /// read after, never a low read nor a re-index's (<see cref="ListMatchCondition.QuietKey"/>). The first of its lists the read is on whose
+    /// cooldown lets it through (per list, identity and camera, <see cref="ListCooldowns"/>) words the notice; when every one holds it,
+    /// nothing. The camera's break never holds it.
+    /// </summary>
+    private Noticing? ListNoticing(IReadOnlyList<string> named, EventChange change)
+    {
+        BoxEvent e = change.Event;
+        if (Lists is null || e.CameraId is not { } camera
+            || change.Phase == EventPhase.Updated && !change.NewFacts.Contains(Tier2.EnrichmentIngest.EnrichmentData) && !change.NewFacts.Contains(ListMatchCondition.DataKey)
+            || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true" || e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
+        {
+            return null;
+        }
+
+        IReadOnlyDictionary<string, string> identities = ListMatchCondition.Identities(e.Data);
+        foreach (string listId in ListMatchCondition.Matched(e.Data).Where(id => named.Contains(id, StringComparer.Ordinal)))
+        {
+            if (identities.TryGetValue(listId, out string? identity) && Lists.Get(listId) is { } list && ListDecision(e.Id, list, identity, camera) is { Push: true } decided)
+            {
+                return new Noticing(NotificationTriggers.ForListMatch(listId), e, null, decided.Held);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The cooldown's answer for this list on this event: asked once per (event, list); the list's own cooldown, else the camera's break.</summary>
+    private ListCooldownDecision ListDecision(string eventId, IdentityList list, string identityId, string cameraId)
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_listGate)
+        {
+            foreach ((string, string) old in _listDecided.Where(pair => now - pair.Value.At >= NoticeCoalescer.LongestBreak || now < pair.Value.At).Select(pair => pair.Key).ToList())
+            {
+                _listDecided.Remove(old);
+            }
+
+            if (_listDecided.TryGetValue((eventId, list.Id), out (ListCooldownDecision Decision, DateTimeOffset At) kept))
+            {
+                return kept.Decision;
+            }
+
+            TimeSpan cooldown = list.Cooldown ?? _settings.Resolve(cameraId).Settings.NotificationBreakTime;
+            ListCooldownDecision decision = Cooldowns?.Offer(list.Id, identityId, cameraId, now, cooldown) ?? new ListCooldownDecision(true, 0);
+            _listDecided[(eventId, list.Id)] = (decision, now);
+            return decision;
+        }
     }
 
     /// <summary>The event with its alert's words taken from this match, as the ingest wrote them when the match came (<see cref="AlertData"/>).</summary>

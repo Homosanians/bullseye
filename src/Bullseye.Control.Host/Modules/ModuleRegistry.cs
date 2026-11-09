@@ -245,7 +245,10 @@ public sealed partial class ModuleRegistry
         [
             .. contributes.GetProperty("settings").EnumerateArray().Select(contribution => new ModuleSettingsContribution(
                 Text(contribution, "target"), Text(contribution, "title"), contribution.GetProperty("order").GetInt32(), Texts(contribution, "rows"))),
-        ]);
+        ])
+    {
+        FilterConditions = contributes.TryGetProperty("filterConditions", out _) ? Texts(contributes, "filterConditions") : [],
+    };
 
     private static ModuleBudget Budget(JsonElement budget) => new(
         budget.GetProperty("memoryMiB").GetDouble(),

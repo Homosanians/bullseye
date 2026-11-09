@@ -1,0 +1,281 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// 1f Task 14: a read on a module's list is told through the filters with that list's <c>list_match</c>, each subscriber at the
+/// filter's urgency, held by the list's own cooldown per list, vehicle and camera (D14) and never by the camera's break. The
+/// plate events are as the plates module's ingest writes them. Plates are synthetic strings in a made-up format.
+/// </summary>
+public sealed class ListMatchNoticeTests
+{
+    private const string Plate = "QX7KZ93";
+    private const string Person = "onvif_profile_m.person";
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private sealed record Box(AlertWalk Walk, string Anna, string List, string Vehicle) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Walk.DisposeAsync();
+    }
+
+    /// <summary>
+    /// Anna, who sees every camera, follows the filter of the list "Banned" (its one condition: <c>list_match</c> on it) and, on the camera
+    /// "Drive" (no detector of ours), the camera's own person events. A grey van is on the list.
+    /// </summary>
+    private static async Task<Box> StartAsync()
+    {
+        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions);
+        IServiceProvider services = walk.Host.Services;
+        AlertWalk.AddCamera(walk.Host, "drive", "Drive");
+        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        NotificationStore notifications = services.GetRequiredService<NotificationStore>();
+        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
+        CountedBox.Set(services, [new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person)]);
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            FilterMigration.Copy(connection, transaction, now, new Dictionary<string, string>());
+            FilterFactsBackfill.Fill(connection, transaction, now);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"DELETE FROM subscriptions; DELETE FROM meta WHERE key IN ('{SubscriptionMigration.DoneKey}', '{SubscriptionMigration.ArmedOnlyKey}');";
+            return command.ExecuteNonQuery();
+        });
+        Assert.NotNull(services.GetRequiredService<SubscriptionMigration>().Run());
+
+        ListStore lists = services.GetRequiredService<ListStore>();
+        IdentityStore people = services.GetRequiredService<IdentityStore>();
+        IdentityList list = lists.Create("plates", "Banned")!;
+        Identity van = people.Create("plates", "plate", "Grey van", "admin");
+        Assert.NotNull(people.AddMember("plates", van.Id, "plate_text", Plate, Bullseye.Control.Domain.Tier2.EnrichmentText.Fold(Plate)));
+        Assert.True(lists.AddMember("plates", list.Id, van.Id, "admin"));
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Banned", new FilterConditions([new ListMatchCondition([list.Id])]));
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(now, Random), anna.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+        return new Box(walk, anna.Id, list.Id, van.Id);
+    }
+
+    /// <summary>A plate event as the ingest writes it at a track's first read: on the list unless <paramref name="listed"/> is false.</summary>
+    private static async Task<BoxEvent> ReadAsync(Box box, string camera = "drive", double confidence = 0.95, bool low = false, bool listed = true, bool quiet = false)
+    {
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        string readId = GlobalIds.New(now, Random);
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.TextData] = Plate,
+            [EnrichmentIngest.ConfidenceData] = confidence.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
+            [EnrichmentIngest.EnrichmentData] = readId,
+            [EnrichmentIngest.ObjectData] = GlobalIds.New(now, Random),
+            [ListMatchCondition.DataKey] = listed ? JsonSerializer.Serialize(new[] { box.List }) : "[]",
+        };
+        if (listed)
+        {
+            data[ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [box.List] = box.Vehicle });
+        }
+
+        if (low)
+        {
+            data[EnrichmentIngest.LowData] = "true";
+        }
+
+        if (quiet)
+        {
+            data[ListMatchCondition.QuietKey] = "true";
+        }
+
+        var e = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", camera, EventSeverity.Info, now, null, "Licence plates: read", data);
+        await box.Walk.HandleAsync(new EventChange(e, EventPhase.Started));
+        return e;
+    }
+
+    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
+
+    [Fact]
+    public async Task A_read_of_a_listed_plate_fires_its_lists_filter()
+    {
+        await using Box box = await StartAsync();
+
+        BoxEvent e = await ReadAsync(box);
+
+        Notice push = Assert.Single(Pushes(box));
+        Assert.Equal(NotificationTriggers.ForListMatch(box.List), push.Trigger);
+        Assert.Equal($"{Plate} on Banned", push.Title);
+        Assert.StartsWith("Drive, ", push.Body, StringComparison.Ordinal);
+        Assert.EndsWith(", read 95% sure.", push.Body, StringComparison.Ordinal);
+        // The crop is an address the device fetches with the user's session, never the picture in the payload (1d Q17).
+        Assert.Equal($"api/v1/plates/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
+    }
+
+    [Fact]
+    public async Task A_read_on_no_list_tells_the_lists_filter_nothing()
+    {
+        await using Box box = await StartAsync();
+
+        await ReadAsync(box, listed: false);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_low_confidence_read_never_fires()
+    {
+        await using Box box = await StartAsync();
+
+        await ReadAsync(box, confidence: 0.5, low: true);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_re_index_read_of_old_footage_never_fires()
+    {
+        await using Box box = await StartAsync();
+
+        await ReadAsync(box, quiet: true);
+
+        Assert.Empty(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_second_match_of_the_same_plate_on_the_same_camera_within_the_cooldown_is_held_and_counted()
+    {
+        await using Box box = await StartAsync();
+        ListStore lists = box.Walk.Host.Services.GetRequiredService<ListStore>();
+        Assert.True(lists.Update(box.List, "Banned", TimeSpan.FromMinutes(2), null));
+
+        await ReadAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(30));
+        await ReadAsync(box);
+        // Another camera has a cooldown of its own.
+        await ReadAsync(box, camera: "gate");
+        Assert.Equal(2, Pushes(box).Count);
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await ReadAsync(box);
+
+        List<Notice> pushes = Pushes(box);
+        Assert.Equal(3, pushes.Count);
+        Assert.Equal($"{Plate} on Banned (and 1 more on Drive)", pushes[^1].Title);
+    }
+
+    [Fact]
+    public async Task Without_a_cooldown_of_its_own_a_list_follows_the_cameras_break_time()
+    {
+        await using Box box = await StartAsync();
+        box.Walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("drive", new SettingsLayer { NotificationBreakTime = TimeSpan.FromMinutes(10) });
+
+        await ReadAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        await ReadAsync(box);
+        Assert.Single(Pushes(box));
+
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        await ReadAsync(box);
+        Assert.Equal(2, Pushes(box).Count);
+    }
+
+    [Fact]
+    public async Task The_camera_break_time_never_holds_a_list_match()
+    {
+        await using Box box = await StartAsync();
+        box.Walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("drive", new SettingsLayer { NotificationBreakTime = TimeSpan.FromMinutes(10) });
+        Assert.True(box.Walk.Host.Services.GetRequiredService<ListStore>().Update(box.List, "Banned", TimeSpan.Zero, null));
+
+        await ReadAsync(box);
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        await ReadAsync(box);
+
+        Assert.Equal(2, Pushes(box).Count);
+    }
+
+    [Fact]
+    public async Task A_person_alert_seconds_before_does_not_hide_a_list_match()
+    {
+        await using Box box = await StartAsync();
+
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        Assert.Equal(Person, Assert.Single(Pushes(box)).Trigger);
+        box.Walk.Host.Time.Advance(TimeSpan.FromSeconds(3));
+        await ReadAsync(box);
+
+        Assert.Equal([Person, NotificationTriggers.ForListMatch(box.List)], Pushes(box).Select(push => push.Trigger));
+    }
+
+    [Fact]
+    public async Task A_better_read_of_the_same_track_tells_no_one_twice()
+    {
+        await using Box box = await StartAsync();
+        BoxEvent first = await ReadAsync(box);
+
+        var better = new Dictionary<string, string>(first.Data, StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ConfidenceData] = "0.990",
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random),
+        };
+        await box.Walk.HandleAsync(new EventChange(first with { Data = better }, EventPhase.Updated)
+        {
+            NewFacts = [EnrichmentIngest.ConfidenceData, EnrichmentIngest.EnrichmentData],
+        });
+
+        Assert.Single(Pushes(box));
+    }
+
+    [Fact]
+    public async Task A_low_first_read_made_good_by_a_better_one_fires_then()
+    {
+        await using Box box = await StartAsync();
+        BoxEvent first = await ReadAsync(box, confidence: 0.5, low: true);
+
+        var better = new Dictionary<string, string>(first.Data, StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.ConfidenceData] = "0.970",
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random),
+        };
+        better.Remove(EnrichmentIngest.LowData);
+        await box.Walk.HandleAsync(new EventChange(first with { Data = better }, EventPhase.Updated)
+        {
+            NewFacts = [EnrichmentIngest.ConfidenceData, EnrichmentIngest.EnrichmentData],
+        });
+
+        Assert.Equal($"{Plate} on Banned", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public void A_list_match_is_held_by_neither_the_cameras_break_nor_the_five_minute_window()
+    {
+        var coalescer = new NoticeCoalescer();
+        DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(20000);
+        TimeSpan breakTime = TimeSpan.FromMinutes(10);
+        string list = NotificationTriggers.ForListMatch("l-banned");
+
+        Assert.True(coalescer.Offer("anna", "server_analytics.person", "gate", now, breakTime).Send);
+        Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(2), breakTime).Send);
+        // A second car of the same list a minute later: the list's cooldown decides, not the window.
+        Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(60), breakTime).Send);
+        // And a list match starts no break of the camera's.
+        var fresh = new NoticeCoalescer();
+        Assert.True(fresh.Offer("anna", list, "gate", now, breakTime).Send);
+        Assert.True(fresh.Offer("anna", "server_analytics.person", "gate", now.AddSeconds(1), breakTime).Send);
+        Assert.True(NotificationTriggers.IsAboutACamera(list));
+        Assert.False(NotificationTriggers.IsHeldByTheBreak(list));
+    }
+}

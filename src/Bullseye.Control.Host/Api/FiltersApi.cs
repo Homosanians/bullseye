@@ -503,6 +503,11 @@ public static class FiltersApi
 
         Principal viewer = context.Principal()!;
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private);
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
+        {
+            errors.Add(off);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -569,6 +574,12 @@ public static class FiltersApi
         if (errors.Count == 0 && visibility == FilterVisibility.Public && stored.Visibility == FilterVisibility.Private && viewer.User.Role != Role.Admin)
         {
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
+        }
+
+        // A condition a module adds is accepted only while the module is on (1f Task 14); the stored ones kept by a rename are not asked.
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
+        {
+            errors.Add(off);
         }
 
         if (errors.Count > 0)

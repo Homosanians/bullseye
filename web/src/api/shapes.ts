@@ -2051,6 +2051,8 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
     isString(value.apiPrefix) &&
     isTexts(value.switchScopes) &&
     isRecord(value.contributes) &&
+    (value.contributes.filterConditions === undefined ||
+      isTexts(value.contributes.filterConditions)) &&
     Array.isArray(value.contributes.settings) &&
     value.contributes.settings.every(
       (entry) =>

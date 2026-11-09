@@ -14,6 +14,18 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
     /// <summary>The key of <c>events.data</c> that holds the matched lists' ids.</summary>
     public const string DataKey = "lists";
 
+    /// <summary>
+    /// The key of <c>events.data</c> that holds, per matched list, the identity whose text matched: a JSON object of list id to identity id. A
+    /// list's cooldown is held per (list, identity, camera) (1f D14).
+    /// </summary>
+    public const string IdentitiesKey = "listIdentities";
+
+    /// <summary>
+    /// The key of <c>events.data</c> set to <c>true</c> when the lists were matched by a re-index of old footage: they are recorded and
+    /// found, and push no one.
+    /// </summary>
+    public const string QuietKey = "listsQuiet";
+
     public override string Kind => Name;
 
     public override bool Passes(FilterEvent e, FilterContext context)
@@ -54,5 +66,59 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
         {
             return [];
         }
+    }
+
+    /// <summary>The identity that matched each list, by the event's data; none when missing or unreadable.</summary>
+    public static IReadOnlyDictionary<string, string> Identities(IReadOnlyDictionary<string, string> data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var identities = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!data.TryGetValue(IdentitiesKey, out string? text))
+        {
+            return identities;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty property in document.RootElement.EnumerateObject().Where(property => property.Value.ValueKind == JsonValueKind.String))
+                {
+                    identities[property.Name] = property.Value.GetString()!;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            identities.Clear();
+        }
+
+        return identities;
+    }
+
+    /// <summary>The ids of the lists this condition, or any condition nested in an OR group of it, names; none for a filter without one.</summary>
+    public static IReadOnlyList<string> Named(IEnumerable<FilterCondition> conditions)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        var named = new List<string>();
+        foreach (FilterCondition condition in conditions)
+        {
+            switch (condition)
+            {
+                case ListMatchCondition listMatch:
+                    named.AddRange(listMatch.Lists.Where(id => !named.Contains(id, StringComparer.Ordinal)));
+                    break;
+                case AnyOfCondition anyOf:
+                    foreach (IReadOnlyList<FilterCondition> group in anyOf.Groups)
+                    {
+                        named.AddRange(Named(group).Where(id => !named.Contains(id, StringComparer.Ordinal)));
+                    }
+
+                    break;
+            }
+        }
+
+        return named;
     }
 }

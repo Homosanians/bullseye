@@ -19,8 +19,8 @@ public sealed record ModuleScreenModel(string Id, string Route, string Menu);
 /// <summary>Some of a module's own settings at one settings target, as its manifest writes it (schema 2).</summary>
 public sealed record ModuleSettingsContributionModel(string Target, string Title, int Order, IReadOnlyList<string> Rows);
 
-/// <summary>What a module adds to the additive extension points: today its settings contributions.</summary>
-public sealed record ModuleContributesModel(IReadOnlyList<ModuleSettingsContributionModel> Settings);
+/// <summary>What a module adds to the additive extension points: its settings contributions, and the filter condition kinds it adds (1f Task 14).</summary>
+public sealed record ModuleContributesModel(IReadOnlyList<ModuleSettingsContributionModel> Settings, IReadOnlyList<string> FilterConditions);
 
 /// <summary>A permission the module asked for: its name and its level, <c>normal</c>, <c>sensitive</c> or <c>privileged</c>.</summary>
 public sealed record ModulePermissionModel(string Name, string Level);
@@ -246,7 +246,7 @@ public static class ModulesApi
         // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).
         .. registry.Failed.Select(broken => broken.Manifest is { } manifest
             ? Model(manifest, broken.Id, broken.Name, false, [], ModuleLicence.IsGranted(broken.Id), StateFailed, broken.Problems)
-                with { Switch = string.Empty, Contributes = new ModuleContributesModel([]) }
+                with { Switch = string.Empty, Contributes = new ModuleContributesModel([], []) }
             : Unreadable(broken)),
     ];
 
@@ -271,7 +271,7 @@ public static class ModulesApi
         module.ApiPrefix,
         module.Switch.Scopes,
         new ModuleContributesModel([.. module.Contributes.Settings.Select(contribution =>
-            new ModuleSettingsContributionModel(contribution.Target, contribution.Title, contribution.Order, contribution.Rows))]),
+            new ModuleSettingsContributionModel(contribution.Target, contribution.Title, contribution.Order, contribution.Rows))], module.Contributes.FilterConditions),
         module.Licence.Kind,
         module.Signing,
         module.Models,
@@ -284,5 +284,5 @@ public static class ModulesApi
     /// <summary>A module whose manifest could not be read: its name, failed, and nothing else.</summary>
     private static ModuleModel Unreadable(FailedModule failed) => new(
         failed.Id, "0.0.0", failed.Name, false, [], false, StateFailed, null, new ModuleBudgetModel(0, 0, 0), false, null, string.Empty,
-        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], [], failed.Problems, []);
+        [], [], [], [], string.Empty, [], new ModuleContributesModel([], []), "free", "unsigned", [], [], [], [], failed.Problems, []);
 }

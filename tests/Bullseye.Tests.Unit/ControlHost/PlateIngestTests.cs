@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Analysis;
@@ -38,6 +39,8 @@ public sealed class PlateIngestTests : IDisposable
     private readonly AnalysisResultsIngest _ingest;
     private readonly EnrichmentIngest _plates;
     private readonly Tier2Enqueuer _enqueuer;
+    private readonly ListStore _lists;
+    private readonly IdentityStore _people;
     private bool _rulesOn;
 
     public PlateIngestTests()
@@ -56,7 +59,22 @@ public sealed class PlateIngestTests : IDisposable
         {
             Tracks = _enqueuer,
         };
-        _plates = new EnrichmentIngest(registry.Find("plates")!, _enrichments, _crops, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers);
+        _lists = new ListStore(_control, _harness.Time);
+        _people = new IdentityStore(_control, _harness.Time);
+        _plates = new EnrichmentIngest(registry.Find("plates")!, _enrichments, _crops, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
+        {
+            Lists = _lists,
+        };
+    }
+
+    /// <summary>A list "Banned" holding a vehicle known by <paramref name="text"/>: the list's id and the vehicle's.</summary>
+    private (string List, string Vehicle) Listed(string text, string name = "Banned")
+    {
+        IdentityList list = _lists.Create("plates", name)!;
+        Identity vehicle = _people.Create("plates", "plate", null, "admin");
+        Assert.NotNull(_people.AddMember("plates", vehicle.Id, "plate_text", text, EnrichmentText.Fold(text)));
+        Assert.True(_lists.AddMember("plates", list.Id, vehicle.Id, "admin"));
+        return (list.Id, vehicle.Id);
     }
 
     public void Dispose()
@@ -312,6 +330,63 @@ public sealed class PlateIngestTests : IDisposable
         // A worse pass after it changes nothing.
         _plates.Accept(second, Reply(second, ("QX7KZ00", 0.8)));
         Assert.Equal(Plate, Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData]);
+    }
+
+    [Fact]
+    public void A_read_of_a_listed_plate_names_its_lists_and_the_vehicle_that_matched()
+    {
+        (string banned, string vehicle) = Listed("QX7-KZ93");
+        Listed("ZZ0000", "Staff");
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, ("QX7KZ93", 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+        Assert.Equal(vehicle, ListMatchCondition.Identities(plate.Data)[banned]);
+        Assert.False(plate.Data.ContainsKey(ListMatchCondition.QuietKey));
+    }
+
+    [Fact]
+    public void A_better_read_is_matched_again_and_its_lists_replace_the_held_ones()
+    {
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.6)));
+        Assert.Empty(ListMatchCondition.Matched(Assert.Single(PlateEvents()).Data));
+        _jobs.Complete(first.Id);
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Tier2QueuedJob second = Assert.Single(Jobs());
+
+        _plates.Accept(second, Reply(second, (Plate, 0.97)));
+
+        Assert.Equal([banned], ListMatchCondition.Matched(Assert.Single(PlateEvents()).Data));
+    }
+
+    [Fact]
+    public void A_low_read_of_a_listed_plate_still_names_its_list_and_is_marked_low()
+    {
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, (Plate, 0.5)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+        Assert.Equal("true", plate.Data[EnrichmentIngest.LowData]);
+    }
+
+    [Fact]
+    public void A_re_index_read_of_a_listed_plate_names_its_list_quietly()
+    {
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob job = ConfirmedCar() with { Klass = Tier2Classes.Reindex };
+
+        _plates.Accept(job, Reply(job, (Plate, 0.95)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+        Assert.Equal("true", plate.Data[ListMatchCondition.QuietKey]);
     }
 
     [Fact]
