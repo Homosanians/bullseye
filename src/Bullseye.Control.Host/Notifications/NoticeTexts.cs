@@ -81,7 +81,7 @@ public static class NoticeTexts
 
     // "Person at the Gate": the label and the zone's name, the camera and the time of the entry in the body. The whole frame of a camera away
     // from home names no zone, nor does that of a camera with no alert zone yet, which was never away.
-    // An alert rule's push names what its own match found: "Person at the Gate, Dune"; an urgent rule's is marked so.
+    // An alert rule's push names what its own match found: "Person at the Gate, Dune"; a critical rule's is marked so.
     private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(string trigger, BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
     {
         if (!NotificationTriggers.IsAlertRule(trigger) || !e.Data.TryGetValue(AlertData.RuleTrigger, out string? how))
@@ -93,7 +93,7 @@ public static class NoticeTexts
             ? when
             : e.StartUtc;
         string label = Capitalised(e.Kind);
-        string urgent = e.Data.GetValueOrDefault(AlertData.Priority) == "urgent" ? "Urgent: " : string.Empty;
+        string critical = AlertData.IsCritical(e.Data) ? "Critical: " : string.Empty;
         string zones = e.Data.GetValueOrDefault(AlertData.RuleZoneNames) ?? string.Empty;
         (string title, string body) = how switch
         {
@@ -101,7 +101,7 @@ public static class NoticeTexts
             _ when zones.Length == 0 => ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}."),
             _ => ($"{label} at {zones}", $"{cameraName}, {Clock(at, zone, clock)}."),
         };
-        return (urgent + title, body, $"#/devices/{e.CameraId}", at);
+        return (critical + title, body, $"#/devices/{e.CameraId}", at);
     }
 
     private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)

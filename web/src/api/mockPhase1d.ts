@@ -98,8 +98,8 @@ export interface Phase1dEnv {
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
   /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
   savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
-  /** Whether a saved filter's events are urgent (its priority rule on at urgent): its feed comes urgent first. */
-  savedUrgent?: (filterId: string) => boolean;
+  /** Whether a saved filter's events are critical (its urgency rule on at critical): its feed comes critical first. */
+  savedCritical?: (filterId: string) => boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -352,7 +352,7 @@ function makeRules(): AlertRule[] {
     trigger: { kind: 'enters', staysSeconds: null },
     schedule: null,
     minScore: null,
-    priority: 'normal',
+    urgency: 'normal',
     push: true,
     cooldownSeconds: null,
     ptzAwayWholeFrame: false,
@@ -486,7 +486,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
       trigger: { kind: 'enters', staysSeconds: null },
       schedule: zone.schedule === null ? null : [...zone.schedule],
       minScore: null,
-      priority: 'normal',
+      urgency: 'normal',
       push: true,
       cooldownSeconds: null,
       ptzAwayWholeFrame: false,
@@ -622,7 +622,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
         zones: object.zones.map((zone) => zone.zone),
         ruleId: rule.id,
         ruleName: rule.name,
-        priority: rule.priority,
+        urgency: rule.urgency,
         trigger: 'enters',
         pushed: rule.push,
         bestFrame: object.bestFrame === null ? undefined : `objects/${object.id}/best-frame`,
@@ -661,7 +661,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
     const zoneIn = query.getAll('zone');
     const zoneOut = query.getAll('notZone');
     const zones = row.zones.flatMap(names).map((zone) => zone.toLowerCase());
-    const priority = query.get('priority');
+    const urgency = query.get('urgency');
     const from = query.get('from');
     const to = query.get('to');
     return (
@@ -675,7 +675,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
       savedPasses(row, query.get('filter')) &&
       (zoneIn.length === 0 || zoneIn.some((zone) => zones.includes(zone.toLowerCase()))) &&
       !zoneOut.some((zone) => zones.includes(zone.toLowerCase())) &&
-      (priority === null || row.priority === priority)
+      (urgency === null || row.urgency === urgency)
     );
   };
   const zoneName = (id: string) =>
@@ -699,9 +699,9 @@ export function createMockPhase1d(env: Phase1dEnv): {
     if (others.some((view) => view.name.toLowerCase() === name.toLowerCase())) {
       return [{ path: 'name', message: 'Another of your views has this name.' }];
     }
-    const priority: unknown = draft.filter?.priority;
-    if (priority != null && priority !== 'normal' && priority !== 'urgent') {
-      return [{ path: 'filter.priority', message: 'Choose normal or urgent.' }];
+    const urgency: unknown = draft.filter?.urgency;
+    if (urgency != null && urgency !== 'normal' && urgency !== 'critical') {
+      return [{ path: 'filter.urgency', message: 'Choose normal or critical.' }];
     }
     return [];
   };
@@ -969,7 +969,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
           const rest: FeedRow = { ...row };
           delete rest.ruleId;
           delete rest.ruleName;
-          delete rest.priority;
+          delete rest.urgency;
           delete rest.trigger;
           delete rest.pushed;
           return {
@@ -1016,7 +1016,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
                 ...base,
                 ruleId: builtin.id,
                 ruleName: builtin.name,
-                priority: builtin.priority,
+                urgency: builtin.urgency,
                 trigger: 'enters',
                 pushed: builtin.push,
                 reviewed: mine.has(base.id),
@@ -1024,20 +1024,20 @@ export function createMockPhase1d(env: Phase1dEnv): {
             ]
           : [base];
       });
-      // A saved filter's events keep the urgent lane (E2 review): urgent when its priority rule says so.
+      // A saved filter's events keep the critical lane (E2 review): critical when its urgency rule says so.
       const lane =
         savedId !== null && show === 'all'
           ? (row: FeedRow): FeedRow => ({
               ...row,
-              priority: env.savedUrgent?.(savedId) === true ? 'urgent' : 'normal',
+              urgency: env.savedCritical?.(savedId) === true ? 'critical' : 'normal',
             })
           : (row: FeedRow) => row;
-      // Urgent first, then newest; the cursor is a place in that order, found before the filter.
+      // Critical first, then newest; the cursor is a place in that order, found before the filter.
       const ordered = [...visibleRows, ...eventRows]
         .map(lane)
         .sort(
           (a, b) =>
-            Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+            Number(b.urgency === 'critical') - Number(a.urgency === 'critical') ||
             b.start.localeCompare(a.start),
         );
       const before = query.get('before');
@@ -1153,7 +1153,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
         ruleName: rule?.name ?? row.ruleName ?? '',
         ruleExists: rule !== undefined,
         ...(rule ? { conditions: rule.summary } : {}),
-        priority: row.priority ?? 'normal',
+        urgency: row.urgency ?? 'normal',
         matched: {
           zones: row.zones.map((zone) => ({ id: zone, name: zoneName(zone) })),
           label: row.label,

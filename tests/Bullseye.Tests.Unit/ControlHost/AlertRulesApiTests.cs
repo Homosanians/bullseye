@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,7 @@ public sealed class AlertRulesApiTests
         name,
         conditions = new { cameras = new { include = new[] { "gate" } }, labels = new { include = new[] { "person" } } },
         trigger = new { kind = "enters" },
-        priority = "urgent",
+        urgency = "critical",
     };
 
     [Fact]
@@ -53,8 +54,9 @@ public sealed class AlertRulesApiTests
         Assert.Equal(HttpStatusCode.Created, made.StatusCode);
         JsonElement rule = await JsonOf(made);
         string id = rule.GetProperty("id").GetString()!;
-        Assert.Equal(("People at the gate", true, false, "urgent"), (rule.GetProperty("name").GetString(), rule.GetProperty("enabled").GetBoolean(),
-            rule.GetProperty("push").GetBoolean(), rule.GetProperty("priority").GetString()));
+        Assert.Equal(("People at the gate", true, false, "critical"), (rule.GetProperty("name").GetString(), rule.GetProperty("enabled").GetBoolean(),
+            rule.GetProperty("push").GetBoolean(), rule.GetProperty("urgency").GetString()));
+        Assert.False(rule.TryGetProperty("priority", out _));
 
         // Anyone signed in lists the rules: the matrix and the feed need their names.
         JsonElement listed = await JsonOf(await vic.GetAsync(Rules));
@@ -69,6 +71,25 @@ public sealed class AlertRulesApiTests
         Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Rules}/{id}")).StatusCode);
         Assert.Null(host.Services.GetRequiredService<AlertRuleStore>().Find(id));
+    }
+
+    [Fact]
+    public async Task A_cached_app_s_priority_is_still_read_for_one_release_and_never_answered()
+    {
+        // Priority (normal or urgent) is the urgency's old name; urgent is critical, and the new name wins when both come.
+        await using ControlHostFixture host = await HostAsync();
+        object old = new { name = "Old app", trigger = new { kind = "enters" }, priority = "urgent" };
+        object both = new { name = "Both names", trigger = new { kind = "enters" }, priority = "urgent", urgency = "normal" };
+
+        JsonElement made = await JsonOf(await host.Client.PostAsJsonAsync(Rules, old));
+        JsonElement second = await JsonOf(await host.Client.PostAsJsonAsync(Rules, both));
+        using HttpResponseMessage wrong = await host.Client.PostAsJsonAsync(Rules, new { name = "Wrong", priority = "loud" });
+
+        Assert.Equal(("critical", "normal"), (made.GetProperty("urgency").GetString(), second.GetProperty("urgency").GetString()));
+        Assert.False(made.TryGetProperty("priority", out _));
+        Assert.Equal(NoticeLevel.Critical, host.Services.GetRequiredService<AlertRuleStore>().Find(made.GetProperty("id").GetString()!)!.Urgency);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        Assert.Equal(["priority"], ErrorPaths(await JsonOf(wrong)));
     }
 
     [Fact]
@@ -97,7 +118,7 @@ public sealed class AlertRulesApiTests
             name = "PEOPLE AT THE GATE",
             trigger = new { kind = "stays", staysSeconds = 3 },
             minScore = 1.5,
-            priority = "loud",
+            urgency = "loud",
             schedule = new[] { "1" },
             conditions = new { zones = new { include = new[] { new { name = "Gate", id = "z-1" } } } },
         };
@@ -106,7 +127,7 @@ public sealed class AlertRulesApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(
-            ["conditions.zones.include[0]", "minScore", "name", "priority", "schedule", "trigger.staysSeconds"],
+            ["conditions.zones.include[0]", "minScore", "name", "schedule", "trigger.staysSeconds", "urgency"],
             ErrorPaths(await JsonOf(response)).Order(StringComparer.Ordinal));
         Assert.Single(host.Services.GetRequiredService<AlertRuleStore>().List(), rule => rule.Builtin is null);
     }

@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
@@ -54,16 +55,16 @@ public sealed class FeedApiTests
         return (e.Id, id);
     }
 
-    private static string Alert(ControlHostFixture host, (string EventId, string ObjectId) seen, string rule = "r-gate", string priority = "normal", string[]? zones = null, bool verdict = true)
+    private static string Alert(ControlHostFixture host, (string EventId, string ObjectId) seen, string rule = "r-gate", string urgency = "normal", string[]? zones = null, bool verdict = true)
     {
         BoxEvent e = host.Events.Find(seen.EventId)!;
         AlertMatchStore matches = host.Services.GetRequiredService<AlertMatchStore>();
-        string id = matches.Add(rule, rule == "r-gate" ? "People at the gate" : "Rule " + rule, priority, e.CameraId!, e.Id, seen.ObjectId, "i-" + seen.ObjectId, e.StartUtc, MatchTriggers.Enters, zones ?? [])!;
+        string id = matches.Add(rule, rule == "r-gate" ? "People at the gate" : "Rule " + rule, urgency, e.CameraId!, e.Id, seen.ObjectId, "i-" + seen.ObjectId, e.StartUtc, MatchTriggers.Enters, zones ?? [])!;
 
-        // F5b: the box has switched, so a row's priority is its event's kept verdict, as the rules' reader keeps it when an urgent rule's filter passes it.
-        if (priority == "urgent" && verdict)
+        // F5b: the box has switched, so a row's urgency is its event's kept verdict, as the rules' reader keeps it when a critical rule's filter passes it.
+        if (urgency == "critical" && verdict)
         {
-            host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(Priority.Urgent, false), [rule], [rule]));
+            host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(NoticeLevel.Critical, false), [rule], [rule]));
         }
         if (e.EndUtc is { } end)
         {
@@ -120,26 +121,27 @@ public sealed class FeedApiTests
     }
 
     [Fact]
-    public async Task After_the_switch_a_rows_priority_is_its_events_verdict_and_one_from_before_keeps_its_matchs()
+    public async Task After_the_switch_a_rows_urgency_is_its_events_verdict_and_one_from_before_keeps_its_matchs()
     {
-        // F5b: the urgent lane reads the rules' kept verdict, not alert_matches.priority. A row from before the switch has no verdict and keeps
-        // the priority its match was given; a row after it with no verdict is normal (no rule acted on its event).
+        // F5b: the critical lane reads the rules' kept verdict, not alert_matches.urgency. A row from before the switch has no verdict and keeps
+        // the urgency its match was given; a row after it with no verdict is normal (no rule acted on its event).
         await using ControlHostFixture host = await HostAsync();
-        string before = Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(-10)), priority: "urgent", verdict: false);
-        string matchOnly = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), priority: "urgent", verdict: false);
-        string ruled = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), priority: "urgent");
+        string before = Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(-10)), urgency: "critical", verdict: false);
+        string matchOnly = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), urgency: "critical", verdict: false);
+        string ruled = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), urgency: "critical");
 
-        Assert.Equal([ruled, before], Ids(await GetAsync(host.Client, "?priority=urgent")));
-        Assert.Equal([matchOnly], Ids(await GetAsync(host.Client, "?priority=normal")));
+        Assert.Equal([ruled, before], Ids(await GetAsync(host.Client, "?urgency=critical")));
+        Assert.Equal([matchOnly], Ids(await GetAsync(host.Client, "?urgency=normal")));
+        Assert.Equal(["critical", "critical", "normal"], (await GetAsync(host.Client, "")).GetProperty("items").EnumerateArray().Select(row => row.GetProperty("urgency").GetString()));
         Assert.Equal([ruled, before, matchOnly], Ids(await GetAsync(host.Client, "")));
     }
 
     [Fact]
-    public async Task Urgent_rows_come_first()
+    public async Task Critical_rows_come_first()
     {
         await using ControlHostFixture host = await HostAsync();
-        string urgentOld = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), priority: "urgent");
-        string urgentNew = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), priority: "urgent");
+        string urgentOld = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), urgency: "critical");
+        string urgentNew = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), urgency: "critical");
         string normalOld = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(3)));
         string normalNew = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(4)));
 
@@ -160,7 +162,11 @@ public sealed class FeedApiTests
             Assert.Equal([urgentNew, urgentOld, normalNew, normalOld], seen);
         }
 
+        Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?urgency=critical")));
+
+        // A cached app of before a project decision still asks priority=urgent for one release.
         Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?priority=urgent")));
+        Assert.Equal([normalNew, normalOld], Ids(await GetAsync(host.Client, "?priority=normal")));
     }
 
     [Fact]
@@ -428,10 +434,10 @@ public sealed class FeedApiTests
     {
         await using ControlHostFixture host = await HostAsync();
 
-        using HttpResponseMessage refused = await host.Client.GetAsync($"{Feed}?show=everything&limit=0&notZone=&priority=loud");
+        using HttpResponseMessage refused = await host.Client.GetAsync($"{Feed}?show=everything&limit=0&notZone=&urgency=loud");
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         string[] paths = [.. JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()!)];
-        Assert.Equal(["limit", "notZone", "priority", "show"], paths.Distinct().Order());
+        Assert.Equal(["limit", "notZone", "show", "urgency"], paths.Distinct().Order());
     }
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
@@ -64,15 +65,15 @@ public sealed class FilterMigrationTests : IDisposable
     [
         new("r-door", "Front door", true, null,
             RuleConditions.Any with { Cameras = Pick.Only("door"), Zones = Pick.Only(ZonePick.ByName("Porch")), Labels = Pick.Only("person") },
-            RuleTrigger.Enters, null, null, Priority.Urgent, true, null, true, true, "z-porch", ["server_analytics.person"], 0),
+            RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, null, true, true, "z-porch", ["server_analytics.person"], 0),
         new("r-cars", "Cars at night", true, null,
             RuleConditions.Any with { Labels = Pick.Only("car"), Cameras = new Pick<string>([], ["yard"]) },
-            RuleTrigger.Enters, Nights, 0.6, Priority.Normal, false, TimeSpan.FromMinutes(5), false, false, null, [], 1),
+            RuleTrigger.Enters, Nights, 0.6, NoticeLevel.Normal, false, TimeSpan.FromMinutes(5), false, false, null, [], 1),
         new("r-stays", "Loitering", false, null,
             RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z-drive")) },
-            new RuleTrigger(RuleTriggerKind.Stays, 30), null, null, Priority.Normal, true, null, false, false, null, [], 2),
+            new RuleTrigger(RuleTriggerKind.Stays, 30), null, null, NoticeLevel.Normal, true, null, false, false, null, [], 2),
         new("r-events", "Camera events", true, BuiltinRules.CameraEvents, RuleConditions.Any,
-            RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], 3),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], 3),
     ];
 
     [Fact]
@@ -401,7 +402,7 @@ public sealed class FilterMigrationTests : IDisposable
             View(connection, transaction, "v-anna-street", "anna", "No street", 0,
                 new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ByName("Street")]) }, Pick.Any<string>(), null));
             View(connection, transaction, "v-anna-cars", "anna", "Urgent cars", 1,
-                new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("car") }, Pick.Only("r-cars"), Priority.Urgent));
+                new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("car") }, Pick.Only("r-cars"), NoticeLevel.Critical));
             View(connection, transaction, "v-ivan-people", "ivan", "People", 0, new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("person") }, Pick.Any<string>(), null));
             Execute(connection, transaction, $"INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');");
             Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', 9999999999999), ('ivan', 'r-cars', 9999999999999);");
@@ -413,8 +414,8 @@ public sealed class FilterMigrationTests : IDisposable
     private static void FillLog(LogDatabase log) => log.Write((connection, transaction) =>
     {
         Execute(connection, transaction, """
-            INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
-            VALUES ('m-1', 'r-door', 'Front door', 'urgent', 'door', 'e-1', 'o-1', NULL, 1, NULL, 'enters', '["z-porch"]', 1),
+            INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
+            VALUES ('m-1', 'r-door', 'Front door', 'critical', 'door', 'e-1', 'o-1', NULL, 1, NULL, 'enters', '["z-porch"]', 1),
                    ('m-2', 'r-cars', 'Cars at night', 'normal', 'gate', 'e-2', 'o-2', NULL, 2, NULL, 'enters', '[]', 2);
             INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m-1', 'anna', 3), ('m-2', 'ivan', 4);
             INSERT INTO audit (at_ms, actor_kind, actor_id, actor_name, action, outcome, target, description) VALUES

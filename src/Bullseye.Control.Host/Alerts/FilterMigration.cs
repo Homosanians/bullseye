@@ -173,7 +173,7 @@ public sealed class FilterMigration(ControlDatabase database, LogDatabase log, T
 
             // A view this release could not read showed everything (FeedViewStore); as a filter it keeps that.
             FeedFilter view = FeedFilter.FromJson(text) ?? FeedFilter.Any;
-            if (!view.Rules.IsAny || view.Priority is not null)
+            if (!view.Rules.IsAny || view.Urgency is not null)
             {
                 pending.Add(id);
                 continue;

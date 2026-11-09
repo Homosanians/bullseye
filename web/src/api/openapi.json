@@ -8655,7 +8655,7 @@
                   "trigger",
                   "schedule",
                   "minScore",
-                  "priority",
+                  "urgency",
                   "push",
                   "cooldownSeconds",
                   "ptzAwayWholeFrame"
@@ -8899,7 +8899,7 @@
                     ],
                     "format": "double"
                   },
-                  "priority": {
+                  "urgency": {
                     "type": [
                       "null",
                       "string"
@@ -8927,6 +8927,12 @@
                     ]
                   },
                   "builtin": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "priority": {
                     "type": [
                       "null",
                       "string"
@@ -9138,7 +9144,7 @@
                   "trigger",
                   "schedule",
                   "minScore",
-                  "priority",
+                  "urgency",
                   "push",
                   "cooldownSeconds",
                   "ptzAwayWholeFrame"
@@ -9382,7 +9388,7 @@
                     ],
                     "format": "double"
                   },
-                  "priority": {
+                  "urgency": {
                     "type": [
                       "null",
                       "string"
@@ -9410,6 +9416,12 @@
                     ]
                   },
                   "builtin": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "priority": {
                     "type": [
                       "null",
                       "string"
@@ -9523,7 +9535,7 @@
                   "trigger",
                   "schedule",
                   "minScore",
-                  "priority",
+                  "urgency",
                   "push",
                   "cooldownSeconds",
                   "ptzAwayWholeFrame"
@@ -9767,7 +9779,7 @@
                     ],
                     "format": "double"
                   },
-                  "priority": {
+                  "urgency": {
                     "type": [
                       "null",
                       "string"
@@ -9795,6 +9807,12 @@
                     ]
                   },
                   "builtin": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "priority": {
                     "type": [
                       "null",
                       "string"
@@ -12570,6 +12588,13 @@
             }
           },
           {
+            "name": "urgency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "priority",
             "in": "query",
             "schema": {
@@ -12718,7 +12743,7 @@
                       "sources",
                       "kinds",
                       "rules",
-                      "priority"
+                      "urgency"
                     ],
                     "type": "object",
                     "properties": {
@@ -12919,6 +12944,12 @@
                             }
                           }
                         }
+                      },
+                      "urgency": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       },
                       "priority": {
                         "type": [
@@ -13365,7 +13396,7 @@
                       "sources",
                       "kinds",
                       "rules",
-                      "priority"
+                      "urgency"
                     ],
                     "type": "object",
                     "properties": {
@@ -13566,6 +13597,12 @@
                             }
                           }
                         }
+                      },
+                      "urgency": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       },
                       "priority": {
                         "type": [
@@ -13804,7 +13841,7 @@
                       "sources",
                       "kinds",
                       "rules",
-                      "priority"
+                      "urgency"
                     ],
                     "type": "object",
                     "properties": {
@@ -14005,6 +14042,12 @@
                             }
                           }
                         }
+                      },
+                      "urgency": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
                       },
                       "priority": {
                         "type": [
@@ -19882,7 +19925,7 @@
           "trigger",
           "schedule",
           "minScore",
-          "priority",
+          "urgency",
           "push",
           "cooldownSeconds",
           "ptzAwayWholeFrame",
@@ -19932,7 +19975,7 @@
             ],
             "format": "double"
           },
-          "priority": {
+          "urgency": {
             "type": "string"
           },
           "push": {
@@ -21653,7 +21696,7 @@
           "asItIsNow",
           "conditions",
           "notices",
-          "urgent",
+          "urgency",
           "keepsFootage"
         ],
         "type": "object",
@@ -21687,8 +21730,8 @@
               "$ref": "#/components/schemas/ExplainNoticeModel"
             }
           },
-          "urgent": {
-            "type": "boolean"
+          "urgency": {
+            "type": "string"
           },
           "keepsFootage": {
             "type": "boolean"
@@ -21770,7 +21813,7 @@
           "sources",
           "kinds",
           "rules",
-          "priority"
+          "urgency"
         ],
         "type": "object",
         "properties": {
@@ -21832,6 +21875,12 @@
               {
                 "$ref": "#/components/schemas/RulePickRequest"
               }
+            ]
+          },
+          "urgency": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "priority": {
@@ -21929,7 +21978,7 @@
           "zones",
           "ruleId",
           "ruleName",
-          "priority",
+          "urgency",
           "trigger",
           "pushed",
           "reviewed",
@@ -22020,7 +22069,7 @@
               "string"
             ]
           },
-          "priority": {
+          "urgency": {
             "type": [
               "null",
               "string"
@@ -27583,7 +27632,7 @@
           "ruleName",
           "ruleExists",
           "conditions",
-          "priority",
+          "urgency",
           "matched",
           "push"
         ],
@@ -27607,7 +27656,7 @@
               "string"
             ]
           },
-          "priority": {
+          "urgency": {
             "type": "string"
           },
           "matched": {

@@ -8,7 +8,7 @@ using Bullseye.Control.Domain.Filters;
 namespace Bullseye.Control.Domain.Notifications;
 
 /// <summary>
-/// How loud a notice is: the user picks it for their own subscription; an admin's priority rule sets where it starts. Critical
+/// How loud a notice is: the user picks it for their own subscription; an admin's urgency rule sets where it starts. Critical
 /// sounds through silent mode only where the platform allows it, and goes out as important elsewhere (<see cref="NoticeLevels.ForChannel"/>).
 /// </summary>
 public enum NoticeLevel
@@ -127,8 +127,8 @@ public static class NoticeLevels
         return level == NoticeLevel.Critical && !WithCritical.Contains(channel) ? NoticeLevel.Important : level;
     }
 
-    /// <summary>The level a migrated alert rule's subscriptions start at: an urgent rule's are important (its notices say "Urgent:").</summary>
-    public static NoticeLevel ForPriority(Priority priority) => priority == Priority.Urgent ? NoticeLevel.Important : NoticeLevel.Normal;
+    /// <summary>The level a migrated alert rule's subscriptions start at: a critical rule's (the old urgent) are important.</summary>
+    public static NoticeLevel ForRule(NoticeLevel urgency) => urgency == NoticeLevel.Critical ? NoticeLevel.Important : NoticeLevel.Normal;
 }
 
 /// <summary>One urgency scale: the filter's urgency, moved by each user's nudge, is the level a notice goes at. Pure.</summary>

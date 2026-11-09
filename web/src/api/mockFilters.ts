@@ -235,8 +235,8 @@ export interface MockFilters {
   passes: (filterId: string, event: MockEventFacts) => boolean | null;
   /** Whether a saved filter is one I may use (`feed?filter=` answers 404 otherwise). */
   usable: (filterId: string) => boolean;
-  /** Whether a filter's priority rule is on at urgent: its events are urgent (the server's verdicts, simply). */
-  urgent: (filterId: string) => boolean;
+  /** Whether a filter's urgency rule is on at critical: its events are critical (the server's verdicts, simply). */
+  critical: (filterId: string) => boolean;
 }
 
 export function createMockFilters(env: FiltersEnv): MockFilters {
@@ -333,9 +333,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         id,
         filterId: rule.id,
         kind,
-        // The old rule's priority is its filter's urgency (urgent is critical).
-        params:
-          kind === 'urgency' ? { level: rule.priority === 'urgent' ? 'critical' : 'normal' } : {},
+        // The old rule's urgency is its filter's.
+        params: kind === 'urgency' ? { level: rule.urgency } : {},
         on: rule.enabled,
         offUntil: null,
         madeByUserId: null,
@@ -406,8 +405,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     for (const rule of env.alertRules()) found.set(rule.id, fromRule(rule));
     for (const [userId, views] of env.feedViews()) {
       for (const view of views) {
-        // A view with a rule or priority list has no filter form (the server leaves it pending).
-        if ((view.filter.rules?.include.length ?? 0) > 0 || view.filter.priority) continue;
+        // A view with a rule or urgency list has no filter form (the server leaves it pending).
+        if ((view.filter.rules?.include.length ?? 0) > 0 || view.filter.urgency) continue;
         found.set(view.id, fromView(userId, view));
       }
     }
@@ -1198,7 +1197,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 result: 'sent',
               }))
             : [],
-        urgent: passes && urgent(filter.id),
+        urgency: passes && critical(filter.id) ? 'critical' : 'normal',
         keepsFootage: false,
       });
     },
@@ -1212,7 +1211,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     if (!filter || !usable(filter)) return null;
     return mockPasses(filter.conditions, event);
   };
-  const urgent = (id: string) =>
+  const critical = (id: string) =>
     [...rules.values()].some(
       (rule) =>
         rule.filterId === id &&
@@ -1220,5 +1219,5 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         rule.on &&
         rule.params?.level === 'critical',
     );
-  return { handlers, passes, usable: usableId, urgent };
+  return { handlers, passes, usable: usableId, critical };
 }

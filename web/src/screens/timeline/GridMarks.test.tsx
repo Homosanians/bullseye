@@ -67,7 +67,7 @@ function row(
     zones: [],
     ruleId: 'rule-1',
     ruleName: 'Front door people',
-    priority: 'normal',
+    urgency: 'normal',
     ...extra,
   };
 }

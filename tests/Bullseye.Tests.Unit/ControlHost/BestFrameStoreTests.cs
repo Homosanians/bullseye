@@ -44,7 +44,7 @@ public sealed class BestFrameStoreTests : IDisposable
         ObjectRow row = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
         string file = _frames.PathOf(row.BestFrameRef!)!;
         Assert.True(File.Exists(file));
-        RunSql($"INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, start_ms, trigger, updated_ms) VALUES ('m1', 'r', 'Gate', 'normal', 'gate', '{row.EventId}', 1, 'enters', 1);");
+        RunSql($"INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, start_ms, trigger, updated_ms) VALUES ('m1', 'r', 'Gate', 'normal', 'gate', '{row.EventId}', 1, 'enters', 1);");
         RunSql("INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m1', 'u', 1);");
         RunSql($"INSERT INTO object_links (object_id_a, object_id_b, reason, score, created_ms) VALUES ('{row.Id}', 'zz', 'same_moment', 1, 1);");
         var events = new EventStore(_harness.Database, _harness.Time, _frames);

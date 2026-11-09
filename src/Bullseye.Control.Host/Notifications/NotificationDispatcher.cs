@@ -289,7 +289,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
             return null;
         }
 
-        string? id = _matches.Add(rule.Id, rule.Name, AlertRuleStore.PriorityName(rule.Priority), camera, e.Id, null, null, e.StartUtc, MatchTriggers.Event, []);
+        string? id = _matches.Add(rule.Id, rule.Name, AlertRuleStore.UrgencyName(rule.Urgency), camera, e.Id, null, null, e.StartUtc, MatchTriggers.Event, []);
         return id ?? _matches.ForEvent(e.Id).FirstOrDefault(row => row.RuleId == rule.Id)?.Id;
     }
 

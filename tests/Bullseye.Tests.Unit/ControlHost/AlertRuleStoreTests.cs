@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
@@ -29,7 +30,7 @@ public sealed class AlertRuleStoreTests : IDisposable
     }
 
     private static Rule NewRule(int n, string? name = null) =>
-        new($"r{n}", name ?? $"Rule {n}", true, null, RuleConditions.Any, RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], n);
+        new($"r{n}", name ?? $"Rule {n}", true, null, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], n);
 
     private void Insert(params Rule[] rules) => _database.Write((connection, transaction) =>
     {
@@ -56,7 +57,7 @@ public sealed class AlertRuleStoreTests : IDisposable
             Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30),
             Schedule = nights,
             MinScore = 0.6,
-            Priority = Priority.Urgent,
+            Urgency = NoticeLevel.Critical,
             Push = true,
             Cooldown = TimeSpan.FromMinutes(10),
             ArmedOnly = true,

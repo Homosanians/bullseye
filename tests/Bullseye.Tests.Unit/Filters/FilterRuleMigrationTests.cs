@@ -42,12 +42,12 @@ public sealed class FilterRuleMigrationTests : IDisposable
     private static IReadOnlyList<Rule> Rules =>
     [
         new("r-door", "Front door", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z-porch")) },
-            RuleTrigger.Enters, null, null, Priority.Urgent, true, null, false, false, "z-porch", [], 0),
+            RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, null, false, false, "z-porch", [], 0),
         new("r-quiet", "Quiet one", true, null, RuleConditions.Any with { Labels = Pick.Only("car") },
-            RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], 1),
-        new("r-off", "Switched off", false, null, RuleConditions.Any, RuleTrigger.Enters, null, null, Priority.Urgent, true, null, false, false, null, [], 2),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], 1),
+        new("r-off", "Switched off", false, null, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, null, false, false, null, [], 2),
         new("r-events", "Camera events", true, BuiltinRules.CameraEvents, RuleConditions.Any,
-            RuleTrigger.Enters, null, null, Priority.Normal, true, null, false, false, null, [], 3),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, null, false, false, null, [], 3),
     ];
 
     [Fact]

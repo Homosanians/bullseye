@@ -41,12 +41,12 @@ public sealed class FeedUrgentLaneTests : IDisposable
             }
 
             Run($"""
-                INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
-                VALUES ('{Id(at[0], 90)}', 'door', 'Door', 'urgent', 'gate', '{Id(at[0], 0)}', NULL, NULL, {at[0]}, {at[0] + 5000}, 'enters', '[]', 1);
+                INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
+                VALUES ('{Id(at[0], 90)}', 'door', 'Door', 'critical', 'gate', '{Id(at[0], 0)}', NULL, NULL, {at[0]}, {at[0] + 5000}, 'enters', '[]', 1);
                 """);
             Run($"""
-                INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms)
-                VALUES ('{Id(at[2], 2)}', 'urgent', 0, '["door"]', '["door"]', 1);
+                INSERT INTO event_verdicts (event_id, urgency, keeps, filters, critical, updated_ms)
+                VALUES ('{Id(at[2], 2)}', 'critical', 0, '["door"]', '["door"]', 1);
                 """);
             return 0;
         });
@@ -64,8 +64,8 @@ public sealed class FeedUrgentLaneTests : IDisposable
 
         Assert.Equal(
             [(Id(Switched + 10000, 2), "urgent"), (Id(Switched - 20000, 0), "urgent"), (Id(Switched + 20000, 3), "normal")],
-            first.Select(row => (row.Id, row.Priority)));
-        Assert.Equal([(Id(Switched - 10000, 1), "normal")], rest.Select(row => (row.Id, row.Priority)));
+            first.Select(row => (row.Id, row.Urgency)));
+        Assert.Equal([(Id(Switched - 10000, 1), "normal")], rest.Select(row => (row.Id, row.Urgency)));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class FeedUrgentLaneTests : IDisposable
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms) VALUES ('{Id(Switched + 20000, 3)}', 'urgent', 0, '[\"door\"]', '[\"door\"]', 2);";
+            command.CommandText = $"INSERT INTO event_verdicts (event_id, urgency, keeps, filters, critical, updated_ms) VALUES ('{Id(Switched + 20000, 3)}', 'critical', 0, '[\"door\"]', '[\"door\"]', 2);";
             command.ExecuteNonQuery();
             return 0;
         });
@@ -101,7 +101,7 @@ public sealed class FeedUrgentLaneTests : IDisposable
         (IReadOnlyList<FeedRow> rows, _) = feed.Page(FeedShow.All, query);
 
         Assert.Equal(4, rows.Count);
-        Assert.All(rows, row => Assert.Null(row.Priority));
+        Assert.All(rows, row => Assert.Null(row.Urgency));
         Assert.Equal(Id(Switched + 20000, 3), rows[0].Id);
     }
 }

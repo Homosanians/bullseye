@@ -27,7 +27,7 @@ export const MARK_LOOK: Readonly<
   notified: { icon: Bell, tone: 'neutral', name: 'Notice' },
   not_notified: { icon: BellOff, tone: 'muted', name: 'No notice' },
   footage: { icon: Save, tone: 'neutral', name: 'Footage' },
-  urgent: { icon: TriangleAlert, tone: 'warning', name: 'Urgency' },
+  critical: { icon: TriangleAlert, tone: 'warning', name: 'Urgency' },
 };
 
 /** One bordered group of rows under its title ("Conditions", "What happened"). */

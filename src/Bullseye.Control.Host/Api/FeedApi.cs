@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Hosting;
@@ -12,7 +13,7 @@ using Microsoft.Extensions.Primitives;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// One row of the feed. <paramref name="Show"/> is <c>alert</c>, <c>detection</c> or <c>event</c>. An alert names its rule, priority, trigger
+/// One row of the feed. <paramref name="Show"/> is <c>alert</c>, <c>detection</c> or <c>event</c>. An alert names its rule, urgency (<c>normal</c> or <c>critical</c>), trigger
 /// and whether it pushed and the user reviewed it; a detection and an alert name their object, label, score and the zones it entered.
 /// <paramref name="BestFrame"/> is the address of the object's best frame, when it has one. <paramref name="PreRollMs"/> and
 /// <paramref name="PostRollMs"/>: the camera's effective pre-roll and post-roll, the clip window the event player shows round the row, as a
@@ -34,7 +35,7 @@ public sealed record FeedRowModel(
     IReadOnlyList<string> Zones,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RuleId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RuleName,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Priority,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Urgency,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Trigger,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Pushed,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Reviewed,
@@ -93,13 +94,18 @@ public sealed record WhyModel(
     string RuleName,
     bool RuleExists,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Conditions,
-    string Priority,
+    string Urgency,
     WhyMatchModel Matched,
     WhyPushModel Push);
 
-/// <summary>A filter as a view keeps it: the shape of an alert rule's conditions, plus the rules and the priority.</summary>
+/// <summary>
+/// A filter as a view keeps it: the shape of an alert rule's conditions, plus the rules and the urgency (<c>normal</c> or <c>critical</c>).
+/// <paramref name="Priority"/> is the urgency's name before a project decision (<c>normal</c> or <c>urgent</c>), still read for one release from a
+/// cached app and never answered.
+/// </summary>
 public sealed record FeedFilterModel(
-    RulePickRequest? Cameras, ZonesPickRequest? Zones, RulePickRequest? Labels, RulePickRequest? Sources, RulePickRequest? Kinds, RulePickRequest? Rules, string? Priority);
+    RulePickRequest? Cameras, ZonesPickRequest? Zones, RulePickRequest? Labels, RulePickRequest? Sources, RulePickRequest? Kinds, RulePickRequest? Rules, string? Urgency,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Priority = null);
 
 /// <summary>A personal view of the feed: a tab of the user's own.</summary>
 public sealed record FeedViewModel(string Id, string Name, FeedFilterModel Filter, int Position);
@@ -270,7 +276,7 @@ public static class FeedApi
         HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules, FilterStore filters, SettingsStore settings,
         string? show, string? reviewed, string? from, string? to, string? before, string? limit,
         string[]? camera, string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel,
-        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? priority, string? filter)
+        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? urgency, string? priority, string? filter)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = QueryFilter(context.Request);
         FeedShow? asked = show switch
@@ -322,7 +328,7 @@ public static class FeedApi
         FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with
         {
             Saved = saved,
-            // A saved filter's events come urgent first, as its verdicts say (E2 review).
+            // A saved filter's events come critical first, as its verdicts say (E2 review).
             SavedId = saved is null ? null : filter,
         };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
@@ -346,7 +352,7 @@ public static class FeedApi
     }
 
     private static FeedQuery Query(Principal viewer, CameraStore cameras, ZoneStore zones, FeedFilter filter, bool unreviewed, DateTimeOffset? from, DateTimeOffset? to, string? before, int limit) =>
-        new(viewer.User.Id, CamerasOf(viewer, cameras), filter.Resolve(ZonesOf(cameras, zones)), filter.Rules, filter.Priority, unreviewed, from, to, before, limit)
+        new(viewer.User.Id, CamerasOf(viewer, cameras), filter.Resolve(ZonesOf(cameras, zones)), filter.Rules, filter.Urgency, unreviewed, from, to, before, limit)
         {
             BoxWide = viewer.User.Role == Role.Admin,
 
@@ -370,7 +376,7 @@ public static class FeedApi
         row.Zones,
         row.RuleId,
         row.RuleName,
-        row.Priority,
+        row.Urgency,
         row.Trigger,
         row.Show == FeedShow.Alerts ? row.Pushed : null,
         row.Show == FeedShow.Alerts ? row.Reviewed : null,
@@ -558,7 +564,7 @@ public static class FeedApi
             rule?.Name ?? row.RuleName!,
             rule is not null,
             rule is null ? null : AlertRulesApi.SummaryOf(rule, zones),
-            row.Priority!,
+            row.Urgency!,
             matched,
             PushOf(row, rule, viewer.User.Id, notifications, mutes, time)));
     }
@@ -760,16 +766,17 @@ public static class FeedApi
             return new Pick<ZonePick>(Of(pick?.Include, "include"), Of(pick?.LeaveOut, "leaveOut"));
         }
 
-        Priority? priority = null;
-        if (sent.Priority is not null && (priority = FeedFilter.PriorityOf(sent.Priority)) is null)
+        // A cached app of before a project decision sends priority (urgent is critical); the new name wins when both come.
+        NoticeLevel? urgency = null;
+        if ((sent.Urgency ?? sent.Priority) is { } named && (urgency = FeedFilter.UrgencyOf(named)) is null)
         {
-            errors.Add(new FieldError(path + ".priority", "Choose normal or urgent."));
+            errors.Add(new FieldError(path + (sent.Urgency is null ? ".priority" : ".urgency"), "Choose normal or critical."));
         }
 
         var filter = new FeedFilter(
             new RuleConditions(Strings(sent.Cameras, "cameras"), Zones(sent.Zones), Strings(sent.Labels, "labels"), Strings(sent.Sources, "sources"), Strings(sent.Kinds, "kinds")),
             Strings(sent.Rules, "rules"),
-            priority);
+            urgency);
         errors.AddRange(FeedFilter.Check(filter).Select(problem => new FieldError(path + "." + problem.Path, problem.Message)));
         return (errors.Count == 0 ? filter : null, errors);
     }
@@ -788,7 +795,7 @@ public static class FeedApi
                 Strings(conditions.Sources),
                 Strings(conditions.Kinds),
                 Strings(view.Filter.Rules),
-                FeedFilter.PriorityName(view.Filter.Priority)),
+                FeedFilter.UrgencyName(view.Filter.Urgency)),
             view.Position);
     }
 }

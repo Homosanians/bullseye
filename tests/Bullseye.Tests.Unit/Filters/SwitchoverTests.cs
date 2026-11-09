@@ -38,11 +38,11 @@ internal sealed class SwitchoverBox : IDisposable
     public static IReadOnlyList<Rule> Rules =>
     [
         new("r-door", "Front door", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z-porch")) },
-            RuleTrigger.Enters, null, null, Priority.Urgent, true, TimeSpan.FromMinutes(5), false, false, "z-porch", ["server_analytics.person"], 0),
+            RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, TimeSpan.FromMinutes(5), false, false, "z-porch", ["server_analytics.person"], 0),
         new("r-quiet", "Quiet one", true, null, RuleConditions.Any with { Labels = Pick.Only("car") },
-            RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], 1),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], 1),
         new("r-events", "Camera events", true, BuiltinRules.CameraEvents, RuleConditions.Any,
-            RuleTrigger.Enters, null, null, Priority.Normal, true, null, false, false, null, [], 2),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, null, false, false, null, [], 2),
     ];
 
     public void Dispose()
@@ -163,7 +163,7 @@ internal sealed class SwitchoverBox : IDisposable
 public sealed class SwitchoverTests
 {
     private static readonly Rule Late = new("r-late", "Late one", true, null, RuleConditions.Any with { Labels = Pick.Only("person") },
-        RuleTrigger.Enters, null, null, Priority.Urgent, true, TimeSpan.FromMinutes(2), false, false, null, [], 3);
+        RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, TimeSpan.FromMinutes(2), false, false, null, [], 3);
 
     [Fact]
     public void The_rerun_ends_where_a_copy_made_now_ends()
@@ -235,7 +235,7 @@ public sealed class SwitchoverTests
         // Owner's ruling (F5b item 8): "we have a better replacement": each rule is its own filter, and urgent has its own lane.
         using var box = new SwitchoverBox();
         var withRule = new FeedFilter(RuleConditions.Any with { Cameras = Pick.Only("gate") }, Pick.Only("r-door"), null);
-        var urgentOnly = FeedFilter.Any with { Priority = Priority.Urgent };
+        var urgentOnly = FeedFilter.Any with { Urgency = NoticeLevel.Critical };
         box.Execute($"""
             INSERT INTO feed_views (id, user_id, name, filter, position, updated_ms) VALUES
                 ('v-door', 'anna', 'Door at the gate', '{withRule.ToJson()}', 0, 0), ('v-urgent', 'anna', 'Urgent', '{urgentOnly.ToJson()}', 1, 0);

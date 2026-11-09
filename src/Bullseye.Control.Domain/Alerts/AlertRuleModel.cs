@@ -1,13 +1,7 @@
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Control.Domain.Alerts;
-
-/// <summary>How much an alert rule's matches matter: urgent ones push first.</summary>
-public enum Priority
-{
-    Normal,
-    Urgent,
-}
 
 /// <summary>When a rule fires on an object: when it enters the rule's zones, or once it has stayed in them a while.</summary>
 public enum RuleTriggerKind
@@ -86,7 +80,8 @@ public static class BuiltinRules
 /// <param name="FromZoneId">The alert zone the rule was made from, by day one or the zone editor's write-through; null for every other.</param>
 /// <param name="MatrixFrom">The detector rows (<c>server_analytics.&lt;label&gt;</c>) a user without a row of this rule takes their push and
 /// e-mail from: the rows the rule's alerts were sent by before it existed. Empty for a rule made new: no row, no push.</param>
-/// <param name="Position">The rule's place in the list; urgent rules push first, then by place.</param>
+/// <param name="Urgency">How much the rule's matches matter (named by a project decision): the louder push first.</param>
+/// <param name="Position">The rule's place in the list; the louder rules push first, then by place.</param>
 public sealed record AlertRule(
     string Id,
     string Name,
@@ -96,7 +91,7 @@ public sealed record AlertRule(
     RuleTrigger Trigger,
     WeekSchedule? Schedule,
     double? MinScore,
-    Priority Priority,
+    NoticeLevel Urgency,
     bool Push,
     TimeSpan? Cooldown,
     bool ArmedOnly,

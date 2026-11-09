@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Events;
@@ -177,13 +178,13 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
         private async Task WalkAsync(RulePath path)
         {
             // The rules: the Gate and the Porch urgent, the Drive's left normal, a rule for any car that does not push, an urgent one switched off.
-            Parity.Walk.EditRule(AlertWalk.GateZone, rule => rule with { Priority = Priority.Urgent });
-            Parity.Walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
+            Parity.Walk.EditRule(AlertWalk.GateZone, rule => rule with { Urgency = NoticeLevel.Critical });
+            Parity.Walk.EditRule(AlertWalk.PorchZone, rule => rule with { Urgency = NoticeLevel.Critical });
             Parity.Add("Any car", RuleConditions.Any with { Labels = Pick.Only("vehicle") }, RuleTrigger.Enters);
             Rule off = Parity.Add("Off", RuleConditions.Any, RuleTrigger.Enters, enabled: false);
             Get<ControlDatabase>().Write((connection, transaction) =>
             {
-                Get<AlertRuleStore>().Update(connection, transaction, off with { Priority = Priority.Urgent });
+                Get<AlertRuleStore>().Update(connection, transaction, off with { Urgency = NoticeLevel.Critical });
                 return 0;
             });
             AlertWalk.AddCamera(Parity.Walk.Host, "yard", "Yard");
@@ -321,8 +322,8 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             {
                 Offsets[name] = Parity.Walk.Host.Events.Find(id)!.StartUtc - Start;
                 bool urgent = path == RulePath.AlertRules
-                    ? matches.ForEvent(id).Any(row => row.Priority == "urgent")
-                    : rules.Of(id).Priority == Priority.Urgent;
+                    ? matches.ForEvent(id).Any(row => row.Urgency == "critical")
+                    : rules.Of(id).Urgency == NoticeLevel.Critical;
                 if (urgent)
                 {
                     Urgent.Add(name);

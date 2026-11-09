@@ -105,7 +105,7 @@ import {
   type RuleConditions,
   type RulePreview,
   type RuleSummary,
-  RULE_PRIORITIES,
+  RULE_URGENCIES,
   RULE_TRIGGERS,
   type SystemMetrics,
   type Zone,
@@ -1730,7 +1730,7 @@ export function isAlertRule(value: unknown): value is AlertRule {
     isNullable(isNumber)(value.trigger.staysSeconds) &&
     isNullable(isStringArray)(value.schedule) &&
     isNullable(isNumber)(value.minScore) &&
-    isOneOf(RULE_PRIORITIES, value.priority) &&
+    isOneOf(RULE_URGENCIES, value.urgency) &&
     isBoolean(value.push) &&
     isNullable(isNumber)(value.cooldownSeconds) &&
     isBoolean(value.ptzAwayWholeFrame) &&
@@ -1921,9 +1921,9 @@ function isFeedFilter(value: unknown): value is FeedFilter {
     isOptionalRulePick(value.sources) &&
     isOptionalRulePick(value.kinds) &&
     isOptionalRulePick(value.rules) &&
-    (value.priority === undefined ||
-      value.priority === null ||
-      isOneOf(RULE_PRIORITIES, value.priority))
+    (value.urgency === undefined ||
+      value.urgency === null ||
+      isOneOf(RULE_URGENCIES, value.urgency))
   );
 }
 
@@ -1947,7 +1947,7 @@ function isFeedRow(value: unknown): value is FeedRow {
     isStringArray(value.zones) &&
     isOptionalString(value.ruleId) &&
     isOptionalString(value.ruleName) &&
-    (value.priority === undefined || isOneOf(RULE_PRIORITIES, value.priority)) &&
+    (value.urgency === undefined || isOneOf(RULE_URGENCIES, value.urgency)) &&
     isOptionalString(value.trigger) &&
     (value.pushed === undefined || isBoolean(value.pushed)) &&
     (value.reviewed === undefined || isBoolean(value.reviewed)) &&
@@ -1994,7 +1994,7 @@ export function isAlertWhy(value: unknown): value is AlertWhy {
     isString(value.ruleName) &&
     isBoolean(value.ruleExists) &&
     isOptionalString(value.conditions) &&
-    isOneOf(RULE_PRIORITIES, value.priority) &&
+    isOneOf(RULE_URGENCIES, value.urgency) &&
     Array.isArray(matched.zones) &&
     matched.zones.every(isWhyZone) &&
     isNullable(isString)(matched.label) &&
@@ -2569,7 +2569,7 @@ export const isEventExplain = (value: unknown): value is EventExplain =>
   value.conditions.every(isExplainCondition) &&
   Array.isArray(value.notices) &&
   value.notices.every(isExplainNotice) &&
-  typeof value.urgent === 'boolean' &&
+  isOneOf(RULE_URGENCIES, value.urgency) &&
   typeof value.keepsFootage === 'boolean';
 
 const isSubscriptionActivity = (value: unknown): value is SubscriptionActivity =>

@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Filters;
 
@@ -125,7 +126,7 @@ public sealed class FilterConditionsTests
         // Today such a rule never matches (AlertRules.MatchStays asks seconds > 0); the rule editor refuses it. A row held anyway must not
         // become a filter that matches every visit of the zone, nor one that waits a default 30 s.
         var rule = new Bullseye.Control.Domain.Alerts.AlertRule("r", "Loitering", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z")) },
-            new RuleTrigger(RuleTriggerKind.Stays), null, null, Priority.Normal, true, null, false, false, null, [], 0);
+            new RuleTrigger(RuleTriggerKind.Stays), null, null, NoticeLevel.Normal, true, null, false, false, null, [], 0);
         var e = new FilterEvent("e", "door", AnalysisSources.ServerAnalytics, "person", DateTimeOffset.UnixEpoch, [new("person", 0.9, ["z"])],
             new Dictionary<string, string> { ["fact.zone.z"] = """[{"in":0,"dwell":600000,"moving":true,"count":1}]""" });
 

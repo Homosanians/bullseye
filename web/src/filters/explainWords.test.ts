@@ -70,7 +70,7 @@ const explain: EventExplain = {
       result: 'sent',
     },
   ],
-  urgent: true,
+  urgency: 'critical',
   keepsFootage: false,
 };
 
@@ -92,7 +92,7 @@ test('each condition is a row: a tick, a cross or a clock, its name and what the
   ]);
   expect(panel.happened).toEqual([
     { mark: 'notified', label: 'Push to you', value: 'Sent' },
-    { mark: 'urgent', label: 'Urgency', value: 'Critical' },
+    { mark: 'critical', label: 'Urgency', value: 'Critical' },
   ]);
 });
 
@@ -105,7 +105,7 @@ test('a zone row names the zones the object entered; footage kept is a row of it
         conditions: { version: 1, all: [{ kind: 'zone', include: [{ id: 'z1' }], leaveOut: [] }] },
       },
       conditions: [{ index: 0, kind: 'zone', state: 'matched', zonesEntered: ['Dune'] }],
-      urgent: false,
+      urgency: 'normal',
       keepsFootage: true,
     },
     names,
@@ -126,7 +126,7 @@ test('a filter changed since says so under the link; a camera I may not see is c
       },
       conditions: [{ index: 0, kind: 'camera', state: 'not_matched' }],
       notices: [],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
@@ -180,7 +180,7 @@ test('a notice that went rings a bell, one that did not a bell off; another user
         },
         { ...sent, mine: false, userName: 'ann', result: 'sending' },
       ],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
@@ -203,7 +203,7 @@ test('a filter this release cannot read says it lets nothing through', () => {
       filter: { ...filter, conditions: null },
       conditions: [],
       notices: [],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );

@@ -25,13 +25,13 @@ public sealed class FilterSyncTests
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] GateAndYard = ["gate", "yard"];
 
-    private static object Rule(string name, string priority = "urgent", bool enabled = true, string camera = "gate") => new
+    private static object Rule(string name, string urgency = "critical", bool enabled = true, string camera = "gate") => new
     {
         name,
         enabled,
         conditions = new { cameras = new { include = new[] { camera } }, labels = new { include = Person } },
         trigger = new { kind = "enters" },
-        priority,
+        urgency,
     };
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class FilterSyncTests
         string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Id;
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{priority}", new { @params = new { level = "urgent" }, on = true })).EnsureSuccessStatusCode();
         JsonElement read = (await FiltersApiTests.JsonOf(await host.Client.GetAsync(Rules))).EnumerateArray().Single(rule => rule.GetProperty("id").GetString() == id);
-        Assert.Equal(("Mine now", "urgent"), (read.GetProperty("name").GetString(), read.GetProperty("priority").GetString()));
+        Assert.Equal(("Mine now", "critical"), (read.GetProperty("name").GetString(), read.GetProperty("urgency").GetString()));
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people again", "normal", camera: "yard"))).EnsureSuccessStatusCode();
         Assert.Equal("Gate people again", filters.Find(id)!.Name);
 

@@ -40,8 +40,8 @@ test('search offers alerts detections and all events', async () => {
   expect(page.items[0]?.details.rule).toBe('Front door people');
   expect(page.items[0]?.event.cameraId).toBe('gate');
   // The urgent alert is marked so, the normal one not.
-  expect(page.items.map((hit) => hit.urgent === true)).toEqual(
-    FAKE_ALERTS.map((row) => row.priority === 'urgent'),
+  expect(page.items.map((hit) => hit.urgency === 'critical')).toEqual(
+    FAKE_ALERTS.map((row) => row.urgency === 'critical'),
   );
 
   // All events is the search of every event, as before.
@@ -62,7 +62,7 @@ const hit = (id: string, start: string, urgent = false): EventHit => ({
   },
   details: { rule: null, objectClass: 'person', confidence: null, timeSource: null },
   footage: 'available',
-  ...(urgent ? { urgent: true } : {}),
+  ...(urgent ? { urgency: 'critical' as const } : {}),
 });
 
 test('search alerts list the urgent ones first under urgent, then each day once, newest first', () => {
