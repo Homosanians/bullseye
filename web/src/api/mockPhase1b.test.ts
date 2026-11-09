@@ -408,6 +408,24 @@ test('rules are saved per user, and a device makes push available', async () => 
   expect(await client.listPushDevices()).toEqual([]);
 });
 
+test("a device's test goes to my own device only, one every 10 s", async () => {
+  const { client } = box();
+  const device = await client.addPushDevice({
+    endpoint: 'https://push.example.com/made-up',
+    keys: { p256dh: 'k', auth: 'a' },
+    label: 'Phone',
+  });
+
+  expect((await problemOf(client.testPushDevice('nothing'))).status).toBe(404);
+  const answer = await client.testPushDevice(device.id);
+  expect(answer).toMatchObject({
+    sent: true,
+    problem: null,
+    device: { id: device.id, failing: false },
+  });
+  expect((await problemOf(client.testPushDevice(device.id))).status).toBe(429);
+});
+
 test('a push address that is not https is refused', async () => {
   const { client } = box();
 

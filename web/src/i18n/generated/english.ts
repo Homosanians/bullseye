@@ -6,6 +6,13 @@ export const english = {
       setByAdmin: 'set by an administrator',
       notListed: 'That filter is no longer listed',
     },
+    pushDevices: {
+      sendTest: 'Send a test',
+      sendTestTo: 'Send a test to {device}',
+      sent: 'Sent',
+      notSent: 'It was not sent.',
+      removed: '{device} no longer takes notifications, so it was removed',
+    },
     othersSubscriptions: {
       user: 'User',
       subscribeTo: 'Subscribe them to',

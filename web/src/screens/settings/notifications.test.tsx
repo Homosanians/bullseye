@@ -249,7 +249,8 @@ test('removing a device the box already removed takes it off the list without an
   await waitFor(() => {
     expect(screen.getByText('No device gets push yet')).toBeVisible();
   });
-  expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+  // Both cards' alerts (This device's and Your devices') stay empty.
+  for (const alert of screen.getAllByRole('alert')) expect(alert).toBeEmptyDOMElement();
 });
 
 test('the push card warns when the box has no e-mail address for Apple, and only then', async () => {

@@ -370,6 +370,14 @@ const ROWS: Row[] = [
     DEVICE,
   ],
   [
+    'testPushDevice posts to that device only',
+    (c) => c.testPushDevice('p1'),
+    'POST notifications/push/subscriptions/p1/test',
+    undefined,
+    { sent: true, problem: null, device: DEVICE },
+    { sent: true, problem: null, device: DEVICE },
+  ],
+  [
     'removePushDevice deletes by subscription id',
     (c) => c.removePushDevice('p1'),
     'DELETE notifications/push/subscriptions/p1',

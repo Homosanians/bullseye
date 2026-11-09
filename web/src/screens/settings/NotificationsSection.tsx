@@ -1,10 +1,13 @@
 import { Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { PushDevice } from '../../api/types';
 import { Badge } from '../../components/Badge';
-import { Button } from '../../components/Button';
+import { Button, useConfirmation } from '../../components/Button';
+import { useSaveFailures } from '../../components/saveFailure';
+import { refusalWords } from '../../filters/problems';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
@@ -75,20 +78,28 @@ export function PushUnavailable({
 
 /**
  * One of my devices: its name (renamed in place), a warning badge while pushes do not get
- * through, and a muted line with when it was added and last sent to.
+ * through, a muted line with when it was added and last sent to, and Send a test, Rename and
+ * Remove. The test's state is on its button (busy, "Sent", or the refusal's ring and reason).
  */
 function DeviceRow({
   device,
   busy,
   onRemove,
   onRenamed,
+  onTested,
 }: {
   device: PushDevice;
   busy: boolean;
   onRemove: () => void;
   onRenamed: (device: PushDevice) => void;
+  /** The device after its test: as it is now, or null when the push service said it is gone. */
+  onTested: (device: PushDevice | null) => void;
 }) {
+  const { t } = useTranslation('core');
   const api = useApi();
+  const tested = useConfirmation();
+  const failures = useSaveFailures();
+  const [testing, setTesting] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -115,6 +126,25 @@ function DeviceRow({
       setDraft(device.label);
       setRefused(true);
     }
+  };
+
+  const test = () => {
+    setTesting(true);
+    const label = t('pushDevices.sendTest');
+    api.testPushDevice(device.id).then(
+      (answer) => {
+        setTesting(false);
+        if (answer.sent) {
+          failures.succeed('test');
+          tested.confirm(t('pushDevices.sent'));
+        } else failures.fail('test', label, answer.problem ?? t('pushDevices.notSent'));
+        onTested(answer.device);
+      },
+      (failure: unknown) => {
+        setTesting(false);
+        failures.fail('test', label, refusalWords(failure));
+      },
+    );
   };
 
   return (
@@ -164,6 +194,20 @@ function DeviceRow({
             variant="link"
             className={styles.action}
             disabled={busy}
+            busy={testing}
+            confirmed={tested.confirmed}
+            saveFailure={failures.of('test')}
+            aria-label={t('pushDevices.sendTestTo', { device: device.label })}
+            onClick={test}
+          >
+            {t('pushDevices.sendTest')}
+          </Button>
+        )}
+        {!editing && (
+          <Button
+            variant="link"
+            className={styles.action}
+            disabled={busy}
             aria-label={`Rename ${device.label}`}
             onClick={() => {
               setDraft(device.label);
@@ -181,6 +225,7 @@ function DeviceRow({
         >
           Remove
         </Button>
+        {failures.announcer}
       </div>
     </li>
   );
@@ -192,6 +237,7 @@ function DeviceRow({
  * person has, each named by them.
  */
 export function PushDevicesCard() {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [state, setState] = useState<PushState | null>(null);
   const [devices, setDevices] = useState<PushDevice[] | null>(null);
@@ -199,6 +245,8 @@ export function PushDevicesCard() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [contactSet, setContactSet] = useState(true);
+  /** A device the push service says is gone, removed by its test: said at the card, as it left. */
+  const [removed, setRemoved] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -362,10 +410,22 @@ export function PushDevicesCard() {
                     (list ?? []).map((one) => (one.id === named.id ? named : one)),
                   );
                 }}
+                onTested={(after) => {
+                  // As the box has it now: the warning cleared when it got through, gone when removed.
+                  setRemoved(
+                    after === null ? t('pushDevices.removed', { device: device.label }) : null,
+                  );
+                  setDevices((list) =>
+                    after === null
+                      ? (list ?? []).filter((one) => one.id !== device.id)
+                      : (list ?? []).map((one) => (one.id === after.id ? after : one)),
+                  );
+                }}
               />
             ))}
           </ul>
         )}
+        <ErrorAlert>{removed}</ErrorAlert>
       </SettingGroup>
     </>
   );

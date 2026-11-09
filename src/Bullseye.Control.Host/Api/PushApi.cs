@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -22,6 +23,12 @@ public sealed record PushDeviceModel(string Id, string Label, DateTimeOffset Cre
 {
     public static PushDeviceModel Of(PushSubscriptionRecord device) => new(device.Id, device.Label, device.CreatedUtc, device.LastDeliveredUtc, device.IsFailing);
 }
+
+/// <summary>
+/// The answer of <c>POST notifications/push/subscriptions/{id}/test</c>: whether the push service took the test, why not when it did not,
+/// and the device as it is after it (null when the service said it is gone and it was removed).
+/// </summary>
+public sealed record PushDeviceTestModel(bool Sent, string? Problem, PushDeviceModel? Device);
 
 /// <summary>The answer of <c>GET notifications/push/key</c>.</summary>
 /// <param name="ContactSet">Whether the box has a contact for the push services; Apple refuses push without one.</param>
@@ -78,6 +85,14 @@ public static class PushApi
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("notifications/push/subscriptions/{subscriptionId}/test", TestAsync)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("TestPushSubscription")
+            .WithDescription("Sends one push, marked as a test, to one of the signed-in user's own devices only. Audited; one test per user every 10 s.")
+            .Produces<PushDeviceTestModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapDelete("notifications/push/subscriptions/{subscriptionId}", Remove)
             .RequireAccess(AccessAction.UseApp)
@@ -191,6 +206,58 @@ public static class PushApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.PushDeviceRemoved(logger, user.Id, subscriptionId);
         return Results.NoContent();
+    }
+
+    private static async Task<IResult> TestAsync(
+        HttpContext context, string subscriptionId, PushSubscriptionStore store, SubscriptionTestGate gate, PushContact contact, TimeProvider time,
+        ILoggerFactory loggers)
+    {
+        UserRecord user = context.SignedInUser()!;
+        // Only the caller's own device: anyone else's, an admin's call included, is as missing as one that is not there.
+        PushChannel? channel = context.RequestServices.GetServices<INotificationChannel>().OfType<PushChannel>().FirstOrDefault();
+        if (store.Find(subscriptionId) is not { } device || device.UserId != user.Id || channel is null)
+        {
+            return Problems.Missing("The device");
+        }
+
+        // The same gate as a subscription's test: one test per user every few seconds, so a test is never a way to flood a device.
+        if (gate.Wait(user.Id, time.GetUtcNow(), SubscriptionNoticesApi.TestEvery) is { } wait)
+        {
+            context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyTests, "A test was sent a moment ago", "Ask again in a few seconds.");
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        PushOutcome outcome;
+        try
+        {
+            using var limit = new CancellationTokenSource(NotificationDispatcher.SendLimit, time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, limit.Token);
+            // Marked as a test (trigger, event id and phase "test"): it belongs to no event and is never in the notice log.
+            outcome = (await channel.DeliverToDeviceAsync(device, NoticeTexts.Test(time.GetUtcNow()), linked.Token).ConfigureAwait(false)).Outcome;
+        }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            outcome = PushOutcome.Retry;
+        }
+
+        bool sent = outcome == PushOutcome.Delivered;
+        ControlLog.NotificationTested(logger, user.Id, PushChannel.ChannelName, sent ? "sent" : "failed");
+        context.Record(context.Audit(AuditActions.NoticeTested, $"{user.Name} sent a test push to their device {device.Label}.", outcome: sent ? "done" : "failed", target: device.Id));
+        PushSubscriptionRecord? after = store.Find(device.Id);
+        string? problem = outcome switch
+        {
+            PushOutcome.Delivered => null,
+            PushOutcome.Gone => "The device is no longer set up for push, so it was removed.",
+            PushOutcome.Retry => "The push service did not take the test. Try again in a moment.",
+            _ => "The push service refused the test.",
+        };
+        if (outcome == PushOutcome.Failed && contact.Current is null && PushContact.IsApple(device.Endpoint))
+        {
+            problem += " " + PushContact.MissingHint;
+        }
+
+        return Results.Ok(new PushDeviceTestModel(sent, problem, after is null ? null : PushDeviceModel.Of(after)));
     }
 
     /// <summary>True when the point is on P-256: the encryption refuses one that is not, so a device with such a key could never be sent to.</summary>
