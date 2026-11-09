@@ -15,6 +15,7 @@
     "detection.labels",
     "detection.min_score",
     "detection.min_box_height",
+    "detection.motion_lookback_seconds",
     "detection.ptz_away_alerts",
     "detection.model",
     "detection.keep_weak",

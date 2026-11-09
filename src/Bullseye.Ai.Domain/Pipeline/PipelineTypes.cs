@@ -29,6 +29,8 @@ public enum MotionSource
 /// <paramref name="MotionSource"/> then says only whether the box measures its motion, for its events: server if it does, camera if not.</param>
 /// <param name="WeakFloor">F7, <c>detection.keep_weak</c>: a second tracker keeps the detections below <paramref name="MinScore"/> that the
 /// camera's tracker did not take, down to this score (0.1 to 0.3), as weak tracks; 0 keeps none. The camera's tracks are the same either way.</param>
+/// <param name="MotionLookbackSeconds"><c>detection.motion_lookback_seconds</c>, 0 to 3: when server motion wakes the detector, it also sees
+/// the frames of this many seconds before the wake (<see cref="LookbackRing"/>); 0 is off.</param>
 public sealed record CameraSettings(
     string CameraId,
     MotionSource MotionSource,
@@ -41,7 +43,8 @@ public sealed record CameraSettings(
     IReadOnlyList<ZoneSpec> Zones,
     bool Ptz,
     bool Always = false,
-    float WeakFloor = 0f);
+    float WeakFloor = 0f,
+    double MotionLookbackSeconds = 0);
 
 /// <summary>The model that found a frame's detections, recorded on every track it made (the model-and-version rule).</summary>
 public readonly record struct DetectorIdentity(string Model, string Version);

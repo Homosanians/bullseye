@@ -177,7 +177,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
             long expected = runner.UnitsRead + 1;
             Write(camera, feed, new EncodedUnit(sequence, at, (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
             Until(() => runner.UnitsRead >= expected, $"{camera} to read unit {sequence}");
-            Until(() => runner.Delivered >= runner.Slot.Copies - runner.Slot.Shed, $"the worker to hand back {camera}'s frame");
+            Until(() => runner.Delivered >= runner.Slot.Copies + runner.Slot.Lookbacks - runner.Slot.Shed, $"the worker to hand back {camera}'s frame");
         }
     }
 

@@ -83,6 +83,20 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public void The_motion_lookback_is_taken_in_seconds_and_refused_out_of_0_to_3()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate");
+        Assert.Equal(0, AnalysisRuntime.Parse(camera, out _)!.MotionLookbackSeconds);
+
+        camera.MotionLookbackSeconds = 1.5;
+        Assert.Equal(1.5, AnalysisRuntime.Parse(camera, out _)!.MotionLookbackSeconds);
+
+        camera.MotionLookbackSeconds = 3.5;
+        Assert.Null(AnalysisRuntime.Parse(camera, out string? problem));
+        Assert.Contains("motion_lookback_seconds", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Always_with_another_wake_is_refused()
     {
         CameraAnalysis camera = RuntimeRig.Camera("gate");

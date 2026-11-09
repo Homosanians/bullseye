@@ -90,8 +90,26 @@ public sealed class ReplayTraceRecorder : IPipelineTrace
         }
     }
 
+    /// <summary>
+    /// A frame's gate verdict. A lookback frame (<see cref="GateCause.MotionLookback"/>) was said asleep or too soon at its own
+    /// time: that record says it was sent at the wake now, as <see cref="Redecoded"/> rewrites a skipped unit.
+    /// </summary>
     public void Gate(DateTimeOffset at, GateCause cause, bool due)
     {
+        if (cause == GateCause.MotionLookback && Second(at) is { } second && _seconds.TryGetValue(second, out List<TraceRecord>? records))
+        {
+            long ms = at.ToUnixTimeMilliseconds();
+            foreach (TraceRecord earlier in records)
+            {
+                if (earlier.AtUnixMs == ms && earlier.Stage == TraceCodes.Stage.Gate)
+                {
+                    earlier.Code = TraceCodes.Of(cause);
+                    earlier.Value = due ? 1 : 0;
+                    return;
+                }
+            }
+        }
+
         if (Kept(at) is { } record)
         {
             record.Stage = TraceCodes.Stage.Gate;

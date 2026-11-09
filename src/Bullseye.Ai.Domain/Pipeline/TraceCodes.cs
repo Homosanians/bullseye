@@ -52,6 +52,7 @@ public static class TraceCodes
         GateCause.Floor => "floor",
         GateCause.Rate => "rate",
         GateCause.Asleep => "asleep",
+        GateCause.MotionLookback => "motion_lookback",
         _ => throw new ArgumentOutOfRangeException(nameof(cause), cause, null),
     };
 

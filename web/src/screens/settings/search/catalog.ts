@@ -1070,6 +1070,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['minimum size', 'insects', 'bugs', 'spiders', 'small objects', 'box height'],
   },
   {
+    key: 'detection.motion_lookback_seconds',
+    card: 'intelligence.detection',
+    module: DETECTION,
+    label: DETECTION_LABELS['detection.motion_lookback_seconds'],
+    help: english.core.detectionLookback.info,
+    keywords: ['look back', 'lookback', 'fast car', 'missed', 'before motion'],
+  },
+  {
     key: 'detection.ptz_away_alerts',
     card: 'intelligence.detection',
     module: DETECTION,

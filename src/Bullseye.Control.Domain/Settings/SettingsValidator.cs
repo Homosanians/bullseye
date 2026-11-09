@@ -133,6 +133,11 @@ public static class SettingLimits
 
     public const double MaxBoxHeightPercent = 30;
 
+    /// <summary><c>detection.motion_lookback_seconds</c>: 0 (off) to 3 s of frames before a server-motion wake; the AI host keeps that many at the detection rate.</summary>
+    public const double MinMotionLookbackSeconds = 0;
+
+    public const double MaxMotionLookbackSeconds = 3;
+
     /// <summary>The longest model name <c>detection.model</c> takes.</summary>
     public const int MaxModelNameLength = 64;
 
@@ -381,6 +386,8 @@ public static class SettingsValidator
         check.Number(SettingPaths.DetectionMinScore, layer.DetectionMinScore, SettingLimits.MinDetectionScore, SettingLimits.MaxDetectionScore, string.Empty);
         check.Level(SettingCatalog.DetectionMinBoxHeight, layer.DetectionMinBoxHeight is not null);
         check.Number(SettingPaths.DetectionMinBoxHeight, layer.DetectionMinBoxHeight, SettingLimits.MinBoxHeightPercent, SettingLimits.MaxBoxHeightPercent, " percent of the picture's height");
+        check.Level(SettingCatalog.MotionLookbackSeconds, layer.MotionLookbackSeconds is not null);
+        check.Number(SettingPaths.MotionLookbackSeconds, layer.MotionLookbackSeconds, SettingLimits.MinMotionLookbackSeconds, SettingLimits.MaxMotionLookbackSeconds, " seconds");
         check.Level(SettingCatalog.PtzAwayAlerts, layer.PtzAwayAlerts is not null);
         check.Level(SettingCatalog.HardwareDecode, layer.HardwareDecode is not null);
         check.Defined(SettingPaths.HardwareDecode, layer.HardwareDecode);
