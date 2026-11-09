@@ -141,6 +141,22 @@ public static class Access
     }
 
     /// <summary>
+    /// A second action a handler needs besides its route's (an analysis replay: the camera's recordings by the route, and admin here):
+    /// null when the signed-in user may do <paramref name="action"/>, else the 403, logged and audited as every refusal is.
+    /// </summary>
+    public static IResult? Require(HttpContext http, AccessAction action, string? cameraId = null)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        if (http.Principal() is not { } principal)
+        {
+            return Problems.NoSession();
+        }
+
+        AccessDecision decision = AccessControl.Decide(principal, action, AccessControl.ConcernsCamera(action) ? cameraId : null);
+        return decision.Allowed ? null : Refuse(http, principal, action, cameraId, decision.Reason);
+    }
+
+    /// <summary>
     /// A refusal: the log line (with the camera id only when it is in canonical form), the measurement and the audit row, and the
     /// 403 it answers. Every access filter refuses through here.
     /// </summary>

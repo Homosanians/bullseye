@@ -67,6 +67,28 @@ public sealed class AiHostClientCallTests
     }
 
     [Fact]
+    public async Task A_replay_the_ai_host_refuses_as_malformed_comes_back_as_refused_not_unavailable()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();
+        string address = rig.App.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var meter = new Meter("test.ai.replay");
+        using var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);
+        marker.UpdateReplay(true);
+        var options = new ControlOptions { DataDirectory = rig.Root, KeyDirectory = rig.Keys, AiAddress = new Uri(address) };
+        await using var client = new AiHostClient(options, marker, TimeProvider.System, NullLoggerFactory.Instance, meter);
+
+        // A replay of no camera: the AI host answers InvalidArgument, which the API turns into its 422.
+        var request = new ReplayRequest { ReplayId = "r1", Grant = "g", FromUnixMs = 1_000, ToUnixMs = 2_000, PrerollFromUnixMs = 1_000, Stream = "sub" };
+        await Assert.ThrowsAsync<ReplayRefusedException>(async () =>
+        {
+            await foreach (ReplayBatch batch in client.ReplayAsync(request, CancellationToken.None))
+            {
+                Assert.Fail("A refused replay sends no batch.");
+            }
+        });
+    }
+
+    [Fact]
     public async Task A_call_on_a_channel_dropped_at_the_off_edge_comes_back_as_unavailable()
     {
         await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();

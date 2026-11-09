@@ -52,6 +52,34 @@ public interface IAiHost
     /// <exception cref="AiHostUnavailableException">As for <see cref="PutModelAsync"/>.</exception>
     Task<TestModelReply> TestModelAsync(TestModelRequest request, CancellationToken cancellation) =>
         throw new AiHostUnavailableException("This AI host link tests no models.");
+
+    /// <summary>
+    /// Runs one analysis replay (<c>RunReplay</c>): its batches as the AI host sends them, the last one carrying the end. Cancelling
+    /// <paramref name="cancellation"/> cancels the replay on the AI host.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host is not dialled now, cannot be reached, or the call broke.</exception>
+    /// <exception cref="ReplayRefusedException">The AI host refused the request as malformed (gRPC <c>InvalidArgument</c>).</exception>
+    IAsyncEnumerable<ReplayBatch> ReplayAsync(ReplayRequest request, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link runs no replays.");
+}
+
+/// <summary>The AI host refused an analysis replay's request as one it cannot run (gRPC <c>InvalidArgument</c>): the API's 422.</summary>
+public sealed class ReplayRefusedException : Exception
+{
+    public ReplayRefusedException()
+        : base("The AI host refused the replay.")
+    {
+    }
+
+    public ReplayRefusedException(string message)
+        : base(message)
+    {
+    }
+
+    public ReplayRefusedException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
 }
 
 /// <summary>The AI host could not be asked: it is not dialled now, did not answer, or is not the AI host. The message names no address.</summary>

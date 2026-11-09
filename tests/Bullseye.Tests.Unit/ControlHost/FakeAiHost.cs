@@ -202,6 +202,74 @@ internal sealed class FakeAiHost : IAiHost
 
     public Task<AiStatusReply?> StatusAsync(CancellationToken cancellation) => Task.FromResult(Status?.Clone());
 
+    private readonly List<ReplayRequest> _replays = [];
+    private int _replaysCancelled;
+
+    /// <summary>Every replay asked for, in order.</summary>
+    public IReadOnlyList<ReplayRequest> Replays
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _replays];
+            }
+        }
+    }
+
+    /// <summary>How many replays were cancelled by the caller while they ran.</summary>
+    public int ReplaysCancelled => Volatile.Read(ref _replaysCancelled);
+
+    /// <summary>
+    /// What a replay sends; by default its start, then nothing until it is cancelled (a long replay). A test sends its own batches,
+    /// or throws as an AI host that refuses the request.
+    /// </summary>
+    public Func<ReplayRequest, CancellationToken, IAsyncEnumerable<ReplayBatch>>? RunReplay { get; set; }
+
+    public async IAsyncEnumerable<ReplayBatch> ReplayAsync(ReplayRequest request, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        lock (_gate)
+        {
+            _replays.Add(request.Clone());
+        }
+
+        IAsyncEnumerator<ReplayBatch> batches = (RunReplay ?? Endless)(request, cancellation).GetAsyncEnumerator(cancellation);
+        try
+        {
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = await batches.MoveNextAsync();
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    Interlocked.Increment(ref _replaysCancelled);
+                    throw;
+                }
+
+                if (!more)
+                {
+                    yield break;
+                }
+
+                yield return batches.Current;
+            }
+        }
+        finally
+        {
+            await batches.DisposeAsync();
+        }
+    }
+
+    /// <summary>The start of a replay of the stream asked, then nothing until it is cancelled.</summary>
+    public static async IAsyncEnumerable<ReplayBatch> Endless(ReplayRequest request, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream, Width = 640, Height = 360, Model = request.Model }, ReachedUnixMs = request.FromUnixMs };
+        await Task.Delay(Timeout.Infinite, cancellation);
+    }
+
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
     {
         Interlocked.Increment(ref _watches);

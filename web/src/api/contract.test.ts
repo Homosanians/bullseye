@@ -72,9 +72,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET faces/unknown-groups/{id}/crop',
   'GET faces/calibration',
   'POST faces/calibration/accept',
-  // Analysis replay, Task 7: the control host's replay API (its records come on `events/stream?replay=`).
-  'POST devices/{id}/replay',
-  'DELETE devices/{id}/replay/{replayId}',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

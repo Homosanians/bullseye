@@ -271,8 +271,14 @@ public static class Problems
     /// </summary>
     public const string ModelLibrary = "urn:bullseye:problem:model-library";
 
-    /// <summary>503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now.</summary>
+    /// <summary>503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run.</summary>
     public const string AiUnavailable = "urn:bullseye:problem:ai-unavailable";
+
+    /// <summary>422: an analysis replay's span is longer than <c>analysis.replay_max_seconds</c>; the <c>maxSeconds</c> extension says how long.</summary>
+    public const string ReplayTooLong = "urn:bullseye:problem:replay-too-long";
+
+    /// <summary>409: an analysis replay runs on the box already, one at a time; the <c>replayingUser</c> extension names whose.</summary>
+    public const string ReplayBusy = "urn:bullseye:problem:replay-busy";
 
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";

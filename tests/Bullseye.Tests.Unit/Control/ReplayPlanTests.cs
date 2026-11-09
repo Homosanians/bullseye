@@ -40,6 +40,50 @@ public sealed class ReplayPlanTests
         Assert.Contains(SettingsValidator.Validate(layer, SettingLayer.Camera), problem => problem.Path == path);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(100, false)]
+    [InlineData(101, true)]
+    public void The_live_impact_limit_is_a_global_percent_that_starts_at_ten(int percent, bool refused)
+    {
+        Assert.Equal(10, Defaults.ReplayLiveImpactPercent);
+        Assert.Equal(SettingLevels.Global, SettingCatalog.ReplayLiveImpactPercent.Levels);
+        SettingsLayer layer = new() { ReplayLiveImpactPercent = percent };
+
+        Assert.Equal(refused, SettingsValidator.Validate(layer, SettingLayer.Global).Any(problem => problem.Path == SettingPaths.ReplayLiveImpactPercent));
+        Assert.Contains(SettingsValidator.Validate(layer, SettingLayer.Camera), problem => problem.Path == SettingPaths.ReplayLiveImpactPercent);
+    }
+
+    [Fact]
+    public void The_grant_lives_as_long_as_its_reading_takes_at_the_lowest_priority()
+    {
+        (DateTimeOffset grantFrom, DateTimeOffset grantTo) = ReplayPlan.GrantWindow(From, From + Cap, Preroll);
+        TimeSpan lifetime = ReplayPlan.GrantLifetime(From, From + Cap, Preroll);
+
+        Assert.Equal(((grantTo - grantFrom) * ReplayPlan.GrantLifetimeFactor) + ReplayPlan.GrantLifetimeMargin, lifetime);
+
+        // The longest span with the longest pre-roll outlasts a fixed ten minutes, and is still far under a re-index's hours.
+        TimeSpan longest = ReplayPlan.GrantLifetime(From, From + SettingLimits.MaxReplayMax, SettingLimits.MaxReplayPreroll);
+        Assert.True(longest > TimeSpan.FromMinutes(40));
+        Assert.True(longest < TimeSpan.FromHours(1));
+    }
+
+    [Fact]
+    public void A_time_moves_by_the_offset_only_between_the_sub_clock_and_the_main_clock()
+    {
+        TimeSpan offset = TimeSpan.FromMilliseconds(300);
+
+        Assert.Equal(From + offset, ReplayPlan.OnClockOf(From, ReplayPlan.Sub, ReplayPlan.MainScaled, offset));
+        Assert.Equal(From + offset, ReplayPlan.OnClockOf(From, ReplayPlan.Sub, ReplayPlan.MainFull, offset));
+        Assert.Equal(From - offset, ReplayPlan.OnClockOf(From, ReplayPlan.MainFull, ReplayPlan.Sub, offset));
+        Assert.Equal(From, ReplayPlan.OnClockOf(From, ReplayPlan.Sub, ReplayPlan.Sub, offset));
+        Assert.Equal(From, ReplayPlan.OnClockOf(From, ReplayPlan.MainScaled, ReplayPlan.MainFull, offset));
+
+        // Not measured yet: nothing moves, and the panel says the streams are not aligned.
+        Assert.Equal(From, ReplayPlan.OnClockOf(From, ReplayPlan.Sub, ReplayPlan.MainScaled, null));
+    }
+
     [Fact]
     public void A_span_over_the_cap_is_refused()
     {

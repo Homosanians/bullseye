@@ -67,6 +67,11 @@ public static class SettingLimits
     /// <summary><c>analysis.replay_preroll_seconds</c>: 0 to 30 s before the span.</summary>
     public static TimeSpan MaxReplayPreroll { get; } = TimeSpan.FromSeconds(30);
 
+    /// <summary><c>analysis.replay_live_impact_percent</c>: 1 to 100 percent of live analysis's pace.</summary>
+    public const int MinReplayLiveImpactPercent = 1;
+
+    public const int MaxReplayLiveImpactPercent = 100;
+
     /// <summary>
     /// <c>events.hold_window</c>: 2 minutes to 24 hours. Under 2 minutes a kept event could reach the media core after
     /// its own footage was cut: the event footage set is rebuilt at most every 30 s, and retention runs every minute.
@@ -414,6 +419,8 @@ public static class SettingsValidator
         check.Range(SettingPaths.ReplayMaxSeconds, layer.ReplayMax, SettingLimits.MinReplayMax, SettingLimits.MaxReplayMax);
         check.Level(SettingCatalog.ReplayPrerollSeconds, layer.ReplayPreroll is not null);
         check.Range(SettingPaths.ReplayPrerollSeconds, layer.ReplayPreroll, TimeSpan.Zero, SettingLimits.MaxReplayPreroll);
+        check.Level(SettingCatalog.ReplayLiveImpactPercent, layer.ReplayLiveImpactPercent is not null);
+        check.Whole(SettingPaths.ReplayLiveImpactPercent, layer.ReplayLiveImpactPercent, SettingLimits.MinReplayLiveImpactPercent, SettingLimits.MaxReplayLiveImpactPercent, " percent");
         check.Level(SettingCatalog.FaceMatchThreshold, layer.FaceMatchThreshold is not null);
         check.Number(SettingPaths.FaceMatchThreshold, layer.FaceMatchThreshold, SettingLimits.MinFaceMatchThreshold, SettingLimits.MaxFaceMatchThreshold, string.Empty);
         check.Level(SettingCatalog.FaceMinSize, layer.FaceMinSize is not null);
