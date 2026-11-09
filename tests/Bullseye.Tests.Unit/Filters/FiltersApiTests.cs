@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Audit;
@@ -485,5 +486,11 @@ public sealed class FiltersApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await vic.GetAsync($"{Filters}/notifying?camera=yard")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Filters}/notifying?camera=nowhere")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Filters}/notifying")).StatusCode);
+
+        // A camera left out of the cameras I want to hear about (the dispatcher's own check): nothing notifies me about it.
+        string adminId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
+        host.Services.GetRequiredService<NotificationStore>().Save(adminId, [], CameraScope.AllExcept("yard"));
+        Assert.Empty(Ids(await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=yard"))));
+        Assert.Contains(gateOnly, Ids(await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=gate"))));
     }
 }

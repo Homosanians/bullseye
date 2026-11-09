@@ -506,7 +506,8 @@ public static class FiltersApi
     /// The filters I may use that can notify about the camera (<see cref="CameraNoticeReach"/>), in the list's order; for an admin, how many
     /// other people's subscriptions each one has. A camera out of my scope is not found, as it is everywhere else.
     /// </summary>
-    private static IResult Notifying(string? camera, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, CameraStore cameras)
+    private static IResult Notifying(
+        string? camera, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, CameraStore cameras, NotificationStore notifications)
     {
         Principal viewer = context.Principal()!;
         FilterReader reader = ReaderOf(viewer, cameras);
@@ -515,7 +516,9 @@ public static class FiltersApi
             return Problems.Missing("The camera");
         }
 
-        string[] ids = [.. filters.Usable(viewer.User.Id).Where(filter => CameraNoticeReach.MayNotifyAbout(filter, camera)).Select(filter => filter.Id)];
+        // A camera left out of the ones I want to hear about tells me nothing, as the dispatcher's MayTell has it.
+        bool heard = notifications.Cameras(viewer.User.Id).Contains(camera);
+        string[] ids = heard ? [.. filters.Usable(viewer.User.Id).Where(filter => CameraNoticeReach.MayNotifyAbout(filter, camera)).Select(filter => filter.Id)] : [];
         Dictionary<string, int>? others = null;
         if (viewer.User.Role == Role.Admin)
         {

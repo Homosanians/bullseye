@@ -1,5 +1,6 @@
 import { BellOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { CameraFilters, Device } from '../../api/types';
@@ -16,11 +17,6 @@ import { ScopeLoading, SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
-/** "1 other person subscribed", "3 other people subscribed": an administrator's count of the others. */
-export function othersText(count: number): string {
-  return count === 1 ? '1 other person subscribed' : `${String(count)} other people subscribed`;
-}
-
 /**
  * What can notify me about one camera: the filters the box says can notify
  * about it (`GET filters/notifying`, the dispatcher's own reading: the box's notices about a
@@ -31,6 +27,7 @@ export function othersText(count: number): string {
  */
 export function CameraNotificationRows({ device }: { device: Device }) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const { me, isAdmin } = usePermissions();
   const filters = useFilters();
   const notices = useMyNotices();
@@ -67,16 +64,17 @@ export function CameraNotificationRows({ device }: { device: Device }) {
     );
   }, [filters.filters, me?.id, mine, activity, reach]);
   const ready = filters.loaded && mine !== null && reach !== null;
+  // An administrator's count of the others: "1 other person subscribed".
   const others = (row: NoticeRow) => {
     const count = reach?.others?.[row.filter.id] ?? 0;
-    return isAdmin && count > 0 ? othersText(count) : null;
+    return isAdmin && count > 0 ? t('cameraNotifications.others', { count }) : null;
   };
 
   return (
     <>
       {failed && (
         <div role="alert" className={styles.notice}>
-          <p>What can notify you about {device.name} could not be read.</p>
+          <p>{t('cameraNotifications.readFailed', { camera: device.name })}</p>
           <div className={styles.noticeActions}>
             <Button
               variant="primary"
@@ -85,13 +83,15 @@ export function CameraNotificationRows({ device }: { device: Device }) {
                 setAttempt((was) => was + 1);
               }}
             >
-              Try again
+              {t('cameraNotifications.tryAgain')}
             </Button>
           </div>
         </div>
       )}
       {ready && rows.length === 0 && (
-        <EmptyState icon={BellOff}>Nothing can notify you about {device.name}</EmptyState>
+        <EmptyState icon={BellOff}>
+          {t('cameraNotifications.nothing', { camera: device.name })}
+        </EmptyState>
       )}
       <NoticeGroups
         groups={groupsByKind(rows, filters.lists.groups)}
@@ -112,6 +112,7 @@ export function CameraNotificationRows({ device }: { device: Device }) {
  * its save bar), then everything that can notify me about it.
  */
 export function CameraNotifications({ device, scope }: { device: Device; scope: SettingsScope }) {
+  const { t } = useTranslation('core');
   return (
     <CompactRows value>
       <div className={styles.stack}>
@@ -119,7 +120,7 @@ export function CameraNotifications({ device, scope }: { device: Device; scope: 
           <ScopeLoading scope={scope} />
         ) : (
           <SectionForm scope={scope} name={`${device.name} notifications`} savesWithBar>
-            <SettingGroup title="Pushes">
+            <SettingGroup title={t('cameraNotifications.pushes')}>
               <BreakTimeSetting scope={scope} layer="camera" />
             </SettingGroup>
           </SectionForm>
