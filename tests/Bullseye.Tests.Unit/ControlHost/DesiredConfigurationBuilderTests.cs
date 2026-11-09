@@ -146,12 +146,23 @@ public class DesiredConfigurationBuilderTests
         Wire.DesiredConfiguration one = Build(layers: porch, cameras: ["gate", "porch"]);
 
         Assert.False(plain.GlobalRetention.HasHoldSeconds || plain.Cameras[0].Retention.HasHoldSeconds);
-        Assert.Equal(1200, set.GlobalRetention.HoldSeconds);
+        // The global retention is what a removed or refused camera's footage ages by: it never holds.
+        Assert.False(set.GlobalRetention.HasHoldSeconds);
         Assert.False(set.Cameras[0].Retention.HasHoldSeconds);
         Assert.False(set.Cameras[1].Retention.HasHoldSeconds);
         Assert.Equal((300, 1200), (set.Cameras[2].Retention.HoldSeconds, set.Cameras[3].Retention.HoldSeconds));
         Assert.False(one.GlobalRetention.HasHoldSeconds || one.Cameras[0].Retention.HasHoldSeconds);
         Assert.Equal(600, one.Cameras[1].Retention.HoldSeconds);
+    }
+
+    [Fact]
+    public void A_hold_window_saved_under_two_minutes_before_that_rule_is_sent_as_two_minutes()
+    {
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromSeconds(30) };
+
+        Wire.DesiredConfiguration set = Build(global, cameras: "gate");
+
+        Assert.Equal(120, set.Cameras[0].Retention.HoldSeconds);
     }
 
     [Fact]

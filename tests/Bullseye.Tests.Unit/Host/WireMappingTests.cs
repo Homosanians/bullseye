@@ -44,7 +44,13 @@ public class WireMappingTests
     public void The_hold_window_of_events_only_comes_from_the_message_and_a_sender_that_says_nothing_records_always()
     {
         CoreConfiguration plain = Map(Desired(), out _, out _);
-        CoreConfiguration set = Map(Desired(desired => desired.Cameras[0].Retention.HoldSeconds = 600), out _, out _);
+        CoreConfiguration set = Map(Desired(desired =>
+        {
+            desired.Cameras[0].Retention.HoldSeconds = 600;
+
+            // Never on the global retention, whatever a sender says.
+            desired.GlobalRetention.HoldSeconds = 600;
+        }), out _, out _);
 
         Assert.Null(plain.GlobalRetention.EventsOnlyHold);
         Assert.Null(plain.Cameras[0].Retention.EventsOnlyHold);

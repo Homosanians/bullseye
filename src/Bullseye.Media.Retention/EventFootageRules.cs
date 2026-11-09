@@ -48,6 +48,13 @@ public static class EventFootageRules
     /// target. Footage an event's range overlaps keeps its regular target, or its event target, whatever the event mode, and footage
     /// recorded before the switch keeps its retention: the hold cuts only what no event keeps, from the switch on.
     /// </summary>
+    /// <summary>
+    /// The retention of a camera the policy does not list, a removed or refused one: the global one, never in Events only. Its kept events
+    /// are not sent, so a hold would cut its event footage too.
+    /// </summary>
+    public static CameraRetention Unconfigured(CameraRetention global) =>
+        global.EventsOnlyHold is null && global.EventsOnlySince is null ? global : global with { EventsOnlyHold = null, EventsOnlySince = null };
+
     public static long Held(CameraRetention camera, long regularTarget, long startTicks) =>
         camera is { EventsOnlyHold: { } hold, EventsOnlySince: { } since } && startTicks >= since.UtcTicks
             ? Math.Min(regularTarget, Math.Max(0, hold.Ticks))

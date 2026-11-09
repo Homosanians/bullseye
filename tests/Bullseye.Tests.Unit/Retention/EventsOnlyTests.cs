@@ -14,6 +14,9 @@ public class EventsOnlyTests
     /// <summary>Events only since long before any footage of these tests.</summary>
     private static readonly CameraRetention EventsOnly = Footage.Camera with { EventsOnlyHold = Hold, EventsOnlySince = DateTimeOffset.MinValue };
 
+    /// <summary>The gate camera with its own retention, as the control plane sends a camera in Events only; the global retention is Always.</summary>
+    private static RetentionPolicy Gate(CameraRetention gate) => Footage.Policy(Footage.Camera, long.MaxValue, ("gate", gate));
+
     private static bool Deleted(RetentionPlan plan, RecordedSegment segment) => plan.Deletions.Any(deletion => deletion.Segment == segment.Id);
 
     [Fact]
@@ -27,7 +30,7 @@ public class EventsOnlyTests
         RecordedSegment due = Footage.Aged("gate", StreamRole.Sub, Hold);
         RetentionSnapshot snapshot = Footage.Snapshot([eventful, before, after, young, due], [Footage.EventInside(eventful)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(EventsOnly));
+        RetentionPlan plan = Footage.Plan(snapshot, Gate(EventsOnly));
 
         Assert.False(Deleted(plan, eventful));
         Assert.False(Deleted(plan, young));
@@ -43,7 +46,7 @@ public class EventsOnlyTests
         RecordedSegment before = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(2) + Footage.Minute);
         var early = new RecordedEvent("gate", eventful.Id.StartUtc.AddSeconds(2), eventful.Id.StartUtc.AddSeconds(4), true, Footage.PreRoll, Footage.PostRoll);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([eventful, before], [early]), Footage.Policy(EventsOnly));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([eventful, before], [early]), Gate(EventsOnly));
 
         Assert.Empty(plan.Deletions);
     }
@@ -56,10 +59,11 @@ public class EventsOnlyTests
         RecordedSegment porch = Footage.Aged("porch", StreamRole.Main, TimeSpan.FromHours(1));
         RetentionSnapshot snapshot = Footage.Snapshot([gate, yard, porch]);
 
-        // Globally Always, with only the yard in Events only; then globally Events only, with the porch back to Always, and the gate an hour and a half.
-        RetentionPlan yardOnly = Footage.Plan(snapshot, Footage.Policy(Footage.Camera, long.MaxValue, ("yard", EventsOnly)));
+        // The control plane resolves the layers and sends each camera its own. Globally Always with only the yard in Events only; then
+        // globally Events only with the porch's own Always, and the gate an hour and a half.
+        RetentionPlan yardOnly = Footage.Plan(snapshot, Footage.Policy(Footage.Camera, long.MaxValue, ("yard", EventsOnly), ("gate", Footage.Camera), ("porch", Footage.Camera)));
         RetentionPlan allButPorch = Footage.Plan(snapshot, Footage.Policy(
-            EventsOnly, long.MaxValue, ("porch", Footage.Camera), ("gate", EventsOnly with { EventsOnlyHold = TimeSpan.FromMinutes(90) })));
+            Footage.Camera, long.MaxValue, ("yard", EventsOnly), ("porch", Footage.Camera), ("gate", EventsOnly with { EventsOnlyHold = TimeSpan.FromMinutes(90) })));
 
         Assert.Equal([yard.Id], yardOnly.Deletions.Select(deletion => deletion.Segment));
         Assert.Equal([yard.Id], allButPorch.Deletions.Select(deletion => deletion.Segment));
@@ -75,7 +79,7 @@ public class EventsOnlyTests
         RecordedSegment young = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromMinutes(5));
         RetentionSnapshot snapshot = Footage.Snapshot([.. week, straddling, since, young]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(EventsOnly with { EventsOnlySince = Footage.Now - TimeSpan.FromHours(1) }));
+        RetentionPlan plan = Footage.Plan(snapshot, Gate(EventsOnly with { EventsOnlySince = Footage.Now - TimeSpan.FromHours(1) }));
 
         Assert.Equal([since.Id], plan.Deletions.Select(deletion => deletion.Segment));
     }
@@ -85,7 +89,19 @@ public class EventsOnlyTests
     {
         RecordedSegment segment = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(3));
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Footage.Policy(EventsOnly with { EventsOnlySince = null }));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Gate(EventsOnly with { EventsOnlySince = null }));
+
+        Assert.Empty(plan.Deletions);
+    }
+
+    [Fact]
+    public void A_camera_not_in_the_configuration_never_takes_a_hold_from_the_global_retention()
+    {
+        // A removed (or refused) camera has no kept set: a hold on the global retention would cut its event footage too.
+        RecordedSegment removed = Footage.Aged("shed", StreamRole.Main, TimeSpan.FromHours(3));
+        RecordedSegment gate = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(3));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([removed, gate]), Footage.Policy(EventsOnly, long.MaxValue, ("gate", Footage.Camera)));
 
         Assert.Empty(plan.Deletions);
     }
@@ -98,8 +114,8 @@ public class EventsOnlyTests
         RetentionSnapshot before = Footage.Snapshot([segment]);
         RetentionSnapshot after = Footage.Snapshot([segment], [Footage.EventInside(segment)]);
 
-        RetentionPlan early = Footage.Plan(before, Footage.Policy(EventsOnly));
-        RetentionPlan later = Footage.Plan(after, Footage.Policy(EventsOnly), Footage.Now + TimeSpan.FromMinutes(5));
+        RetentionPlan early = Footage.Plan(before, Gate(EventsOnly));
+        RetentionPlan later = Footage.Plan(after, Gate(EventsOnly), Footage.Now + TimeSpan.FromMinutes(5));
 
         Assert.Empty(early.Deletions);
         Assert.Empty(later.Deletions);
@@ -112,7 +128,7 @@ public class EventsOnlyTests
         RecordedSegment due = Footage.AgedDays("gate", StreamRole.Sub, 30);
         RetentionSnapshot snapshot = Footage.Snapshot([kept, due], [Footage.EventInside(kept), Footage.EventInside(due)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(EventsOnly with { EventMode = EventFootageMode.Off }));
+        RetentionPlan plan = Footage.Plan(snapshot, Gate(EventsOnly with { EventMode = EventFootageMode.Off }));
 
         Assert.Equal([due.Id], plan.Deletions.Select(deletion => deletion.Segment));
     }
@@ -123,7 +139,7 @@ public class EventsOnlyTests
         RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 50);
         RetentionSnapshot snapshot = Footage.Snapshot([segment], [Footage.EventInside(segment)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(EventsOnly, days: 60)));
+        RetentionPlan plan = Footage.Plan(snapshot, Gate(Footage.KeepingEvents(EventsOnly, days: 60)));
 
         Assert.Empty(plan.Deletions);
     }
@@ -133,7 +149,7 @@ public class EventsOnlyTests
     {
         RecordedSegment segment = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(3));
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], locked: [Footage.LockOn(segment)]), Footage.Policy(EventsOnly));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], locked: [Footage.LockOn(segment)]), Gate(EventsOnly));
 
         Assert.Empty(plan.Deletions);
     }
@@ -142,7 +158,7 @@ public class EventsOnlyTests
     public void The_hold_window_applies_under_the_space_strategy_too()
     {
         RecordedSegment segment = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromHours(1));
-        RetentionPolicy space = Footage.Policy(EventsOnly) with { Strategy = RetentionStrategy.Space };
+        RetentionPolicy space = Gate(EventsOnly) with { Strategy = RetentionStrategy.Space };
 
         RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), space);
 
@@ -172,8 +188,8 @@ public class EventsOnlyTests
         RecordedSegment past = Footage.AgedDays("gate", StreamRole.Main, 30);
         RetentionSnapshot snapshot = Footage.Snapshot([held, past]);
 
-        RetentionPlan eventsOnly = Footage.Plan(snapshot, Footage.Policy(EventsOnly));
-        RetentionPlan always = Footage.Plan(snapshot, Footage.Policy(EventsOnly with { EventsOnlyHold = null }));
+        RetentionPlan eventsOnly = Footage.Plan(snapshot, Gate(EventsOnly));
+        RetentionPlan always = Footage.Plan(snapshot, Gate(EventsOnly with { EventsOnlyHold = null }));
 
         Assert.Equal(2, eventsOnly.Deletions.Count);
         Assert.Equal([past.Id], always.Deletions.Select(deletion => deletion.Segment));
@@ -184,7 +200,7 @@ public class EventsOnlyTests
     {
         RecordedSegment segment = Footage.Aged("gate", StreamRole.Main, TimeSpan.Zero);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Footage.Policy(EventsOnly with { EventsOnlyHold = TimeSpan.Zero }));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Gate(EventsOnly with { EventsOnlyHold = TimeSpan.Zero }));
 
         Assert.Single(plan.Deletions);
     }
@@ -194,9 +210,9 @@ public class EventsOnlyTests
     {
         RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 40);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Footage.Policy(EventsOnly with { EventsOnlyHold = TimeSpan.FromSeconds(-1) }));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Gate(EventsOnly with { EventsOnlyHold = TimeSpan.FromSeconds(-1) }));
 
         Assert.Empty(plan.Deletions);
-        Assert.Equal("events.hold_window", Assert.Single(plan.Alerts, alert => alert.Kind == RetentionAlertKind.PolicyInvalid).Field);
+        Assert.Equal("cameras[gate].events.hold_window", Assert.Single(plan.Alerts, alert => alert.Kind == RetentionAlertKind.PolicyInvalid).Field);
     }
 }

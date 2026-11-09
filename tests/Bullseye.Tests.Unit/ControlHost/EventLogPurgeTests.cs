@@ -52,6 +52,41 @@ public sealed class EventLogPurgeTests
     }
 
     [Fact]
+    public void In_events_only_with_no_age_limit_a_kept_events_row_lives_as_long_as_the_oldest_footage_of_its_camera()
+    {
+        DateTimeOffset now = new(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
+        EffectiveSettings unbounded = BuiltInDefaults.Settings with
+        {
+            Mode = RecordingMode.EventsOnly,
+            RetentionStrategy = RetentionStrategy.Space,
+            RetentionMaxDays = null,
+            PostRoll = TimeSpan.FromSeconds(10),
+        };
+        DateTimeOffset oldest = now - TimeSpan.FromDays(400);
+
+        // The oldest footage bounds the rows; not known, every row stays; a camera that is not in Events only keeps its own rule.
+        Assert.Equal(oldest - TimeSpan.FromSeconds(10) - EventFootage.WindowSlack, EventLogPurge.KeptSince(unbounded, now, oldest));
+        Assert.Equal(DateTimeOffset.MinValue, EventLogPurge.KeptSince(unbounded, now, null));
+        Assert.Equal(DateTimeOffset.MinValue, EventLogPurge.KeptSince(unbounded with { Mode = RecordingMode.Always, RetentionEventMode = RetentionEventMode.Share }, now, oldest));
+        Assert.Equal(
+            now - TimeSpan.FromDays(30) - TimeSpan.FromSeconds(10) - EventFootage.WindowSlack,
+            EventLogPurge.KeptSince(unbounded with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30 }, now, oldest));
+    }
+
+    [Fact]
+    public void The_oldest_footage_of_a_camera_is_read_from_the_media_cores_last_status()
+    {
+        var status = new Bullseye.Contracts.Media.StatusReply { Storage = new Bullseye.Contracts.Media.StorageStatus() };
+        status.Storage.Estimates.Add(new Bullseye.Contracts.Media.StreamEstimate { CameraId = "gate", OldestUnixMs = 2_000 });
+        status.Storage.Estimates.Add(new Bullseye.Contracts.Media.StreamEstimate { CameraId = "gate", OldestUnixMs = 1_000 });
+        status.Storage.Estimates.Add(new Bullseye.Contracts.Media.StreamEstimate { CameraId = "yard" });
+
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_000), EventLogPurge.OldestIn(status, "gate"));
+        Assert.Null(EventLogPurge.OldestIn(status, "yard"));
+        Assert.Null(EventLogPurge.OldestIn(null, "gate"));
+    }
+
+    [Fact]
     public async Task Without_counted_events_the_event_log_days_decide_alone()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

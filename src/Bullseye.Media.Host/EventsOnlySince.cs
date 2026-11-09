@@ -11,11 +11,13 @@ namespace Bullseye.Media.Host;
 public static class EventsOnlySince
 {
     /// <summary>
-    /// <paramref name="next"/> with every retention's <see cref="CameraRetention.EventsOnlySince"/> set: none without a hold; the one that
-    /// runs while its hold was already on (a changed hold keeps it); else its own, as saved; else <paramref name="now"/>. A camera is matched
-    /// by id, the global retention with the global one. So Always, Events only, Always, Events only takes the latest switch.
+    /// <paramref name="next"/> with every camera's <see cref="CameraRetention.EventsOnlySince"/> set: none without a hold; the one that
+    /// runs while its hold was already on (a changed hold keeps it); else its own, as saved; else <paramref name="now"/>, but never before
+    /// the end of the newest footage the camera has (<paramref name="newestEnd"/>), so that with a clock behind, footage recorded before
+    /// the switch never counts as recorded after it. A camera is matched by id, so Always, Events only, Always, Events only takes the
+    /// latest switch, and so does a camera removed and added again. The global retention never holds (<see cref="EventFootageRules.Unconfigured"/>).
     /// </summary>
-    public static CoreConfiguration Stamp(CoreConfiguration running, CoreConfiguration next, DateTimeOffset now)
+    public static CoreConfiguration Stamp(CoreConfiguration running, CoreConfiguration next, DateTimeOffset now, Func<string, DateTimeOffset?>? newestEnd = null)
     {
         ArgumentNullException.ThrowIfNull(running);
         ArgumentNullException.ThrowIfNull(next);
@@ -30,23 +32,26 @@ public static class EventsOnlySince
         for (int i = 0; i < cameras.Length; i++)
         {
             CoreCamera camera = next.Cameras[i];
-            CameraRetention stamped = Stamped(before.GetValueOrDefault(camera.Id), camera.Retention, now);
+            CameraRetention stamped = Stamped(before.GetValueOrDefault(camera.Id), camera.Retention, () => Later(now, newestEnd?.Invoke(camera.Id)));
             changed |= !ReferenceEquals(stamped, camera.Retention);
             cameras[i] = ReferenceEquals(stamped, camera.Retention)
                 ? camera
                 : new CoreCamera(camera.Id, camera.UserName, camera.Password, camera.Streams, stamped) { Talk = camera.Talk };
         }
 
-        CameraRetention global = Stamped(running.GlobalRetention, next.GlobalRetention, now);
+        // The global retention never holds: it is what the footage of a camera that is not configured ages by.
+        CameraRetention global = EventFootageRules.Unconfigured(next.GlobalRetention);
         return !changed && ReferenceEquals(global, next.GlobalRetention) ? next : next with { GlobalRetention = global, Cameras = cameras };
     }
 
-    private static CameraRetention Stamped(CameraRetention? running, CameraRetention next, DateTimeOffset now)
+    private static DateTimeOffset Later(DateTimeOffset now, DateTimeOffset? newest) => newest is { } end && end > now ? end : now;
+
+    private static CameraRetention Stamped(CameraRetention? running, CameraRetention next, Func<DateTimeOffset> now)
     {
         DateTimeOffset? since = next.EventsOnlyHold is null
             ? null
             : running is { EventsOnlyHold: not null, EventsOnlySince: { } kept } ? kept
-            : next.EventsOnlySince ?? now;
+            : next.EventsOnlySince ?? now();
         return since == next.EventsOnlySince ? next : next with { EventsOnlySince = since };
     }
 }

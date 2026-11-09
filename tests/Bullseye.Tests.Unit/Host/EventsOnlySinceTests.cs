@@ -55,11 +55,40 @@ public class EventsOnlySinceTests
         running = EventsOnlySince.Stamp(running, Config(EventsOnly, Camera("gate", EventsOnly), Camera("yard", Always)), T0.AddHours(1));
 
         Assert.Equal((T0, (DateTimeOffset?)null), (Since(running, "gate"), Since(running, "yard")));
-        Assert.Equal(T0, running.GlobalRetention.EventsOnlySince);
+        Assert.Equal(((TimeSpan?)null, (DateTimeOffset?)null), (running.GlobalRetention.EventsOnlyHold, running.GlobalRetention.EventsOnlySince));
 
         // A camera added later under the global Events only becomes Events only when it is added.
         running = EventsOnlySince.Stamp(running, Config(EventsOnly, Camera("gate", EventsOnly), Camera("yard", Always), Camera("door", EventsOnly)), T0.AddHours(2));
         Assert.Equal((T0, T0.AddHours(2)), (Since(running, "gate"), Since(running, "door")));
+    }
+
+    [Fact]
+    public void A_camera_removed_and_added_again_becomes_events_only_when_it_is_added_again()
+    {
+        CoreConfiguration running = EventsOnlySince.Stamp(Config(Always), Config(Always, Camera("gate", EventsOnly)), T0);
+        running = EventsOnlySince.Stamp(running, Config(Always), T0.AddHours(1));
+        running = EventsOnlySince.Stamp(running, Config(Always, Camera("gate", EventsOnly)), T0.AddHours(2));
+
+        Assert.Equal(T0.AddHours(2), Since(running, "gate"));
+    }
+
+    [Fact]
+    public void With_the_clock_behind_the_switch_is_never_before_the_newest_footage_the_camera_has()
+    {
+        // The clock was set back an hour: footage stamped up to now plus an hour was recorded before the switch, and keeps its retention.
+        DateTimeOffset newest = T0.AddHours(1);
+
+        CoreConfiguration running = EventsOnlySince.Stamp(Config(Always, Camera("gate", Always), Camera("yard", Always)), Config(Always, Camera("gate", EventsOnly), Camera("yard", EventsOnly)), T0, id => id == "gate" ? newest : T0.AddHours(-1));
+
+        Assert.Equal((newest, T0), (Since(running, "gate"), Since(running, "yard")));
+    }
+
+    [Fact]
+    public void The_global_retention_never_holds()
+    {
+        CoreConfiguration running = EventsOnlySince.Stamp(Config(Always), Config(EventsOnly), T0);
+
+        Assert.Null(running.GlobalRetention.EventsOnlyHold);
     }
 
     [Fact]

@@ -148,12 +148,13 @@ public static partial class RetentionPlanner
         var cameraIndex = new Dictionary<string, int>(cameraIds.Length, StringComparer.Ordinal);
         var settings = new Targets[cameraIds.Length];
         var retentions = new CameraRetention[cameraIds.Length];
+        CameraRetention unconfigured = EventFootageRules.Unconfigured(policy.Global);
         bool[] held = new bool[cameraIds.Length];
         var stats = new StreamStats[spaceStrategy ? cameraIds.Length * 2 : 0];
         for (int i = 0; i < cameraIds.Length; i++)
         {
             cameraIndex.Add(cameraIds[i], i);
-            retentions[i] = overrides.GetValueOrDefault(cameraIds[i], policy.Global);
+            retentions[i] = overrides.TryGetValue(cameraIds[i], out CameraRetention? own) ? own : unconfigured;
             settings[i] = Targets.Of(retentions[i], policy.Strategy);
             held[i] = holdAll || heldCameras.Contains(cameraIds[i]);
         }

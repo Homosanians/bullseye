@@ -19,9 +19,34 @@ namespace Bullseye.Control.Host.Events;
 /// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the protection is longer.
 /// </para>
 /// </summary>
+/// <remarks>
+/// A camera in Events only keeps the row as long as its footage can be there (<see cref="EventFootage.Protection"/>); where that has no
+/// bound (the space strategy with no age limit), as long as the oldest footage the media core still holds of the camera
+/// (<paramref name="oldestFootage"/>, from its last status), so that rows never outlive what they protect.
+/// </remarks>
 public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null,
-    Alerts.CameraAlarmsState? alarms = null) : IHostedService, IDisposable
+    Alerts.CameraAlarmsState? alarms = null, Func<string, DateTimeOffset?>? oldestFootage = null) : IHostedService, IDisposable
 {
+    /// <summary>
+    /// The oldest end a kept event of the camera must have for its row to stay: its protection back from now, or, without a bound, from the
+    /// start of the camera's oldest footage in Events only (none known: every row stays), less its post-roll and the window's slack.
+    /// </summary>
+    public static DateTimeOffset KeptSince(EffectiveSettings own, DateTimeOffset now, DateTimeOffset? oldestFootage)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        DateTimeOffset? from = EventFootage.Protection(own) is { } protection ? now - protection
+            : own.Mode == RecordingMode.EventsOnly ? oldestFootage
+            : null;
+        return from is { } at ? at - own.PostRoll - EventFootage.WindowSlack : DateTimeOffset.MinValue;
+    }
+
+    /// <summary>The start of a camera's oldest footage, as the media core's last status gives it per stream; null when it does not say.</summary>
+    public static DateTimeOffset? OldestIn(Bullseye.Contracts.Media.StatusReply? status, string cameraId) =>
+        status?.Storage?.Estimates
+            .Where(estimate => estimate.CameraId == cameraId && estimate.HasOldestUnixMs)
+            .Select(estimate => (DateTimeOffset?)DateTimeOffset.FromUnixTimeMilliseconds(estimate.OldestUnixMs))
+            .Min();
+
     /// <summary>
     /// The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it. Weak
     /// detections (F7) are not counted: <c>detection.weak_days</c> bounds them.
@@ -83,9 +108,7 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
         foreach (CameraRecord camera in cameras.List())
         {
             EffectiveSettings own = snapshot.Resolve(camera.Id).Settings;
-            DateTimeOffset since = EventFootage.Protection(own) is { } protection
-                ? now - protection - own.PostRoll - EventFootage.WindowSlack
-                : DateTimeOffset.MinValue;
+            DateTimeOffset since = KeptSince(own, now, oldestFootage?.Invoke(camera.Id));
             DateTimeOffset? converted = alarms?.ConvertedAt;
             foreach (CountedEvent entry in settings.CountedBefore.For(camera.Id).Distinct())
             {

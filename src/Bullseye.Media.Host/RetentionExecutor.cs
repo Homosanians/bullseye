@@ -1830,7 +1830,8 @@ public sealed class RetentionExecutor : IDisposable
 
         private static double Frontier(PriorityQueue<Source, double> heads) => heads.TryPeek(out Source? head, out _) ? head.Head : double.NegativeInfinity;
 
-        private CameraRetention RetentionOf(string camera) => policy.Cameras.TryGetValue(camera, out CameraRetention? retention) ? retention : policy.Global;
+        private CameraRetention RetentionOf(string camera) =>
+            policy.Cameras.TryGetValue(camera, out CameraRetention? retention) ? retention : EventFootageRules.Unconfigured(policy.Global);
 
         private bool AnyShare() =>
             policy.Global.EventMode == EventFootageMode.Share || policy.Cameras.Values.Any(camera => camera.EventMode == EventFootageMode.Share);

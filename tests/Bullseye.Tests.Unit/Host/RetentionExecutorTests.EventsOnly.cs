@@ -47,7 +47,7 @@ public sealed partial class RetentionExecutorTests
     public async Task A_camera_switched_to_events_only_keeps_its_seven_days_of_regular_footage_and_only_new_footage_is_cut()
     {
         // The camera switched now; footage recorded since, and past the hold window by the next passes, goes.
-        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention with { EventsOnlySince = Now } };
+        _configuration = _configuration with { Cameras = [RecordingCamera("gate", EventsOnlyRetention with { EventsOnlySince = Now })] };
         SegmentId[] week = [.. Enumerable.Range(0, 14).Select(i => Recorded(daysAgo: 7 - (i * 0.5), units: 1))];
         SegmentId straddling = RecordedMinutesAgo(0.5);
         SegmentId recordedSince = RecordedMinutesAgo(-1);
@@ -64,9 +64,25 @@ public sealed partial class RetentionExecutorTests
     }
 
     [Fact]
+    public async Task A_camera_removed_while_the_global_retention_holds_loses_nothing_early()
+    {
+        // Its kept events are no longer sent: a hold would cut its event footage too. Its footage ages by its days, as any removed camera's.
+        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention, Cameras = [RecordingCamera("yard", CoreConfiguration.DefaultRetention)] };
+        SegmentId regular = RecordedMinutesAgo(120);
+        SegmentId evented = RecordedMinutesAgo(60);
+        SegmentId past = Recorded(daysAgo: 31);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, report.Deleted);
+        Assert.Equal(new HashSet<SegmentId> { regular, evented }, OnDisk.ToHashSet());
+        Assert.DoesNotContain(past, OnDisk);
+    }
+
+    [Fact]
     public async Task A_late_event_within_the_hold_window_keeps_its_footage()
     {
-        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention };
+        _configuration = _configuration with { Cameras = [RecordingCamera("gate", EventsOnlyRetention)] };
         SegmentId segment = RecordedMinutesAgo(8);
         RetentionExecutor executor = Executor();
 
@@ -85,7 +101,7 @@ public sealed partial class RetentionExecutorTests
     [Fact]
     public async Task Nothing_is_cut_at_the_hold_window_while_the_kept_events_are_not_known()
     {
-        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention };
+        _configuration = _configuration with { Cameras = [RecordingCamera("gate", EventsOnlyRetention)] };
         SegmentId held = RecordedMinutesAgo(120);
         SegmentId past = Recorded(daysAgo: 31);
         _marks = new RetentionMarks([], []) { EventsKnown = false };
@@ -100,11 +116,11 @@ public sealed partial class RetentionExecutorTests
     [Fact]
     public async Task Switching_an_events_only_camera_back_to_always_deletes_only_what_was_already_due()
     {
-        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention };
+        _configuration = _configuration with { Cameras = [RecordingCamera("gate", EventsOnlyRetention)] };
         SegmentId held = RecordedMinutesAgo(120);
         SegmentId past = Recorded(daysAgo: 31);
 
-        _configuration = _configuration with { GlobalRetention = CoreConfiguration.DefaultRetention };
+        _configuration = _configuration with { Cameras = [RecordingCamera("gate", CoreConfiguration.DefaultRetention)] };
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
 
         Assert.Equal(1, report.Deleted);

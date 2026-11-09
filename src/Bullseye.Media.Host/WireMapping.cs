@@ -197,7 +197,8 @@ public static class WireMapping
             }
         }
 
-        CameraRetention global = Retention(desired.GlobalRetention);
+        // The global retention never holds: it is what the footage of a camera that is not configured ages by, and that has no kept events.
+        CameraRetention global = Retention(desired.GlobalRetention) with { EventsOnlyHold = null };
         var cameras = new List<CoreCamera>();
         var held = new List<CameraHold>();
         foreach (Wire.CameraSettings camera in desired.Cameras)

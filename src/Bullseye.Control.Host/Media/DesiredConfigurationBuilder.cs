@@ -64,7 +64,7 @@ public static class DesiredConfigurationBuilder
                 _ => Wire.SlowDiskPriority.ProtectLowQuality,
             },
             SpaceLimitPercent = shared.SpaceLimitPercent,
-            GlobalRetention = Retention(shared),
+            GlobalRetention = Retention(shared, camera: false),
             RetentionStrategy = shared.RetentionStrategy == RetentionStrategy.Days ? Wire.RetentionStrategy.Days : Wire.RetentionStrategy.Space,
             CameraSharing = shared.RetentionCameraSharing == RetentionCameraSharing.EqualSpace ? Wire.CameraSharing.EqualSpace : Wire.CameraSharing.EqualTime,
         };
@@ -88,7 +88,7 @@ public static class DesiredConfigurationBuilder
 
             EffectiveSettings own = settings.Resolve(stored.Camera.Id).Settings;
             bool records = own.Mode != RecordingMode.Never;
-            var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own) };
+            var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own, camera: true) };
 
             // The interim scope of recorded reads (Phase 1f): a camera a tier-2 module reads. Signed grants replace it (Task 9).
             camera.Tier2Reads = own.Plates || own.FaceRecognition;
@@ -262,7 +262,7 @@ public static class DesiredConfigurationBuilder
         return stream;
     }
 
-    private static Wire.RetentionSettings Retention(EffectiveSettings settings)
+    private static Wire.RetentionSettings Retention(EffectiveSettings settings, bool camera)
     {
         var retention = new Wire.RetentionSettings { TotalDays = settings.RetentionTotalDays, Tiered = settings.RetentionTiered };
         if (settings.RetentionTiered)
@@ -302,11 +302,12 @@ public static class DesiredConfigurationBuilder
             retention.AudioRetentionDays = audio;
         }
 
-        // Events only: regular footage is held for the hold window, and never less than the pre-roll, so that an event's pre-roll is
-        // always there however short the window is set. Always and Never leave the field out.
-        if (settings.Mode == RecordingMode.EventsOnly)
+        // Events only, for a camera of the configuration alone: the global retention is what a removed or refused camera's footage ages by,
+        // and it has no kept events to keep. The hold is never under the shortest the settings take (a layer saved before that rule) nor
+        // under the pre-roll, so an event's pre-roll is always there. Always and Never leave the field out.
+        if (camera && settings.Mode == RecordingMode.EventsOnly)
         {
-            TimeSpan hold = settings.HoldWindow > settings.PreRoll ? settings.HoldWindow : settings.PreRoll;
+            TimeSpan hold = new[] { settings.HoldWindow, SettingLimits.MinHoldWindow, settings.PreRoll }.Max();
             retention.HoldSeconds = (int)Math.Ceiling(hold.TotalSeconds);
         }
 
