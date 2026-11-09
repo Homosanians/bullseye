@@ -30,6 +30,7 @@ public sealed class ResultQueue : IDisposable
     private readonly SemaphoreSlim _arrived = new(0);
     private long _bytes;
     private long _dropped;
+    private long _offered;
 
     public ResultQueue()
         : this(Capacity, MaxBytes)
@@ -49,6 +50,9 @@ public sealed class ResultQueue : IDisposable
 
     /// <summary>Results dropped since the start, by either bound.</summary>
     public long Dropped => Interlocked.Read(ref _dropped);
+
+    /// <summary>Results offered since the start, kept or not.</summary>
+    internal long Offered => Interlocked.Read(ref _offered);
 
     /// <summary>Results waiting now.</summary>
     public int Count
@@ -80,6 +84,7 @@ public sealed class ResultQueue : IDisposable
         ArgumentNullException.ThrowIfNull(result);
         lock (_gate)
         {
+            Interlocked.Increment(ref _offered);
             var entry = new Entry(result, result.CalculateSize(), result.Track is { BestFrameJpeg.Length: > 0 });
             _queue.AddLast(entry.Node);
             _bytes += entry.Size;

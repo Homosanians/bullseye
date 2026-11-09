@@ -29,7 +29,7 @@ public class RunnerBaselineTests
         if (Environment.GetEnvironmentVariable("BULLSEYE_CAPTURE_RUNNER_BASELINE") == "1")
         {
             await File.WriteAllTextAsync(SourceFixture(), actual);
-            return;
+            Assert.Fail("baseline recaptured: " + SourceFixture());
         }
 
         string path = Path.Combine(AppContext.BaseDirectory, "AiHost", "Fixtures", FixtureName);

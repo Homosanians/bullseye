@@ -171,7 +171,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _worker.Remove(_slot);
         _decoding.Dispose();
         Drain();
-        _driver.Pipeline.EndAll();
+        _driver.EndAll();
         _encoder?.Dispose();
     }
 
@@ -288,7 +288,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private void OnEnded(string reason)
     {
         Drain();
-        _driver.Pipeline.EndAll();
+        _driver.EndAll();
         lock (_gate)
         {
             _feedState = "ended: " + reason;
@@ -324,9 +324,13 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
                 _slot.Return(frame);
             }
+            else if (item is DriverCommand command)
+            {
+                _driver.Apply(command);
+            }
             else
             {
-                _driver.Apply((DriverCommand)item);
+                System.Diagnostics.Debug.Fail("The camera's inbox holds only frames and driver commands, not " + item.GetType().Name + ".");
             }
         }
     }

@@ -24,6 +24,10 @@ public sealed class CameraPipelineDriver
         Pipeline = new CameraPipeline(settings, nextTrackNumber, sink);
     }
 
+    /// <summary>
+    /// The pipeline the driver runs. Its owner reads it (settings, motion, PTZ, counts) for its status, and that is all: frames,
+    /// detections and commands go through the driver.
+    /// </summary>
     public CameraPipeline Pipeline { get; }
 
     /// <summary>
@@ -61,7 +65,7 @@ public sealed class CameraPipelineDriver
                 return unitAt;
             }
 
-            Pipeline.EndAll();
+            EndAll();
         }
 
         _paused = true;
@@ -82,6 +86,9 @@ public sealed class CameraPipelineDriver
     /// <summary>A frame's detections, as <see cref="DriverCommand.Detections"/> without the command.</summary>
     public void OnDetections(DecodedFrame frame, IReadOnlyList<Detection.Detection> found, DetectorIdentity model) =>
         Pipeline.OnDetections(frame, found, model);
+
+    /// <summary>Ends every live track now (the feed ended, the camera stopped, a model switch).</summary>
+    public void EndAll() => Pipeline.EndAll();
 
     public void Apply(DriverCommand command)
     {
@@ -107,7 +114,7 @@ public sealed class CameraPipelineDriver
                 Pipeline.Configure(reconfigure.Settings);
                 break;
             case DriverCommand.EndTracks:
-                Pipeline.EndAll();
+                EndAll();
                 break;
         }
     }

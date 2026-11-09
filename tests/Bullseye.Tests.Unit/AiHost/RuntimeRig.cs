@@ -181,13 +181,18 @@ internal sealed class RuntimeRig : IAsyncDisposable
         }
     }
 
-    /// <summary>Waits until the result queue is empty and every result in it has been read into <see cref="Received"/>.</summary>
+    /// <summary>Waits until every result offered so far and not dropped has been read into <see cref="Received"/>.</summary>
     public void SettleResults()
     {
-        Until(() => Results.Count == 0, "the results to be read");
-
-        // The reader takes a result off the queue a moment before it adds it to the list.
-        Thread.Sleep(100);
+        long expected = Results.Offered - Results.Dropped;
+        Until(
+            () =>
+            {
+                lock (Received)
+                {
+                    return Received.Count >= expected;
+                }
+            }, $"{expected} results to be read");
     }
 
     public void Opened(string camera, int width)
