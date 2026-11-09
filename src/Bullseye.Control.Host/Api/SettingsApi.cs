@@ -231,12 +231,6 @@ public static class SettingsApi
     }
 
     /// <summary>
-    /// A fixed space limit bigger than the recordings location can hold beside its other data and the reserve, as the media core
-    /// last measured it, as the field's error; null when it fits, is not being set, or the figure is not known
-    /// (the spec: the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
-    /// a size at most that figure is never capped. The most is said rounded down to a whole GB, so the figure said is taken.
-    /// </summary>
-    /// <summary>
     /// <c>detection.model</c> names only a model the library offers (1d Task 18b): a detector whose file is here and verified, or the image's
     /// own, and a custom one only after its confirmation. Nothing waits for the AI host, which may be away: the library is this host's.
     /// </summary>
@@ -249,6 +243,12 @@ public static class SettingsApi
             ? new FieldError(SettingPaths.DetectionModel, "This model is not installed. Install it in the model library first.")
             : null;
 
+    /// <summary>
+    /// A fixed space limit bigger than the recordings location can hold beside its other data and the reserve, as the media core
+    /// last measured it, as the field's error; null when it fits, is not being set, or the figure is not known
+    /// (the spec: the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
+    /// a size at most that figure is never capped. The most is said rounded down to a whole GB, so the figure said is taken.
+    /// </summary>
     private static FieldError? OverTheDisk(Dictionary<string, JsonElement> values, MediaLink link)
     {
         if (!values.TryGetValue(SettingPaths.SpaceLimitBytes, out JsonElement value)

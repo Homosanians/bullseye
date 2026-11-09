@@ -14432,6 +14432,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "Insufficient Storage",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -14573,6 +14583,16 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Insufficient Storage",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -14793,16 +14813,6 @@
           },
           "409": {
             "description": "Conflict",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload Too Large",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -24068,7 +24078,8 @@
           "offered",
           "inUse",
           "done",
-          "inferenceMs"
+          "inferenceMs",
+          "notTakenByAiHost"
         ],
         "type": "object",
         "properties": {
@@ -24142,6 +24153,9 @@
               "string"
             ],
             "format": "double"
+          },
+          "notTakenByAiHost": {
+            "type": "boolean"
           }
         }
       },

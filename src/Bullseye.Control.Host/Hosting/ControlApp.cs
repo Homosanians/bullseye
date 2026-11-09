@@ -624,8 +624,7 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory),
-            services.GetRequiredService<ModuleRegistry>(),
-            services.GetRequiredService<Library.ModelLibrary>()));
+            services.GetRequiredService<ModuleRegistry>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 
         // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.
@@ -633,7 +632,18 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Library.ModelSender(
             services.GetRequiredService<Library.ModelLibrary>(),
             services.GetRequiredService<IAiHost>(),
+            () => services.GetRequiredService<SettingsStore>().Snapshot().ResolveGlobal().Settings.DetectionModel,
+            services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
+        builder.Services.AddSingleton(services => new Library.ModelSync(
+            services.GetRequiredService<Library.ModelSender>(),
+            services.GetRequiredService<Library.ModelLibrary>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<AnalysisConfigurationPusher>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Library.ModelSync>());
         builder.Services.AddSingleton(services => new Library.ModelDownloads(
             services.GetRequiredService<Library.ModelLibrary>(),
             Library.ModelDownloads.PlatformHandler(),

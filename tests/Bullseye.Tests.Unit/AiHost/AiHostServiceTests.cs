@@ -61,10 +61,53 @@ public sealed class AiHostServiceTests : IDisposable
         TestModelReply unknown = await service.TestModel(new TestModelRequest { Name = "nothing", Width = Width, Height = Height, Bgr = Google.Protobuf.ByteString.CopyFrom(bgr) }, null!);
 
         Assert.Equal(string.Empty, ran.Refused);
+        Assert.Equal(AiHostService.TestBusy, Bullseye.Control.Host.Api.ModelsApi.Busy);
         Assert.Equal("person", Assert.Single(ran.Detections).Label);
         Assert.NotEqual(string.Empty, wrong.Refused);
         Assert.NotEqual(string.Empty, unknown.Refused);
         Assert.Empty(factory.RefusedDevices);
+    }
+
+    [Fact]
+    public async Task A_second_test_while_one_runs_is_answered_busy()
+    {
+        using var held = new SemaphoreSlim(0, 1);
+        var factory = new HeldFactory(held);
+        var service = new AiHostService(_directory.Path, _queue, "0000000000010123456789abcdef0123", NullLogger.Instance, detectors: factory);
+        var request = new TestModelRequest { Name = "any", Width = 2, Height = 2, Bgr = Google.Protobuf.ByteString.CopyFrom(new byte[12]) };
+
+        Task<TestModelReply> first = service.TestModel(request, null!);
+        await factory.Entered.Task.WaitAsync(Soon);
+        TestModelReply second = await service.TestModel(request, null!);
+        held.Release();
+        TestModelReply firstReply = await first.WaitAsync(Soon);
+        held.Release();
+        TestModelReply third = await service.TestModel(request, null!);
+
+        Assert.Equal(AiHostService.TestBusy, second.Refused);
+        Assert.NotEqual(AiHostService.TestBusy, firstReply.Refused);
+        Assert.NotEqual(AiHostService.TestBusy, third.Refused);
+    }
+
+    /// <summary>A factory whose load waits until the test lets it go, then fails: enough to hold a test on the AI host.</summary>
+    private sealed class HeldFactory(SemaphoreSlim held) : Bullseye.Ai.Domain.Detection.IDetectorFactory
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<string> RefusedDevices => [];
+
+        public IReadOnlyList<Bullseye.Ai.Domain.Detection.ModelEntry> Known => [];
+
+        public Bullseye.Ai.Domain.Detection.IDetector Load(string modelName, CancellationToken cancellation)
+        {
+            Entered.TrySetResult();
+            if (!held.Wait(Soon, CancellationToken.None))
+            {
+                throw new TimeoutException();
+            }
+
+            throw new Bullseye.Ai.Domain.Detection.DetectorLoadException("No such model.");
+        }
     }
 
     [Fact]

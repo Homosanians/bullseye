@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using Bullseye.Control.Host.Audit;
 
 namespace Bullseye.Control.Host.Library;
@@ -15,6 +17,7 @@ public enum DownloadStart
     BuiltIn,
     NoSource,
     Present,
+    NoSpace,
 }
 
 /// <summary>
@@ -27,6 +30,9 @@ public sealed class ModelDownloads : IDisposable
 {
     /// <summary>How long one download may take in all before it is given up.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(30);
+
+    /// <summary>How long the source may send nothing before the download is given up.</summary>
+    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
 
     private readonly ModelLibrary _library;
     private readonly HttpClient _http;
@@ -46,13 +52,70 @@ public sealed class ModelDownloads : IDisposable
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout };
     }
 
-    /// <summary>The handler the host uses: redirects followed at most a few times, and the client refuses one from https to http.</summary>
+    /// <summary>
+    /// The handler the host uses: redirects followed at most a few times, the client refuses one from https to http, and every connection,
+    /// a redirect's included, goes only to a public address (<see cref="IsPublic"/>): never this box, its network or a link-local one.
+    /// </summary>
     public static HttpMessageHandler PlatformHandler() => new SocketsHttpHandler
     {
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 5,
         ConnectTimeout = TimeSpan.FromSeconds(30),
+        ConnectCallback = ConnectPublicAsync,
     };
+
+    /// <summary>Whether an address is one a model may be fetched from: not loopback, private, link-local, shared, multicast or unspecified.</summary>
+    public static bool IsPublic(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.IPv6None))
+        {
+            return false;
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            byte first = address.GetAddressBytes()[0];
+            return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast || (first & 0xFE) == 0xFC);
+        }
+
+        byte[] b = address.GetAddressBytes();
+        return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224
+            || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
+            || (b[0] == 169 && b[1] == 254)
+            || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+            || (b[0] == 192 && b[1] == 168)
+            || (b[0] == 192 && b[1] == 0 && b[2] == 0)
+            || (b[0] == 198 && (b[1] == 18 || b[1] == 19)));
+    }
+
+    /// <summary>Resolves the host and connects to its first public address; a host with none is refused.</summary>
+    private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken cancellation)
+    {
+        IPAddress[] addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellation).ConfigureAwait(false);
+        IPAddress? target = addresses.FirstOrDefault(IsPublic);
+        if (target is null || addresses.Any(address => !IsPublic(address)))
+        {
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "The source resolves to an address that is not public.");
+        }
+
+        var socket = new Socket(target.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(new IPEndPoint(target, context.DnsEndPoint.Port), cancellation).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>The downloads that run, by model.</summary>
     public IReadOnlyDictionary<string, DownloadProgress> Progress() =>
@@ -84,6 +147,11 @@ public sealed class ModelDownloads : IDisposable
         if (entry.Present)
         {
             return DownloadStart.Present;
+        }
+
+        if (!_library.HasRoomFor(entry.Model.Size))
+        {
+            return DownloadStart.NoSpace;
         }
 
         var running = new Running(entry.Model.Size);
@@ -129,6 +197,8 @@ public sealed class ModelDownloads : IDisposable
     private async Task RunAsync(string name, Uri source, Running running, AuditEntry audit)
     {
         string outcome;
+        using var stall = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, stall.Token);
         try
         {
             using HttpResponseMessage response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, running.Stop.Token).ConfigureAwait(false);
@@ -142,9 +212,10 @@ public sealed class ModelDownloads : IDisposable
             }
             else
             {
-                await using Stream content = await response.Content.ReadAsStreamAsync(running.Stop.Token).ConfigureAwait(false);
+                await using Stream body = await response.Content.ReadAsStreamAsync(running.Stop.Token).ConfigureAwait(false);
+                await using var content = new StallGuard(body, stall, StallTimeout);
                 var progress = new Reporter(running);
-                outcome = await _library.InstallAsync(name, content, progress, running.Stop.Token).ConfigureAwait(false) switch
+                outcome = await _library.InstallAsync(name, content, progress, linked.Token).ConfigureAwait(false) switch
                 {
                     LibraryOutcome.Done => "done",
                     LibraryOutcome.HashDiffers => "refused: the file differs from the catalogue's and was deleted",
@@ -155,7 +226,8 @@ public sealed class ModelDownloads : IDisposable
         }
         catch (OperationCanceledException)
         {
-            outcome = "stopped";
+            // Stopped by the admin, or no answer in time: the whole download's limit, or the source sending nothing.
+            outcome = running.Stop.IsCancellationRequested ? "stopped" : "timed out";
         }
         catch (HttpRequestException error)
         {
@@ -164,6 +236,13 @@ public sealed class ModelDownloads : IDisposable
         catch (IOException error)
         {
             outcome = "failed: " + error.GetType().Name;
+        }
+#pragma warning disable CA1031 // Whatever goes wrong, the admin's action gets its outcome in the audit and the log.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            outcome = "failed: " + error.GetType().Name;
+            LibraryLog.DownloadFailed(_logger, name, error.ToString());
         }
         finally
         {
@@ -188,6 +267,43 @@ public sealed class ModelDownloads : IDisposable
         public CancellationTokenSource Stop { get; } = new();
 
         public Task? Work { get; set; }
+    }
+
+    /// <summary>A body that gives up when nothing comes for <paramref name="limit"/>: each read restarts the clock.</summary>
+    private sealed class StallGuard(Stream inner, CancellationTokenSource stall, TimeSpan limit) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            stall.CancelAfter(limit);
+            int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            stall.CancelAfter(System.Threading.Timeout.InfiniteTimeSpan);
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class Reporter(Running running) : IProgress<long>

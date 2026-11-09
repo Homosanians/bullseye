@@ -14,16 +14,65 @@ internal sealed class ModelSourceStub : HttpMessageHandler
     /// <summary>The bytes each address answers.</summary>
     public ConcurrentDictionary<Uri, byte[]> Files { get; } = new();
 
+    /// <summary>Addresses that send these bytes, then nothing more until the download is stopped.</summary>
+    public ConcurrentDictionary<Uri, byte[]> Holding { get; } = new();
+
     /// <summary>Every address asked for, in order.</summary>
     public IReadOnlyList<Uri> Asked => [.. _asked];
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         _asked.Enqueue(request.RequestUri!);
-        HttpResponseMessage response = Files.TryGetValue(request.RequestUri!, out byte[]? bytes)
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }
-            : new HttpResponseMessage(HttpStatusCode.NotFound);
+        HttpResponseMessage response = Holding.TryGetValue(request.RequestUri!, out byte[]? first)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HoldingStream(first)) }
+            : Files.TryGetValue(request.RequestUri!, out byte[]? bytes)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
         response.RequestMessage = request;
         return Task.FromResult(response);
+    }
+
+    /// <summary>Gives its bytes, then waits until the reader gives up.</summary>
+    private sealed class HoldingStream(byte[] first) : Stream
+    {
+        private bool _given;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_given)
+            {
+                _given = true;
+                first.CopyTo(buffer);
+                return first.Length;
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

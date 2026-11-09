@@ -190,7 +190,8 @@ public static class AiComposition
             {
                 factory.Reload(ModelRegistry.Load(options.BuiltInModels, options.SentModels, families, logger));
             }
-        }));
+        },
+        () => services.GetRequiredService<AiHostService>().Configuration?.Model));
         if (options.FeedOff)
         {
             services.AddSingleton<IFeedSource, NoFeed>();

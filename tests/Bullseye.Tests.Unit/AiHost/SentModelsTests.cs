@@ -73,6 +73,28 @@ public sealed class SentModelsTests : IDisposable
     }
 
     [Fact]
+    public async Task Over_its_capacity_the_cache_takes_out_the_oldest_unused_model_never_the_one_in_use()
+    {
+        byte[] a = new byte[400];
+        byte[] b = [.. Enumerable.Repeat((byte)1, 400)];
+        byte[] c = [.. Enumerable.Repeat((byte)2, 400)];
+        byte[] d = [.. Enumerable.Repeat((byte)3, 900)];
+        using var sent = new SentModels(_directory, () => _reloads++, inUse: () => "a", capacity: 1000);
+        Assert.True((await sent.PutAsync(Parts(Entry("a", a), a, chunk: 100), CancellationToken.None)).Accepted);
+        Assert.True((await sent.PutAsync(Parts(Entry("b", b), b, chunk: 100), CancellationToken.None)).Accepted);
+
+        // c needs room: b, the oldest not in use, goes; a, in use, stays.
+        Assert.True((await sent.PutAsync(Parts(Entry("c", c), c, chunk: 100), CancellationToken.None)).Accepted);
+        Assert.Equal(["a", "c"], sent.List().Select(model => model.Name));
+
+        // d cannot fit beside the model in use: refused, and nothing else changes.
+        PutModelReply refused = await sent.PutAsync(Parts(Entry("d", d), d, chunk: 100), CancellationToken.None);
+        Assert.False(refused.Accepted);
+        Assert.Equal(["a", "c"], sent.List().Select(model => model.Name));
+        Assert.Equal(2, Directory.GetFiles(_directory, "*.onnx").Length);
+    }
+
+    [Fact]
     public async Task Removing_a_model_deletes_its_file_and_keeps_the_others()
     {
         using var sent = new SentModels(_directory, () => _reloads++);

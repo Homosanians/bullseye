@@ -24,17 +24,23 @@ public sealed class SentModels : IDisposable
 
     private readonly string _directory;
     private readonly Action _reload;
+    private readonly Func<string?> _inUse;
+    private readonly long _capacity;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _listGate = new();
 
     /// <param name="directory">The cache folder; made when the first model comes.</param>
     /// <param name="reload">Reads the registry again; called after every change.</param>
-    public SentModels(string directory, Action reload)
+    /// <param name="inUse">The model the cameras use now: never taken out to make room. Null for none.</param>
+    /// <param name="capacity">The most the cache holds in all; <see cref="ModelLimits.MaxCacheBytes"/> unless a test names less.</param>
+    public SentModels(string directory, Action reload, Func<string?>? inUse = null, long capacity = ModelLimits.MaxCacheBytes)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentNullException.ThrowIfNull(reload);
         _directory = directory;
         _reload = reload;
+        _inUse = inUse ?? (() => null);
+        _capacity = capacity;
     }
 
     public void Dispose() => _gate.Dispose();
@@ -91,6 +97,17 @@ public sealed class SentModels : IDisposable
                 models.Remove(same);
             }
 
+            if (!MakeRoom(models, first.Size))
+            {
+                // Nothing more can go: the new file is deleted below, with the list as it was.
+                if (entry["file"] is JsonValue f && f.TryGetValue(out string? kept) && !ReadList().Any(node => node?["file"]?.GetValue<string>() == kept))
+                {
+                    TryDelete(Path.Combine(_directory, kept));
+                }
+
+                return Refused("The AI host's model cache is full.");
+            }
+
             models.Add(entry);
             WriteList(models);
             _reload();
@@ -119,6 +136,38 @@ public sealed class SentModels : IDisposable
                 .Where(model => model.Name is not null)
                 .Select(model => (model.Name!, model.Sha256))];
         }
+    }
+
+    /// <summary>
+    /// Takes models out of <paramref name="models"/>, those sent longest ago first and never the one in use, until <paramref name="adding"/>
+    /// more bytes fit under the capacity. False when they cannot.
+    /// </summary>
+    private bool MakeRoom(JsonArray models, long adding)
+    {
+        long Size(JsonNode? node) =>
+            node?["file"] is JsonValue f && f.TryGetValue(out string? file) && File.Exists(Path.Combine(_directory, file))
+                ? new FileInfo(Path.Combine(_directory, file)).Length
+                : 0;
+
+        long total = models.Sum(Size);
+        string? inUse = _inUse();
+        foreach (JsonNode? node in models.ToList())
+        {
+            if (total + adding <= _capacity)
+            {
+                break;
+            }
+
+            if (node?["name"]?.GetValue<string>() == inUse)
+            {
+                continue;
+            }
+
+            total -= Size(node);
+            models.Remove(node);
+        }
+
+        return total + adding <= _capacity;
     }
 
     /// <summary>Takes a sent model out of the cache. False when the cache has none of that name.</summary>

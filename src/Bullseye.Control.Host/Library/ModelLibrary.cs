@@ -19,6 +19,7 @@ public enum LibraryOutcome
     BadFamily,
     Taken,
     NotPending,
+    NoSpace,
 }
 
 /// <summary>One model of the library as it stands.</summary>
@@ -32,8 +33,8 @@ public sealed record LibraryEntry(CatalogueModel Model, bool Custom, bool Confir
     public bool Offered => Model.Task == ModelCatalogue.DetectTask && Present && Confirmed;
 }
 
-/// <summary>A model the AI host is to keep: its entry as sent, and its file in the library (null for an entry without one).</summary>
-public sealed record SendItem(string Name, string Sha256, long Size, JsonObject Entry, string? Path);
+/// <summary>A model the AI host may be sent: its task, its entry as sent, and its file in the library (null for an entry without one).</summary>
+public sealed record SendItem(string Name, string Task, string Sha256, long Size, JsonObject Entry, string? Path);
 
 /// <summary>
 /// The model library (1d Task 18b): the catalogue's models and the custom ones, with their files in <c>&lt;data&gt;/models</c>,
@@ -75,6 +76,45 @@ public sealed class ModelLibrary : IDisposable
         ArgumentNullException.ThrowIfNull(catalogue);
         _directory = Path.GetFullPath(directory);
         _catalogue = catalogue;
+        SweepIncoming();
+    }
+
+    /// <summary>The bytes <c>&lt;data&gt;</c> keeps free after a model's file is written: the box's database, logs and stills need room too.</summary>
+    public const long FreeSpaceReserveBytes = 1024L * 1024 * 1024;
+
+    /// <summary>Whether a file of <paramref name="bytes"/> fits on the library's disk with <see cref="FreeSpaceReserveBytes"/> left; true when the disk cannot be read.</summary>
+    public bool HasRoomFor(long bytes)
+    {
+        try
+        {
+            string root = Directory.Exists(_directory) ? _directory : Path.GetDirectoryName(_directory) ?? _directory;
+            return new DriveInfo(root).AvailableFreeSpace - bytes >= FreeSpaceReserveBytes;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>At start: a file a download or upload left half written when the host stopped is deleted.</summary>
+    private void SweepIncoming()
+    {
+        if (!Directory.Exists(_directory))
+        {
+            return;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(_directory, IncomingPrefix + "*"))
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Left; never listed.
+            }
+        }
     }
 
     /// <summary>Raised after a model was installed, added, confirmed or removed: the AI host is then sent what changed.</summary>
@@ -106,10 +146,11 @@ public sealed class ModelLibrary : IDisposable
     /// <summary>Whether <c>detection.model</c> may name the model: a detector, present and verified, and confirmed when custom.</summary>
     public bool Offers(string name) => Find(name)?.Offered == true;
 
-    /// <summary>What the AI host is to keep: every present model that the image does not ship, custom ones waiting for their confirmation included (so they can be tested).</summary>
+    /// <summary>The models the AI host may be sent: every present model that the image does not ship, custom ones waiting for their confirmation included (so they can be tested).</summary>
     public IReadOnlyList<SendItem> ToSend() =>
         [.. List().Where(entry => entry.Present && !entry.Model.BuiltIn).Select(entry => new SendItem(
             entry.Model.Name,
+            entry.Model.Task,
             entry.Model.Sha256 ?? string.Empty,
             entry.Model.Size,
             Sendable(entry.Model),
@@ -148,7 +189,8 @@ public sealed class ModelLibrary : IDisposable
     /// Adds a custom model (not in the catalogue): its file, its own hash recorded, and the catalogue's detector of <paramref name="family"/>
     /// as the pattern of its input and output. It waits for <see cref="Confirm"/> before <c>detection.model</c> may name it.
     /// </summary>
-    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation)
+    /// <param name="inForce">The model <c>detection.model</c> names now: its name is taken, even when no model of it is here.</param>
+    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation, string? inForce = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (!ModelLimits.IsName(name))
@@ -156,7 +198,7 @@ public sealed class ModelLibrary : IDisposable
             return (LibraryOutcome.BadName, null);
         }
 
-        if (_catalogue.Find(name) is not null || Customs().Any(custom => custom.Model.Name == name))
+        if (IsTaken(name, inForce))
         {
             return (LibraryOutcome.Taken, null);
         }
@@ -191,6 +233,13 @@ public sealed class ModelLibrary : IDisposable
         await _write.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
+            // Checked again under the lock: another upload of the name may have come in while this one was written.
+            if (IsTaken(name, inForce, fileToo: false))
+            {
+                File.Delete(Path.Combine(_directory, file));
+                return (LibraryOutcome.Taken, null);
+            }
+
             JsonArray list = ReadList();
             list.Add(entry);
             WriteList(list);
@@ -203,6 +252,11 @@ public sealed class ModelLibrary : IDisposable
         Changed?.Invoke();
         return (LibraryOutcome.Done, sha256);
     }
+
+    /// <summary>Whether the name is the catalogue's, a custom model's, the one in force, or (before an upload) a custom file's left on disk.</summary>
+    private bool IsTaken(string name, string? inForce, bool fileToo = true) =>
+        name == inForce || _catalogue.Find(name) is not null || Customs().Any(custom => custom.Model.Name == name)
+        || (fileToo && File.Exists(Path.Combine(_directory, CustomPrefix + name + FileSuffix)));
 
     /// <summary>The admin's confirmation of a custom model: <c>detection.model</c> may name it from now on.</summary>
     public LibraryOutcome Confirm(string name)
@@ -354,7 +408,7 @@ public sealed class ModelLibrary : IDisposable
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // Left behind; it is never listed and the next start's sweep takes it.
+                // Left behind; it is never listed and the next start's sweep (SweepIncoming) takes it.
             }
         }
     }

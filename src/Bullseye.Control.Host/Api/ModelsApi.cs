@@ -21,6 +21,7 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="InUse"><c>detection.model</c> names it now.</param>
 /// <param name="Done">The bytes downloaded so far, while it downloads.</param>
 /// <param name="InferenceMs">The time of one inference on this box, measured while the cameras use it; null otherwise.</param>
+/// <param name="NotTakenByAiHost">The AI host did not take the model at its last send; it is sent again after a backoff.</param>
 public sealed record ModelCardModel(
     string Name,
     string Version,
@@ -37,7 +38,8 @@ public sealed record ModelCardModel(
     bool Offered,
     bool InUse,
     long? Done,
-    double? InferenceMs);
+    double? InferenceMs,
+    bool NotTakenByAiHost);
 
 /// <summary>The library: its models, and the detector families a custom model may be.</summary>
 public sealed record ModelLibraryModel(IReadOnlyList<ModelCardModel> Models, IReadOnlyList<string> CustomFamilies);
@@ -48,7 +50,8 @@ public sealed record ModelTestModel(IReadOnlyList<ModelTestDetection> Detections
 public sealed record ModelTestDetection(string Label, string? SubLabel, double Score, double X, double Y, double Width, double Height);
 
 /// <summary>
-/// The model library (1d Task 18b), for admins only (<see cref="AccessAction.ChangeSystemSettings"/>), every change audited:
+/// The model library (1d Task 18b), for admins only (<see cref="AccessAction.ChangeSystemSettings"/>), every change and every
+/// refusal audited:
 /// <list type="bullet">
 /// <item><c>GET intelligence/models</c>: the catalogue's models and the custom ones, with their state, size and licence;</item>
 /// <item><c>POST intelligence/models/{name}/download</c>: downloads a catalogue model from the catalogue's address (never the request's);
@@ -57,7 +60,7 @@ public sealed record ModelTestDetection(string Label, string? SubLabel, double S
 /// name adds a custom model of the <c>family</c> the query names, which waits for <c>POST intelligence/models/{name}/confirm</c>;</item>
 /// <item><c>DELETE intelligence/models/{name}</c>: removes a model; never the image's own, nor the one <c>detection.model</c> names;</item>
 /// <item><c>POST intelligence/models/{name}/test</c>: runs a model once on a picture, the body its BGR rows, <c>width</c> and
-/// <c>height</c> in the query.</item>
+/// <c>height</c> in the query. One test at a time on the AI host: another is answered <c>Busy</c>.</item>
 /// </list>
 /// </summary>
 public static class ModelsApi
@@ -68,6 +71,9 @@ public static class ModelsApi
     public const string Downloading = "downloading";
     public const string Unconfirmed = "unconfirmed";
 
+    /// <summary>What the AI host answers a test while another runs (<c>TestModelReply.refused</c>).</summary>
+    public const string Busy = "busy";
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -75,7 +81,7 @@ public static class ModelsApi
         api.MapGet("intelligence/models", async (ModelLibrary library, ModelDownloads downloads, SettingsStore settings, IAiHost ai, HttpContext context, CancellationToken cancellation) =>
         {
             AiStatusReply? status = await ai.StatusAsync(cancellation).ConfigureAwait(false);
-            return Results.Ok(Build(library, downloads.Progress(), InForce(settings), status, context.RequestServices.GetService<ModuleRegistry>()));
+            return Results.Ok(Build(library, downloads.Progress(), InForce(settings), status, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context)));
         })
         .WithName("GetModelLibrary").WithTags("Intelligence")
         .RequireAccess(AccessAction.ChangeSystemSettings)
@@ -83,22 +89,24 @@ public static class ModelsApi
 
         api.MapPost("intelligence/models/{name}/download", (string name, ModelLibrary library, ModelDownloads downloads, HttpContext context) =>
         {
-            AuditEntry audit = context.Audit(AuditActions.ModelChanged, $"{UserName(context)} downloaded the model {name}.", target: name);
+            string shown = Shown(name);
+            AuditEntry audit = context.Audit(AuditActions.ModelChanged, $"{UserName(context)} downloaded the model {shown}.", target: shown);
             DownloadStart start = downloads.Start(name, audit);
             if (start == DownloadStart.Started)
             {
                 // The admin's action is on record at once; its outcome follows when the download ends.
-                context.Record(audit with { Description = $"{UserName(context)} started the download of the model {name}." });
+                context.Record(audit with { Description = $"{UserName(context)} started the download of the model {shown}." });
             }
             else
             {
-                context.Record(audit with { Outcome = "refused", Description = $"{UserName(context)} was refused the download of the model {name}: {start}." });
+                context.Record(audit with { Outcome = "refused", Description = $"{UserName(context)} was refused the download of the model {shown}: {start}." });
             }
 
             return start switch
             {
                 DownloadStart.Started or DownloadStart.Running => Results.Accepted(),
                 DownloadStart.NotFound => Problems.Missing("The model"),
+                DownloadStart.NoSpace => Refused(nameof(LibraryOutcome.NoSpace), StatusCodes.Status507InsufficientStorage),
                 _ => Refused(start.ToString()),
             };
         })
@@ -106,16 +114,19 @@ public static class ModelsApi
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces(StatusCodes.Status202Accepted)
         .ProducesProblem(StatusCodes.Status404NotFound)
-        .ProducesProblem(StatusCodes.Status409Conflict);
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status507InsufficientStorage);
 
         api.MapDelete("intelligence/models/{name}/download", (string name, ModelDownloads downloads, HttpContext context) =>
         {
+            string shown = Shown(name);
             if (!downloads.Cancel(name))
             {
+                Audit(context, $"{UserName(context)} was refused stopping the download of the model {shown}: none runs.", shown, done: false);
                 return Problems.Missing("The download");
             }
 
-            context.Record(context.Audit(AuditActions.ModelChanged, $"{UserName(context)} stopped the download of the model {name}.", target: name));
+            Audit(context, $"{UserName(context)} stopped the download of the model {shown}.", shown, done: true);
             return Results.NoContent();
         })
         .WithName("StopModelDownload").WithTags("Intelligence")
@@ -131,16 +142,18 @@ public static class ModelsApi
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status507InsufficientStorage);
 
         api.MapPost("intelligence/models/{name}/confirm", (string name, ModelLibrary library, HttpContext context) =>
         {
+            string shown = Shown(name);
             LibraryOutcome outcome = library.Confirm(name);
-            context.Record(context.Audit(
-                AuditActions.ModelChanged,
-                outcome == LibraryOutcome.Done ? $"{UserName(context)} added the custom model {name} to the library." : $"{UserName(context)} was refused confirming the model {name}: {outcome}.",
-                outcome: outcome == LibraryOutcome.Done ? "done" : "refused",
-                target: name));
+            Audit(
+                context,
+                outcome == LibraryOutcome.Done ? $"{UserName(context)} added the custom model {shown} to the library." : $"{UserName(context)} was refused confirming the model {shown}: {outcome}.",
+                shown,
+                outcome == LibraryOutcome.Done);
             return outcome switch
             {
                 LibraryOutcome.Done => Results.NoContent(),
@@ -154,14 +167,15 @@ public static class ModelsApi
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
-        api.MapDelete("intelligence/models/{name}", (string name, ModelLibrary library, ModelDownloads downloads, SettingsStore settings, HttpContext context) =>
+        api.MapDelete("intelligence/models/{name}", (string name, ModelLibrary library, SettingsStore settings, HttpContext context) =>
         {
+            string shown = Shown(name);
             LibraryOutcome outcome = InForce(settings) == name ? LibraryOutcome.Taken : library.Remove(name);
-            context.Record(context.Audit(
-                AuditActions.ModelChanged,
-                outcome == LibraryOutcome.Done ? $"{UserName(context)} removed the model {name}." : $"{UserName(context)} was refused removing the model {name}: {(outcome == LibraryOutcome.Taken ? "in use" : outcome.ToString())}.",
-                outcome: outcome == LibraryOutcome.Done ? "done" : "refused",
-                target: name));
+            Audit(
+                context,
+                outcome == LibraryOutcome.Done ? $"{UserName(context)} removed the model {shown}." : $"{UserName(context)} was refused removing the model {shown}: {(outcome == LibraryOutcome.Taken ? "in use" : outcome.ToString())}.",
+                shown,
+                outcome == LibraryOutcome.Done);
             return outcome switch
             {
                 LibraryOutcome.Done => Results.NoContent(),
@@ -183,12 +197,11 @@ public static class ModelsApi
         .Produces<ModelTestModel>()
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
-        .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    internal static ModelLibraryModel Build(ModelLibrary library, IReadOnlyDictionary<string, DownloadProgress> downloads, string? inForce, AiStatusReply? status, ModuleRegistry? modules)
+    internal static ModelLibraryModel Build(ModelLibrary library, IReadOnlyDictionary<string, DownloadProgress> downloads, string? inForce, AiStatusReply? status, ModuleRegistry? modules, IReadOnlySet<string>? notTaken = null)
     {
         // The module of a task is the one whose manifest lists it: the core names none.
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -233,7 +246,8 @@ public static class ModelsApi
                 entry.Offered,
                 model.Name == inForce,
                 progress?.Done,
-                model.Name == inForce ? speed : null));
+                model.Name == inForce ? speed : null,
+                notTaken?.Contains(model.Name) == true));
         }
 
         return new ModelLibraryModel(cards, library.CustomFamilies());
@@ -241,6 +255,19 @@ public static class ModelsApi
 
     private static async Task<IResult> UploadAsync(string name, string? family, ModelLibrary library, HttpContext context, CancellationToken cancellation)
     {
+        string shown = Shown(name);
+        bool catalogue = library.Catalogue.Find(name) is not null;
+        string what = catalogue
+            ? $"uploaded the model {shown}"
+            : string.IsNullOrEmpty(family)
+                ? $"uploaded a custom model {shown}"
+                : $"uploaded the custom model {shown} of the family {Shown(family)}, to be confirmed after its test";
+        IResult Refuse(LibraryOutcome outcome, int status)
+        {
+            Audit(context, $"{UserName(context)} was refused: {what}: {Said(outcome)}.", shown, done: false);
+            return outcome == LibraryOutcome.NotFound ? Problems.Missing("The model") : Refused(outcome.ToString(), status);
+        }
+
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
             size.MaxRequestBodySize = ModelLimits.MaxFileBytes;
@@ -248,99 +275,123 @@ public static class ModelsApi
 
         if (context.Request.ContentLength is > ModelLimits.MaxFileBytes)
         {
-            return Refused(nameof(LibraryOutcome.TooLarge), StatusCodes.Status413PayloadTooLarge);
+            return Refuse(LibraryOutcome.TooLarge, StatusCodes.Status413PayloadTooLarge);
         }
 
-        bool catalogue = library.Catalogue.Find(name) is not null;
+        if (!library.HasRoomFor(context.Request.ContentLength ?? library.Catalogue.Find(name)?.Size ?? 0))
+        {
+            return Refuse(LibraryOutcome.NoSpace, StatusCodes.Status507InsufficientStorage);
+        }
+
         LibraryOutcome outcome;
-        string what;
-        if (catalogue)
+        try
         {
-            outcome = await library.InstallAsync(name, context.Request.Body, progress: null, cancellation).ConfigureAwait(false);
-            what = $"uploaded the model {name}";
+            if (catalogue)
+            {
+                outcome = await library.InstallAsync(name, context.Request.Body, progress: null, cancellation).ConfigureAwait(false);
+            }
+            else if (string.IsNullOrEmpty(family))
+            {
+                // A name the catalogue does not have is a custom model: its family says how to read it, and the admin confirms it after a test.
+                outcome = ModelLimits.IsName(name) ? LibraryOutcome.BadFamily : LibraryOutcome.BadName;
+            }
+            else
+            {
+                (outcome, _) = await library.AddCustomAsync(name, family, context.Request.Body, cancellation, InForce(context.RequestServices.GetRequiredService<SettingsStore>())).ConfigureAwait(false);
+            }
         }
-        else if (string.IsNullOrEmpty(family))
+        catch (BadHttpRequestException error) when (error.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
-            // A name the catalogue does not have is a custom model: its family says how to read it, and the admin confirms it after a test.
-            outcome = ModelLimits.IsName(name) ? LibraryOutcome.BadFamily : LibraryOutcome.BadName;
-            what = $"uploaded a custom model {name}";
+            // The server's own limit, met mid-read: the part written is deleted by the library.
+            return Refuse(LibraryOutcome.TooLarge, StatusCodes.Status413PayloadTooLarge);
         }
-        else
+        catch (Exception error) when (error is BadHttpRequestException
+            || (error is OperationCanceledException or IOException && context.RequestAborted.IsCancellationRequested))
         {
-            (outcome, _) = await library.AddCustomAsync(name, family, context.Request.Body, cancellation).ConfigureAwait(false);
-            what = $"uploaded the custom model {name} of the family {family}, to be confirmed after its test";
+            // The client went away, or sent a body that ended early: nothing is kept.
+            Audit(context, $"{UserName(context)} was refused: {what}: the upload was cut off.", shown, done: false);
+            return Refused("CutOff", StatusCodes.Status400BadRequest);
         }
 
-        context.Record(context.Audit(
-            AuditActions.ModelChanged,
-            outcome == LibraryOutcome.Done
-                ? $"{UserName(context)} {what}."
-                : $"{UserName(context)} was refused: {what}: {Said(outcome)}.",
-            outcome: outcome == LibraryOutcome.Done ? "done" : "refused",
-            target: name));
         if (outcome != LibraryOutcome.Done)
         {
-            return outcome switch
+            return Refuse(outcome, outcome switch
             {
-                LibraryOutcome.NotFound => Problems.Missing("The model"),
-                LibraryOutcome.TooLarge => Refused(outcome.ToString(), StatusCodes.Status413PayloadTooLarge),
-                LibraryOutcome.HashDiffers or LibraryOutcome.BadName or LibraryOutcome.BadFamily => Refused(outcome.ToString(), StatusCodes.Status422UnprocessableEntity),
-                _ => Refused(outcome.ToString()),
-            };
+                LibraryOutcome.TooLarge => StatusCodes.Status413PayloadTooLarge,
+                LibraryOutcome.HashDiffers or LibraryOutcome.BadName or LibraryOutcome.BadFamily => StatusCodes.Status422UnprocessableEntity,
+                LibraryOutcome.NoSpace => StatusCodes.Status507InsufficientStorage,
+                _ => StatusCodes.Status409Conflict,
+            });
         }
 
-        ModelLibraryModel built = Build(library, new Dictionary<string, DownloadProgress>(), InForce(context.RequestServices.GetRequiredService<SettingsStore>()), null, context.RequestServices.GetService<ModuleRegistry>());
+        Audit(context, $"{UserName(context)} {what}.", shown, done: true);
+        ModelLibraryModel built = Build(library, new Dictionary<string, DownloadProgress>(), InForce(context.RequestServices.GetRequiredService<SettingsStore>()), null, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context));
         return Results.Ok(built.Models.First(card => card.Name == name));
     }
 
     private static async Task<IResult> TestAsync(string name, int width, int height, ModelLibrary library, IAiHost ai, HttpContext context, CancellationToken cancellation)
     {
+        string shown = Shown(name);
+        IResult Refuse(string why, IResult answer)
+        {
+            Audit(context, $"{UserName(context)} was refused a test of the model {shown} on a picture: {why}.", shown, done: false);
+            return answer;
+        }
+
         if (library.Find(name) is not { } entry)
         {
-            return Problems.Missing("The model");
+            return Refuse("no such model", Problems.Missing("The model"));
         }
 
         if (!entry.Present || entry.Model.Task != ModelCatalogue.DetectTask)
         {
-            return Refused(nameof(LibraryOutcome.NotFound));
+            return Refuse("it is not an installed detector", Refused(nameof(LibraryOutcome.NotFound)));
         }
 
         long expected = (long)width * height * 3;
         if (width <= 0 || height <= 0 || Math.Max(width, height) > ModelLimits.MaxTestSide || (long)width * height > ModelLimits.MaxTestPixels)
         {
-            return Problems.Invalid(new FieldError("width", $"The picture must be at most {ModelLimits.MaxTestSide} pixels on its long side."));
+            return Refuse("the picture is too large", Problems.Invalid(new FieldError("width", $"The picture must be at most {ModelLimits.MaxTestSide} pixels on its long side.")));
         }
 
+        IResult WrongBody() => Refuse("the picture's rows are not its size", Problems.Invalid(new FieldError("body", "The picture's rows must be width × height × 3 bytes of BGR.")));
         if (context.Request.ContentLength is { } length && length != expected)
         {
-            return Problems.Invalid(new FieldError("body", "The picture's rows must be width × height × 3 bytes of BGR."));
+            return WrongBody();
         }
 
         byte[] pixels = new byte[expected];
         int read = 0;
-        while (read < pixels.Length)
+        try
         {
-            int got = await context.Request.Body.ReadAsync(pixels.AsMemory(read), cancellation).ConfigureAwait(false);
-            if (got == 0)
+            while (read < pixels.Length)
             {
-                break;
+                int got = await context.Request.Body.ReadAsync(pixels.AsMemory(read), cancellation).ConfigureAwait(false);
+                if (got == 0)
+                {
+                    break;
+                }
+
+                read += got;
             }
 
-            read += got;
+            if (read != pixels.Length || await context.Request.Body.ReadAsync(new byte[1], cancellation).ConfigureAwait(false) != 0)
+            {
+                return WrongBody();
+            }
         }
-
-        if (read != pixels.Length || await context.Request.Body.ReadAsync(new byte[1], cancellation).ConfigureAwait(false) != 0)
+        catch (Exception error) when (error is BadHttpRequestException or IOException or OperationCanceledException)
         {
-            return Problems.Invalid(new FieldError("body", "The picture's rows must be width × height × 3 bytes of BGR."));
+            return Refuse("the picture was cut off", Problems.Invalid(new FieldError("body", "The picture was cut off.")));
         }
 
         TestModelReply reply;
         try
         {
-            // A model uploaded a moment ago may not have gone out with a configuration yet: it goes now, before its test.
+            // A model the AI host does not keep (nothing names it yet) goes out now, before its test, through the one sender.
             if (context.RequestServices.GetService<ModelSender>() is { } sender)
             {
-                await sender.SyncAsync(cancellation).ConfigureAwait(false);
+                await sender.SyncAsync(alsoNeeded: name, cancellation).ConfigureAwait(false);
             }
 
             reply = await ai.TestModelAsync(
@@ -349,19 +400,22 @@ public static class ModelsApi
         }
         catch (AiHostUnavailableException)
         {
-            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.AiUnavailable, "The AI host does not answer", "A test runs on the AI host, which runs while a camera uses the detector.");
+            return Refuse(
+                "the AI host does not answer",
+                Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.AiUnavailable, "The AI host does not answer", "A test runs on the AI host, which runs while a camera uses the detector."));
         }
 
-        context.Record(context.Audit(
-            AuditActions.ModelChanged,
-            reply.Refused.Length == 0 ? $"{UserName(context)} tested the model {name} on a picture." : $"{UserName(context)} tested the model {name} on a picture; it did not run.",
-            outcome: reply.Refused.Length == 0 ? "done" : "refused",
-            target: name));
+        if (reply.Refused == Busy)
+        {
+            return Refuse("another test runs", Refused("Busy"));
+        }
+
         if (reply.Refused.Length > 0)
         {
-            return Refused("NotRun");
+            return Refuse("it did not run", Refused("NotRun"));
         }
 
+        Audit(context, $"{UserName(context)} tested the model {shown} on a picture.", shown, done: true);
         return Results.Ok(new ModelTestModel(
             [.. reply.Detections.Select(found => new ModelTestDetection(found.Label, found.SubLabel.Length > 0 ? found.SubLabel : null, found.Score, found.X, found.Y, found.Width, found.Height))],
             reply.InferenceMs,
@@ -370,6 +424,17 @@ public static class ModelsApi
 
     /// <summary>The model <c>detection.model</c> names now, as the settings resolve it.</summary>
     private static string? InForce(SettingsStore settings) => settings.Snapshot().ResolveGlobal().Settings.DetectionModel;
+
+    private static IReadOnlySet<string>? NotTaken(HttpContext context) => context.RequestServices.GetService<ModelSender>()?.NotTaken;
+
+    /// <summary>
+    /// A name or family from the request as the audit may show it: a usable name as it is, anything else replaced, so no text a client
+    /// chose goes into the log as it came.
+    /// </summary>
+    internal static string Shown(string? value) => ModelLimits.IsName(value) ? value! : "(a name that cannot be used)";
+
+    private static void Audit(HttpContext context, string description, string target, bool done) =>
+        context.Record(context.Audit(AuditActions.ModelChanged, description, outcome: done ? "done" : "refused", target: target));
 
     private static IResult Refused(string reason, int status = StatusCodes.Status409Conflict) =>
         Problems.Of(status, Problems.ModelLibrary, "The model library did not do that", extensions: new Dictionary<string, object?> { ["reason"] = reason });
@@ -381,6 +446,7 @@ public static class ModelsApi
         LibraryOutcome.BadFamily => "no family that can be used was named",
         LibraryOutcome.BadName => "the name cannot be used",
         LibraryOutcome.Taken => "the name is taken",
+        LibraryOutcome.NoSpace => "the disk has no room for it",
         _ => outcome.ToString(),
     };
 

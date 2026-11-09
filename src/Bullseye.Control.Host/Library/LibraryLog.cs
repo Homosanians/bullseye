@@ -17,4 +17,10 @@ internal static partial class LibraryLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The model {Model} was taken out of the AI host's cache")]
     public static partial void Taken(ILogger logger, string model);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host's models were not brought up to date: {Reason}")]
+    public static partial void SyncFailed(ILogger logger, Type reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The download of the model {Model} failed unexpectedly: {Error}")]
+    public static partial void DownloadFailed(ILogger logger, string model, string error);
 }

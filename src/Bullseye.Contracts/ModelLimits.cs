@@ -9,10 +9,16 @@ namespace Bullseye.Contracts.Ai;
 public static partial class ModelLimits
 {
     /// <summary>
-    /// The largest model file taken, from a download, an upload or the control host: above every model the catalogue lists (the largest
-    /// candidate measured so far, a plate detector, is 28.6 MB) with room for a custom model ten times its size.
+    /// The largest model file taken, from a download, an upload or the control host. The largest file the catalogue lists is 15.5 MB
+    /// (dfine-n) and the largest candidate measured, a plate detector, 28.6 MB; this leaves room for custom models many times that.
     /// </summary>
     public const long MaxFileBytes = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// The most the AI host's cache of sent models holds in all. Above it, the models sent longest ago and not in use are taken out first;
+    /// a model that still does not fit is refused.
+    /// </summary>
+    public const long MaxCacheBytes = 2L * 1024 * 1024 * 1024;
 
     /// <summary>The bytes of one <c>PutModel</c> part: well under gRPC's 4 MiB message limit.</summary>
     public const int ChunkBytes = 1024 * 1024;

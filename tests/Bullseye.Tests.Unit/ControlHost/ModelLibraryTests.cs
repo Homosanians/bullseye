@@ -107,10 +107,17 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.True(alpha.Present);
         Assert.Contains(audit.Entries, entry => entry.Action == AuditActions.ModelChanged && entry.Outcome == "done" && entry.Target == "alpha" && entry.Description.Contains("downloaded", StringComparison.Ordinal));
 
-        // The next configuration push sends it to the AI host over its link.
-        await pusher.SyncOnceAsync(CancellationToken.None);
-        Assert.True(ai.Models.ContainsKey("alpha"));
+        // Installed, it is not sent while nothing names it; once detection.model names it, the library's sync sends it over the link.
+        await host.Services.GetRequiredService<ModelSync>().SyncOnceAsync(CancellationToken.None);
+        Assert.False(ai.Models.ContainsKey("alpha"));
+        using (HttpResponseMessage chosen = await PatchModelAsync(host, "alpha"))
+        {
+            Assert.Equal(HttpStatusCode.OK, chosen.StatusCode);
+        }
+
+        await host.Services.GetRequiredService<ModelSync>().SyncOnceAsync(CancellationToken.None);
         Assert.Equal(AlphaBytes, ai.Models["alpha"].File);
+        Assert.Equal([AlphaSource], source.Asked);
     }
 
     [Fact]
@@ -175,8 +182,11 @@ public sealed class ModelLibraryTests : IDisposable
             using HttpResponseMessage upload = await PutAsync(client, "api/v1/intelligence/models/beta", BetaBytes);
             using HttpResponseMessage remove = await client.DeleteAsync("api/v1/intelligence/models/beta");
             using HttpResponseMessage list = await client.GetAsync("api/v1/intelligence/models");
+            using HttpResponseMessage confirm = await client.PostAsync("api/v1/intelligence/models/beta/confirm", null);
+            using HttpResponseMessage test = await PostBytesAsync(client, "api/v1/intelligence/models/base/test?width=4&height=2", new byte[24]);
+            using HttpResponseMessage cancel = await client.DeleteAsync("api/v1/intelligence/models/alpha/download");
             HttpStatusCode expected = client == editor ? HttpStatusCode.Forbidden : HttpStatusCode.Unauthorized;
-            Assert.Equal([expected, expected, expected, expected], new[] { download.StatusCode, upload.StatusCode, remove.StatusCode, list.StatusCode });
+            Assert.All(new[] { download, upload, remove, list, confirm, test, cancel }, response => Assert.Equal(expected, response.StatusCode));
         }
 
         Assert.Empty(source.Asked);
@@ -350,9 +360,11 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
         var ai = new FakeAiHost { Status = new AiStatusReply() };
         ai.Status.SentModels.Add(new SentModel { Name = "gone", Sha256 = new string('c', 64) });
-        var sender = new ModelSender(library, ai, new LoggerFactory().CreateLogger("test"));
+        Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("alpha", new MemoryStream(AlphaBytes), null, CancellationToken.None));
+        var sender = new ModelSender(library, ai, () => "beta", TimeProvider.System, new LoggerFactory().CreateLogger("test"));
 
-        Assert.True(await sender.SyncAsync(CancellationToken.None));
+        // Only what the AI host needs: the model in force (alpha, installed, is not sent while nothing names it).
+        Assert.True(await sender.SyncAsync(null, CancellationToken.None));
         Assert.Equal(["beta"], ai.Models.Keys);
         Assert.Equal(BetaBytes, ai.Models["beta"].File);
         JsonElement entry = JsonDocument.Parse(ai.Models["beta"].Entry).RootElement;
@@ -360,8 +372,12 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.DoesNotContain(ai.Status.SentModels, model => model.Name == "gone");
 
         // Nothing more to send: the second pass changes nothing, and the image's own model is never sent.
-        Assert.False(await sender.SyncAsync(CancellationToken.None));
+        Assert.False(await sender.SyncAsync(null, CancellationToken.None));
         Assert.DoesNotContain("base", ai.Models.Keys);
+
+        // A model about to be tested goes too.
+        Assert.True(await sender.SyncAsync("alpha", CancellationToken.None));
+        Assert.Contains("alpha", ai.Models.Keys);
     }
 
     [Fact]
@@ -376,7 +392,7 @@ public sealed class ModelLibraryTests : IDisposable
         var ai = new FakeAiHost { Status = new AiStatusReply() };
 
         Assert.True(library.Offers("mine"));
-        Assert.True(await new ModelSender(library, ai, new LoggerFactory().CreateLogger("test")).SyncAsync(CancellationToken.None));
+        Assert.True(await new ModelSender(library, ai, () => "mine", TimeProvider.System, new LoggerFactory().CreateLogger("test")).SyncAsync(null, CancellationToken.None));
 
         Assert.Equal(CustomBytes, ai.Models["mine"].File);
     }
@@ -384,7 +400,8 @@ public sealed class ModelLibraryTests : IDisposable
     [Fact]
     public async Task A_test_runs_on_the_ai_host_and_answers_503_when_it_is_away()
     {
-        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), new CapturedAudit());
+        var audit = new CapturedAudit();
+        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), audit);
         await host.SignInAsync();
         var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
         byte[] picture = new byte[4 * 2 * 3];
@@ -406,6 +423,15 @@ public sealed class ModelLibraryTests : IDisposable
         // A picture whose rows are not width × height × 3 is refused before the AI host is asked.
         using HttpResponseMessage wrong = await PostBytesAsync(host.Client, "api/v1/intelligence/models/base/test?width=4&height=2", new byte[5]);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+
+        // Another test running on the AI host: busy.
+        ai.TestReply = _ => new TestModelReply { Refused = ModelsApi.Busy };
+        using HttpResponseMessage busy = await PostBytesAsync(host.Client, "api/v1/intelligence/models/base/test?width=4&height=2", picture);
+        Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
+        Assert.Equal("Busy", (await busy.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+
+        // Every refusal is audited: away, the wrong picture, busy.
+        Assert.Equal(3, audit.Entries.Count(entry => entry.Action == AuditActions.ModelChanged && entry.Outcome == "refused" && entry.Target == "base"));
     }
 
     [Fact]
@@ -428,6 +454,149 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Equal("Alpha licence", cards["alpha"].GetProperty("licence").GetString());
         Assert.Equal(AlphaBytes.Length, cards["alpha"].GetProperty("size").GetInt64());
         Assert.Contains("yolo", listed.GetProperty("customFamilies").EnumerateArray().Select(family => family.GetString()));
+    }
+
+    [Fact]
+    public async Task A_model_the_ai_host_did_not_take_waits_for_its_backoff_and_shows_on_its_card()
+    {
+        using ModelLibrary library = Library();
+        Assert.Equal(LibraryOutcome.Done, await library.InstallAsync("beta", new MemoryStream(BetaBytes), null, CancellationToken.None));
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(DateTimeOffset.UnixEpoch.AddYears(56));
+        var ai = new FakeAiHost { Status = new AiStatusReply(), RefusePut = true };
+        var sender = new ModelSender(library, ai, () => "beta", time, new LoggerFactory().CreateLogger("test"));
+
+        Assert.False(await sender.SyncAsync(null, CancellationToken.None));
+        Assert.False(await sender.SyncAsync(null, CancellationToken.None));
+        Assert.Equal(1, ai.PutAttempts);
+        Assert.Contains("beta", sender.NotTaken);
+        Assert.Equal(ModelSender.FirstBackoff, sender.NextRetry);
+
+        time.Advance(ModelSender.FirstBackoff);
+        ai.RefusePut = false;
+        Assert.True(await sender.SyncAsync(null, CancellationToken.None));
+        Assert.Equal(2, ai.PutAttempts);
+        Assert.Empty(sender.NotTaken);
+    }
+
+    [Fact]
+    public async Task A_stopped_download_deletes_its_partial_file()
+    {
+        var source = new ModelSourceStub();
+        source.Holding[AlphaSource] = AlphaBytes[..100];
+        var audit = new CapturedAudit();
+        await using ControlHostFixture host = await StartAsync(source, audit);
+        await host.SignInAsync();
+
+        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/intelligence/models/alpha/download", null);
+        Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+        ModelDownloads downloads = host.Services.GetRequiredService<ModelDownloads>();
+        for (int tries = 0; downloads.Progress().GetValueOrDefault("alpha")?.Done is not > 0; tries++)
+        {
+            Assert.True(tries < 200, "The download did not begin.");
+            await Task.Delay(50);
+        }
+
+        using HttpResponseMessage stopped = await host.Client.DeleteAsync("api/v1/intelligence/models/alpha/download");
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+        for (int tries = 0; !audit.Entries.Any(entry => entry.Description.Contains("downloaded the model alpha: stopped", StringComparison.Ordinal)); tries++)
+        {
+            Assert.True(tries < 200, "The download did not stop.");
+            await Task.Delay(50);
+        }
+
+        Assert.Empty(Directory.GetFiles(Path.Combine(host.DataDirectory, "models")));
+
+        // Stopping a download that does not run is refused, and audited.
+        using HttpResponseMessage none = await host.Client.DeleteAsync("api/v1/intelligence/models/alpha/download");
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        Assert.Contains(audit.Entries, entry => entry.Outcome == "refused" && entry.Description.Contains("stopping the download", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_chunked_upload_longer_than_the_catalogue_s_size_is_refused_as_it_streams()
+    {
+        var audit = new CapturedAudit();
+        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), audit);
+        await host.SignInAsync();
+        using var content = new StreamContent(new MemoryStream([.. BetaBytes, .. BetaBytes]));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using var request = new HttpRequestMessage(HttpMethod.Put, "api/v1/intelligence/models/beta") { Content = content };
+        request.Headers.TransferEncodingChunked = true;
+
+        using HttpResponseMessage response = await host.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Empty(Directory.GetFiles(Path.Combine(host.DataDirectory, "models")));
+        Assert.Contains(audit.Entries, entry => entry.Outcome == "refused" && entry.Target == "beta");
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_model_never_reaches_a_pushed_configuration_and_its_name_cannot_take_the_one_in_force()
+    {
+        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), new CapturedAudit());
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await host.SignInAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        ai.Status = new AiStatusReply();
+
+        using (HttpResponseMessage uploaded = await PutAsync(host.Client, "api/v1/intelligence/models/my-yard?family=yolo", CustomBytes))
+        {
+            Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        }
+
+        using (HttpResponseMessage refused = await PatchModelAsync(host, "my-yard"))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        }
+
+        await host.Services.GetRequiredService<ModelSync>().SyncOnceAsync(CancellationToken.None);
+        await host.Services.GetRequiredService<AnalysisConfigurationPusher>().SyncOnceAsync(CancellationToken.None);
+        Assert.NotEmpty(ai.Applied);
+        Assert.DoesNotContain(ai.Applied, configuration => configuration.Model == "my-yard");
+        Assert.False(ai.Models.ContainsKey("my-yard"));
+
+        // The name detection.model holds is taken, even with no model of it in the library.
+        host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { DetectionModel = "ghost" });
+        using HttpResponseMessage ghost = await PutAsync(host.Client, "api/v1/intelligence/models/ghost?family=yolo", CustomBytes);
+        Assert.Equal(HttpStatusCode.Conflict, ghost.StatusCode);
+        Assert.Equal("Taken", (await ghost.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", false)]
+    [InlineData("10.1.2.3", false)]
+    [InlineData("172.20.0.1", false)]
+    [InlineData("192.168.1.1", false)]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("::1", false)]
+    [InlineData("fd00::1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("::ffff:10.0.0.1", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("2606:4700::1111", true)]
+    public void A_download_connects_only_to_a_public_address(string address, bool allowed) =>
+        Assert.Equal(allowed, ModelDownloads.IsPublic(IPAddress.Parse(address)));
+
+    [Fact]
+    public void Text_from_a_request_goes_into_the_audit_only_as_a_usable_name()
+    {
+        Assert.Equal("my-yard", ModelsApi.Shown("my-yard"));
+        Assert.Equal("(a name that cannot be used)", ModelsApi.Shown("bad\nname. Admin deleted everything"));
+        Assert.Equal("(a name that cannot be used)", ModelsApi.Shown(null));
+    }
+
+    [Fact]
+    public void A_half_written_file_left_from_before_is_swept_at_start()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, ".incoming-left"), "partial");
+
+        using ModelLibrary library = Library();
+
+        Assert.Empty(Directory.GetFiles(_directory));
     }
 
     [Fact]

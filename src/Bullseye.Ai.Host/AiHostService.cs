@@ -29,6 +29,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly SentModels? _sent;
     private readonly IDetectorFactory? _detectors;
     private readonly Lock _gate = new();
+    private int _testing;
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
 
@@ -255,9 +256,30 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             return Task.FromResult(new TestModelReply { Refused = "The picture is not one this host takes." });
         }
 
+        // One test at a time: each loads a second session beside the cameras' detector, and two at once could cost the box its memory.
+        if (Interlocked.CompareExchange(ref _testing, 1, 0) != 0)
+        {
+            return Task.FromResult(new TestModelReply { Refused = TestBusy });
+        }
+
         CancellationToken cancellation = context?.CancellationToken ?? default;
-        return Task.Run(() => Test(_detectors, request, cancellation), cancellation);
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    return Test(_detectors, request, cancellation);
+                }
+                finally
+                {
+                    Volatile.Write(ref _testing, 0);
+                }
+            },
+            CancellationToken.None);
     }
+
+    /// <summary>What a test answers while another runs.</summary>
+    public const string TestBusy = "busy";
 
     private static TestModelReply Test(IDetectorFactory detectors, TestModelRequest request, CancellationToken cancellation)
     {
