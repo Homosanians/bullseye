@@ -134,7 +134,7 @@ public static class NoticeTexts
     private static string OutageWhy(BoxEvent e) => e.Data.GetValueOrDefault(OutageData.Reason) switch
     {
         OutageData.Stopped => "stopped",
-        OutageData.Updated => e.Data.TryGetValue(OutageData.ToVersion, out string? version) && version.Length > 0 ? $"updated to {version}" : "updated",
+        OutageData.Updated => "updated",
         OutageData.LostPower => "lost power",
         _ => "stopped unexpectedly",
     };
