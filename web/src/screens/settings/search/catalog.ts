@@ -390,7 +390,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'general.theme',
     label: 'Theme',
     help: 'Kept in this browser only. The switch at the top right flips between light and dark.',
-    options: ['Follow the system', 'Light', 'Dark'],
+    options: ['System', 'Light', 'Dark'],
     keywords: ['dark mode', 'light mode', 'night mode', 'appearance', 'colours', 'colors', 'look'],
   },
   ...talkEntries(),

@@ -27,7 +27,7 @@ function defaults(): SettingsScope {
   } as unknown as SettingsScope;
 }
 
-const index = buildIndex(defaults(), { themeLabel: 'Follow the system' });
+const index = buildIndex(defaults(), { themeLabel: 'System' });
 const find = (text: string) => rankCards(index, parseQuery(text));
 
 /** A made-up row with words in only some fields. */
@@ -128,8 +128,8 @@ describe('realistic searches and typos', () => {
   });
 
   test('the current value is searched too', () => {
-    // The slow-disk priority's default is one of its options; "Follow the system" is the theme's.
-    expect(find('follow system')[0]?.card).toBe<CardId>('general.theme');
+    // The slow-disk priority's default is one of its options; "System" is the theme's.
+    expect(find('system')[0]?.card).toBe<CardId>('general.theme');
   });
 
   test('the section names are searched: "storage" brings the storage cards', () => {
