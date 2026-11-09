@@ -2,6 +2,7 @@ import { FlaskConical } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../../components/Badge';
+import { english } from '../../i18n/generated/english';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
 import { contributionsAt } from '../../modules/contributions';
 import { useDetectionShown } from '../../modules/detection/detection';
@@ -34,6 +35,7 @@ export const DETECTION_PATHS = [
   'detection.rate_fps',
   'detection.min_score',
   'detection.min_box_height',
+  'detection.motion_lookback_seconds',
   'detection.ptz_away_alerts',
 ] as const;
 
@@ -127,6 +129,7 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.rate_fps': 'Frames a second, at most',
   'detection.min_score': 'Least score',
   'detection.min_box_height': 'Smallest object',
+  'detection.motion_lookback_seconds': english.core.detectionLookback.label,
   'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
 };
 
@@ -160,6 +163,7 @@ export function useDetectionGroupDrawn(target: string): boolean {
 function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
   const label = DETECTION_LABELS;
   const wake = useWake();
+  const { t } = useTranslation('core');
   return (
     <>
       <OnOffSetting
@@ -223,6 +227,17 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         unit="%"
         min={0}
         max={30}
+        step="any"
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.motion_lookback_seconds"
+        label={t('detectionLookback.label')}
+        info={t('detectionLookback.info')}
+        unit={t('detectionLookback.unit')}
+        min={0}
+        max={3}
         step="any"
       />
       {ptz && (

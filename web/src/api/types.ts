@@ -4615,18 +4615,30 @@ export type TraceStage = (typeof TRACE_STAGES)[number];
 
 /** `decode`: a unit the decode gate let through, or one decoded only for the decoder's references. */
 export const TRACE_DECODE_CODES = ['decoded', 'skipped'] as const;
-/** `gate`: why a frame was due for the detector (`TRACE_GATE_DUE`), or why not (`rate`, `asleep`). */
+/**
+ * `gate`: why a frame was due for the detector (`TRACE_GATE_DUE`), or why not (`rate`, `asleep`).
+ * `motion_lookback`: a frame from before a motion wake, sent to the detector at the wake
+ * (`detection.motion_lookback_seconds`).
+ */
 export const TRACE_GATE_CODES = [
   'always',
   'motion',
   'trigger',
   'ptz',
   'floor',
+  'motion_lookback',
   'rate',
   'asleep',
 ] as const;
 /** The gate's causes that send a frame to the detector. */
-export const TRACE_GATE_DUE: readonly string[] = ['always', 'motion', 'trigger', 'ptz', 'floor'];
+export const TRACE_GATE_DUE: readonly string[] = [
+  'always',
+  'motion',
+  'trigger',
+  'ptz',
+  'floor',
+  'motion_lookback',
+];
 /** `filter`: why a detection never reached the tracker. */
 export const TRACE_DROP_CODES = ['label_not_looked_for', 'too_small', 'stationary'] as const;
 /** `tracker` and `weak_tracker`: what the tracker did with a detection. */

@@ -202,6 +202,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: between(0, 30, false, " percent of the picture's height"),
   },
   {
+    path: 'detection.motion_lookback_seconds',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.motion_lookback_seconds'] ?? null,
+    unit: 'seconds',
+    description:
+      "When the box's own motion wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off.",
+    check: between(0, 3, false, ' seconds'),
+  },
+  {
     path: 'detection.ptz_away_alerts',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['detection.ptz_away_alerts'] ?? null,

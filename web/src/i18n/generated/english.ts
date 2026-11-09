@@ -70,6 +70,11 @@ export const english = {
       refused: 'Refused',
       error: 'Error',
     },
+    detectionLookback: {
+      label: 'Look back on motion',
+      info: "When the box's own motion wakes the detector, it also looks at this many seconds before the wake, oldest first. A fast car can be halfway across the picture before motion builds up; looking back lets it be seen often enough to count. 0 to 3 seconds; 0 is off. More seconds keep more frames in memory for each camera.",
+      unit: 's',
+    },
     detectionWeak: {
       keep: 'Keep weaker detections',
       keepInfo:
@@ -312,6 +317,8 @@ export const english = {
         trigger: 'Sent to the detector: a camera event woke it',
         ptz: 'Sent to the detector: the camera moved',
         floor: 'Sent to the detector: a reported object is checked once a second',
+        motionLookback:
+          'Sent to the detector when motion woke it: a moment before the wake, looked back at',
         rate: 'Not sent: too soon after the last frame for the rate',
         asleep: 'Not sent: nothing woke the detector',
       },
