@@ -1,0 +1,33 @@
+/* The analysis replay's specimen: a stand-in picture with the overlay, the chips and the strip. */
+.replay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  max-width: calc(var(--size-side-panel) * 2);
+}
+
+/* A dark 16:9 picture: the video area keeps its dark colours in both themes. */
+.picture,
+.small {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: linear-gradient(160deg, var(--color-surface-inverse), var(--color-surface-status));
+}
+
+.small {
+  width: 100%;
+}
+
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  width: 100%;
+}
+
+.progress {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}

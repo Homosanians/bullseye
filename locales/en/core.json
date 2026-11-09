@@ -382,6 +382,48 @@
       "done": "Done",
       "cancelled": "Cancelled",
       "failed": "Failed"
+    },
+    "layer": {
+      "motion": "Motion",
+      "detector": "Detector",
+      "dropped": "Dropped",
+      "weak": "Weak detections",
+      "tracks": "Tracks",
+      "zones": "Zones",
+      "all": "Layers over the picture"
+    },
+    "overlay": {
+      "name": "Analysis over the picture",
+      "box": "{label} {score}",
+      "boxAbout": "{label} {score}: {reason}",
+      "trackNumber": "Track {number}",
+      "weakTrackNumber": "Weak track {number}"
+    },
+    "strip": {
+      "name": "Analysis replay, along the span",
+      "at": "{seconds, number} seconds in",
+      "lane": {
+        "motion": "Motion",
+        "gate": "Woken",
+        "detector": "Detector",
+        "score": "Best score",
+        "tracks": "Tracks"
+      },
+      "about": {
+        "motion": "How much of the picture changed, against the wake line (dashed).",
+        "gate": "When the detector was woken, and what woke it.",
+        "detector": "A tick for each frame that went to the detector.",
+        "score": "The best score of each frame the detector looked at, against Least score (dashed).",
+        "tracks": "Each track from its first frame to its last: a tick where it was confirmed, a dot where it was reported."
+      },
+      "cause": {
+        "always": "Always",
+        "motion": "Motion",
+        "trigger": "Camera event",
+        "ptz": "Camera moved",
+        "floor": "Reported object",
+        "motionLookback": "Before motion"
+      }
     }
   }
 }

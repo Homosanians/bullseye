@@ -1,0 +1,168 @@
+/*
+ * An analysis replay's strip (ReplayStrip): lanes under the timeline, in the page's colours (it is
+ * not over the video). The names take one column, so every lane's drawing starts at the same
+ * place; the drawing takes the rest, and one layer across all the lanes carries the stretches with
+ * no footage, the playhead and the press that seeks.
+ */
+.strip {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows:
+    var(--size-replay-plot) var(--size-replay-lane) var(--size-replay-lane)
+    var(--size-replay-plot) calc(var(--size-replay-lane) * var(--replay-track-rows));
+  column-gap: var(--space-2);
+  row-gap: var(--space-0-5);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+.nameWords {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plot,
+.lane,
+.tracks {
+  position: relative;
+  grid-column: 2;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.motionArea {
+  fill: var(--color-series-1);
+  fill-opacity: 0.35;
+  stroke: var(--color-series-1);
+  stroke-width: var(--border-width);
+  vector-effect: non-scaling-stroke;
+}
+
+/* The wake line and Least score: dashed, quiet. */
+.dashed {
+  fill: none;
+  stroke: var(--color-text-tertiary);
+  stroke-width: var(--border-width);
+  stroke-dasharray: var(--space-1) var(--space-1);
+}
+
+.scoreLine {
+  fill: none;
+  stroke: var(--color-series-2);
+  stroke-width: calc(var(--border-width) * 2);
+  stroke-linejoin: round;
+}
+
+/* A woken run: the detector's colour, its cause in words where they fit. */
+.gate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  background: color-mix(in srgb, var(--color-series-4) 35%, transparent);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--size-replay-lane);
+  white-space: nowrap;
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--border-width);
+  background: var(--color-text-secondary);
+}
+
+/* A track's bar, half a lane high in its row; a weak one outlined only. */
+.bar {
+  position: absolute;
+  top: calc(var(--size-replay-lane) * var(--replay-row) + var(--size-replay-lane) / 4);
+  height: calc(var(--size-replay-lane) / 2);
+  min-width: var(--border-width);
+  border-radius: var(--radius-round);
+  background: var(--color-series-3);
+}
+
+.bar[data-weak] {
+  box-sizing: border-box;
+  border: var(--border-width) dotted var(--color-series-3);
+  background: transparent;
+}
+
+/* Confirmed: a tick across the bar. Reported: a dot on it. */
+.confirmed,
+.reported {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.confirmed {
+  width: calc(var(--border-width) * 2);
+  height: var(--size-replay-lane);
+  background: var(--color-text-primary);
+}
+
+.reported {
+  width: var(--space-2);
+  height: var(--space-2);
+  border: var(--border-width) solid var(--color-surface-page);
+  border-radius: 50%;
+  background: var(--color-text-primary);
+}
+
+.across {
+  position: relative;
+  grid-row: 1 / -1;
+  grid-column: 2;
+  cursor: pointer;
+}
+
+.across:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* No footage: the timeline's offline gray across every lane, its words where they fit. */
+.gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--color-surface-offline);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--border-width) * 2);
+  transform: translateX(-50%);
+  background: var(--color-text-primary);
+  pointer-events: none;
+}

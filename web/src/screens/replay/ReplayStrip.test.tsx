@@ -1,0 +1,169 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, test, vi } from 'vitest';
+import { mockReplayMessages } from '../../api/mockReplay';
+import type { ReplayValues } from '../../api/types';
+import { ReplayStrip } from './ReplayStrip';
+import { ReplayTrace } from './replayTrace';
+import { layoutStrip } from './stripLayout';
+
+const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
+const VALUES: ReplayValues = {
+  minScore: 0.5,
+  minBoxHeight: 3,
+  motionSensitivity: 50,
+  rateFps: 5,
+  labels: ['person', 'vehicle'],
+  keepWeak: true,
+};
+const SPAN = { fromMs: T0, toMs: T0 + 30_000 };
+
+/** The mock's canned trace, its first `seconds` batches (all of them by default). */
+function mockTrace(seconds = Infinity): ReplayTrace {
+  const trace = new ReplayTrace('sub', null);
+  let batches = 0;
+  for (const message of mockReplayMessages('replay-1', T0, VALUES)) {
+    if (!message.records || batches >= seconds) continue;
+    batches += 1;
+    trace.add(message.records, message.reachedMs);
+  }
+  return trace;
+}
+
+const leftOf = (element: Element) => Number.parseFloat((element as HTMLElement).style.left);
+
+test('the strip draws motion against the wake line, detector ticks, the best score against Least score, and track bars with confirm and report marks', () => {
+  const series = mockTrace().series();
+  render(<ReplayStrip series={series} span={SPAN} playheadMs={T0} onSeek={() => undefined} />);
+
+  // Each lane by its name, its explanation behind an (i).
+  for (const lane of ['Motion', 'Woken', 'Detector', 'Best score', 'Tracks']) {
+    expect(screen.getByRole('button', { name: `More about ${lane}` })).toBeInTheDocument();
+  }
+  expect(screen.getByRole('button', { name: 'More about Best score' })).toHaveAccessibleDescription(
+    'The best score of each frame the detector looked at, against Least score (dashed).',
+  );
+
+  const motion = document.querySelector('[data-lane="motion"]');
+  expect(motion?.querySelector('[data-line="motion"]')).not.toBeNull();
+  expect(motion?.querySelector('[data-line="wake"]')).not.toBeNull();
+
+  const ticks = document.querySelectorAll('[data-lane="detector"] [data-tick]');
+  expect(ticks).toHaveLength(series.detector.length);
+
+  const score = document.querySelector('[data-lane="score"]');
+  expect(score?.querySelector('[data-line="score"]')).not.toBeNull();
+  expect(score?.querySelector('[data-line="least"]')?.getAttribute('points')).toMatch(/,50(\s|$)/);
+
+  // The woken runs, each with its cause in words.
+  const gate = [...document.querySelectorAll('[data-lane="gate"] [data-gate]')];
+  expect(gate.map((band) => band.textContent)).toEqual(
+    expect.arrayContaining(['Motion', 'Camera event', 'Camera moved', 'Always']),
+  );
+
+  // Tracks 1, 2 and 3; the weak track only with the weak layer.
+  const bars = [...document.querySelectorAll('[data-lane="tracks"] [data-track]')];
+  expect(bars.map((bar) => bar.getAttribute('aria-label'))).toEqual([
+    'Track 1, Confirmed, Reported',
+    'Track 2, Confirmed, Reported',
+    'Track 3, Confirmed',
+  ]);
+  const first = bars[0] as HTMLElement;
+  expect(first.querySelector('[data-mark="confirmed"]')).not.toBeNull();
+  expect(first.querySelector('[data-mark="reported"]')).not.toBeNull();
+  expect(layoutStrip(series, SPAN, { weak: true }).tracks.some((track) => track.weak)).toBe(true);
+
+  // Words only, never a code.
+  expect(document.body.textContent).not.toMatch(/_/);
+});
+
+test('the strip fills in as batches arrive, with no words about it', () => {
+  const { rerender } = render(
+    <ReplayStrip
+      series={mockTrace(3).series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+    />,
+  );
+  const early = document.querySelectorAll('[data-tick]').length;
+  rerender(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+    />,
+  );
+  expect(document.querySelectorAll('[data-tick]').length).toBeGreaterThan(early);
+  expect(document.body.textContent).not.toMatch(/Loading|Waiting|…|\.\.\.|%/);
+});
+
+test('tapping the strip seeks the player', async () => {
+  const user = userEvent.setup();
+  const onSeek = vi.fn();
+  render(<ReplayStrip series={mockTrace().series()} span={SPAN} playheadMs={T0} onSeek={onSeek} />);
+  const strip = screen.getByRole('slider', { name: 'Analysis replay, along the span' });
+  strip.getBoundingClientRect = () => ({
+    x: 100,
+    y: 0,
+    left: 100,
+    top: 0,
+    right: 400,
+    bottom: 120,
+    width: 300,
+    height: 120,
+    toJSON: () => ({}),
+  });
+  // A third of the way along: 10 s into the span.
+  fireEvent.click(strip, { clientX: 200 });
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 10_000);
+
+  // The keyboard: a second either way, Home and End the span's ends.
+  strip.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 1_000);
+  await user.keyboard('{End}');
+  expect(onSeek).toHaveBeenLastCalledWith(T0 + 30_000);
+  expect(strip).toHaveAttribute('aria-valuetext', '0 seconds in');
+});
+
+test('a gap shows as no footage', () => {
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+    />,
+  );
+  const gap = document.querySelector('[data-gap]') as HTMLElement;
+  expect(gap).toHaveTextContent('No footage');
+  // From the last frame before it (9.9 s), 2.1 s long.
+  expect(leftOf(gap)).toBeCloseTo(33, 0);
+  expect(Number.parseFloat(gap.style.width)).toBeCloseTo(7, 0);
+});
+
+test('the strip shows no pre-roll', () => {
+  // The replay read from T0; the span asked starts 3 s later (the pre-roll warmed the tracker).
+  const span = { fromMs: T0 + 3_000, toMs: T0 + 30_000 };
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={span}
+      playheadMs={span.fromMs}
+      onSeek={() => undefined}
+    />,
+  );
+  const placed = [
+    ...document.querySelectorAll('[data-tick], [data-gate], [data-track], [data-gap]'),
+  ];
+  expect(placed.length).toBeGreaterThan(0);
+  for (const element of placed) expect(leftOf(element)).toBeGreaterThanOrEqual(0);
+  // The look-back before the motion wake (1.6 s) is in the pre-roll: not drawn.
+  expect(screen.queryByText('Before motion')).toBeNull();
+  // Track 1 began in the pre-roll: its bar starts at the span's start.
+  expect(leftOf(document.querySelector('[data-track]') as Element)).toBe(0);
+  const layout = layoutStrip(mockTrace().series(), span);
+  expect(Math.min(...layout.motion.map((point) => point.x))).toBeGreaterThanOrEqual(0);
+});

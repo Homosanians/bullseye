@@ -1,0 +1,208 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, test } from 'vitest';
+import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../../api/mockReplay';
+import type { ReplayValues, Zone } from '../../api/types';
+import { decodeCells } from './overlayLayout';
+import { ReplayLayerChips } from './ReplayLayerChips';
+import { ReplayOverlay } from './ReplayOverlay';
+import { DEFAULT_REPLAY_LAYERS } from './replayLayers';
+import { ReplayTrace } from './replayTrace';
+
+const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
+const VALUES: ReplayValues = {
+  minScore: 0.5,
+  minBoxHeight: 3,
+  motionSensitivity: 50,
+  rateFps: 5,
+  labels: ['person', 'vehicle'],
+  keepWeak: true,
+};
+
+/** The mock's canned trace, whole. */
+function mockTrace(): ReplayTrace {
+  const trace = new ReplayTrace('sub', 120);
+  for (const message of mockReplayMessages('replay-1', T0, VALUES)) {
+    if (message.records) trace.add(message.records, message.reachedMs);
+  }
+  return trace;
+}
+
+const ZONES: Pick<Zone, 'id' | 'name' | 'kind' | 'points' | 'color'>[] = [
+  {
+    id: MOCK_REPLAY_ZONE,
+    name: 'Dune',
+    kind: 'alert',
+    points: [
+      { x: 0.3, y: 0.2 },
+      { x: 0.8, y: 0.2 },
+      { x: 0.8, y: 0.9 },
+      { x: 0.3, y: 0.9 },
+    ],
+    color: 'status-warning',
+  },
+];
+
+/** 5 s in: track 1 walks through the zone, the parked vehicle, the animal and the package are dropped, a weak person starts. */
+function frameAtFive(trace = mockTrace()) {
+  return trace.at(T0 + 5_000, 'sub');
+}
+
+test("kept boxes draw in their label's line and dropped boxes dashed and muted", () => {
+  const trace = mockTrace();
+  render(
+    <ReplayOverlay
+      frame={frameAtFive(trace)}
+      layers={DEFAULT_REPLAY_LAYERS}
+      zones={ZONES}
+      tracks={trace.series().tracks}
+    />,
+  );
+  const kept = document.querySelectorAll('[data-box="kept"]');
+  expect(kept).toHaveLength(1);
+  const person = kept[0] as HTMLElement;
+  expect(person).toHaveAttribute('data-line', 'solid');
+  // Its label and score on its line, in words.
+  expect(person).toHaveTextContent('Person 0.65');
+  // Its track's number, confirmed and reported by now.
+  expect(within(person).getByText('Track 1')).toBeInTheDocument();
+  expect(person.querySelector('[data-mark="confirmed"]')).not.toBeNull();
+  expect(person.querySelector('[data-mark="reported"]')).not.toBeNull();
+
+  const dropped = [...document.querySelectorAll('[data-box="dropped"]')];
+  expect(dropped).toHaveLength(3);
+  for (const box of dropped) {
+    expect(box).toHaveAttribute('data-line', 'dashed');
+    // Muted: no label written on it; its reason is its tip, on hover or a tap.
+    expect(box.querySelector('[role="tooltip"]')).not.toHaveAttribute('data-open');
+    expect(box.textContent).toBe(box.querySelector('[role="tooltip"]')?.textContent);
+  }
+  // Never a raw code on screen.
+  expect(document.body.textContent).not.toMatch(/_/);
+});
+
+test("a dropped box's reason shows on hover and on tap", async () => {
+  const user = userEvent.setup();
+  render(<ReplayOverlay frame={frameAtFive()} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />);
+  const parcel = screen.getByRole('button', {
+    name: 'Package 0.71: A label this camera does not look for',
+  });
+  expect(parcel).toHaveAccessibleDescription('A label this camera does not look for');
+
+  await user.hover(parcel);
+  expect(screen.getByText('A label this camera does not look for')).toHaveAttribute('data-open');
+  await user.unhover(parcel);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(screen.getByText('A label this camera does not look for')).not.toHaveAttribute(
+    'data-open',
+  );
+
+  const small = screen.getByRole('button', { name: 'Animal 0.66: Smaller than Smallest object' });
+  await user.pointer({ keys: '[TouchA]', target: small });
+  expect(screen.getByText('Smaller than Smallest object')).toHaveAttribute('data-open');
+});
+
+test('weak boxes are hidden until their layer is on', () => {
+  const trace = mockTrace();
+  const frame = frameAtFive(trace);
+  const { rerender } = render(
+    <ReplayOverlay frame={frame} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />,
+  );
+  expect(DEFAULT_REPLAY_LAYERS.weak).toBe(false);
+  expect(document.querySelector('[data-box="weak"]')).toBeNull();
+
+  rerender(
+    <ReplayOverlay frame={frame} layers={{ ...DEFAULT_REPLAY_LAYERS, weak: true }} zones={ZONES} />,
+  );
+  const weak = document.querySelector('[data-box="weak"]');
+  expect(weak).not.toBeNull();
+  expect(weak).toHaveAttribute('data-line', 'dotted');
+  expect(
+    screen.getByRole('button', { name: 'Person 0.30: Started a new track' }),
+  ).toBeInTheDocument();
+
+  // Each other layer goes with its toggle too.
+  rerender(
+    <ReplayOverlay
+      frame={frame}
+      layers={{
+        motion: false,
+        detector: false,
+        dropped: false,
+        weak: false,
+        tracks: false,
+        zones: false,
+      }}
+      zones={ZONES}
+    />,
+  );
+  expect(document.querySelector('[data-box]')).toBeNull();
+  expect(document.querySelector('[data-cell]')).toBeNull();
+  expect(document.querySelector('[data-zone]')).toBeNull();
+});
+
+test('zones draw as outlines with their names, never their ids', () => {
+  render(<ReplayOverlay frame={frameAtFive()} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />);
+  const outline = document.querySelector('[data-zone] polygon');
+  expect(outline).not.toBeNull();
+  expect(outline).toHaveAttribute('points', '0.3,0.2 0.8,0.2 0.8,0.9 0.3,0.9');
+  expect(screen.getByText('Dune')).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain(MOCK_REPLAY_ZONE);
+});
+
+test('motion draws as a light heat area from the cells', () => {
+  const frame = frameAtFive();
+  const cells = decodeCells(frame?.motion?.cells);
+  // The mock's block of cells around column 8: three columns by five rows.
+  expect(cells).toHaveLength(15);
+  expect(cells[0]).toEqual({ column: 7, row: 3 });
+  render(<ReplayOverlay frame={frame} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />);
+  const drawn = [...document.querySelectorAll<HTMLElement>('[data-cell]')];
+  expect(drawn).toHaveLength(15);
+  // Each cell at its place on the 16 by 9 grid.
+  expect(drawn[0]?.style.gridColumn).toBe('8');
+  expect(drawn[0]?.style.gridRow).toBe('4');
+
+  // A frame without a motion sample draws no heat.
+  const between = render(
+    <ReplayOverlay
+      frame={mockTrace().at(T0 + 5_100, 'sub')}
+      layers={DEFAULT_REPLAY_LAYERS}
+      zones={ZONES}
+    />,
+  );
+  expect(between.container.querySelectorAll('[data-cell]')).toHaveLength(0);
+});
+
+test('no frame draws nothing', () => {
+  render(<ReplayOverlay frame={null} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />);
+  expect(document.querySelector('[data-box]')).toBeNull();
+  // The zones are the camera's, not the frame's: they stay.
+  expect(screen.getByText('Dune')).toBeInTheDocument();
+});
+
+test('each layer has its chip, weak detections off by default', async () => {
+  const user = userEvent.setup();
+  let layers = DEFAULT_REPLAY_LAYERS;
+  render(
+    <ReplayLayerChips
+      layers={layers}
+      onChange={(next) => {
+        layers = next;
+      }}
+    />,
+  );
+  const group = screen.getByRole('group', { name: 'Layers over the picture' });
+  expect(
+    within(group)
+      .getAllByRole('button')
+      .map((chip) => chip.textContent),
+  ).toEqual(['Motion', 'Detector', 'Dropped', 'Weak detections', 'Tracks', 'Zones']);
+  expect(screen.getByRole('button', { name: 'Weak detections' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(screen.getByRole('button', { name: 'Zones' })).toHaveAttribute('aria-pressed', 'true');
+  await user.click(screen.getByRole('button', { name: 'Weak detections' }));
+  expect(layers.weak).toBe(true);
+});
