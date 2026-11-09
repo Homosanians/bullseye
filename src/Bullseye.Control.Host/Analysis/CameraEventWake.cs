@@ -10,19 +10,14 @@ namespace Bullseye.Control.Host.Analysis;
 /// <summary>
 /// Tier 0 from the camera's own events (1d Q5): on a camera with our detector on (<c>detection.enabled</c>) whose
 /// <c>detection.wake</c> holds <c>camera_events</c>, the start of the camera's motion (<c>onvif_profile_t.motion</c>) or of one of its Profile
-/// M objects wakes the detector until <see cref="Window"/> from now, renewed every <see cref="RenewEvery"/> while the event is open; with
-/// <c>sound</c>, the start of its audio alarm does the same (<see cref="WakeFor"/>). An AI host that is not dialled is no error: nothing
+/// M objects wakes the detector until <see cref="CameraWakeSchedule.Window"/> from now, renewed every <see cref="CameraWakeSchedule.RenewEvery"/>
+/// while the event is open; with <c>sound</c>, the start of its audio alarm does the same (<see cref="CameraWakeSchedule.WakeFor"/>). The
+/// schedule holds these rules, so a replay rebuilds the same wakes from the stored events. An AI host that is not dialled is no error: nothing
 /// is sent and nothing is retried but the next renewal. The settings are read again at each renewal, so turning either off stops it, and
 /// renewals stop at <c>events.max_duration</c> even if the event's end never arrives.
 /// </summary>
 public sealed class CameraEventWake : IHostedService, IDisposable
 {
-    /// <summary>How long one wake keeps the detector on (the plan's tier-0 constant; no setting holds it).</summary>
-    public static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
-
-    /// <summary>How often a wake is renewed while its event is open: well within <see cref="Window"/>, so the detector never lapses.</summary>
-    public static readonly TimeSpan RenewEvery = TimeSpan.FromSeconds(5);
-
     private static readonly TimeSpan WarnEvery = TimeSpan.FromMinutes(1);
 
     private readonly Lock _gate = new();
@@ -79,7 +74,7 @@ public sealed class CameraEventWake : IHostedService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
-        if (e.CameraId is not { } camera || WakeFor(e.Source, e.Kind) is null)
+        if (e.CameraId is not { } camera || CameraWakeSchedule.WakeFor(e.Source, e.Kind) is null)
         {
             return;
         }
@@ -109,21 +104,11 @@ public sealed class CameraEventWake : IHostedService, IDisposable
                 return;
             }
 
-            _open[e.Id] = _time.CreateTimer(_ => _ = RenewAsync(e), null, RenewEvery, RenewEvery);
+            _open[e.Id] = _time.CreateTimer(_ => _ = RenewAsync(e), null, CameraWakeSchedule.RenewEvery, CameraWakeSchedule.RenewEvery);
         }
 
         await SendAsync(e, cancellation).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// The <c>detection.wake</c> value under which a camera event wakes the detector: <c>camera_events</c> for the kinds
-    /// <see cref="CameraEventGate.IsCoveredByTheDetector"/> names, <c>sound</c> for the camera's audio alarm, none for any other. Under
-    /// <c>always</c> none wakes it: the detector is running already.
-    /// </summary>
-    internal static string? WakeFor(string source, string kind) =>
-        CameraEventGate.IsCoveredByTheDetector(source, kind) ? DetectorWake.CameraEvents
-        : (source, kind) == (CameraEventSources.ProfileT, CameraEventKinds.AudioAlarm) ? DetectorWake.Sound
-        : null;
 
     /// <summary>
     /// Whether the event's camera is still there, its detector on, taking the camera's word on motion, and the event open for less than
@@ -140,8 +125,8 @@ public sealed class CameraEventWake : IHostedService, IDisposable
             }
 
             EffectiveSettings settings = _settings.Resolve(camera).Settings;
-            return settings.DetectionEnabled && WakeFor(e.Source, e.Kind) is { } wake && DetectorWake.Has(settings.DetectionWake, wake)
-                && _time.GetUtcNow() - e.StartUtc < settings.MaxEventDuration;
+            return settings.DetectionEnabled && CameraWakeSchedule.Wakes(e.Source, e.Kind, settings.DetectionWake)
+                && CameraWakeSchedule.WithinCap(e.StartUtc, _time.GetUtcNow(), settings.MaxEventDuration);
         }
 #pragma warning disable CA1031 // The bus and the timer await nothing of this: a read that fails is a no, logged here.
         catch (Exception error)
@@ -189,7 +174,7 @@ public sealed class CameraEventWake : IHostedService, IDisposable
         string camera = e.CameraId!;
         try
         {
-            await _ai.TriggerAsync(camera, _time.GetUtcNow() + Window, e.Source, e.Kind, cancellation).ConfigureAwait(false);
+            await _ai.TriggerAsync(camera, _time.GetUtcNow() + CameraWakeSchedule.Window, e.Source, e.Kind, cancellation).ConfigureAwait(false);
         }
         catch (AiHostUnavailableException)
         {
