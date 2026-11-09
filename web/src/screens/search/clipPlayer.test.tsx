@@ -269,6 +269,7 @@ test('the dialog: previous and next, the download and the timeline are in its ti
     'Previous clip',
     'Next clip',
     'Download clip',
+    'Add to case',
     'Open in timeline',
   ]);
   const bar = screen.getByRole('toolbar', { name: 'Player' });
@@ -295,6 +296,7 @@ test('the pane: the same actions in its header, beside its title', () => {
     'Previous clip',
     'Next clip',
     'Download clip',
+    'Add to case',
     'Open in timeline',
   ]);
 });
@@ -366,7 +368,7 @@ test('touch screens: every control of the player is a --size-control square, whi
     ...screen.getByRole('toolbar', { name: 'Player' }).querySelectorAll('button'),
     ...screen.getByRole('group', { name: 'Clip actions' }).querySelectorAll('button, a'),
   ].filter((each) => !each.getAttribute('aria-label')?.startsWith('Turn sound'));
-  expect(controls.length).toBe(9);
+  expect(controls.length).toBe(10);
   for (const each of controls) expect(each.className).toMatch(/playerButton/);
 });
 
