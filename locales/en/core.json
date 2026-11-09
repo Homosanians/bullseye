@@ -445,10 +445,9 @@
     "pickedEdge": "The day to pick",
     "from": "From {day}",
     "to": "To {day}",
-    "startTime": "Start time (optional)",
-    "endTime": "End time (optional)",
+    "startTime": "Start time on the first day (optional)",
+    "endTime": "End time on the last day (optional)",
     "skipped": "The clocks skip this time on that day for daylight saving time.",
-    "show": "Show these days",
     "quick": "Quick ranges",
     "anyTime": "Any time",
     "lastHour": "Last hour",
@@ -463,6 +462,14 @@
     "pickFirst": "Pick the first day",
     "pickLast": "Pick the last day",
     "endAfterStart": "The end must be after the start.",
-    "notATime": "Enter a time such as {example}."
+    "notATime": "Enter a time such as {example}.",
+    "everyDayFromTo": "Every day, {from} to {to}",
+    "withHours": "{range}. {hours}",
+    "hoursEachDay": "Hours each day",
+    "hoursFrom": "Hours each day: from",
+    "hoursTo": "Hours each day: to",
+    "hoursBoth": "Give both hours, or neither.",
+    "hoursSame": "The hours must differ.",
+    "show": "Show"
   }
 }

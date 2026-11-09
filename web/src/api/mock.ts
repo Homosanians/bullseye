@@ -705,6 +705,11 @@ export function createMockControlPlane(
   });
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
+  /** The box's zone, as its settings say. */
+  const boxZone = () => {
+    const zone = settingsStore.globalValue('time.zone');
+    return typeof zone === 'string' ? zone : 'UTC';
+  };
   const phase1c = createMockPhase1c({
     now,
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
@@ -712,6 +717,7 @@ export function createMockControlPlane(
     ...(options.events !== undefined ? { eventCount: options.events } : {}),
     // Made below: asked only when a search names a filter.
     savedFilter: (filterId, event) => filters.passes(filterId, event),
+    zone: () => boxZone(),
   });
 
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
@@ -726,6 +732,7 @@ export function createMockControlPlane(
     userId: () => phase1b.userId(),
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
     cameraEvents: () => phase1c.events(),
+    zone: () => boxZone(),
     savedFilter: (filterId, event) => filters.passes(filterId, event),
     savedCritical: (filterId) => filters.critical(filterId),
     countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),

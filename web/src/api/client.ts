@@ -1110,6 +1110,9 @@ export interface FeedPageQuery {
   limit?: number;
   /** A saved filter's id: the rows' events must also pass it. 404 when the user may not use it. */
   filter?: string;
+  /** "Every day from 20:00 to 02:30" on the box's clock (`HH:mm`, both or neither), as the search takes it. */
+  timeOfDayFrom?: string;
+  timeOfDayTo?: string;
 }
 
 /**

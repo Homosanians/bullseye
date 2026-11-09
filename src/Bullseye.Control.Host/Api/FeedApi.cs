@@ -273,10 +273,11 @@ public static class FeedApi
 
     // The filter parameters are named so the document lists them; they are read from the query as one (QueryFilter).
     private static IResult Page(
-        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules, FilterStore filters, SettingsStore settings,
+        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules, FilterStore filters, SettingsStore settings, TimeProvider time,
         string? show, string? reviewed, string? from, string? to, string? before, string? limit,
         string[]? camera, string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel,
-        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? urgency, string? priority, string? filter)
+        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? urgency, string? priority, string? filter,
+        string? timeOfDayFrom, string? timeOfDayTo)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = QueryFilter(context.Request);
         FeedShow? asked = show switch
@@ -309,6 +310,8 @@ public static class FeedApi
             errors.Add(new FieldError("before", "Must be a row id."));
         }
 
+        Domain.Search.TimeOfDayWindow? timeOfDay = SearchApi.TimeOfDayOf(timeOfDayFrom, timeOfDayTo, errors);
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -330,6 +333,7 @@ public static class FeedApi
             Saved = saved,
             // A saved filter's events come critical first, as its verdicts say (E2 review).
             SavedId = saved is null ? null : filter,
+            TimeOfDay = timeOfDay is null ? null : new TimeOfDayClause(timeOfDay, settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
         };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         // Each row's clip window is its camera's pre-roll and post-roll, read once for the page (as the search's results have them).

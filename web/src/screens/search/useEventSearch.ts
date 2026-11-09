@@ -14,6 +14,7 @@ import {
 import { rowEvent, scopedFilter } from '../../feed/feedRows';
 import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
+import { anchoredRange, overlapsTimeOfDay } from './timeOfDay';
 
 /**
  * The feed's filter for a search's conditions, over `base` (a view's own filter, or
@@ -85,6 +86,9 @@ export async function searchPage(
     ...(query.from ? { from: query.from } : {}),
     ...(query.to ? { to: query.to } : {}),
     ...(query.before ? { before: query.before } : {}),
+    ...(query.timeOfDayFrom && query.timeOfDayTo
+      ? { timeOfDayFrom: query.timeOfDayFrom, timeOfDayTo: query.timeOfDayTo }
+      : {}),
     limit: Math.min(query.limit ?? PAGE_SIZE, FEED_MAX_LIMIT),
   });
   return {
@@ -95,7 +99,12 @@ export async function searchPage(
 
 /** The range of a search as the server is asked it: no start for any time. */
 function askedRange(state: EventSearchState, now: number, zone: string) {
-  const { from, to } = rangeOf(state.range, now, zone);
+  const asIs = rangeOf(state.range, now, zone);
+  // Days with hours are the evenings of those days into the next mornings (`anchoredRange`).
+  const { from, to } =
+    typeof state.range !== 'string' && state.timeOfDay !== undefined
+      ? anchoredRange(asIs, state.timeOfDay, zone)
+      : asIs;
   return {
     from: state.range === 'any' ? '' : new Date(from).toISOString(),
     to: new Date(to).toISOString(),
@@ -111,6 +120,9 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
     sources: state.sources,
     types: state.types,
     ...(state.filter === undefined ? {} : { filter: state.filter }),
+    ...(state.timeOfDay === undefined
+      ? {}
+      : { timeOfDayFrom: state.timeOfDay.from, timeOfDayTo: state.timeOfDay.to }),
     limit: PAGE_SIZE,
   };
 }
@@ -234,6 +246,11 @@ export function eventMatches(
   const start = Date.parse(event.start);
   const { from, to } = rangeOf(state.range, now, zone);
   if (start < from) return false;
+  // Every day from 20:00 to 02:30: a new event is going on now, so it ends now at the latest.
+  const end = event.end === null ? now : Date.parse(event.end);
+  if (state.timeOfDay !== undefined && !overlapsTimeOfDay(start, end, state.timeOfDay, zone)) {
+    return false;
+  }
   // A relative range ends now, and an event is new: only a fixed end (a custom range, yesterday) bounds it.
   const fixedEnd = typeof state.range !== 'string' || state.range === 'yesterday';
   return !fixedEnd || start < to;

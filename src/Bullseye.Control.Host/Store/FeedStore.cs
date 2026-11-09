@@ -71,6 +71,9 @@ public sealed record FeedQuery(
 
     /// <summary>The saved filter's id (<c>feed?filter=</c>): its events come critical first, as its verdicts say (E2 review).</summary>
     public string? SavedId { get; init; }
+
+    /// <summary>"Every day from 20:00 to 02:30": the rows must overlap it on some day (<see cref="TimeOfDaySql"/>); null for none.</summary>
+    public TimeOfDayClause? TimeOfDay { get; init; }
 }
 
 /// <summary>
@@ -345,7 +348,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(Lane(command, lane));
         }
 
-        Common(command, sql, where, query, "m.id", "m.start_ms", "m.camera_id");
+        Common(command, sql, where, query, "m.id", "m.start_ms", "m.end_ms", "m.camera_id");
         Saved(command, where, query, "m.event_id");
         sql.Pick(where, query.Rules, "m.rule_id");
         if (query.UnreviewedOnly)
@@ -380,7 +383,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         }
     }
 
-    private static void Common(SqliteCommand command, FilterSql sql, List<string> where, FeedQuery query, string id, string start, string camera)
+    private static void Common(SqliteCommand command, FilterSql sql, List<string> where, FeedQuery query, string id, string start, string end, string camera)
     {
         if (query.Cameras is { } cameras)
         {
@@ -404,6 +407,11 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add($"{start} < $to");
             command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
         }
+
+        if (query.TimeOfDay is { } window)
+        {
+            where.Add(TimeOfDaySql.Condition(command, window, start, end));
+        }
     }
 
     private (IReadOnlyList<FeedRow>, string?) Detections(FeedQuery query)
@@ -412,7 +420,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         using SqliteCommand command = connection.CreateCommand();
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
-        Common(command, sql, where, query, "d.id", "d.start_ms", "d.camera_id");
+        Common(command, sql, where, query, "d.id", "d.start_ms", "d.end_ms", "d.camera_id");
         Saved(command, where, query, "d.event_id", "d.weak");
         string filter = sql.Where(query.Filter, "d.camera_id", "d.source", "(SELECT kind FROM events WHERE id = d.event_id)", "o.id = d.id", "d.label");
         if (filter.Length > 0)
@@ -531,7 +539,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(status);
         }
 
-        Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.camera_id");
+        Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.end_ms", "events.camera_id");
         Saved(command, where, query, "events.id", "events.weak");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");
         if (filter.Length > 0)

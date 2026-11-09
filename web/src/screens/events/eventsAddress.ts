@@ -50,7 +50,8 @@ export function isListAsIs(conditions: EventSearchState): boolean {
     conditions.sources.length === 0 &&
     conditions.types.length === 0 &&
     conditions.none !== true &&
-    conditions.noCameras !== true
+    conditions.noCameras !== true &&
+    conditions.timeOfDay === undefined
   );
 }
 

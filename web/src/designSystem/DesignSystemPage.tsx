@@ -3233,6 +3233,15 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Showing the first 500 results. Narrow the time range.</span>])}
       />
       <FilterDoDont
+        title="Hours of every day say so in a chip"
+        why="A time-of-day window that only the time menu shows: the results look cut short with no reason on screen."
+        good={bad([
+          <span key="a">[ 5 to 10 Nov ▾ ]</span>,
+          <span key="b">( Every day, 20:00 to 02:30 × )</span>,
+        ])}
+        bad={bad([<span key="a">[ 5 to 10 Nov ▾ ] and no chip</span>])}
+      />
+      <FilterDoDont
         title="Highlights apart"
         why="The selected row and a hovered neighbour merged into one block."
         good={bad([

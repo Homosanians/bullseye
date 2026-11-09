@@ -31,6 +31,7 @@ import {
 } from './types';
 import { forbidden, invalid, mockClassOf, notFound, ok, problem, type Answer } from './mockPhase1b';
 import type { MockEventFacts } from './mockFilters';
+import { mockOverlapsTimeOfDay, mockTimeOfDayOf } from './mockTimeOfDay';
 
 export type Phase1cHandlers = {
   [Key in (typeof PHASE_1C_ROUTES)[number]]: (
@@ -51,6 +52,8 @@ export interface Phase1cEnv {
   eventCount?: number;
   /** `filter=`: whether an event passes a saved filter; null when the user may not use it. */
   savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
+  /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
+  zone?: () => string;
 }
 
 const HOUR_MS = 3_600_000;
@@ -309,6 +312,17 @@ export function createMockPhase1c(env: Phase1cEnv): {
       const before = query.get('before');
       const limit = Number(query.get('limit') ?? SEARCH_DEFAULT_LIMIT);
       const savedId = query.get('filter');
+      const timeOfDay = mockTimeOfDayOf(query);
+      if (timeOfDay === 'invalid') {
+        return invalid('The query cannot be used', [
+          {
+            path: 'timeOfDayTo',
+            message:
+              'Give both timeOfDayFrom and timeOfDayTo as HH:mm (00:00 to 23:59), and not the same time.',
+          },
+        ]);
+      }
+      const zone = env.zone?.() ?? 'UTC';
       const savedPasses = (event: BoxEventModel, details: EventDetails) =>
         savedId === null ||
         env.savedFilter?.(savedId, {
@@ -336,7 +350,14 @@ export function createMockPhase1c(env: Phase1cEnv): {
             types.has(`${event.source}.${event.kind}`)) &&
           // Overlap: it began before `to` (exclusive) and is open or ended at or after `from`.
           (to === null || Date.parse(event.start) < Date.parse(to)) &&
-          (from === null || event.end === null || Date.parse(event.end) >= Date.parse(from)),
+          (from === null || event.end === null || Date.parse(event.end) >= Date.parse(from)) &&
+          (timeOfDay === null ||
+            mockOverlapsTimeOfDay(
+              Date.parse(event.start),
+              event.end === null ? now : Date.parse(event.end),
+              timeOfDay,
+              zone,
+            )),
       );
       let rest = matching;
       if (before !== null) {

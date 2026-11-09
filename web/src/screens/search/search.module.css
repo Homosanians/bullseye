@@ -478,6 +478,13 @@ button.cardBody:focus-visible {
   gap: var(--space-3);
 }
 
+.timeMenuActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 /* ---------- Phone: 44 px targets ---------- */
 @media (max-width: 599px) {
   .touch,

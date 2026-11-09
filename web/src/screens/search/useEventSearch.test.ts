@@ -1,10 +1,17 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import type { ApiClient } from '../../api/client';
+import type { ApiClient, FeedPageQuery } from '../../api/client';
 import type { EventHit, EventSearchQuery, EventSearchResponse } from '../../api/types';
 import { FAKE_DETECTIONS } from '../../feed/feedFakeBox';
 import { clipWindowOf } from './clipWindow';
-import { hitOfRow, mergeTop, PAGE_SIZE, useEventSearch } from './useEventSearch';
+import {
+  eventMatches,
+  hitOfRow,
+  mergeTop,
+  PAGE_SIZE,
+  searchPage,
+  useEventSearch,
+} from './useEventSearch';
 import type { EventSearchState } from './searchAddress';
 
 const T0 = Date.parse('2026-10-24T12:00:00Z');
@@ -129,4 +136,48 @@ test('a row from an older box that sends no rolls keeps the built-in ones', () =
   const hit = hitOfRow(detection);
 
   expect('preRollMs' in hit || 'postRollMs' in hit).toBe(false);
+});
+
+test('a new event matches a search with hours only when it is in them', () => {
+  const state = {
+    range: '24h' as const,
+    cameras: [],
+    sources: [],
+    types: [],
+    timeOfDay: { from: '20:00', to: '02:30' },
+  };
+  const event = (start: string) => ({
+    id: 'e',
+    source: 'onvif_profile_t',
+    kind: 'motion',
+    cameraId: 'gate',
+    severity: 'info' as const,
+    start,
+    end: null,
+    message: 'Gate: motion',
+  });
+  const night = Date.parse('2026-10-24T21:00:00Z');
+  expect(eventMatches(event('2026-10-24T21:00:00Z'), state, night, 'UTC')).toBe(true);
+  const noon = Date.parse('2026-10-24T12:00:00Z');
+  expect(eventMatches(event('2026-10-24T12:00:00Z'), state, noon, 'UTC')).toBe(false);
+});
+
+test('Alerts and Detections ask the feed for the hours too', async () => {
+  const asked: FeedPageQuery[] = [];
+  const api = {
+    getFeed: (_show: string, _filter: unknown, page: FeedPageQuery) => {
+      asked.push(page);
+      return Promise.resolve({ items: [] });
+    },
+  } as unknown as ApiClient;
+  await searchPage(
+    api,
+    { show: 'detections' },
+    {
+      to: '2026-10-24T12:00:00.000Z',
+      timeOfDayFrom: '20:00',
+      timeOfDayTo: '02:30',
+    },
+  );
+  expect(asked[0]).toMatchObject({ timeOfDayFrom: '20:00', timeOfDayTo: '02:30' });
 });

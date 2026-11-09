@@ -13,6 +13,8 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 public sealed class SearchApiTests
 {
+    private const string TimeOfDayWording = "Give both timeOfDayFrom and timeOfDayTo as HH:mm (00:00 to 23:59), and not the same time.";
+
     private static readonly string[] ViewerNames = ["admin", "viewer-all", "viewer-gate", "live-gate", "viewer-except-yard"];
 
     public static IEnumerable<object[]> Viewers => ViewerNames.Select(name => new object[] { name });
@@ -456,6 +458,10 @@ public sealed class SearchApiTests
     [InlineData("limit=-1", "limit", "Must be a whole number from 1 to 200.")]
     [InlineData("from=2026-10-13T08:00:00Z&to=2026-10-13T07:00:00Z", "to", "Must be after from.")]
     [InlineData("from=2026-10-13T08:00:00Z&to=2026-10-13T08:00:00Z", "to", "Must be after from.")]
+    [InlineData("timeOfDayFrom=20:00", "timeOfDayTo", TimeOfDayWording)]
+    [InlineData("timeOfDayTo=02:30", "timeOfDayFrom", TimeOfDayWording)]
+    [InlineData("timeOfDayFrom=8pm&timeOfDayTo=02:30", "timeOfDayFrom", TimeOfDayWording)]
+    [InlineData("timeOfDayFrom=20:00&timeOfDayTo=20:00", "timeOfDayTo", TimeOfDayWording)]
     public async Task Bad_parameters_are_422_with_the_contract_wording(string query, string field, string message)
     {
         await using ControlHostFixture host = await HostAsync("admin", seed: false);
@@ -536,4 +542,81 @@ public sealed class SearchApiTests
 
     private static Task<IReadOnlyList<BoxEvent>> AllEventsAsync(ControlHostFixture host) =>
         Task.FromResult(host.Events.List(new Bullseye.Control.Host.Store.EventQuery(null, null, null, null, null, null, 10_000)));
+
+    private static void SetZone(ControlHostFixture host, string zone) =>
+        host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(
+            JsonSerializer.Deserialize<Dictionary<string, JsonElement>>($$"""{ "time.zone": "{{zone}}" }""")!);
+
+    private static DateTimeOffset Wall(string local) => DateTimeOffset.Parse(local, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static BoxEvent Person(ControlHostFixture host, string start, string end) =>
+        Raise(host, CameraEventSources.ProfileM, "person", "gate", Wall(start), Wall(end));
+
+    [Fact]
+    public async Task Every_day_from_20_to_02_30_finds_what_overlaps_the_window_across_midnight_on_the_boxs_wall_clock()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        SetZone(host, "Europe/Berlin");
+        BoxEvent evening = Person(host, "2026-10-05T21:00:00+02:00", "2026-10-05T21:00:10+02:00");
+        BoxEvent smallHours = Person(host, "2026-10-06T02:10:00+02:00", "2026-10-06T02:11:00+02:00");
+        BoxEvent afternoon = Person(host, "2026-10-06T14:00:00+02:00", "2026-10-06T14:01:00+02:00");
+        // Started before the window opened and still going in it.
+        BoxEvent intoIt = Person(host, "2026-10-06T19:55:00+02:00", "2026-10-06T20:05:00+02:00");
+        BoxEvent morning = Person(host, "2026-10-07T02:31:00+02:00", "2026-10-07T02:40:00+02:00");
+
+        const string Window = "timeOfDayFrom=20:00&timeOfDayTo=02:30";
+        Assert.Equal([intoIt.Id, smallHours.Id, evening.Id], await SearchAllAsync(host, Window, 50));
+        // Paged one at a time: the same rows, each once.
+        Assert.Equal([intoIt.Id, smallHours.Id, evening.Id], await SearchAllAsync(host, Window, 1));
+        JsonElement first = await GetAsync(host, "api/v1/search/events?" + Window);
+        Assert.Equal(3, first.GetProperty("total").GetProperty("count").GetInt32());
+        Assert.Equal(5, (await SearchAllAsync(host, string.Empty, 50)).Count);
+        _ = afternoon;
+        _ = morning;
+    }
+
+    [Fact]
+    public async Task A_window_combined_with_a_day_range_keeps_both()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        SetZone(host, "Europe/Berlin");
+        BoxEvent fifth = Person(host, "2026-10-05T22:00:00+02:00", "2026-10-05T22:00:05+02:00");
+        BoxEvent sixth = Person(host, "2026-10-06T22:00:00+02:00", "2026-10-06T22:00:05+02:00");
+        Person(host, "2026-10-06T12:00:00+02:00", "2026-10-06T12:00:05+02:00");
+        Person(host, "2026-10-08T22:00:00+02:00", "2026-10-08T22:00:05+02:00");
+
+        // The 5th and the 6th, whole days in Berlin.
+        string range = "from=2026-10-04T22:00:00Z&to=2026-10-06T22:00:00Z";
+        Assert.Equal([sixth.Id, fifth.Id], await SearchAllAsync(host, range + "&timeOfDayFrom=20:00&timeOfDayTo=02:30", 50));
+    }
+
+    [Fact]
+    public async Task On_the_day_the_clocks_go_forward_the_window_is_read_on_the_wall_clock()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        SetZone(host, "Europe/Berlin");
+        // 29 March 2026: 02:00 becomes 03:00. 01:00 to 04:00 is two hours of real time that day.
+        BoxEvent inside = Person(host, "2026-03-29T03:30:00+02:00", "2026-03-29T03:31:00+02:00");
+        Person(host, "2026-03-29T04:10:00+02:00", "2026-03-29T04:11:00+02:00");
+        BoxEvent dayBefore = Person(host, "2026-03-28T03:30:00+01:00", "2026-03-28T03:31:00+01:00");
+
+        Assert.Equal([inside.Id, dayBefore.Id], await SearchAllAsync(host, "timeOfDayFrom=01:00&timeOfDayTo=04:00", 50));
+    }
+
+    [Fact]
+    public async Task An_event_still_going_is_found_by_a_window_it_reached()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        SetZone(host, "UTC");
+        DateTimeOffset now = host.Time.GetUtcNow();
+        // In UTC: an open event that started an hour ago is in a window round its start, and in none that ended before it.
+        BoxEvent open = Raise(host, CameraEventSources.ProfileM, "person", "gate", now.AddHours(-1), null);
+        string from = now.AddHours(-1).AddMinutes(-5).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        string to = now.AddHours(-1).AddMinutes(5).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal([open.Id], await SearchAllAsync(host, string.Empty, 50));
+        Assert.Equal([open.Id], await SearchAllAsync(host, $"timeOfDayFrom={from}&timeOfDayTo={to}", 50));
+        string before = now.AddHours(-3).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        string beforeEnd = now.AddHours(-2).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Empty(await SearchAllAsync(host, $"timeOfDayFrom={before}&timeOfDayTo={beforeEnd}", 50));
+    }
 }
