@@ -8,6 +8,28 @@ namespace Bullseye.Ai.Domain.Pipeline;
 /// </summary>
 public static class TraceCodes
 {
+    /// <summary>The stage a verdict comes from: <c>TraceRecord.stage</c> in <c>ai_host.proto</c>.</summary>
+    public static class Stage
+    {
+        public const string Decode = "decode";
+        public const string Motion = "motion";
+        public const string Gate = "gate";
+        public const string Detector = "detector";
+        public const string Filter = "filter";
+        public const string Tracker = "tracker";
+        public const string WeakTracker = "weak_tracker";
+        public const string Track = "track";
+        public const string Zone = "zone";
+
+        /// <summary>A span of the replay with no footage (a reboot, or footage removed by retention).</summary>
+        public const string Gap = "gap";
+    }
+
+    /// <summary>A unit the decode gate let through, or one decoded only for the decoder's references (D4).</summary>
+    public static string Decode(bool decoded) => decoded ? "decoded" : "skipped";
+
+    public static string Zone(bool entered) => entered ? "entered" : "left";
+
     public static string Of(GateCause cause) => cause switch
     {
         GateCause.Always => "always",
@@ -57,6 +79,7 @@ public static class TraceCodes
         TrackHold.Excluded => "excluded",
         TrackHold.PtzAway => "ptz_away",
         TrackHold.EndedByPtz => "ended_by_ptz",
+        TrackHold.MergedIntoLive => "merged_into_live",
         _ => throw new ArgumentOutOfRangeException(nameof(hold), hold, null),
     };
 }

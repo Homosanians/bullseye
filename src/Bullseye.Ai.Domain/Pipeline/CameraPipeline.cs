@@ -126,6 +126,9 @@ public sealed class CameraPipeline
     /// <summary>Server motion over the wake sensitivity is active now: it wakes the detector.</summary>
     public bool MotionActive => _motion?.Active ?? false;
 
+    /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
+    internal MotionDetector? Motion => _motion;
+
     /// <summary>Confirmed tracks alive now, reported or not.</summary>
     public int LiveTracks => _tracks.Count;
 
@@ -503,7 +506,7 @@ public sealed class CameraPipeline
         {
             _touched.Remove(track);
             _weakTracks.Remove(track.Number);
-            End(track, remember: false, at);
+            End(track, remember: false, at, merged: true);
         }
     }
 
@@ -657,7 +660,8 @@ public sealed class CameraPipeline
 
     /// <param name="at">When it ended: the step that ended it, or the last frame for an end between frames.</param>
     /// <param name="byPtz">A PTZ move ended it (the trace's reason).</param>
-    private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false)
+    /// <param name="merged">F7: a weak track ended because it lay over a live track (the trace's reason).</param>
+    private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
     {
         IReadOnlyList<ZoneVisit> visits = _zones.Close(track.Number, track.LastMatchedAt);
         bool remembered = false;
@@ -671,7 +675,7 @@ public sealed class CameraPipeline
             remembered = true;
         }
 
-        _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, EndHold(track, byPtz), track.Weak);
+        _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, merged ? TrackHold.MergedIntoLive : EndHold(track, byPtz), track.Weak);
     }
 
     /// <summary>For the trace: why an ending track is as it is: ended by a PTZ move, seen away from home, or what held it back from the report.</summary>

@@ -273,6 +273,37 @@ public sealed class PipelineTraceTests
     }
 
     [Fact]
+    public void A_weak_track_folded_into_a_live_one_says_so()
+    {
+        // A weak walker alone for 3 s, then a sure one over it (F7): the weak track is that object seen less surely, so it ends,
+        // and its end says why.
+        (PipelineRig rig, RecordingTrace trace) = Traced(
+            PipelineRig.Settings(always: true) with { WeakFloor = 0.2f },
+            s => s < 8
+                ? [Person(PipelineRig.Walker(0.05 + (s * 0.05)), 0.25f), .. s >= 3 ? [Person(PipelineRig.Walker(0.07 + (s * 0.05)))] : Array.Empty<Detection>()]
+                : []);
+
+        rig.Run(0, 12, _ => []);
+
+        (DateTimeOffset _, long track, TrackEvent change, TrackHold hold, bool weak) = Assert.Single(trace.Changes, c => c.Hold == TrackHold.MergedIntoLive);
+        Assert.Equal(CameraPipeline.WeakNumbersFrom + 1, track);
+        Assert.Equal(TrackEvent.Ended, change);
+        Assert.True(weak);
+        Assert.Equal("merged_into_live", TraceCodes.Of(hold));
+        Assert.DoesNotContain(trace.Changes, c => !c.Weak && c.Hold == TrackHold.MergedIntoLive);
+    }
+
+    [Fact]
+    public void Live_analysis_leaves_the_motion_cells_off()
+    {
+        var rig = new PipelineRig(PipelineRig.Settings(), trace: null);
+
+        rig.Run(0, 2, s => Walking(s));
+
+        Assert.False(Assert.IsType<MotionDetector>(rig.Pipeline.Motion).CaptureCells);
+    }
+
+    [Fact]
     public void Every_verdict_has_its_own_snake_case_code()
     {
         string[] codes =
