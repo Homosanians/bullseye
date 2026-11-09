@@ -154,12 +154,14 @@ public sealed class ReplaySlotTests : IDisposable
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
 
-        Task<(IReadOnlyList<Detection> Found, DetectorIdentity Model)> second = replay.DetectAsync(Frame(1), CancellationToken.None);
+        // The first frame is empty; the second holds a walker the detector finds.
+        DecodedFrame walker = new Bullseye.Tests.Unit.Ai.SceneRenderer().Frame(Start.AddSeconds(1), Bullseye.Tests.Unit.Ai.PipelineRig.Walker(0.3));
+        Task<(IReadOnlyList<Detection> Found, DetectorIdentity Model)> second = replay.DetectAsync(walker, CancellationToken.None);
         held.Set();
-        await second.WaitAsync(TimeSpan.FromSeconds(10));
+        (IReadOnlyList<Detection> found, _) = await second.WaitAsync(TimeSpan.FromSeconds(10));
 
         // Answered by its own inference, not by the cancelled frame's late delivery.
-        Assert.Equal(2, factory.Built[0].Calls);
+        Assert.NotEmpty(found);
     }
 
     [Fact]
