@@ -234,7 +234,7 @@ public sealed partial class CameraAlarmsMigration(
             step?.Invoke("planned");
 
             FilterRule? priority = builtinFilter is null ? null
-                : FilterRuleStore.All(connection, transaction).FirstOrDefault(rule => rule.FilterId == builtinFilter.Id && rule.Kind == FilterRuleKinds.Priority);
+                : FilterRuleStore.All(connection, transaction).FirstOrDefault(rule => rule.FilterId == builtinFilter.Id && rule.Params is UrgencyParams);
             var made = new List<string>();
             int written = 0;
             int dropped = 0;
@@ -305,7 +305,7 @@ public sealed partial class CameraAlarmsMigration(
 
                 if (!keepsBuiltin && priority is not null)
                 {
-                    FilterRuleStore.Insert(connection, transaction, priority with { Id = NewId(now), FilterId = id, Created = now, Updated = now });
+                    FilterRuleStore.Insert(connection, transaction, priority with { Id = NewId(now), FilterId = id, Kind = FilterRuleKinds.Urgency, Created = now, Updated = now });
                 }
 
                 // The subscriptions (channels stay on each subscription). A user's subscription to Camera alarms carries the

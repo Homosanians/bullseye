@@ -52,7 +52,7 @@ public sealed class DeliveryDispatchTests
             return command.ExecuteNonQuery();
         });
         Assert.NotNull(walk.Host.Services.GetRequiredService<SubscriptionMigration>().Run());
-        Execute(walk, $"UPDATE subscriptions SET level = '{NoticeLevels.Name(level)}' WHERE user_id = '{anna.Id}';");
+        Execute(walk, $"UPDATE subscriptions SET level = '{NoticeLevels.Name(level)}', nudge = {(int)level} WHERE user_id = '{anna.Id}';");
         Subscription tamper = walk.Host.Services.GetRequiredService<SubscriptionStore>().All().Single(one => one.UserId == anna.Id && one.FilterId == SystemFilters.IdOf(Tamper));
         Assert.True(tamper.On("push") && tamper.On("email"));
         return (walk, anna.Id, tamper);

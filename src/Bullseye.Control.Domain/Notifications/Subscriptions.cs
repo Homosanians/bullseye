@@ -57,6 +57,13 @@ public sealed record Subscription(
     /// </summary>
     public bool FollowsLevel { get; init; }
 
+    /// <summary>
+    /// The user's own nudge of the filter's urgency: 0 follows the filter, +1 one level louder, -1 one level quieter; ±2 only as
+    /// <c>UrgencyMigration</c> kept a level that differed by two. Null: written before a project decision (or by a route of the old rules before
+    /// the migration), so <see cref="Level"/> is the level it goes at, as before. Read through <see cref="Urgencies.LevelOf"/>.
+    /// </summary>
+    public int? Nudge { get; init; }
+
     /// <summary>The channels the old routes know: what <see cref="Resolved"/> reads a following subscription's level by.</summary>
     public static IReadOnlyList<string> MatrixChannels { get; } = ["push", "email"];
 
@@ -113,6 +120,35 @@ public static class NoticeLevels
 
     /// <summary>The level a migrated alert rule's subscriptions start at: an urgent rule's are important (its notices say "Urgent:").</summary>
     public static NoticeLevel ForPriority(Priority priority) => priority == Priority.Urgent ? NoticeLevel.Important : NoticeLevel.Normal;
+}
+
+/// <summary>One urgency scale: the filter's urgency, moved by each user's nudge, is the level a notice goes at. Pure.</summary>
+public static class Urgencies
+{
+    /// <summary>The largest nudge stored: two levels, kept only by the migration so that no one's delivery changed.</summary>
+    public const int MaxNudge = 2;
+
+    /// <summary>The filter's urgency moved by <paramref name="nudge"/>, within normal and critical.</summary>
+    public static NoticeLevel Nudged(NoticeLevel urgency, int nudge) =>
+        (NoticeLevel)Math.Clamp((int)urgency + nudge, (int)NoticeLevel.Normal, (int)NoticeLevel.Critical);
+
+    /// <summary>The level a subscription's notice goes at: the filter's urgency with its nudge; its own stored level while it has none (before a project decision).</summary>
+    public static NoticeLevel LevelOf(Subscription subscription, NoticeLevel urgency)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        return subscription.Nudge is { } nudge ? Nudged(urgency, nudge) : subscription.Level;
+    }
+
+    /// <summary>The nudge that keeps <paramref name="level"/> under a filter at <paramref name="urgency"/>: what the migration and an old client's level write.</summary>
+    public static int NudgeFor(NoticeLevel level, NoticeLevel urgency) => (int)level - (int)urgency;
+
+    /// <summary>The subscription as it goes now: its <see cref="Subscription.Level"/> the level of <see cref="LevelOf"/>.</summary>
+    public static Subscription Effective(Subscription subscription, NoticeLevel urgency)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        NoticeLevel level = LevelOf(subscription, urgency);
+        return level == subscription.Level ? subscription : subscription with { Level = level };
+    }
 }
 
 /// <summary>

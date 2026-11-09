@@ -48,15 +48,15 @@ public sealed class FilterSyncTests
         Assert.Equal(("At the gate", FilterVisibility.Public, 1), (made.Name, made.Visibility, made.Revision));
         Assert.Equal(FilterMigrationMap.WithFacts(alertRules.Find(id)!).ToJson(), made.Conditions!.ToJson());
         Assert.Equal(
-            [(FilterRuleKinds.KeepFootage, true), (FilterRuleKinds.Priority, true)],
+            [(FilterRuleKinds.KeepFootage, true), (FilterRuleKinds.Urgency, true)],
             rules.Of(id).Select(rule => (rule.Kind, rule.On)).OrderBy(pair => pair.Kind, StringComparer.Ordinal));
-        Assert.Equal(new PriorityParams(Priority.Urgent), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Params);
-        Assert.Equal(FilterRuleMigration.IdOf(id, FilterRuleKinds.Priority), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id);
+        Assert.Equal(new UrgencyParams(NoticeLevel.Critical), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Params);
+        Assert.Equal(FilterRuleMigration.IdOf(id, FilterRuleKinds.Urgency), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Id);
 
         // Renamed only: the revision stays; switched off: both rules off; a camera changed: the revision rises.
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal"))).EnsureSuccessStatusCode();
         Assert.Equal(("Gate people", 1), (filters.Find(id)!.Name, filters.Find(id)!.Revision));
-        Assert.Equal(new PriorityParams(Priority.Normal), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Params);
+        Assert.Equal(new UrgencyParams(NoticeLevel.Normal), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Params);
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal", enabled: false))).EnsureSuccessStatusCode();
         Assert.All(rules.Of(id), rule => Assert.False(rule.On));
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal", camera: "yard"))).EnsureSuccessStatusCode();
@@ -66,7 +66,7 @@ public sealed class FilterSyncTests
         // F5b: the box has switched, so the new tables are the truth: the filters routes write the rule's filter and its rules like any other
         // (no 409 any more), and the old route reads them back; its own writes still sync.
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "Mine now", conditions = FiltersApiTests.Everything })).EnsureSuccessStatusCode();
-        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id;
+        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Id;
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{priority}", new { @params = new { level = "urgent" }, on = true })).EnsureSuccessStatusCode();
         JsonElement read = (await FiltersApiTests.JsonOf(await host.Client.GetAsync(Rules))).EnumerateArray().Single(rule => rule.GetProperty("id").GetString() == id);
         Assert.Equal(("Mine now", "urgent"), (read.GetProperty("name").GetString(), read.GetProperty("priority").GetString()));

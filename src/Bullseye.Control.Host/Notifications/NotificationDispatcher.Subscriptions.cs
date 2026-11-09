@@ -84,16 +84,34 @@ public sealed partial class NotificationDispatcher
     /// <summary>The path notices go by now: the configured one, taken by the box only once the switch's re-run ran.</summary>
     public NotificationPath Path => _paths?.Notifications ?? _path;
 
-    /// <summary>The subscriptions and filters as of now: from the cache when there is one (read again only when they changed).</summary>
+    /// <summary>
+    /// The subscriptions and filters as of now: from the cache when there is one (read again only when they changed). Each subscription is
+    /// at the level it goes at now: its filter's urgency with its nudge, so every step of the pipeline, the notice log and the
+    /// critical guarantee read that one level.
+    /// </summary>
     private (IReadOnlyList<Subscription> Subscriptions, IReadOnlyDictionary<string, Filter> Filters) Subscribed()
     {
+        DateTimeOffset now = _time.GetUtcNow();
         if (_cache is not null)
         {
             FilterSnapshot snapshot = _cache.Current();
-            return (snapshot.Subscriptions, snapshot.Filters);
+            return (Effective(snapshot.Subscriptions, snapshot.Rules, now), snapshot.Filters);
         }
 
-        return (_subscriptions!.All(), _filters!.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal));
+        // Without the cache (a test's dispatcher) there are no rules on filters to read: every filter is normal.
+        return (Effective(_subscriptions!.All(), [], now), _filters!.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal));
+    }
+
+    /// <summary>The subscriptions at the level they go at now (<see cref="Urgencies.Effective"/>).</summary>
+    private static List<Subscription> Effective(IReadOnlyList<Subscription> subscriptions, IReadOnlyList<FilterRule> rules, DateTimeOffset now) =>
+        [.. subscriptions.Select(subscription => Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId, now)))];
+
+    /// <summary>One subscription at the level it goes at now, read from the cache's rules (the test notice's route).</summary>
+    internal Subscription EffectiveOne(Subscription subscription)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        IReadOnlyList<FilterRule> rules = _cache is not null ? _cache.Current().Rules : [];
+        return Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId, _time.GetUtcNow()));
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Chann
 /// </summary>
 public sealed class SubscriptionStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms, follows_level";
+    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms, follows_level, nudge";
 
     /// <summary>Every subscription, in the order they were made.</summary>
     public IReadOnlyList<Subscription> All()
@@ -67,8 +67,13 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO subscriptions ({Columns}, created_ms, updated_ms)
-            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $follows, $now, $now);
+            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $follows, $nudge, $now, $now);
             """;
+        // Every subscription made from a project decision on goes by the filter's urgency, none without a nudge. One written with a level and no
+        // nudge (the old rules' routes, the migrations that copy them, an audience's level) keeps that level: its nudge is the one that does.
+        int nudge = subscription.Nudge
+            ?? Urgencies.NudgeFor(subscription.Level, Domain.Filters.FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), subscription.FilterId, now));
+        command.Parameters.AddWithValue("$nudge", nudge);
         command.Parameters.AddWithValue("$id", subscription.Id);
         command.Parameters.AddWithValue("$user", subscription.UserId);
         command.Parameters.AddWithValue("$filter", subscription.FilterId);
@@ -316,9 +321,11 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 command.Transaction = transaction;
                 command.CommandText = """
                     UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, quiet_hours = $quiet, set_by = $setBy,
-                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, follows_level = $follows, updated_ms = $now
+                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, follows_level = $follows, nudge = COALESCE($nudge, nudge), updated_ms = $now
                     WHERE user_id = $user AND filter_id = $filter;
                     """;
+                // A write with no nudge keeps the one it has (a subscription from before keeps going at its level until it is given one).
+                command.Parameters.AddWithValue("$nudge", subscription.Nudge is { } nudge ? nudge : DBNull.Value);
                 command.Parameters.AddWithValue("$user", subscription.UserId);
                 command.Parameters.AddWithValue("$filter", subscription.FilterId);
                 command.Parameters.AddWithValue("$channels", JsonSerializer.Serialize(subscription.Channels));
@@ -496,6 +503,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)))
             {
                 FollowsLevel = reader.GetInt64(11) == 1,
+                Nudge = reader.IsDBNull(12) ? null : (int)reader.GetInt64(12),
             };
     }
 }

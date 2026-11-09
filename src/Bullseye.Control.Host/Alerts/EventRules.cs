@@ -181,7 +181,7 @@ public sealed class EventRules : IHostedService, IDisposable
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
         var passed = new List<string>();
         RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
-        string[] urgent = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is PriorityParams { Level: Priority.Urgent }))];
+        string[] urgent = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is UrgencyParams { Urgent: true }))];
         return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. urgent.Order(StringComparer.Ordinal)]);
     }
 }

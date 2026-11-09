@@ -920,6 +920,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the subscriptions' channels failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void DeliveryChannelsFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: one urgency on the filter: {Rules} priority rules became urgency rules ({Dropped} doubles dropped), {Subscriptions} subscriptions given a nudge, {Nudged} of them louder or quieter than their filter")]
+    public static partial void UrgencyMoved(ILogger logger, int rules, int dropped, int subscriptions, int nudged);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the urgency to the filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void UrgencyFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} changed their delivery settings ({Fields})")]
     public static partial void DeliverySettingsChanged(ILogger logger, string userId, string fields);
 

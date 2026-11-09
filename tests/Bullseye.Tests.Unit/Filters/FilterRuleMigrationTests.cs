@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -58,9 +59,9 @@ public sealed class FilterRuleMigrationTests : IDisposable
         IReadOnlyList<FilterRule> all = new FilterRuleStore(_database, _time).All();
 
         // Every rule's filter gets its priority; the built-in camera events rule only that: its matches are no review item's, so never alert footage.
-        Assert.Equal(Priority.Urgent, Params<PriorityParams>(all, "r-door", FilterRuleKinds.Priority).Level);
-        Assert.Equal(Priority.Normal, Params<PriorityParams>(all, "r-quiet", FilterRuleKinds.Priority).Level);
-        Assert.Equal(Priority.Normal, Params<PriorityParams>(all, "r-events", FilterRuleKinds.Priority).Level);
+        Assert.Equal(NoticeLevel.Critical, Params<UrgencyParams>(all, "r-door", FilterRuleKinds.Urgency).Level);
+        Assert.Equal(NoticeLevel.Normal, Params<UrgencyParams>(all, "r-quiet", FilterRuleKinds.Urgency).Level);
+        Assert.Equal(NoticeLevel.Normal, Params<UrgencyParams>(all, "r-events", FilterRuleKinds.Urgency).Level);
         Assert.Equal(["r-door", "r-off", "r-quiet"], all.Where(rule => rule.Kind == FilterRuleKinds.KeepFootage).Select(rule => rule.FilterId).Order(StringComparer.Ordinal));
 
         // A rule that does not push still made its review items alerts, so its footage is kept as before.
@@ -136,7 +137,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         User viewer = User.Viewer("anna", CameraScope.All);
 
         Assert.Equal(FilterRuleRefusal.NotAdmin, store.Add(editor, "r-door", FilterRuleKinds.KeepFootage, new KeepFootageParams()).Refusal);
-        Assert.Equal(FilterRuleRefusal.NotAdmin, store.Add(viewer, "r-door", FilterRuleKinds.Priority, new PriorityParams(Priority.Urgent)).Refusal);
+        Assert.Equal(FilterRuleRefusal.NotAdmin, store.Add(viewer, "r-door", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical)).Refusal);
         Assert.Empty(store.All());
 
         (FilterRule? made, FilterRuleRefusal refusal) = store.Add(admin, "r-door", FilterRuleKinds.KeepFootage, new KeepFootageParams());

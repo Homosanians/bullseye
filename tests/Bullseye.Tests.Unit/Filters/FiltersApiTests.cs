@@ -342,9 +342,9 @@ public sealed class FiltersApiTests
         string door = await MakeAsync(host.Client, "Door", "public");
         string rules = $"{Filters}/{door}/rules";
 
-        using HttpResponseMessage made = await host.Client.PostAsJsonAsync(rules, new { kind = "priority", @params = new { level = "urgent" } });
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync(rules, new { kind = "urgency", @params = new { level = "critical" } });
         string ruleId = (await JsonOf(made)).GetProperty("id").GetString()!;
-        using HttpResponseMessage again = await host.Client.PostAsJsonAsync(rules, new { kind = "priority", @params = new { level = "normal" } });
+        using HttpResponseMessage again = await host.Client.PostAsJsonAsync(rules, new { kind = "priority", @params = new { level = "urgent" } });
         using HttpResponseMessage unknown = await host.Client.PostAsJsonAsync(rules, new { kind = "siren" });
         using HttpResponseMessage badLevel = await host.Client.PostAsJsonAsync(rules, new { kind = "keep_footage", @params = new { level = 3 } });
         using HttpResponseMessage off = await host.Client.PutAsJsonAsync($"{rules}/{ruleId}", new { on = false, @params = new { level = "normal" } });
@@ -355,7 +355,7 @@ public sealed class FiltersApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
         Assert.Equal(HttpStatusCode.Created, badLevel.StatusCode);
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
-        JsonElement priority = listed.EnumerateArray().Single(rule => rule.GetProperty("kind").GetString() == "priority");
+        JsonElement priority = listed.EnumerateArray().Single(rule => rule.GetProperty("kind").GetString() == "urgency");
         Assert.False(priority.GetProperty("on").GetBoolean());
         Assert.Equal("normal", priority.GetProperty("params").GetProperty("level").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{rules}/{ruleId}")).StatusCode);
@@ -367,10 +367,10 @@ public sealed class FiltersApiTests
             audit.Where(row => row.Action == AuditActions.FilterChanged).Select(row => row.Description));
         Assert.Equal(
             [
-                "admin added the priority rule to the filter Door.",
+                "admin added the urgency rule to the filter Door.",
                 "admin added the keep_footage rule to the filter Door.",
-                "admin changed the priority rule of the filter Door.",
-                "admin removed the priority rule of the filter Door.",
+                "admin changed the urgency rule of the filter Door.",
+                "admin removed the urgency rule of the filter Door.",
             ],
             audit.Where(row => row.Action == AuditActions.FilterRuleChanged).Select(row => row.Description));
         Assert.DoesNotContain(audit, row => row.Action == AuditActions.AlertRuleChanged);

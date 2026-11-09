@@ -89,7 +89,7 @@ public sealed class FiltersReviewTests
         await host.Client.PutAsJsonAsync($"{Filters}/{door}/rules/{rule}", new { on = false, @params = new { level = "normal" } });
 
         FilterRule stored = host.Services.GetRequiredService<FilterRuleStore>().Of(door).Single();
-        Assert.Equal((true, (FilterRuleParams)new PriorityParams(Bullseye.Control.Domain.Alerts.Priority.Urgent)), (stored.On, stored.Params!));
+        Assert.Equal((true, (FilterRuleParams)new UrgencyParams(Bullseye.Control.Domain.Notifications.NoticeLevel.Critical)), (stored.On, stored.Params!));
     }
 
     [Fact]

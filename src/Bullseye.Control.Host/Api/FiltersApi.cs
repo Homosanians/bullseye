@@ -115,10 +115,23 @@ public sealed record SubscriptionModel(
     string Policy,
     DateTimeOffset? PausedUntil,
     bool MayLeave,
-    bool FollowsLevel);
+    bool FollowsLevel)
+{
+    /// <summary>
+    /// The user's nudge of the filter's urgency: 0 follows it, 1 one level louder, -1 one level quieter (±2 only as the
+    /// migration kept a level). <see cref="Level"/> is the level it goes at: <see cref="Urgency"/> moved by it.
+    /// </summary>
+    public int Nudge { get; init; }
 
-/// <summary>My subscription to a filter, null when I have none.</summary>
-public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
+    /// <summary>The filter's urgency now: <c>normal</c>, <c>important</c> or <c>critical</c>.</summary>
+    public string Urgency { get; init; } = "normal";
+}
+
+/// <summary>My subscription to a filter, null when I have none, and the filter's urgency now, which a new one follows.</summary>
+public sealed record MySubscriptionModel(SubscriptionModel? Subscription)
+{
+    public string Urgency { get; init; } = "normal";
+}
 
 /// <summary>
 /// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
@@ -136,8 +149,8 @@ public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped,
 /// </summary>
 public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUntil, string? Level);
 
-/// <summary>My subscription as sent: channels (null or left out: the level's in my Settings; a list: an override, at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
-public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
+/// <summary>My subscription as sent: channels (null or left out: the level's in my Settings; a list: an override, at least one), nudge (-1, 0 or 1 of the filter's urgency; left out: kept, or 0 for a new one; an older app's level is taken as the nudge that keeps it), the break (null: the camera's), quiet hours, a pause.</summary>
+public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil, int? Nudge = null);
 
 /// <summary>
 /// A public filter's audience: <c>everyone</c>, users made later included, given the admin's subscription at
@@ -150,10 +163,11 @@ public sealed record FilterAudienceRequest(string? Audience, IReadOnlyList<strin
 
 /// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
 public sealed record AdminSubscriptionRequest(
-    string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy);
+    string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy, int? Nudge = null);
 
 /// <summary>
-/// A rule on a filter (R5). <paramref name="Kind"/>: <c>priority</c> (params <c>{"level":"normal"|"urgent"}</c>) or
+/// A rule on a filter (R5). <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>,
+/// a project decision; an older app's <c>priority</c> with <c>normal</c> or <c>urgent</c> is taken as it) or
 /// <c>keep_footage</c> (no params), or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
 /// <paramref name="OffUntil"/> when given. <paramref name="MadeByUserId"/> null: made by the migration ("System").
 /// </summary>
@@ -716,7 +730,8 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
-        return Results.Ok(new MySubscriptionModel(subscriptions.Of(viewer.User.Id, id) is { } mine ? Model(mine) : null));
+        NoticeLevel urgency = UrgencyOf(context, id);
+        return Results.Ok(new MySubscriptionModel(subscriptions.Of(viewer.User.Id, id) is { } mine ? Model(mine, urgency) : null) { Urgency = NoticeLevels.Name(urgency) });
     }
 
     private static async Task<IResult> PutMySubscriptionAsync(
@@ -744,7 +759,14 @@ public static class FiltersApi
 
         // Changing a subscription an admin set keeps who set it and its policy; a new one is the user's own.
         Subscription? before = subscriptions.Of(viewer.User.Id, id);
-        Subscription subscription = draft! with
+        NoticeLevel urgency = UrgencyOf(context, id);
+        (Subscription? nudged, FieldError? wrong) = WithNudge(draft!, before, sent.Nudge, sent.Level, urgency);
+        if (wrong is not null)
+        {
+            return Problems.Invalid(wrong);
+        }
+
+        Subscription subscription = nudged! with
         {
             Id = before?.Id ?? NewId(),
             UserId = viewer.User.Id,
@@ -763,7 +785,7 @@ public static class FiltersApi
             return Problems.Invalid(full);
         }
 
-        return written is null ? Problems.Missing("The filter") : Results.Ok(Model(written));
+        return written is null ? Problems.Missing("The filter") : Results.Ok(Model(written, urgency));
     }
 
     private static IResult LeaveMySubscription(string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions)
@@ -783,7 +805,7 @@ public static class FiltersApi
     {
         string userId = context.Principal()!.User.Id;
         HashSet<string> usable = [.. filters.Usable(userId).Select(filter => filter.Id)];
-        return Results.Ok(subscriptions.List(userId, null).Where(one => usable.Contains(one.FilterId)).Select(Model).ToList());
+        return Results.Ok(subscriptions.List(userId, null).Where(one => usable.Contains(one.FilterId)).Select(Models(context)).ToList());
     }
 
     /// <summary>
@@ -836,8 +858,8 @@ public static class FiltersApi
     /// <summary>A list count stops here and says "999+".</summary>
     public const int SummaryCountCap = 999;
 
-    private static IResult ListSubscriptions(SubscriptionStore subscriptions, string? user, string? filter) =>
-        Results.Ok(subscriptions.List(string.IsNullOrEmpty(user) ? null : user, string.IsNullOrEmpty(filter) ? null : filter).Select(Model).ToList());
+    private static IResult ListSubscriptions(HttpContext context, SubscriptionStore subscriptions, string? user, string? filter) =>
+        Results.Ok(subscriptions.List(string.IsNullOrEmpty(user) ? null : user, string.IsNullOrEmpty(filter) ? null : filter).Select(Models(context)).ToList());
 
     private static async Task<IResult> PutSubscriptionAsync(
         HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, AccountStore accounts, CameraStore cameras, ZoneStore zones,
@@ -884,7 +906,14 @@ public static class FiltersApi
         Principal admin = context.Principal()!;
         bool forOther = user.Id != admin.User.Id;
         Subscription? before = subscriptions.Of(user.Id, filter.Id);
-        Subscription subscription = draft! with
+        NoticeLevel urgency = UrgencyOf(context, filter.Id);
+        (Subscription? nudged, FieldError? wrong) = WithNudge(draft!, before, sent.Nudge, sent.Level, urgency);
+        if (wrong is not null)
+        {
+            return Problems.Invalid(wrong);
+        }
+
+        Subscription subscription = nudged! with
         {
             Id = before?.Id ?? NewId(),
             UserId = user.Id,
@@ -918,7 +947,7 @@ public static class FiltersApi
             AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, words, "subscribed " + user.Id);
         }
 
-        return Results.Ok(Model(written));
+        return Results.Ok(Model(written, urgency));
     }
 
     private static FilterAudienceModel AudienceModel(FilterAudience? audience) =>
@@ -1012,9 +1041,12 @@ public static class FiltersApi
         string kind = body.Value!.Kind ?? string.Empty;
         if (ParamsOf(kind, body.Value.Params) is not { } @params)
         {
-            return Problems.Invalid(new FieldError(kind is FilterRuleKinds.Priority or FilterRuleKinds.KeepFootage ? "params" : "kind",
-                "Give a rule of kind priority (params level normal or urgent) or keep_footage."));
+            return Problems.Invalid(new FieldError(kind is FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage ? "params" : "kind",
+                "Give a rule of kind urgency (params level normal, important or critical) or keep_footage."));
         }
+
+        // An older app's priority rule (normal or urgent) is the filter's urgency, read once more here.
+        kind = Shown(kind);
 
         if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
         {
@@ -1058,8 +1090,9 @@ public static class FiltersApi
         }
 
         FilterRuleChangeRequest sent = body.Value!;
+        // An urgency's params are read by the reader of both names (normal, important, critical, and an older app's urgent).
         FilterRuleParams? @params = null;
-        if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind, sent.Params)) is null)
+        if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind == FilterRuleKinds.Urgency ? FilterRuleKinds.LegacyPriority : stored.Kind, sent.Params)) is null)
         {
             return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
         }
@@ -1312,9 +1345,51 @@ public static class FiltersApi
             { FollowsLevel = channels is null }, errors);
     }
 
+    /// <summary>
+    /// The nudge a write gives: the one sent (-2 to 2: a migrated ±2 goes back as it came); else, from an older app's level, the
+    /// nudge that keeps that level under the filter's urgency; else null, so a change keeps its nudge and a new one follows the filter.
+    /// </summary>
+    private static (int? Nudge, FieldError? Error) NudgeOf(int? nudge, string? level, NoticeLevel urgency)
+    {
+        if (nudge is { } given)
+        {
+            return given is < -Urgencies.MaxNudge or > Urgencies.MaxNudge ? (null, new FieldError("nudge", "Must be -1, 0 or 1.")) : (given, null);
+        }
+
+        return level is not null && NoticeLevels.Parse(level) is { } old ? (Urgencies.NudgeFor(old, urgency), null) : (null, null);
+    }
+
+    /// <summary>A subscription draft with its nudge, at the level it goes at (the stored level, read by nothing now, kept true).</summary>
+    private static (Subscription? Draft, FieldError? Error) WithNudge(Subscription draft, Subscription? before, int? nudge, string? level, NoticeLevel urgency)
+    {
+        (int? given, FieldError? error) = NudgeOf(nudge, level, urgency);
+        if (error is not null)
+        {
+            return (null, error);
+        }
+
+        int? kept = given ?? before?.Nudge ?? (before is null ? 0 : null);
+        Subscription nudged = draft with { Nudge = kept };
+        // With a nudge, its stored level is the one it goes at; one from before with none keeps its own level (the migration gives it one).
+        return (kept is null ? nudged with { Level = before?.Level ?? draft.Level } : Urgencies.Effective(nudged, urgency), null);
+    }
+
+    /// <summary>The filter's urgency now, from its rules.</summary>
+    private static NoticeLevel UrgencyOf(HttpContext context, string filterId) =>
+        FilterRuleReader.UrgencyOf(context.RequestServices.GetRequiredService<FilterRuleStore>().Of(filterId), filterId,
+            context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
+
+    /// <summary>The subscriptions as the routes show them: each with its filter's urgency, its nudge and the level it goes at.</summary>
+    private static Func<Subscription, SubscriptionModel> Models(HttpContext context)
+    {
+        IReadOnlyList<FilterRule> rules = context.RequestServices.GetRequiredService<FilterRuleStore>().All();
+        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        return subscription => Model(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId, now));
+    }
+
     private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)
     {
-        if (kind is not (FilterRuleKinds.Priority or FilterRuleKinds.KeepFootage))
+        if (kind is not (FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage))
         {
             return null;
         }
@@ -1493,12 +1568,12 @@ public static class FiltersApi
             FilterListGroups.GroupOf(filter, viewing.UserId));
     }
 
-    private static SubscriptionModel Model(Subscription subscription) => new(
+    private static SubscriptionModel Model(Subscription subscription, NoticeLevel urgency) => new(
         subscription.Id,
         subscription.UserId,
         subscription.FilterId,
         subscription.Channels,
-        NoticeLevels.Name(subscription.Level),
+        NoticeLevels.Name(Urgencies.LevelOf(subscription, urgency)),
         subscription.Break is { } pause ? (int)pause.TotalSeconds : null,
         subscription.QuietHours?.Days,
         subscription.SetBy,
@@ -1506,12 +1581,16 @@ public static class FiltersApi
         subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave",
         subscription.PausedUntil,
         subscription.MayLeave,
-        subscription.FollowsLevel);
+        subscription.FollowsLevel)
+    {
+        Nudge = subscription.Nudge ?? Urgencies.NudgeFor(subscription.Level, urgency),
+        Urgency = NoticeLevels.Name(urgency),
+    };
 
     private static FilterRuleModel Model(FilterRule rule) => new(
         rule.Id,
         rule.FilterId,
-        rule.Kind,
+        Shown(rule.Kind),
         rule.Params is { } @params ? ParamsJson(@params) : null,
         rule.On,
         rule.OffUntil,
@@ -1520,8 +1599,11 @@ public static class FiltersApi
         rule.Updated);
 
     private static FilterRuleBadge Badge(FilterRule rule) =>
-        new(rule.Kind, rule.On, rule.OffUntil,
+        new(Shown(rule.Kind), rule.On, rule.OffUntil,
             rule.Params is { } @params && ParamsJson(@params).TryGetProperty("level", out JsonElement level) && level.ValueKind == JsonValueKind.String ? level.GetString() : null);
+
+    /// <summary>A rule's kind as the routes name it: a priority rule not rewritten yet is the filter's urgency ("Priority" leaves the API).</summary>
+    private static string Shown(string kind) => kind == FilterRuleKinds.LegacyPriority ? FilterRuleKinds.Urgency : kind;
 
     /// <summary>The params without their version, as the routes take them.</summary>
     private static JsonElement ParamsJson(FilterRuleParams @params)
