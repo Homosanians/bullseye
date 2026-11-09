@@ -60,7 +60,7 @@
   "screens/events/Events.tsx": 2,
   "screens/events/EventsBrowser.tsx": 12,
   "screens/events/NotificationPanel.tsx": 13,
-  "screens/events/NotificationsTab.tsx": 34,
+  "screens/events/NotificationsTab.tsx": 32,
   "screens/HealthIndicator.tsx": 9,
   "screens/InviteAccept.tsx": 8,
   "screens/Live.tsx": 13,

@@ -402,6 +402,17 @@ test('an admin sets subscriptions of others, per user', async () => {
   expect(listed.map((one) => [one.level, one.setBy])).toEqual([['important', 'admin']]);
 });
 
+test('the user and the filter to subscribe them to are settings rows, label left, select right', async () => {
+  show(<OthersSubscriptionsCard />, setup());
+  const who = await screen.findByRole('combobox', { name: 'User' });
+  const what = screen.getByRole('combobox', { name: 'Subscribe them to' });
+  expect(who.closest('[data-setting-row]')).toHaveAttribute('data-setting-row', 'label:User');
+  expect(what.closest('[data-setting-row]')).toHaveAttribute(
+    'data-setting-row',
+    'label:Subscribe them to',
+  );
+});
+
 test('subscriptions of others name a system filter plainly, never by its raw name', async () => {
   const harness = setup();
   show(<OthersSubscriptionsCard />, harness);

@@ -81,6 +81,7 @@ On the flat "What notifies me" list: "looks terrible". The approved design (`scr
   **Don't:** the whole subscription form with its own Save, a "Level" label, a duration field cut to "The came…", or the two actions as faint text links.
 - **No status text:** nothing while the list is read, no "Loading…"; an empty list is the `EmptyState`.
 - "Notifications sent" and, for an administrator, "Subscriptions of others" follow the list as before.
+  - "Subscriptions of others": "User" and "Subscribe them to" are settings rows (`SettingRow` with a `Select`), the label left and the select right, as in Settings. **Don't:** a select across the whole card with its label above it.
 
 **Do:** groups, plain names, the urgency under the name, a muted time and a switch at the right. **Don't:** one flat list under "What notifies me" with raw names (`server_analytics.person`), "Push, normal" on every row and "Change" or "Notify me" links.
 
