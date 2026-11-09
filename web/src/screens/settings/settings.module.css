@@ -667,6 +667,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  /* Its last line is a 20 px row of boxes, not a 32 px control: the space under it keeps the next
+     row from crowding it (Woken by over Motion sensitivity). */
+  padding-block-end: var(--space-2);
+}
+
+/* In the cell's popover the popover's own padding is the space under it. */
+.aloneOrSomePopover .aloneOrSome {
+  padding-block-end: 0;
 }
 
 .aloneOrSomeSet {
