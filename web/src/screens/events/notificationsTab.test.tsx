@@ -65,6 +65,8 @@ const subscription = (over: Partial<FilterSubscription>): FilterSubscription => 
   pausedUntil: null,
   mayLeave: true,
   followsLevel: true,
+  nudge: 0,
+  urgency: 'normal',
   ...over,
 });
 
@@ -372,14 +374,14 @@ test('an admin sets subscriptions of others, per user', async () => {
   await screen.findByRole('combobox', { name: 'User' });
   await chooseOption('User', 'Ann', user);
   await chooseOption('Subscribe them to', 'Gate', user);
-  await user.click(screen.getByRole('radio', { name: 'Critical' }));
+  await chooseOption('For me', 'One level louder', user);
   await user.click(screen.getByRole('button', { name: 'Subscribe them' }));
   const theirs = await screen.findByRole('list', { name: 'Their subscriptions' });
   await waitFor(() => {
-    expect(theirs).toHaveTextContent('Critical, set by admin');
+    expect(theirs).toHaveTextContent('Important, set by admin');
   });
   const listed = await harness.api.listSubscriptions({ user: 'ann' });
-  expect(listed.map((one) => [one.level, one.setBy])).toEqual([['critical', 'admin']]);
+  expect(listed.map((one) => [one.level, one.setBy])).toEqual([['important', 'admin']]);
 });
 
 test('a viewer has no subscriptions of others', async () => {

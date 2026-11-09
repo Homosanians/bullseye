@@ -74,7 +74,7 @@ export function CameraPlaces({
     const zoned = Object.fromEntries(
       Object.entries(from.zoned).filter(([camera]) => camera !== id),
     );
-    return { whole: from.whole.filter((one) => one !== id), zoned };
+    return { ...from, whole: from.whole.filter((one) => one !== id), zoned };
   };
 
   const matching = camerasMatching(cameras, search);

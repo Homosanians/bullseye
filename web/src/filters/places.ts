@@ -1,14 +1,24 @@
-import type { FilterCondition } from '../api/types';
+import type { FilterCondition, FilterZonePick } from '../api/types';
 
 /*
- * Where an event must be: cameras, each the whole picture or
- * only some of its zones. Stored with the own conditions, never a new kind:
- * - whole-picture cameras alone are one `camera` condition;
+ * Where an event must be (2026-11-09: zones are
+ * chosen here only, and "moving" is a switch over them). Stored with the own conditions,
+ * never a new kind:
+ * - whole-picture cameras alone are one `camera` condition, and the switch one `moving` with no
+ *   zones beside it ("seen moving");
  * - once a camera has zones picked, one `any_of`: a group for the whole-picture cameras, and a
  *   group "this camera AND these zones" per zoned camera. Across cameras it is OR; a camera AND a
- *   zone condition side by side would drop the whole-picture cameras.
- * An older filter's separate `zone` condition is never rewritten unasked: it stays a condition of
- * its own (`legacyZones`), and `convertZones` turns it into per-camera picks on asking.
+ *   zone condition side by side would drop the whole-picture cameras. The switch is written into
+ *   each group: `moving` over that group's zones ("entered them moving"), with no zones for the
+ *   whole picture. One `moving` with no zones beside a zone is another filter (seen moving
+ *   anywhere), and `moving` never stands in for the zone: it reads the track's visits, the zone the
+ *   object (and the PTZ whole picture differs), so a zoned group keeps both.
+ * - A zone is bound to the object it holds, the label too, only inside one group: each group
+ *   carries the object condition again, so the object in the zone is the one with the label (and a
+ *   least confidence of its own still lets weak detections through, F7).
+ * An older filter's separate `zone` (and its `moving` over the same zones, a migrated Enters rule)
+ * is moved into the cameras by `convertLegacy` when the editor opens it; what cannot be moved
+ * without changing the events stays a condition of its own.
  */
 
 export interface Places {
@@ -16,12 +26,16 @@ export interface Places {
   whole: string[];
   /** Cameras counted in some of their zones only: camera id → zone ids (any of them). */
   zoned: Record<string, string[]>;
+  /** Only moving objects: entered the zones picked moving, or seen moving on the whole picture. */
+  moving: boolean;
 }
 
-export const NO_PLACES: Places = { whole: [], zoned: {} };
+export const NO_PLACES: Places = { whole: [], zoned: {}, moving: false };
 
 type Camera = FilterCondition & { kind: 'camera'; include: string[]; leaveOut: string[] };
 type ZoneCondition = Extract<FilterCondition, { kind: 'zone' }>;
+type Moving = Extract<FilterCondition, { kind: 'moving' }>;
+type Label = Extract<FilterCondition, { kind: 'label' }>;
 
 const plainCamera = (condition: FilterCondition): condition is Camera =>
   condition.kind === 'camera' && condition.include.length > 0 && condition.leaveOut.length === 0;
@@ -30,17 +44,67 @@ const plainZones = (condition: FilterCondition): condition is ZoneCondition =>
   condition.include.length > 0 &&
   condition.leaveOut.length === 0 &&
   condition.include.every((pick) => pick.id !== undefined);
+/** The switch on the whole picture: seen moving, no zone named. */
+const isSwitch = (condition: FilterCondition): condition is Moving =>
+  condition.kind === 'moving' && condition.zones.length === 0;
+const sameZones = (picks: readonly FilterZonePick[], ids: readonly string[]) =>
+  picks.length === ids.length && picks.every((pick, at) => pick.id === ids[at]);
+
+interface GroupParts {
+  camera: Camera;
+  zone?: ZoneCondition;
+  label?: Label;
+  moving?: Moving;
+}
+
+/** One group the places wrote: a camera list, or one camera and its zones; the label and the switch with them. */
+function partsOf(group: readonly FilterCondition[]): GroupParts | null {
+  const cameras = group.filter(plainCamera);
+  const zones = group.filter((one): one is ZoneCondition => one.kind === 'zone');
+  const labels = group.filter((one): one is Label => one.kind === 'label');
+  const movings = group.filter((one): one is Moving => one.kind === 'moving');
+  const [camera] = cameras;
+  const [zone] = zones;
+  const [label] = labels;
+  const [moving] = movings;
+  if (camera === undefined || cameras.length !== 1) return null;
+  if (zones.length > 1 || labels.length > 1 || movings.length > 1) return null;
+  if (1 + zones.length + labels.length + movings.length !== group.length) return null;
+  if (zone !== undefined) {
+    if (!plainZones(zone) || camera.include.length !== 1) return null;
+    const ids = zone.include.map((pick) => pick.id ?? '');
+    if (moving !== undefined && !sameZones(moving.zones, ids)) return null;
+  } else if (moving !== undefined && moving.zones.length > 0) return null;
+  return {
+    camera,
+    ...(zone === undefined ? {} : { zone }),
+    ...(label === undefined ? {} : { label }),
+    ...(moving === undefined ? {} : { moving }),
+  };
+}
+
+function groupsOf(condition: FilterCondition): GroupParts[] | null {
+  if (condition.kind !== 'any_of' || condition.groups.length === 0) return null;
+  const parts: GroupParts[] = [];
+  for (const group of condition.groups) {
+    const one = partsOf(group);
+    if (one === null) return null;
+    parts.push(one);
+  }
+  // The switch and the object condition are in every group or in none: one choice for all.
+  const even = (key: 'moving' | 'label') =>
+    parts.every((one) => one[key] !== undefined) || parts.every((one) => one[key] === undefined);
+  return even('moving') && even('label') ? parts : null;
+}
 
 /** An `any_of` the places wrote: each group a camera list, or one camera and its zones. */
 export function isPlacesGroup(condition: FilterCondition): boolean {
-  if (condition.kind !== 'any_of' || condition.groups.length === 0) return false;
-  return condition.groups.every((group) => {
-    if (group.length === 1) return plainCamera(group[0] as FilterCondition);
-    if (group.length !== 2) return false;
-    const camera = group.find(plainCamera);
-    const zone = group.find(plainZones);
-    return camera !== undefined && camera.include.length === 1 && zone !== undefined;
-  });
+  return groupsOf(condition) !== null;
+}
+
+/** The switch on the whole picture beside the cameras (no places group): `moving` with no zones. */
+export function isPlacesSwitch(all: readonly FilterCondition[], condition: FilterCondition) {
+  return isSwitch(condition) && !all.some(isPlacesGroup);
 }
 
 /** The places of a filter, and how many separate zone conditions it holds (an older filter's). */
@@ -48,20 +112,21 @@ export function placesOf(all: readonly FilterCondition[]): {
   places: Places;
   legacyZones: number;
 } {
-  const places: Places = { whole: [], zoned: {} };
+  const places: Places = { whole: [], zoned: {}, moving: false };
   const group = all.find(isPlacesGroup);
-  if (group?.kind === 'any_of') {
-    for (const one of group.groups) {
-      const camera = one.find(plainCamera);
-      const zone = one.find(plainZones);
-      if (!camera) continue;
-      if (zone && camera.include[0] !== undefined)
-        places.zoned[camera.include[0]] = zone.include.map((pick) => pick.id ?? '');
-      else places.whole.push(...camera.include);
+  const parts = group === undefined ? null : groupsOf(group);
+  if (parts !== null) {
+    for (const one of parts) {
+      const [cameraId] = one.camera.include;
+      if (one.zone !== undefined && cameraId !== undefined)
+        places.zoned[cameraId] = one.zone.include.map((pick) => pick.id ?? '');
+      else places.whole.push(...one.camera.include);
     }
+    places.moving = parts.every((one) => one.moving !== undefined);
   } else {
     const camera = all.find((one) => one.kind === 'camera');
     if (camera?.kind === 'camera') places.whole.push(...camera.include);
+    places.moving = all.some(isSwitch);
   }
   return {
     places,
@@ -69,13 +134,49 @@ export function placesOf(all: readonly FilterCondition[]): {
   };
 }
 
+/** What a rewrite carries over into the conditions it writes: a zone's PTZ whole picture, the switch's hours and score. */
+export interface PlacesFrom {
+  zone?: ZoneCondition;
+  moving?: Moving;
+}
+
 /** The conditions with the places written: in place of the old ones, the rest kept as read. */
-export function withPlaces(all: readonly FilterCondition[], places: Places): FilterCondition[] {
+export function withPlaces(
+  all: readonly FilterCondition[],
+  places: Places,
+  from: PlacesFrom = {},
+): FilterCondition[] {
   const groupAt = all.findIndex(isPlacesGroup);
+  const parts = groupAt >= 0 ? groupsOf(all[groupAt] as FilterCondition) : null;
   const cameraAt = groupAt >= 0 ? -1 : all.findIndex((one) => one.kind === 'camera');
+  const switchAt = groupAt >= 0 ? -1 : all.findIndex(isSwitch);
   const old = cameraAt >= 0 ? (all[cameraAt] as Camera) : null;
   const at = groupAt >= 0 ? groupAt : cameraAt;
   const zoned = Object.entries(places.zoned).filter(([, zones]) => zones.length > 0);
+  // The switch's own fields (hours, least score, PTZ whole picture, zones left out) go on as read.
+  const movingFrom =
+    from.moving ??
+    parts?.find((one) => one.moving !== undefined)?.moving ??
+    (switchAt >= 0 ? (all[switchAt] as Moving) : undefined);
+  const zoneFrom = from.zone ?? parts?.find((one) => one.zone !== undefined)?.zone;
+  const label = all.find((one): one is Label => one.kind === 'label');
+  const movingOver = (ids: readonly string[]): Moving => {
+    const made: Moving = {
+      ...(movingFrom ?? { kind: 'moving' }),
+      zones: ids.map((id) => ({ id })),
+    };
+    delete made.hidden;
+    return made;
+  };
+  const zoneOver = (ids: readonly string[]): ZoneCondition => {
+    const made: ZoneCondition = {
+      ...(zoneFrom ?? { kind: 'zone' }),
+      include: ids.map((id) => ({ id })),
+      leaveOut: [],
+    };
+    delete made.hidden;
+    return made;
+  };
   const whole: Camera | null =
     places.whole.length === 0
       ? null
@@ -89,15 +190,24 @@ export function withPlaces(all: readonly FilterCondition[], places: Places): Fil
     // A camera condition left only to leave cameras out is kept as it was.
     made = whole ?? (old !== null && old.leaveOut.length > 0 ? { ...old, include: [] } : null);
   } else {
+    const shared: FilterCondition[] = label === undefined ? [] : [label];
     made = {
       kind: 'any_of',
       groups: [
         ...(whole === null
           ? []
-          : [[{ kind: 'camera', include: [...places.whole], leaveOut: [] } as FilterCondition]]),
+          : [
+              [
+                { kind: 'camera', include: [...places.whole], leaveOut: [] } as FilterCondition,
+                ...shared,
+                ...(places.moving ? [movingOver([])] : []),
+              ],
+            ]),
         ...zoned.map(([cameraId, zones]): FilterCondition[] => [
           { kind: 'camera', include: [cameraId], leaveOut: [] },
-          { kind: 'zone', include: zones.map((id) => ({ id })), leaveOut: [] },
+          zoneOver(zones),
+          ...shared,
+          ...(places.moving ? [movingOver(zones)] : []),
         ]),
       ],
     };
@@ -105,47 +215,104 @@ export function withPlaces(all: readonly FilterCondition[], places: Places): Fil
   // Cameras left out ("All except") stay beside the group: the group says where, they say where not.
   const leftOut: FilterCondition[] =
     zoned.length > 0 && old !== null && old.leaveOut.length > 0 ? [{ ...old, include: [] }] : [];
-  if (at < 0) return made === null ? [...all] : [made, ...leftOut, ...all];
-  const next = [...all];
-  if (made === null) next.splice(at, 1);
-  else {
-    // Unchanged: the very same object, so a filter not touched goes back exactly as read.
-    if (JSON.stringify(made) === JSON.stringify(all[at])) return [...all];
-    next.splice(at, 1, made, ...leftOut);
-  }
-  return next;
+  // The switch on the whole picture stays where it was read; a new one goes after the cameras.
+  const topSwitch = places.moving && zoned.length === 0;
+  const switchKept = topSwitch && switchAt >= 0;
+  const written = [
+    ...(made === null ? [] : [made]),
+    ...leftOut,
+    ...(topSwitch && !switchKept ? [movingOver([])] : []),
+  ];
+  const next: FilterCondition[] = [];
+  all.forEach((one, index) => {
+    if (index === at) next.push(...written);
+    else if (index !== switchAt || switchKept) next.push(one);
+  });
+  if (at < 0) next.unshift(...written);
+  // Unchanged: the very same list, so a filter not touched goes back exactly as read.
+  return JSON.stringify(next) === JSON.stringify(all) ? [...all] : next;
+}
+
+/** The places written again with the conditions as they are now: the object condition each group carries follows the Objects card. */
+export function withPlacesSynced(all: readonly FilterCondition[]): FilterCondition[] {
+  if (!all.some(isPlacesGroup)) return [...all];
+  return withPlaces(all, placesOf(all).places);
 }
 
 /**
- * An older filter's separate zone condition as per-camera picks: a camera AND a zone is that zone
- * on its own camera, so the events are the same. Null when it cannot be (zones by name, zones left
- * out, a zone not found): it is then shown read-only.
+ * An older filter's separate zone condition, and its "entered moving" over the same zones (a
+ * migrated Enters rule), as per-camera picks with the switch on: a camera AND a zone is that zone
+ * on its own camera, so the events are the same (`FilterPlacesShapeTests`, on the box's reader).
+ * Zones by name become the ids of the zones of that name now (any case, as the box reads them),
+ * inside the cameras picked. Null when there is nothing to move, or it cannot be moved without
+ * changing the events: a second zone condition, zones left out or not found, "moving" over other
+ * zones or with no zone condition (moving it would add one), moving anywhere beside a zone, cameras
+ * left out or already in the cameras' own group, cameras or zones I may not see, the PTZ whole
+ * picture with no camera named (it counts on every camera). It then stays a condition of its own.
  */
-export function convertZones(
+export function convertLegacy(
   all: readonly FilterCondition[],
   zones: ReadonlyMap<string, { name: string; cameraId: string }>,
 ): FilterCondition[] | null {
-  const zoneAt = all.findIndex((one) => one.kind === 'zone');
+  const zoneAts = all.flatMap((one, index) => (one.kind === 'zone' ? [index] : []));
+  const movingAts = all.flatMap((one, index) =>
+    one.kind === 'moving' && one.zones.length > 0 ? [index] : [],
+  );
+  if (zoneAts.length !== 1 || movingAts.length > 1) return null;
+  if (all.some(isPlacesGroup) || all.some(isSwitch)) return null;
+  const cameras = all.filter((one): one is Camera => one.kind === 'camera');
+  const [camera] = cameras;
+  if (cameras.length > 1 || (camera !== undefined && camera.leaveOut.length > 0)) return null;
+  const zoneAt = zoneAts[0] ?? -1;
+  const movingAt = movingAts[0] ?? -1;
   const zone = all[zoneAt];
-  if (zone?.kind !== 'zone' || !plainZones(zone)) return null;
-  // Beside the cameras' own OR group, or with cameras left out, the cameras it allows are no one
-  // list: a conversion could widen the filter, so none is offered.
-  if (all.some(isPlacesGroup)) return null;
-  const camera = all.find((one) => one.kind === 'camera');
-  if (camera?.kind === 'camera' && camera.leaveOut.length > 0) return null;
+  if (zone?.kind !== 'zone' || zone.include.length === 0 || zone.leaveOut.length > 0) return null;
+  if ((zone.hidden ?? 0) > 0 || (camera?.hidden ?? 0) > 0) return null;
+  const idsOf = (picks: readonly FilterZonePick[]): string[] | null => {
+    const ids: string[] = [];
+    for (const pick of picks) {
+      const named =
+        pick.id !== undefined
+          ? zones.has(pick.id)
+            ? [pick.id]
+            : []
+          : [...zones.entries()]
+              .filter(([, one]) => one.name.toLowerCase() === (pick.name ?? '').toLowerCase())
+              .map(([id]) => id);
+      if (named.length === 0) return null;
+      for (const id of named) if (!ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  };
+  const ids = idsOf(zone.include);
+  if (ids === null) return null;
+  const found = all[movingAt];
+  const moving = found?.kind === 'moving' ? found : undefined;
+  if (moving !== undefined) {
+    const over = idsOf(moving.zones);
+    if (over === null || over.length !== ids.length || over.some((id) => !ids.includes(id)))
+      return null;
+  }
   const allowed =
-    camera?.kind === 'camera' && camera.include.length > 0 ? new Set(camera.include) : null;
+    camera !== undefined && camera.include.length > 0 ? new Set(camera.include) : null;
+  const away = zone.wholeFrameWhenPtzAway === true || moving?.wholeFrameWhenPtzAway === true;
+  if (away && allowed === null) return null;
   const zoned: Record<string, string[]> = {};
-  for (const pick of zone.include) {
-    const found = zones.get(pick.id ?? '');
-    if (!found) return null;
-    if (allowed !== null && !allowed.has(found.cameraId)) continue;
-    (zoned[found.cameraId] ??= []).push(pick.id ?? '');
+  for (const id of ids) {
+    const cameraId = zones.get(id)?.cameraId ?? '';
+    if (allowed !== null && !allowed.has(cameraId)) continue;
+    (zoned[cameraId] ??= []).push(id);
   }
   // Every zone on a camera the filter leaves out: nothing would be left to limit.
   if (Object.keys(zoned).length === 0) return null;
-  const rest = all.filter((_, index) => index !== zoneAt && all[index]?.kind !== 'camera');
-  return withPlaces(rest, { whole: [], zoned });
+  const rest = all.filter(
+    (one, index) => index !== zoneAt && index !== movingAt && one.kind !== 'camera',
+  );
+  return withPlaces(
+    rest,
+    { whole: [], zoned, moving: moving !== undefined },
+    moving === undefined ? { zone } : { zone, moving },
+  );
 }
 
 /** "Fence, whole picture or Dune, in the Dune zone". */
@@ -166,5 +333,6 @@ export function placesSummary(
         return `${names.camera(id)}, in the ${list} zone${words.length > 1 ? 's' : ''}`;
       }),
   ];
-  return parts.join(' or ');
+  const where = parts.join(' or ');
+  return places.moving && where !== '' ? `${where}, moving` : where;
 }

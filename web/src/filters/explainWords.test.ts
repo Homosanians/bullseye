@@ -92,7 +92,7 @@ test('each condition is a row: a tick, a cross or a clock, its name and what the
   ]);
   expect(panel.happened).toEqual([
     { mark: 'notified', label: 'Push to you', value: 'Sent' },
-    { mark: 'urgent', label: 'Priority', value: 'Urgent' },
+    { mark: 'urgent', label: 'Urgency', value: 'Critical' },
   ]);
 });
 

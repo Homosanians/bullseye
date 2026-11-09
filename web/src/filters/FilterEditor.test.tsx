@@ -107,7 +107,8 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
       if (/^GET filters\/[^/]+\/preview$/.test(route))
         return json(200, { count: 12, capped: false, rows: [] });
       if (route === 'POST filters/preview') return json(200, { count: 4, capped: false, rows: [] });
-      if (/^GET filters\/[^/]+\/subscription$/.test(route)) return json(200, { subscription });
+      if (/^GET filters\/[^/]+\/subscription$/.test(route))
+        return json(200, { subscription, urgency: 'normal' });
       if (/^PUT filters\/[^/]+\/subscription$/.test(route)) {
         const draft = body as Partial<FilterSubscription>;
         subscription = {
@@ -124,6 +125,8 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
           pausedUntil: draft.pausedUntil ?? null,
           mayLeave: true,
           followsLevel: !draft.channels,
+          nudge: draft.nudge ?? 0,
+          urgency: 'normal',
         };
         return json(200, subscription);
       }
@@ -225,7 +228,9 @@ test('one page: Where, What and Then with every condition shown in place, no pan
   expect(
     within(objects).getByRole('switch', { name: 'Only events with a detected object' }),
   ).toBeChecked();
-  expect(within(objects).getByRole('spinbutton', { name: 'Least confidence' })).toHaveValue(60);
+  expect(within(objects).getByRole('combobox', { name: 'Least confidence' })).toHaveTextContent(
+    '60%',
+  );
   // A stateful condition is its own card; "Counted from when it was created." is its (i).
   const dwell = await card('Stays in a zone');
   expect(within(dwell).getByRole('spinbutton', { name: 'Stays at least' })).toHaveValue(10);
@@ -394,6 +399,8 @@ test('cameras: a camera in one of its zones is written as its own group', async 
       [
         { kind: 'camera', include: ['gate'], leaveOut: [] },
         { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+        // The object condition again: the person in the zone is the one with the label.
+        { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
       ],
     ],
   });
@@ -559,7 +566,7 @@ test('notify me: a switch on its card, its settings as rows under it, written by
   const notify = await card('Notify me');
   const on = await within(notify).findByRole('switch', { name: 'Notify me' });
   expect(on).not.toBeChecked();
-  expect(within(notify).queryByRole('combobox', { name: 'Urgency' })).toBeNull();
+  expect(within(notify).queryByRole('combobox', { name: 'For me' })).toBeNull();
   await user.click(on);
   // A draft until Save (one Save): nothing is written yet, no Save of its own.
   expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(0);
@@ -568,7 +575,8 @@ test('notify me: a switch on its card, its settings as rows under it, written by
   expect(within(notify).queryByText(/, normal/i)).toBeNull();
   // Quiet hours are the user's own, in Settings: none here.
   expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
-  await chooseOption('Urgency', 'Critical', user);
+  // The urgency is the filter's: none per subscription at rest.
+  expect(within(notify).queryByRole('combobox', { name: 'Urgency' })).toBeNull();
   // The camera's default first, read whole.
   expect(within(notify).getByRole('combobox', { name: 'At most once every' })).toHaveTextContent(
     "Camera's default",
@@ -576,6 +584,11 @@ test('notify me: a switch on its card, its settings as rows under it, written by
   await chooseOption('At most once every', '5 min', user);
   // Its channels, under More: as in Settings until made this filter's own (a visible override).
   await user.click(within(notify).getByRole('button', { name: 'More' }));
+  // For me, hidden under More: one level louder or quieter than the filter's urgency.
+  expect(within(notify).getByRole('combobox', { name: 'For me' })).toHaveTextContent(
+    'As the filter',
+  );
+  await chooseOption('For me', 'One level louder', user);
   expect(within(notify).getByRole('combobox', { name: 'Channels' })).toHaveTextContent(
     /^As in Settings/,
   );
@@ -587,7 +600,7 @@ test('notify me: a switch on its card, its settings as rows under it, written by
   });
   expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toMatchObject({
     channels: ['push', 'email'],
-    level: 'critical',
+    nudge: 1,
     breakSeconds: 300,
   });
   // The filter itself did not change: only the subscription is written.
@@ -606,7 +619,7 @@ test('notify me off: Save leaves the subscription', async () => {
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
       channels: null,
-      level: 'normal',
+      nudge: 0,
       breakSeconds: null,
       pausedUntil: null,
     });
@@ -628,10 +641,12 @@ test('a subscription an admin set and that may not be left cannot be turned off'
     pausedUntil: null,
     mayLeave: false,
     followsLevel: false,
+    nudge: 0,
+    urgency: 'normal',
   };
   const box = stubBox((sent) =>
     sent.method === 'GET' && sent.path === 'filters/door/subscription'
-      ? { status: 200, body: { subscription: set } }
+      ? { status: 200, body: { subscription: set, urgency: 'normal' } }
       : undefined,
   );
   edit(DOOR, box, VIEWER);
@@ -690,7 +705,7 @@ test('an admin notifies everyone on a public filter, or chosen people: subscript
   });
 });
 
-test('rules: priority Normal | Urgent (normal is no rule), keep footage one switch, and the rules off for everyone for a while', async () => {
+test('rules: urgency Normal | Important | Critical (normal is no rule), keep footage one switch, and the rules off for everyone for a while', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
   const rules = await card('For everyone');
@@ -703,11 +718,11 @@ test('rules: priority Normal | Urgent (normal is no rule), keep footage one swit
   });
   expect(within(rules).getByRole('radio', { name: 'Normal' })).toBeChecked();
   expect(within(rules).queryByRole('button', { name: 'Remove the rule' })).toBeNull();
-  await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
+  await user.click(within(rules).getByRole('radio', { name: 'Critical' }));
   await waitFor(() => {
     expect(posted(box, 'POST', /^filters\/door\/rules$/)[1]?.body).toEqual({
-      kind: 'priority',
-      params: { level: 'urgent' },
+      kind: 'urgency',
+      params: { level: 'critical' },
     });
   });
   // One choice turns every rule of the filter off for everyone, with its end.
@@ -715,7 +730,7 @@ test('rules: priority Normal | Urgent (normal is no rule), keep footage one swit
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-/)).toHaveLength(2);
   });
-  const off = posted(box, 'PUT', /^filters\/door\/rules\/rule-priority$/)[0]?.body as {
+  const off = posted(box, 'PUT', /^filters\/door\/rules\/rule-urgency$/)[0]?.body as {
     on: boolean;
     offUntil: string;
   };
@@ -724,20 +739,20 @@ test('rules: priority Normal | Urgent (normal is no rule), keep footage one swit
   expect(await within(rules).findByRole('combobox', { name: 'Rules' })).toHaveTextContent(
     /^Off until/,
   );
-  // Back to Normal takes the priority rule away.
+  // Back to Normal takes the urgency rule away.
   await user.click(within(rules).getByRole('radio', { name: 'Normal' }));
   await waitFor(() => {
-    expect(posted(box, 'DELETE', /^filters\/door\/rules\/rule-priority$/)).toHaveLength(1);
+    expect(posted(box, 'DELETE', /^filters\/door\/rules\/rule-urgency$/)).toHaveLength(1);
   });
   // None of it made the filter a draft.
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
-test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes that rule', async () => {
+test('a migrated "normal" urgency rule reads plainly as Normal; Critical changes that rule', async () => {
   const normal: FilterRule = {
     id: 'rule-old',
     filterId: 'door',
-    kind: 'priority',
+    kind: 'urgency',
     params: { level: 'normal' },
     on: true,
     offUntil: null,
@@ -749,17 +764,17 @@ test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes 
     method === 'GET' && path === 'filters/door/rules'
       ? { status: 200, body: [normal] }
       : method === 'PUT' && path === 'filters/door/rules/rule-old'
-        ? { status: 200, body: { ...normal, params: { level: 'urgent' } } }
+        ? { status: 200, body: { ...normal, params: { level: 'critical' } } }
         : undefined,
   );
   const { user } = edit(DOOR, box);
   const rules = await card('For everyone');
   expect(await within(rules).findByRole('radio', { name: 'Normal' })).toBeChecked();
   expect(within(rules).queryByText(/normal rule|migrated/i)).toBeNull();
-  await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
+  await user.click(within(rules).getByRole('radio', { name: 'Critical' }));
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-old$/)[0]?.body).toMatchObject({
-      params: { level: 'urgent' },
+      params: { level: 'critical' },
     });
   });
   expect(posted(box, 'POST', /^filters\/door\/rules$/)).toHaveLength(0);
@@ -906,7 +921,7 @@ test('the footer: Save off at rest, on after an edit with Discard; busy while sa
   expect(within(footer).queryByRole('button', { name: 'Discard' })).toBeNull();
 });
 
-test("the object condition: chips for the objects, the least confidence empty for the camera's own", async () => {
+test("the object condition: chips for the objects, the least confidence a preset, the camera's default first", async () => {
   const box = stubBox();
   const { user } = edit(
     {
@@ -916,11 +931,12 @@ test("the object condition: chips for the objects, the least confidence empty fo
     box,
   );
   const objects = await card('Objects');
-  const least = within(objects).getByRole('spinbutton', { name: 'Least confidence' });
-  expect(least).toHaveValue(null);
-  expect(least).toHaveAttribute('placeholder', "Camera's");
+  // Read whole, never cut short (a truncated "Camera's" placeholder).
+  expect(within(objects).getByRole('combobox', { name: 'Least confidence' })).toHaveTextContent(
+    "Camera's default",
+  );
   await user.click(within(objects).getByRole('button', { name: /Vehicle/ }));
-  await user.type(least, '70');
+  await chooseOption('Least confidence', '70%', user);
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
@@ -935,7 +951,7 @@ test("the object condition: chips for the objects, the least confidence empty fo
   await user.click(
     within(objects).getByRole('switch', { name: 'Only events with a detected object' }),
   );
-  expect(within(objects).queryByRole('spinbutton', { name: 'Least confidence' })).toBeNull();
+  expect(within(objects).queryByRole('combobox', { name: 'Least confidence' })).toBeNull();
   expect(within(objects).getByRole('button', { name: /Person/ })).toHaveAttribute(
     'aria-pressed',
     'false',
@@ -985,22 +1001,160 @@ test("event types leave out what Objects already picks: our detector's labels, a
   expect(within(kinds).getByRole('checkbox', { name: 'Line crossing' })).toBeInTheDocument();
 });
 
-test('a zone condition from before is said plainly in the Cameras card, kept, and moved by a link', async () => {
+const ENTERS: SavedFilter = {
+  ...DOOR,
+  hiddenCameras: 0,
+  conditions: {
+    version: 1,
+    all: [
+      { kind: 'camera', include: ['gate'], leaveOut: [] },
+      { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+      { kind: 'label', include: ['person'], leaveOut: [] },
+      { kind: 'moving', zones: [{ id: 'drive' }], minScore: 0.5 },
+    ],
+  },
+};
+
+test('an older zone condition is moved into the camera list on opening: Save off, and the next Save writes it', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit(ENTERS, box);
+  const cameras = await card('Cameras');
+  expect(await within(cameras).findByRole('combobox', { name: 'Gate: where' })).toHaveTextContent(
+    'Dune',
+  );
+  // Its "moving" over the same zone is the switch, on; nothing says "from an older version".
+  const objects = await card('Objects');
+  expect(within(objects).getByRole('switch', { name: 'Only moving objects' })).toBeChecked();
+  expect(screen.queryByText(/older version/)).toBeNull();
+  expect(screen.queryByText(/Kept as it is/)).toBeNull();
+  // Opening changed nothing I did: Save off, no Discard.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+  // A rename saves the moved conditions with it.
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as { conditions: unknown };
+  expect(put.conditions).toEqual({
+    version: 1,
+    all: [
+      {
+        kind: 'any_of',
+        groups: [
+          [
+            { kind: 'camera', include: ['gate'], leaveOut: [] },
+            { kind: 'zone', include: [{ id: 'drive' }], leaveOut: [] },
+            { kind: 'label', include: ['person'], leaveOut: [] },
+            { kind: 'moving', zones: [{ id: 'drive' }], minScore: 0.5 },
+          ],
+        ],
+      },
+      { kind: 'label', include: ['person'], leaveOut: [] },
+    ],
+  });
+});
+
+test('only moving objects: the switch writes moving into each camera, over its zones', async () => {
+  const box = stubBox(withGateZones);
+  const { user } = edit({ ...DOOR, hiddenCameras: 0, conditions: MINE.conditions }, box);
+  const cameras = await card('Cameras');
+  await user.click(within(cameras).getByRole('checkbox', { name: 'Gate' }));
+  await within(cameras).findByRole('combobox', { name: 'Gate: where' });
+  await chooseOption('Gate: where', 'Dune', user);
+  const objects = await card('Objects');
+  await user.click(within(objects).getByRole('switch', { name: 'Only moving objects' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door$/)).toHaveLength(1);
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; groups?: { kind: string; zones?: unknown }[][] }[] };
+  };
+  const group = put.conditions.all.find((one) => one.kind === 'any_of');
+  expect(group?.groups?.[0]?.find((one) => one.kind === 'moving')).toEqual({
+    kind: 'moving',
+    zones: [{ id: 'drive' }],
+  });
+  // "Moving in a zone" is no condition to add any more.
+  await user.click(screen.getByRole('button', { name: 'Add condition' }));
+  expect(screen.queryByRole('menuitem', { name: 'Moving in a zone' })).toBeNull();
+});
+
+test('a zone condition that cannot be moved is kept as it is, without a callout', async () => {
+  // A zone no camera has now: moving it would change the events, so it stays, saved unchanged.
   edit(
     {
       ...DOOR,
+      hiddenCameras: 0,
       conditions: {
         version: 1,
-        all: [{ kind: 'zone', include: [{ id: 'z-gate' }], leaveOut: [] }],
+        all: [{ kind: 'zone', include: [{ id: 'z-gone' }], leaveOut: [] }],
       },
     },
-    stubBox(),
+    stubBox(withGateZones),
   );
+  expect(await screen.findByText(/^Kept as it is, saved unchanged: Zones/)).toBeInTheDocument();
+  expect(screen.queryByText(/older version/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test("an older zone by name is not moved while a camera's zones could not be read", async () => {
+  // Yard's zones failed: a Dune there would drop out, so the filter stays as it is.
+  const box = stubBox(
+    (sent) =>
+      withGateZones(sent) ??
+      (sent.method === 'GET' && sent.path === 'devices/yard/zones'
+        ? { status: 500, body: { title: 'Down', status: 500 } }
+        : undefined),
+  );
+  edit(
+    {
+      ...DOOR,
+      hiddenCameras: 0,
+      conditions: {
+        version: 1,
+        all: [{ kind: 'zone', include: [{ name: 'Dune' }], leaveOut: [] }],
+      },
+    },
+    box,
+  );
+  expect(await screen.findByText(/^Kept as it is, saved unchanged: Zones/)).toBeInTheDocument();
   const cameras = await card('Cameras');
-  expect(
-    within(cameras).getByText(/^Zone .+ is still applied from an older version of this filter\./),
-  ).toBeInTheDocument();
-  expect(within(cameras).queryByText(/Edited elsewhere|shown as a condition/)).toBeNull();
+  expect(within(cameras).queryByRole('combobox', { name: 'Gate: where' })).toBeNull();
+});
+
+test("a condition's zones are only those of the cameras picked", async () => {
+  const yardZone = { ...ZONE_OF_GATE, id: 'y-path', name: 'Path' };
+  const box = stubBox(
+    (sent) =>
+      withGateZones(sent) ??
+      (sent.method === 'GET' && sent.path === 'devices/yard/zones'
+        ? { status: 200, body: [yardZone] }
+        : undefined),
+  );
+  const { user } = edit(
+    {
+      ...DOOR,
+      hiddenCameras: 0,
+      conditions: {
+        version: 1,
+        all: [{ kind: 'dwell', zones: [], seconds: 10 }],
+      },
+    },
+    box,
+  );
+  const dwell = await card('Stays in a zone');
+  // No camera picked: every camera's zones.
+  expect(await within(dwell).findByRole('checkbox', { name: 'Path' })).toBeInTheDocument();
+  expect(within(dwell).getByRole('checkbox', { name: 'Dune' })).toBeInTheDocument();
+  // Gate picked: its Dune, never the Yard's Path.
+  const cameras = await card('Cameras');
+  await user.click(within(cameras).getByRole('checkbox', { name: 'Gate' }));
+  const picked = await card('Stays in a zone');
+  expect(within(picked).queryByRole('checkbox', { name: 'Path' })).toBeNull();
+  expect(within(picked).getByRole('checkbox', { name: 'Dune' })).toBeInTheDocument();
 });
 
 test('on a phone the editor is the same single column, its foot at the end', () => {

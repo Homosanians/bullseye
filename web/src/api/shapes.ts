@@ -2418,7 +2418,9 @@ export const isFilterSubscription = (value: unknown): value is FilterSubscriptio
   isOneOf(SUBSCRIPTION_POLICIES, value.policy) &&
   isNullable(isIso)(value.pausedUntil) &&
   typeof value.mayLeave === 'boolean' &&
-  typeof value.followsLevel === 'boolean';
+  typeof value.followsLevel === 'boolean' &&
+  isNumber(value.nudge) &&
+  isOneOf(NOTICE_LEVELS, value.urgency);
 
 export const isFilterAudience = (value: unknown): value is FilterAudience =>
   isRecord(value) &&
@@ -2431,7 +2433,9 @@ export const isFilterSubscriptionList = (value: unknown): value is FilterSubscri
   Array.isArray(value) && value.every(isFilterSubscription);
 
 export const isMyFilterSubscription = (value: unknown): value is MyFilterSubscription =>
-  isRecord(value) && isNullable(isFilterSubscription)(value.subscription);
+  isRecord(value) &&
+  isNullable(isFilterSubscription)(value.subscription) &&
+  isOneOf(NOTICE_LEVELS, value.urgency);
 
 export const isFilterRule = (value: unknown): value is FilterRule =>
   isRecord(value) &&

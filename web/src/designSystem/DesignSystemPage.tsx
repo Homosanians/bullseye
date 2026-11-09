@@ -1599,6 +1599,7 @@ function CheckboxListsPattern() {
   const [places, setPlaces] = useState<Places>({
     whole: ['yard'],
     zoned: { gate: ['drive', 'path'] },
+    moving: false,
   });
   return (
     <Block
@@ -1645,6 +1646,37 @@ function CheckboxListsPattern() {
             </div>
           ),
           why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <ul className={styles.menuDemo} aria-label="Gate: where, open">
+              <li className={styles.menuDemoRow}>Whole picture</li>
+              <li className={styles.menuDemoRow}>
+                Dune
+                <Icon icon={Check} size="sm" />
+              </li>
+              <li className={styles.menuDemoRow}>Path</li>
+            </ul>
+          ),
+          why: 'a select’s open list at a tree row’s end: as wide as its longest option, each on one line, the check at its end (Select’s own rows, whatever list is around it).',
+        }}
+        bad={{
+          example: (
+            <ul
+              className={`${styles.menuDemo} ${styles.menuDemoSqueezed}`}
+              aria-label="Gate: where, squeezed"
+            >
+              <li className={styles.menuDemoRow}>Whole picture</li>
+              <li className={styles.menuDemoRow}>
+                Dune
+                <Icon icon={Check} size="sm" />
+              </li>
+              <li className={styles.menuDemoRow}>Path</li>
+            </ul>
+          ),
+          why: 'the list as narrow as the quiet select, its words centred, the check on a line of its own between the zones: the tree’s row rule reaching into the list.',
         }}
       />
       <DoDont
@@ -2919,9 +2951,7 @@ function FiltersDoDontPattern() {
         why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
         good={bad([
           <span key="a">You were notified by Gate (revision 3), push.</span>,
-          <span key="b">
-            Zone Gate on camera Gate is still applied from an older version of this filter.
-          </span>,
+          <span key="b">Matches Gate: camera Gate, person, in its zone.</span>,
         ])}
         bad={bad([
           <span key="a">Why is this here? Gate: Gate; person; its zone</span>,
@@ -3037,15 +3067,44 @@ function FiltersDoDontPattern() {
         title="Rules"
         why="A switch, 'On.', a segmented control and 'Remove the rule' for one choice."
         good={bad([
-          <span key="a">Priority: Normal | Urgent, Keep footage ◉, Turn off for everyone…</span>,
+          <span key="a">
+            Urgency: Normal | Important | Critical, Keep footage ◉, Turn off for everyone…
+          </span>,
         ])}
         bad={bad([<span key="a">◉ Priority · On. · Normal | Urgent · Remove the rule</span>])}
       />
       <FilterDoDont
+        title="Urgency"
+        why="Two near-synonyms side by side (Priority on the filter, Urgency on each subscription), and a level that said nothing of where it goes."
+        good={bad([
+          <span key="a">Urgency: Normal | Important | Critical</span>,
+          <span key="b">Critical: Push, E-mail, even in quiet hours and a pause</span>,
+        ])}
+        bad={bad([
+          <span key="a">Priority: Normal | Urgent</span>,
+          <span key="b">Urgency: Normal | Important | Critical (per subscription)</span>,
+        ])}
+      />
+      <FilterDoDont
         title="Least confidence"
-        why="'Detected objects only / The camera's | Own' did not say what it is."
-        good={bad([<span key="a">Least confidence: Camera's default | Custom [60] %</span>])}
-        bad={bad([<span key="a">The camera's | Own</span>])}
+        why="A number field whose placeholder is cut to 'Camera's', and 'The camera's | Own', did not say what it is."
+        good={
+          <Select
+            label="Least confidence"
+            options={[
+              { value: '', label: "Camera's default" },
+              { value: '60', label: '60%' },
+              { value: '70', label: '70%' },
+            ]}
+          />
+        }
+        bad={bad([<span key="a">Least confidence [Camera'|] %</span>])}
+      />
+      <FilterDoDont
+        title="Moving"
+        why="'Moving in a zone' as a condition with a zone list of its own, every camera's zones in it: zones chosen in two places."
+        good={bad([<span key="a">Where: Gate, Dune. What: Only moving objects ◉</span>])}
+        bad={bad([<span key="a">Moving in a zone: ☐ Dune ☐ Path ☐ Street (Yard's)</span>])}
       />
       <FilterDoDont
         title="Actions and preview"

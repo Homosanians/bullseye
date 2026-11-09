@@ -105,14 +105,28 @@
   box-shadow: var(--shadow-popover);
   color: var(--color-text-primary);
   list-style: none;
+  /*
+   * As wide as its longest option (up to the screen), never the width of the place it hangs from:
+   * a quiet select at a tree row's end is only as wide as its words.
+   */
+  width: max-content;
+  text-align: start;
+  white-space: normal;
 }
 
 .list[hidden] {
   display: none;
 }
 
+/*
+ * The list lives in the select's own box, so a list around it (a `CheckboxTree`'s `li` rule) must
+ * not reach its rows: the option's own layout wins (`.list .option`), its words and the check on
+ * one line (the check wrapped onto its own line between the zones).
+ */
+.list .option,
 .option {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);

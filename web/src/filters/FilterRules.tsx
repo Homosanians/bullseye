@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
-import type { FilterRule, FilterRuleKind, RulePriority, SavedFilter } from '../api/types';
+import { NOTICE_LEVELS, type FilterRule, type NoticeLevel, type SavedFilter } from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { useSaveFailures } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
 import { SWITCH_OVER_DETAIL, SWITCH_OVER_WORDS, isFilterInUse, refusalWords } from './problems';
+import { useMyDelivery } from './SubscriptionForm';
+import { levelLine, levelName } from './urgencyWords';
 
-const PRIORITY_INFO =
-  'Urgent comes first in the feed, and is where subscriptions start their level. Normal is no rule.';
 const KEEP_INFO = "Footage of what this filter matches is kept longer (the event's own retention).";
 const RULES_INFO = 'For everyone who reads this filter. Each change is saved at once and audited.';
 /** The rules on, or off for everyone for a while (a choice saved at once). */
@@ -31,14 +32,29 @@ export function rulesOffWords(rules: readonly FilterRule[], now = Date.now()): s
   return `Off for everyone until ${new Date(Math.min(...until)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
+/** The level an urgency rule holds; normal for none, or one this release cannot read. */
+function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
+  const level = rule?.params?.level;
+  return level === 'important' || level === 'critical' ? level : 'normal';
+}
+
 /**
  * The administrator's rules of a public filter (R5), a card under
- * Then: Priority, one Normal | Urgent choice (normal is no rule); Keep footage, one switch; and
- * whether they act, or are off for everyone for a while. Each saves at once (audited, for
- * everyone): a refusal marks its control (README rule 23).
+ * Then: Urgency (Normal | Important | Critical for everyone, normal is no rule, its
+ * level said in one line with my own channels), Keep footage, one switch; and whether they act, or
+ * are off for everyone for a while. Each saves at once (audited, for everyone): a refusal marks its
+ * control (README rule 23). `onUrgency` is told each urgency the box took.
  */
-export function FilterRules({ filter }: { filter: SavedFilter }) {
+export function FilterRules({
+  filter,
+  onUrgency,
+}: {
+  filter: SavedFilter;
+  onUrgency?: (urgency: NoticeLevel) => void;
+}) {
+  const { t } = useTranslation('core');
   const api = useApi();
+  const delivery = useMyDelivery(true);
   const [rules, setRules] = useState<readonly FilterRule[] | null>(null);
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,19 +93,33 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
   );
 
   if (rules === null) return null;
-  const priority = rules.find((rule) => rule.kind === 'priority');
+  const urgencyRule = rules.find((rule) => rule.kind === 'urgency');
   const keep = rules.find((rule) => rule.kind === 'keep_footage');
-  const urgent = priority !== undefined && priority.params?.level === 'urgent';
+  const urgency = urgencyOfRule(urgencyRule);
   const off = rulesOffWords(rules);
   const replace = (kept: FilterRule) => {
     setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
   };
-  const add = (kind: FilterRuleKind) => async () => {
-    const made = await api.addFilterRule(filter.id, {
-      kind,
-      ...(kind === 'priority' ? { params: { level: 'urgent' as RulePriority } } : {}),
-    });
+  const addKeep = async () => {
+    const made = await api.addFilterRule(filter.id, { kind: 'keep_footage' });
     setRules((list) => [...(list ?? []), made]);
+  };
+  /** Normal is no rule; Important or Critical is the one urgency rule, made or changed. */
+  const setUrgency = (next: NoticeLevel) => async () => {
+    if (next === 'normal') {
+      if (urgencyRule) await remove(urgencyRule)();
+    } else if (urgencyRule) {
+      replace(
+        await api.changeFilterRule(filter.id, urgencyRule.id, {
+          offUntil: urgencyRule.offUntil,
+          params: { level: next },
+        }),
+      );
+    } else {
+      const made = await api.addFilterRule(filter.id, { kind: 'urgency', params: { level: next } });
+      setRules((list) => [...(list ?? []), made]);
+    }
+    onUrgency?.(next);
   };
   const remove = (rule: FilterRule) => async () => {
     await api.removeFilterRule(filter.id, rule.id);
@@ -110,33 +140,24 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
 
   return (
     <SettingGroup title="For everyone" info={RULES_INFO}>
-      <SettingRow label="Priority" labelFor="group" info={PRIORITY_INFO}>
-        <SegmentedControl<RulePriority>
-          label="Priority"
-          options={[
-            // Off while a rule is written: one press, one rule (no second Urgent on a double press).
-            { value: 'normal', label: 'Normal', disabled: busy },
-            { value: 'urgent', label: 'Urgent', disabled: busy },
-          ]}
-          value={urgent ? 'urgent' : 'normal'}
-          saveFailure={refusals.of('priority')}
+      <SettingRow
+        label={t('urgency.label')}
+        labelFor="group"
+        info={t('urgency.info')}
+        note={levelLine(t, urgency, delivery)}
+      >
+        <SegmentedControl<NoticeLevel>
+          label={t('urgency.label')}
+          // Off while a rule is written: one press, one rule (no second rule on a double press).
+          options={NOTICE_LEVELS.map((level) => ({
+            value: level,
+            label: levelName(t, level),
+            disabled: busy,
+          }))}
+          value={urgency}
+          saveFailure={refusals.of('urgency')}
           onChange={(next) => {
-            const write =
-              next === 'normal'
-                ? priority
-                  ? remove(priority)
-                  : () => Promise.resolve()
-                : priority
-                  ? async () => {
-                      replace(
-                        await api.changeFilterRule(filter.id, priority.id, {
-                          offUntil: priority.offUntil,
-                          params: { level: 'urgent' },
-                        }),
-                      );
-                    }
-                  : add('priority');
-            void run('priority', 'Priority', write);
+            void run('urgency', t('urgency.label'), setUrgency(next));
           }}
         />
       </SettingRow>
@@ -150,7 +171,7 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
             disabled={busy}
             saveFailure={refusals.of('keep')}
             onChange={(on) => {
-              if (on) void run('keep', 'Keep footage', add('keep_footage'));
+              if (on) void run('keep', 'Keep footage', addKeep);
               else if (keep) void run('keep', 'Keep footage', remove(keep));
             }}
           />

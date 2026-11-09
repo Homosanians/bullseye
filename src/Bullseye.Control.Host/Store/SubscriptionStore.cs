@@ -261,6 +261,8 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             // An audience with no channels of its own gives subscriptions that follow each user's channels for the level.
             FollowsLevel = audience.Channels.Count == 0,
+            // It follows the filter's urgency (the admin sets it on the filter, for everyone); the audience's level is not read.
+            Nudge = 0,
         }, now);
     }
 

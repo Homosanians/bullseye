@@ -34,7 +34,7 @@ import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
 import type { EventSearchState } from '../screens/search/searchAddress';
 import {
   COUNTED_FROM_CREATION,
-  FACT_KINDS,
+  ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
   errorsByPlace,
@@ -55,7 +55,7 @@ import {
   type FactKind,
 } from './filterDraft';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
-import { orWords, sameObjectHint } from './conditionWords';
+import { sameObjectHint } from './conditionWords';
 import {
   NO_PICK,
   ObjectsGroup,
@@ -64,7 +64,14 @@ import {
   sourceName,
   useKindOptions,
 } from './FilterFields';
-import { convertZones, isPlacesGroup, placesOf, withPlaces, type Places } from './places';
+import {
+  convertLegacy,
+  isPlacesGroup,
+  placesOf,
+  withPlaces,
+  withPlacesSynced,
+  type Places,
+} from './places';
 import { FilterRules } from './FilterRules';
 import { NotifyMeGroup, NotifyOthersGroup, ThenRefused, useThen } from './NotifyMe';
 import {
@@ -157,14 +164,30 @@ export function FilterEditor({
   const saved = filter.conditions ?? NO_CONDITIONS;
   // What is saved: a new revision, name or visibility read back puts the editor on it again.
   const savedKey = `${filter.id}|${String(filter.revision)}|${filter.name}|${filter.visibility}`;
-  const [held, setHeld] = useState({
-    key: savedKey,
-    conditions: saved,
-    name: filter.name,
-    visibility: filter.visibility,
-  });
+  // `conditions` null: not edited yet, the filter as opened (its older zones moved, below).
+  const [held, setHeld] = useState<{
+    key: string;
+    conditions: FilterConditions | null;
+    name: string;
+    visibility: FilterVisibility;
+  }>({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
   if (held.key !== savedKey)
-    setHeld({ key: savedKey, conditions: saved, name: filter.name, visibility: filter.visibility });
+    setHeld({ key: savedKey, conditions: null, name: filter.name, visibility: filter.visibility });
+  const { byId: zonesById, byCamera: zonesByCamera, complete: zonesRead } = useZones(cameras);
+  // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
+  const unreadable = filter.conditions === null;
+  // A filter cut to the cameras I may see: a copy would lose the rest and widen to "any camera".
+  const cut =
+    filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
+  // An older filter's zone condition (and its "moving" over those zones) is moved into
+  // the cameras when the filter opens, once its zones are read; what it opens as is the editor's
+  // base (Save off, no Discard), and the next Save of the filter writes it. Never for a filter cut
+  // to what I may see, nor before every camera's zones are read: the zones I can't see, or a camera
+  // whose zones failed to load, would drop out of a zone named by name.
+  const opened = useMemo(() => {
+    const moved = unreadable || cut || !zonesRead ? null : convertLegacy(saved.all, zonesById);
+    return moved === null ? saved : { ...saved, all: moved };
+  }, [saved, zonesById, zonesRead, unreadable, cut]);
   // What the box confirmed last (a save), until the filter read back takes its place.
   const [stored, setStored] = useState<{
     key: string;
@@ -175,9 +198,11 @@ export function FilterEditor({
   const base =
     stored?.key === savedKey
       ? stored
-      : { conditions: saved, name: filter.name, visibility: filter.visibility };
+      : { conditions: opened, name: filter.name, visibility: filter.visibility };
+  // The conditions as stored differ from what the editor opened them as: a Save writes them.
+  const moved = stored?.key !== savedKey && opened !== saved;
   const current = held.key === savedKey ? held : null;
-  const draft = current?.conditions ?? saved;
+  const draft = current?.conditions ?? opened;
   const name = current?.name ?? filter.name;
   const visibility = current?.visibility ?? filter.visibility;
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
@@ -200,7 +225,6 @@ export function FilterEditor({
     key: savedKey,
     kinds: new Set(),
   });
-  const { names: zoneNames, byId: zonesById, byCamera: zonesByCamera } = useZones(cameras);
   // The Cameras card's own state while it is what wrote the conditions: a camera put on "Some
   // zones…" with none picked yet is not stored, and must not fold back (`places.ts`).
   const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
@@ -211,11 +235,6 @@ export function FilterEditor({
   });
 
   const changed = !sameConditions(draft, base.conditions);
-  // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
-  const unreadable = filter.conditions === null;
-  // A filter cut to the cameras I may see: a copy would lose the rest and widen to "any camera".
-  const cut =
-    filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== base.name || visibility !== base.visibility;
   const filterDirty = isNew || changed || renamed;
   // Anything to put back (Discard), and what Save may write: a filter I may not change is never
@@ -225,7 +244,13 @@ export function FilterEditor({
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
-    setHeld({ key: savedKey, conditions: { ...draft, all: next }, name, visibility });
+    // The object condition each camera's group carries follows the Objects card (`places.ts`).
+    setHeld({
+      key: savedKey,
+      conditions: { ...draft, all: withPlacesSynced(next) },
+      name,
+      visibility,
+    });
   };
   const picks = useMemo(() => picksOf(all), [all]);
   const objectsOnly = all.some((condition) => condition.kind === 'label');
@@ -237,8 +262,15 @@ export function FilterEditor({
     placesHeld !== null && placesHeld.base === JSON.stringify(all)
       ? placesHeld.places
       : read.places;
-  const legacyZone = all.findIndex((condition) => condition.kind === 'zone');
-  const converted = legacyZone < 0 ? null : convertZones(all, zonesById);
+  // A condition's zones are only those of the cameras picked (every camera's when none is).
+  const pickedCameras = [...places.whole, ...Object.keys(places.zoned)];
+  const zoneNames = [
+    ...new Map(
+      [...zonesByCamera.entries()]
+        .filter(([cameraId]) => pickedCameras.length === 0 || pickedCameras.includes(cameraId))
+        .flatMap(([, list]) => list.map((zone) => [zone.name.toLowerCase(), zone.name] as const)),
+    ).values(),
+  ].sort((one, other) => one.localeCompare(other));
   const kindOptions = useKindOptions(picks.kinds ?? NO_PICK);
   const shownLists = listsShown.key === savedKey ? listsShown.kinds : new Set<ListKind>();
   const listShown = (kind: ListKind) =>
@@ -291,8 +323,9 @@ export function FilterEditor({
           name,
           ...(visibility !== base.visibility ? { visibility } : {}),
           // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
-          // rewrites conditions this release cannot read, nor ones cut to what I may see.
-          ...(changed && !unreadable ? { conditions: draft } : {}),
+          // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
+          // filter's zones moved into the cameras when it opened go with any Save of the filter.
+          ...((changed || moved) && !unreadable ? { conditions: draft } : {}),
         });
         // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
         setStored({ key: savedKey, conditions: draft, name, visibility });
@@ -420,7 +453,6 @@ export function FilterEditor({
             </SettingRow>
           </>
         )}
-        {condition.kind === 'moving' && zonePicker(condition, put)}
         {condition.kind === 'count' && (
           <>
             {zonePicker(condition, put)}
@@ -508,7 +540,7 @@ export function FilterEditor({
     ...(listShown('kind') || kindOptions.length === 0
       ? []
       : [{ value: 'kind', label: 'Event types' }]),
-    ...FACT_KINDS.filter((kind) => !used.has(kind)).map((kind) => ({
+    ...ADDABLE_FACTS.filter((kind) => !used.has(kind)).map((kind) => ({
       value: kind,
       label: KIND_WORDS[kind],
     })),
@@ -520,11 +552,12 @@ export function FilterEditor({
     else set([...all, newFact(value as FactKind)]);
   };
 
+  const putPlaces = (next: Places) => {
+    const written = withPlacesSynced(withPlaces(all, next));
+    setPlacesHeld({ base: JSON.stringify(written), places: next });
+    set(written);
+  };
   const pickedCount = places.whole.length + Object.keys(places.zoned).length;
-  const legacyWords =
-    legacyZone < 0
-      ? ''
-      : legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf);
   const hiddenNotes = all.flatMap((condition, index) => {
     const words = hiddenWords(condition);
     return words === null ? [] : [{ index, text: `${KIND_WORDS[condition.kind]}: ${words}.` }];
@@ -551,35 +584,8 @@ export function FilterEditor({
           zones={zonesByCamera}
           value={places}
           admin={isAdmin}
-          onChange={(next) => {
-            const written = withPlaces(all, next);
-            setPlacesHeld({ base: JSON.stringify(written), places: next });
-            set(written);
-          }}
+          onChange={putPlaces}
         />
-        {legacyZone >= 0 && (
-          // A zone condition from before zones were per camera, said in place.
-          <Callout
-            tone="info"
-            action={
-              converted !== null && writable ? (
-                <Button
-                  variant="link"
-                  onClick={() => {
-                    set(converted);
-                  }}
-                >
-                  Move it into the camera list
-                </Button>
-              ) : undefined
-            }
-          >
-            {/* Plain words naming the zone and its camera. */}
-            Zone {legacyWords} is still applied from an older version of this filter.
-            {converted === null &&
-              ' Its zones are named across cameras, so it stays a condition of its own.'}
-          </Callout>
-        )}
         {hiddenNotes
           .filter((note) => {
             const one = all[note.index];
@@ -606,6 +612,10 @@ export function FilterEditor({
         pick={picks.labels ?? NO_PICK}
         objectsOnly={objectsOnly}
         leastScore={leastScore}
+        moving={places.moving}
+        onMoving={(on) => {
+          putPlaces({ ...places, moving: on });
+        }}
         info={sameObjectHint(all) ?? undefined}
         onPick={(pick) => {
           const next: FeedFilter = { ...picks, labels: pick };
@@ -662,7 +672,10 @@ export function FilterEditor({
           error={conditionErrors((condition) => condition.kind === 'kind')}
         />
       )}
-      {all.map((condition, index) => (isFact(condition) ? factGroup(condition, index) : null))}
+      {/* "Moving" is the Objects card's switch; one it cannot show is kept as it is. */}
+      {all.map((condition, index) =>
+        isFact(condition) && condition.kind !== 'moving' ? factGroup(condition, index) : null,
+      )}
       {time !== null && (
         <SettingGroup
           title="Schedule"
@@ -719,7 +732,12 @@ export function FilterEditor({
       <NotifyMeGroup then={then} />
       {isAdmin && writable && visibility === 'public' && <NotifyOthersGroup then={then} />}
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
-        <FilterRules filter={filter} />
+        <FilterRules
+          filter={filter}
+          onUrgency={(urgency) => {
+            then.mine.setUrgency(filter.id, urgency);
+          }}
+        />
       )}
     </Section>
   );
@@ -741,7 +759,12 @@ export function FilterEditor({
             maxLength={FILTER_NAME_MAX}
             error={errors.get('name')}
             onChange={(event) => {
-              setHeld({ key: savedKey, conditions: draft, name: event.target.value, visibility });
+              setHeld({
+                key: savedKey,
+                conditions: current?.conditions ?? null,
+                name: event.target.value,
+                visibility,
+              });
             }}
           />
         ) : (
@@ -765,7 +788,12 @@ export function FilterEditor({
             onChange={(event) => {
               const next = event.target.value as FilterVisibility;
               if (filter.visibility === 'public' && next === 'private') return;
-              setHeld({ key: savedKey, conditions: draft, name, visibility: next });
+              setHeld({
+                key: savedKey,
+                conditions: current?.conditions ?? null,
+                name,
+                visibility: next,
+              });
             }}
           />
         ) : (
@@ -934,40 +962,20 @@ export function FilterEditor({
   );
 }
 
-/** "Gate on camera Gate or Porch on camera Yard": a zone condition from before, by zone and camera. */
-function legacyZoneWords(
-  condition: FilterCondition,
-  zones: ReadonlyMap<string, { name: string; cameraId: string }>,
-  cameraName: (id: string) => string,
-): string {
-  if (condition.kind !== 'zone') return '';
-  const one = (pick: { id?: string; name?: string }) => {
-    const zone = pick.id === undefined ? undefined : zones.get(pick.id);
-    return zone === undefined
-      ? (pick.name ?? 'not found')
-      : `${zone.name} on camera ${cameraName(zone.cameraId)}`;
-  };
-  const inside = condition.include.map(one);
-  const outside = condition.leaveOut.map(one);
-  return [
-    inside.length > 0 ? orWords(inside) : '',
-    outside.length > 0 ? `not ${orWords(outside)}` : '',
-  ]
-    .filter((part) => part !== '')
-    .join(', ');
-}
-
-function useZones(cameras: readonly SheetCamera[]): {
-  names: string[];
+interface FoundZones {
   byId: ReadonlyMap<string, { name: string; cameraId: string }>;
   byCamera: ReadonlyMap<string, readonly Zone[]>;
-} {
+  /** Every camera's zones were read: an older filter's zones are moved only then, never on a part. */
+  complete: boolean;
+}
+
+function useZones(cameras: readonly SheetCamera[]): FoundZones {
   const api = useApi();
-  const [found, setFound] = useState<{
-    names: string[];
-    byId: ReadonlyMap<string, { name: string; cameraId: string }>;
-    byCamera: ReadonlyMap<string, readonly Zone[]>;
-  }>({ names: [], byId: new Map(), byCamera: new Map() });
+  const [found, setFound] = useState<FoundZones>({
+    byId: new Map(),
+    byCamera: new Map(),
+    complete: false,
+  });
   const key = cameras.map((camera) => camera.id).join(',');
   useEffect(() => {
     let live = true;
@@ -977,25 +985,19 @@ function useZones(cameras: readonly SheetCamera[]): {
         api.getZones(id).then(
           (list) =>
             list.filter((zone) => zone.kind === 'alert').map((zone) => ({ ...zone, cameraId: id })),
-          () => [] as (Zone & { cameraId: string })[],
+          () => null,
         ),
       ),
-    ).then((lists) => {
+    ).then((read) => {
       if (!live) return;
-      const byName = new Map<string, string>();
+      const lists = read.map((list) => list ?? []);
       const byId = new Map<string, { name: string; cameraId: string }>();
-      for (const zone of lists.flat()) {
-        byName.set(zone.name.toLowerCase(), zone.name);
+      for (const zone of lists.flat())
         byId.set(zone.id, { name: zone.name, cameraId: zone.cameraId });
-      }
       const byCamera = new Map<string, Zone[]>();
       for (const zone of lists.flat())
         byCamera.set(zone.cameraId, [...(byCamera.get(zone.cameraId) ?? []), zone]);
-      setFound({
-        names: [...byName.values()].sort((a, b) => a.localeCompare(b)),
-        byId,
-        byCamera,
-      });
+      setFound({ byId, byCamera, complete: read.every((list) => list !== null) });
     });
     return () => {
       live = false;

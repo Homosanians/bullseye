@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
-import type { FilterSubscription, UserSummary } from '../api/types';
+import type { FilterSubscription, NoticeLevel, UserSummary } from '../api/types';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { CheckboxTree } from '../components/CheckboxTree';
@@ -22,8 +22,8 @@ import {
 } from './SubscriptionFields';
 import styles from './filters.module.css';
 
-/** What a subscription an administrator gives starts as: normal, by each user's Settings. */
-const STARTS_AS = { channels: null, level: 'normal' as const };
+/** What a subscription an administrator gives starts as: the filter's urgency, by each user's Settings. */
+const STARTS_AS = { channels: null };
 const ALL_USERS = 'all-users';
 
 /** A refused write of Then: thrown by `save`, with the 422s already at their fields. */
@@ -45,16 +45,18 @@ interface OthersHeld {
 /** My subscription to the filter, read once per filter; none for a filter not on the box yet. */
 function useMySubscription(filterId: string | null) {
   const api = useApi();
-  const [read, setRead] = useState<{ id: string; subscription: FilterSubscription | null } | null>(
-    null,
-  );
+  const [read, setRead] = useState<{
+    id: string;
+    subscription: FilterSubscription | null;
+    urgency: NoticeLevel;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (filterId === null) return;
     let live = true;
-    api.getMyFilterSubscription(filterId).then(
-      (subscription) => {
-        if (live) setRead({ id: filterId, subscription });
+    api.readMyFilterSubscription(filterId).then(
+      ({ subscription, urgency }) => {
+        if (live) setRead({ id: filterId, subscription, urgency });
       },
       () => {
         if (live) setFailed(true);
@@ -69,8 +71,18 @@ function useMySubscription(filterId: string | null) {
     loaded,
     failed,
     subscription: filterId !== null && read?.id === filterId ? read.subscription : null,
+    /** The filter's urgency: normal for a filter not on the box yet. */
+    urgency: (filterId !== null && read?.id === filterId ? read.urgency : null) ?? 'normal',
     set: (id: string, subscription: FilterSubscription | null) => {
-      setRead({ id, subscription });
+      setRead((was) => ({
+        id,
+        subscription,
+        urgency: subscription?.urgency ?? (was?.id === id ? was.urgency : 'normal'),
+      }));
+    },
+    /** The filter's urgency as an administrator just set it (saved at once, for everyone). */
+    setUrgency: (id: string, urgency: NoticeLevel) => {
+      setRead((was) => (was?.id === id ? { ...was, urgency } : was));
     },
   };
 }
@@ -277,6 +289,8 @@ export function NotifyMeGroup({ then }: { then: ThenState }) {
       {notify.on && (
         <SubscriptionFields
           draft={notify.draft}
+          urgency={mine.urgency}
+
           onChange={(draft) => {
             then.setNotify({ on: true, draft });
           }}

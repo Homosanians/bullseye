@@ -5,8 +5,8 @@ import { DETECTOR_LABELS, type RulePick } from '../api/types';
 import { Button } from '../components/Button';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Icon } from '../components/Icon';
-import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { Select } from '../components/Select';
 import { SettingGroup, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { ToggleChip } from '../components/ToggleChip';
@@ -57,9 +57,30 @@ function moved<T>(pick: RulePick<T>, mode: Mode): RulePick<T> {
 }
 
 /**
+ * The least confidences offered, in percent: the camera's own least score's range
+ * (`detection.min_score`, 0.3 to 0.85, the box's default 0.5), by tens and its top. A filter only
+ * raises the camera's; a stored value off these steps is offered as its own.
+ */
+export const LEAST_CONFIDENCES: readonly number[] = [30, 40, 50, 60, 70, 80, 85];
+
+function leastOptions(t: TFunction, current: number | null) {
+  const values =
+    current === null || LEAST_CONFIDENCES.includes(current)
+      ? LEAST_CONFIDENCES
+      : [...LEAST_CONFIDENCES, current].sort((one, other) => one - other);
+  return [
+    { value: '', label: t('filterWhere.leastDefault') },
+    ...values.map((one) => ({
+      value: String(one),
+      label: t('filterWhere.percent', { value: one }),
+    })),
+  ];
+}
+
+/**
  * What: the detected objects as a row of chips, Only or All except on the
  * title line; "Only events with a detected object" one switch (its (i) says what it does); and,
- * with it, the least confidence (empty: the camera's).
+ * with it, the least confidence (presets, the camera's default first); "Only moving objects".
  */
 export function ObjectsGroup({
   pick,
@@ -68,6 +89,8 @@ export function ObjectsGroup({
   onPick,
   onObjectsOnly,
   onLeastScore,
+  moving,
+  onMoving,
   info,
   error,
 }: {
@@ -77,6 +100,9 @@ export function ObjectsGroup({
   onPick: (pick: RulePick) => void;
   onObjectsOnly: (on: boolean) => void;
   onLeastScore: (percent: number | null) => void;
+  /** "Only moving objects": over the zones picked in Where, or the whole picture. */
+  moving?: boolean;
+  onMoving?: (on: boolean) => void;
   /** The card's (i): what the objects mean beside the other conditions (one object in the zone with the label). */
   info?: string;
   error?: ReactNode;
@@ -84,12 +110,6 @@ export function ObjectsGroup({
   const { t } = useTranslation('core');
   const [mode, setMode] = useState<Mode>(() => modeOf(pick));
   const chosen = new Set([...pick.include, ...pick.leaveOut]);
-  const [scoreText, setScoreText] = useState<{ was: number | null; text: string }>({
-    was: leastScore,
-    text: leastScore === null ? '' : String(leastScore),
-  });
-  const text =
-    scoreText.was === leastScore ? scoreText.text : leastScore === null ? '' : String(leastScore);
   return (
     <SettingGroup
       title={t('filters.fields.objects')}
@@ -147,21 +167,29 @@ export function ObjectsGroup({
           info={t('filters.fields.leastInfo')}
         >
           {(ids) => (
-            <NumberField
+            // Presets, the camera's default first, so the empty value reads whole (as "At most once every").
+            <Select
               id={ids.controlId}
-              externalLabel
               label={t('filters.fields.leastConfidence')}
-              unit="%"
-              min={1}
-              max={100}
-              step={1}
-              placeholder={t('filters.fields.camerasDefault')}
-              value={text}
-              onChange={(next) => {
-                const percent = next.trim() === '' ? null : Number(next);
-                setScoreText({ was: percent, text: next });
-                if (percent === null || Number.isFinite(percent)) onLeastScore(percent);
+              hideLabel
+              options={leastOptions(t, leastScore)}
+              value={leastScore === null ? '' : String(leastScore)}
+              onChange={(event) => {
+                onLeastScore(event.target.value === '' ? null : Number(event.target.value));
               }}
+            />
+          )}
+        </SettingRow>
+      )}
+      {onMoving !== undefined && (
+        <SettingRow label={t('filterWhere.movingOnly')} info={t('filterWhere.movingInfo')}>
+          {(ids) => (
+            <Switch
+              id={ids.controlId}
+              label={t('filterWhere.movingOnly')}
+              hideLabel
+              checked={moving ?? false}
+              onChange={onMoving}
             />
           )}
         </SettingRow>

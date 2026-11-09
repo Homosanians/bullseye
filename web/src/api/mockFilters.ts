@@ -39,6 +39,7 @@ import {
   type FilterRule,
   type FilterAudience,
   type FilterSubscription,
+  type NoticeLevel,
   type FilterZonePick,
   type RulePick,
   type RuleZonePick,
@@ -297,16 +298,44 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   let next = 1;
   const newId = (prefix: string) => `${prefix}-${String(next++)}`;
   const at = () => new Date(env.now).toISOString();
+  /** A level as sent: an older app's urgent is critical. */
+  const levelOf = (sent: unknown): NoticeLevel =>
+    sent === 'urgent' ? 'critical' : sent === 'important' || sent === 'critical' ? sent : 'normal';
+  /** The filter's urgency: its urgency rule's level while it is on; normal with none. */
+  const urgencyOf = (filterId: string): NoticeLevel => {
+    const rule = [...rules.values()].find(
+      (one) => one.filterId === filterId && one.kind === 'urgency' && one.on,
+    );
+    return rule === undefined ? 'normal' : levelOf(rule.params?.level);
+  };
+  /** A subscription as the box sends it: its filter's urgency, and the level its nudge makes of it. */
+  const shown = (subscription: FilterSubscription): FilterSubscription => {
+    const urgency = urgencyOf(subscription.filterId);
+    const at = Math.min(2, Math.max(0, NOTICE_LEVELS.indexOf(urgency) + subscription.nudge));
+    return { ...structuredClone(subscription), urgency, level: NOTICE_LEVELS[at] ?? 'normal' };
+  };
+  /** The nudge a write gives: the one sent; else, from an older app's level, the one that keeps it; else kept, or 0. */
+  const nudgeOf = (
+    request: { nudge?: number; level?: NoticeLevel },
+    filterId: string,
+    before: FilterSubscription | undefined,
+  ): number =>
+    request.nudge ??
+    (request.level !== undefined
+      ? NOTICE_LEVELS.indexOf(request.level) - NOTICE_LEVELS.indexOf(urgencyOf(filterId))
+      : (before?.nudge ?? 0));
 
   for (const rule of env.alertRules()) {
-    const kinds = rule.builtin === null ? ['priority', 'keep_footage'] : ['priority'];
+    const kinds = rule.builtin === null ? ['urgency', 'keep_footage'] : ['urgency'];
     for (const kind of kinds) {
       const id = `${rule.id}-${kind}`;
       rules.set(id, {
         id,
         filterId: rule.id,
         kind,
-        params: kind === 'priority' ? { level: rule.priority } : {},
+        // The old rule's priority is its filter's urgency (urgent is critical).
+        params:
+          kind === 'urgency' ? { level: rule.priority === 'urgent' ? 'critical' : 'normal' } : {},
         on: rule.enabled,
         offUntil: null,
         madeByUserId: null,
@@ -331,6 +360,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ...pickCondition('kind', rule.conditions.kinds),
         ...pickCondition('label', rule.conditions.labels),
         ...zoneCondition(rule.conditions.zones),
+        // As the box's migration writes an Enters rule with zones (F2): "entered them moving". The
+        // editor opens it as the zones in the camera list with "Only moving objects" on.
+        ...(rule.trigger.kind === 'enters' && rule.conditions.zones.include.length > 0
+          ? [{ kind: 'moving' as const, zones: zonePicks(rule.conditions.zones.include) }]
+          : []),
       ],
     },
     revision: 1,
@@ -756,7 +790,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       const mine = [...subscriptions.values()].find(
         (subscription) => subscription.filterId === id && subscription.userId === env.userId(),
       );
-      return ok(200, { subscription: mine ? structuredClone(mine) : null });
+      return ok(200, { subscription: mine ? shown(mine) : null, urgency: urgencyOf(id) });
     },
 
     'PUT filters/{id}/subscription': (request, id) => {
@@ -773,7 +807,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         filterId: id,
         channels: request.channels ? [...new Set(request.channels)] : [],
         followsLevel: !request.channels,
-        level: request.level ?? 'normal',
+        level: 'normal',
+        nudge: nudgeOf(request, id, before),
+        urgency: 'normal',
         breakSeconds: request.breakSeconds ?? null,
         quietHours: before?.quietHours ?? null,
         setBy: before?.setBy ?? 'self',
@@ -783,7 +819,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         mayLeave: before?.mayLeave ?? true,
       };
       subscriptions.set(written.id, written);
-      return ok(200, structuredClone(written));
+      return ok(200, shown(written));
     },
 
     'DELETE filters/{id}/subscription': (_request, id) => {
@@ -800,13 +836,13 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     'GET subscriptions/mine': () =>
       ok(
         200,
-        structuredClone(
-          [...subscriptions.values()].filter(
+        [...subscriptions.values()]
+          .filter(
             (subscription) =>
               subscription.userId === env.userId() &&
               (find(subscription.filterId) ?? null) !== null,
-          ),
-        ),
+          )
+          .map(shown),
       ),
 
     'GET filters/summary': () => {
@@ -836,7 +872,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 on: rule.on,
                 offUntil: rule.offUntil,
                 level:
-                  rule.kind === 'priority' && typeof rule.params?.level === 'string'
+                  rule.kind === 'urgency' && typeof rule.params?.level === 'string'
                     ? rule.params.level
                     : null,
               })),
@@ -851,13 +887,13 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       const filter = query.get('filter');
       return ok(
         200,
-        structuredClone(
-          [...subscriptions.values()].filter(
+        [...subscriptions.values()]
+          .filter(
             (subscription) =>
               (user === null || subscription.userId === user) &&
               (filter === null || subscription.filterId === filter),
-          ),
-        ),
+          )
+          .map(shown),
       );
     },
 
@@ -897,7 +933,10 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           filterId: id,
           channels: everyone.channels?.length ? [...everyone.channels] : [],
           followsLevel: !everyone.channels?.length,
-          level: everyone.level ?? 'normal',
+          // It follows the filter's urgency: the audience's level is not read.
+          level: 'normal',
+          nudge: 0,
+          urgency: 'normal',
           breakSeconds: null,
           quietHours: null,
           setBy: 'admin',
@@ -933,7 +972,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         filterId: filter.id,
         channels: request.channels ? [...new Set(request.channels)] : [],
         followsLevel: !request.channels,
-        level: request.level ?? 'normal',
+        level: 'normal',
+        nudge: nudgeOf(request, filter.id, before),
+        urgency: 'normal',
         breakSeconds: request.breakSeconds ?? null,
         quietHours: before?.quietHours ?? null,
         // A change keeps who set it and its policy (E2 review); only a new one is the admin's.
@@ -944,7 +985,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         mayLeave: before?.mayLeave ?? true,
       };
       subscriptions.set(written.id, written);
-      return ok(200, structuredClone(written));
+      return ok(200, shown(written));
     },
 
     'DELETE subscriptions/{id}': (_request, id) => {
@@ -966,20 +1007,22 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (owned) return owned;
       if (target.ownerUserId !== null)
         return problem(409, 'Rules go on public filters only', { type: PROBLEM_RULES_PUBLIC_ONLY });
-      const kind = request.kind as string;
-      if (kind !== 'priority' && kind !== 'keep_footage')
+      // An older app's priority (normal or urgent) is the filter's urgency.
+      const sent = request.kind as string;
+      const kind = sent === 'priority' ? 'urgency' : sent;
+      if (kind !== 'urgency' && kind !== 'keep_footage')
         return invalid('The rule was not saved', [
-          { path: 'kind', message: 'Give priority or keep_footage.' },
+          { path: 'kind', message: 'Give urgency or keep_footage.' },
         ]);
-      if ([...rules.values()].some((rule) => rule.filterId === id && rule.kind === request.kind))
+      if ([...rules.values()].some((rule) => rule.filterId === id && rule.kind === kind))
         return problem(409, 'The filter has a rule of this kind already', {
           type: PROBLEM_RULE_EXISTS,
         });
       const made: FilterRule = {
         id: newId('rule'),
         filterId: id,
-        kind: request.kind,
-        params: request.kind === 'priority' ? { level: request.params?.level ?? 'normal' } : {},
+        kind,
+        params: kind === 'urgency' ? { level: levelOf(request.params?.level) } : {},
         on: true,
         offUntil: null,
         madeByUserId: env.userId(),
@@ -999,8 +1042,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       const changed: FilterRule = {
         ...stored,
         params:
-          stored.kind === 'priority' && request.params?.level
-            ? { level: request.params.level }
+          stored.kind === 'urgency' && request.params?.level
+            ? { level: levelOf(request.params.level) }
             : stored.params,
         on: request.on ?? stored.on,
         offUntil: request.offUntil ?? null,
@@ -1046,7 +1089,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 phase: 'start',
                 trigger: 'enters',
                 channel,
-                level: subscription.level,
+                level: shown(subscription).level,
                 result: 'sent',
                 delivery: 'sent' as const,
               })),
@@ -1151,7 +1194,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 filterName: filter.name,
                 filterRevision: filter.revision,
                 channel,
-                level: mine.level,
+                level: shown(mine).level,
                 result: 'sent',
               }))
             : [],
@@ -1173,9 +1216,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     [...rules.values()].some(
       (rule) =>
         rule.filterId === id &&
-        rule.kind === 'priority' &&
+        rule.kind === 'urgency' &&
         rule.on &&
-        rule.params?.level === 'urgent',
+        rule.params?.level === 'critical',
     );
   return { handlers, passes, usable: usableId, urgent };
 }

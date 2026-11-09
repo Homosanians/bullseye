@@ -3481,13 +3481,26 @@ export interface FilterSubscription {
    * save). False: `channels` are its own, a visible override.
    */
   followsLevel: boolean;
+  /**
+   * My nudge of the filter's urgency: 0 follows it, 1 one level louder, -1 one level
+   * quieter (±2 only as the migration kept a level). `level` is the level it goes at: `urgency`
+   * moved by it.
+   */
+  nudge: number;
+  /** The filter's urgency now. */
+  urgency: NoticeLevel;
 }
 export interface MyFilterSubscription {
   subscription: FilterSubscription | null;
+  /** The filter's urgency now, which a new subscription follows. */
+  urgency: NoticeLevel;
 }
 export interface FilterSubscriptionDraft {
   /** Null: follow the level's channels in Settings; a list: this filter's own (at least one). */
   channels: SubscriptionChannel[] | null;
+  /** My nudge of the filter's urgency: -1, 0 or 1 (a stored ±2 goes back as it came). */
+  nudge?: number;
+  /** An older app's level: the box takes it as the nudge that keeps it. */
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3498,6 +3511,7 @@ export interface AdminSubscriptionDraft {
   userId: string;
   filterId: string;
   channels: SubscriptionChannel[] | null;
+  nudge?: number;
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3515,7 +3529,8 @@ export interface FilterAudience {
 export type FilterAudienceDraft =
   | { audience: 'everyone'; channels: SubscriptionChannel[] | null; level?: NoticeLevel }
   | { audience: 'chosen' };
-export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
+/** The urgency rule (normal, important, critical; normal is no rule) and keep footage. */
+export const FILTER_RULE_KINDS = ['urgency', 'keep_footage'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
 /** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
 export interface FilterRule {
@@ -3531,11 +3546,11 @@ export interface FilterRule {
 }
 export interface FilterRuleDraft {
   kind: FilterRuleKind;
-  params?: { level?: RulePriority };
+  params?: { level?: NoticeLevel };
 }
 /** `offUntil` left out ends an off-until. */
 export interface FilterRuleChange {
-  params?: { level?: RulePriority };
+  params?: { level?: NoticeLevel };
   on?: boolean;
   offUntil?: string | null;
 }
@@ -3555,7 +3570,7 @@ export interface FilterRuleBadge {
   kind: string;
   on: boolean;
   offUntil: string | null;
-  /** A priority's level; null for other kinds. */
+  /** An urgency's level; null for other kinds. */
   level: string | null;
 }
 export const FILTER_SUMMARY_MAX = 40;
