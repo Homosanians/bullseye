@@ -31,6 +31,57 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// reads come as, the event each track gets, and its crops' cap. Null for a module with no tier-2 work.
     /// </summary>
     public ModuleTier2? Tier2 { get; init; }
+
+    /// <summary>
+    /// The known someones or somethings the module keeps and puts on lists (schema 2; 1f D13): the identity kind, the kind of
+    /// member they are known by and the route its API serves them under. Null for a module without identities.
+    /// </summary>
+    public ModuleIdentities? Identities { get; init; }
+}
+
+/// <summary>
+/// A module's identities and lists (schema 2; 1f Task 13), so the core's lists API names no module: <paramref name="Kind"/> is the kind of
+/// its identities (<c>identities.kind</c>), <paramref name="Member"/> the kind of member they are known by (<c>identity_members.member_kind</c>;
+/// with tier-2 text, a text folded into the search key like a read's), and <paramref name="Route"/> the segment under the module's API
+/// prefix its identities are served at. Its lists are served at <c>lists</c>, and with tier-2 text its reads at <c>reads</c>.
+/// </summary>
+public sealed record ModuleIdentities(string Kind, string Member, string Route)
+{
+    /// <summary>The segments of the lists API every module with identities has: an identity route cannot be one.</summary>
+    public static IReadOnlyList<string> Reserved { get; } = ["lists", "reads"];
+
+    /// <summary>The shared tables its data is in: a module with identities names each of them.</summary>
+    public static IReadOnlyList<string> Tables { get; } = ["identities", "identity_members", "lists", "list_members", "list_cooldowns"];
+}
+
+/// <summary>The rules of a manifest's identities block that a schema cannot state.</summary>
+public static class ModuleIdentitiesRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.Identities is not { } identities)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares identities, which come with manifest schema 2.";
+        }
+
+        if (ModuleIdentities.Reserved.Contains(identities.Route, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its identities cannot be served at {identities.Route}, which the lists API serves itself.";
+        }
+
+        foreach (string table in ModuleIdentities.Tables.Where(table =>
+            !manifest.Tables.Any(own => own.Shared && own.Database == "control" && own.Table == table)))
+        {
+            yield return $"{who} declares identities but not the shared control table {table}, so deleting its data would leave them.";
+        }
+    }
 }
 
 /// <summary>
@@ -231,6 +282,7 @@ public static class ModuleManifestRules
         problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
         problems.AddRange(ModuleTier2Rules.Problems(manifest));
+        problems.AddRange(ModuleIdentitiesRules.Problems(manifest));
         problems.AddRange(ModuleTableRules.Problems(manifest));
         return problems;
     }

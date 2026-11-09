@@ -1,0 +1,316 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// 1f Task 13: the plates module's lists, known vehicles and reads, served by the core's lists API from the module's manifest, on a real
+/// host. Plates are synthetic strings in a made-up format; crops are placeholder bytes.
+/// </summary>
+public sealed class ModuleListsApiTests
+{
+    private const string Lists = "api/v1/plates/lists";
+    private const string Vehicles = "api/v1/plates/vehicles";
+    private const string Reads = "api/v1/plates/reads";
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+    private static readonly string[] TwoTexts = ["QX7KZ93", "QX7KZ94"];
+    private static readonly string[] OneText = ["WW1234"];
+
+    private static async Task<ControlHostFixture> StartAsync()
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        await host.SignInAsync();
+        return host;
+    }
+
+    /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
+    private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true)
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
+        var objects = host.Services.GetRequiredService<ObjectStore>();
+        string objectId = GlobalIds.New(start, Random);
+        LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), objects,
+            new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Vehicle, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start));
+        var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
+        string id = enrichments.NewId();
+        string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
+        string normal = EnrichmentText.Normalize(text);
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low = false }),
+            confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start)));
+        return id;
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        Assert.Equal(expected, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<string> NewList(ControlHostFixture host, string name) =>
+        (await Json(await host.Client.PostAsJsonAsync(Lists, new { name }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+
+    private static string[] Names(JsonElement items, string field = "name") => [.. items.GetProperty("items").EnumerateArray().Select(item => item.GetProperty(field).GetString()!)];
+
+    [Fact]
+    public async Task Add_to_list_from_a_read_reuses_the_vehicle_with_the_same_folded_text()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        string other = await NewList(host, "Watched");
+        string first = Read(host, "gate", "QX70K93", 0.9, 30);
+        // The same plate misread: O for 0 is folded alike (Q4), and a Cyrillic look-alike is read as its Latin twin.
+        string second = Read(host, "gate", "QХ7OK93", 0.8, 20);
+
+        JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { readId = first }), HttpStatusCode.Created);
+        JsonElement again = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{other}/members", new { readId = second }), HttpStatusCode.Created);
+        JsonElement typed = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "qx7-0k93", vehicleName = "Grey van" }), HttpStatusCode.Created);
+
+        string vehicle = added.GetProperty("identityId").GetString()!;
+        Assert.Equal(vehicle, again.GetProperty("identityId").GetString());
+        Assert.Equal(vehicle, typed.GetProperty("identityId").GetString());
+        JsonElement vehicles = await host.Client.GetFromJsonAsync<JsonElement>(Vehicles);
+        JsonElement only = Assert.Single(vehicles.GetProperty("items").EnumerateArray());
+        Assert.Equal(["QX70K93"], only.GetProperty("texts").EnumerateArray().Select(text => text.GetString()));
+        Assert.Equal(["Banned", "Watched"], only.GetProperty("lists").EnumerateArray().Select(each => each.GetProperty("name").GetString()));
+        // A vehicle made from a read has no name: it is shown by its plate.
+        Assert.Equal("QX70K93", only.GetProperty("name").GetString());
+        Assert.Equal(1, (await host.Client.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items")[0].GetProperty("memberCount").GetInt32());
+
+        // Both reads are on both lists and name the vehicle; the list filter finds them.
+        JsonElement reads = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?list={list}");
+        Assert.Equal([second, first], Names(reads, "id"));
+        Assert.All(reads.GetProperty("items").EnumerateArray(), read => Assert.Equal(vehicle, read.GetProperty("vehicle").GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task A_list_entry_with_a_wildcard_matches_the_reads_it_stands_for()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Known");
+        string read = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        Read(host, "gate", "WW1234", 0.9, 25);
+
+        JsonElement member = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7K?93" }), HttpStatusCode.Created);
+        using HttpResponseMessage star = await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX*" });
+
+        Assert.Equal(["QX7K?93"], member.GetProperty("texts").EnumerateArray().Select(text => text.GetString()));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, star.StatusCode);
+        Assert.Equal([read], Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?list={list}"), "id"));
+    }
+
+    [Fact]
+    public async Task Removing_from_a_list_keeps_the_vehicle()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        string vehicle = (await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ93", vehicleName = "Grey van" }), HttpStatusCode.Created))
+            .GetProperty("identityId").GetString()!;
+
+        using HttpResponseMessage removed = await host.Client.DeleteAsync($"{Lists}/{list}/members/{vehicle}");
+        using HttpResponseMessage again = await host.Client.DeleteAsync($"{Lists}/{list}/members/{vehicle}");
+
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>($"{Lists}/{list}/members")).GetProperty("items").EnumerateArray());
+        JsonElement vehicles = await host.Client.GetFromJsonAsync<JsonElement>(Vehicles);
+        Assert.Equal(["Grey van"], Names(vehicles));
+        Assert.Empty(vehicles.GetProperty("items")[0].GetProperty("lists").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Deleting_a_vehicle_removes_its_members_and_list_rows_and_is_audited()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string list = await NewList(host, "Banned");
+        JsonElement made = await Json(await host.Client.PostAsJsonAsync(Vehicles, new { name = "Grey van", texts = TwoTexts }), HttpStatusCode.Created);
+        string vehicle = made.GetProperty("id").GetString()!;
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ94" }), HttpStatusCode.Created);
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, $"INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('{list}', '{vehicle}', 'gate', 'plates', 1);");
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{Vehicles}/{vehicle}");
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(0, Rows(control, "identities"));
+        Assert.Equal(0, Rows(control, "identity_members"));
+        Assert.Equal(0, Rows(control, "list_members"));
+        Assert.Equal(0, Rows(control, "list_cooldowns"));
+        Assert.Equal(1, Rows(control, "lists"));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "identity_changed" && entry.Description.Contains("deleted \"Grey van\"", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "list_changed" && entry.Description.Contains("made the list Banned", StringComparison.Ordinal));
+        // The plate texts are personal data: no audit row carries one.
+        Assert.DoesNotContain(audit, entry => entry.Description.Contains("QX7KZ9", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_camera_scoped_user_sees_only_reads_of_their_cameras()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string gate = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string yard = Read(host, "yard", "WW1234", 0.9, 20);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+
+        Assert.Equal([yard, gate], Names(await host.Client.GetFromJsonAsync<JsonElement>(Reads), "id"));
+        Assert.Equal([gate], Names(await viewer.GetFromJsonAsync<JsonElement>(Reads), "id"));
+        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>($"{Reads}?camera=yard")).GetProperty("items").EnumerateArray());
+        using HttpResponseMessage hidden = await viewer.GetAsync($"{Reads}/{yard}/crop");
+        using HttpResponseMessage seen = await viewer.GetAsync($"{Reads}/{gate}/crop");
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, seen.StatusCode);
+        Assert.Equal("image/jpeg", seen.Content.Headers.ContentType?.MediaType);
+
+        // A viewer reads the lists, never writes them.
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync(Lists)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(Lists, new { name = "Mine" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_read_whose_crop_went_to_the_cap_says_so_and_its_picture_answers_404()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string kept = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string bare = Read(host, "gate", "WW1234", 0.9, 25, context: false);
+        string gone = Read(host, "gate", "AB5678", 0.9, 20);
+        string reference = host.Services.GetRequiredService<EnrichmentStore>().ForObject(
+            (await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items")[0].GetProperty("objectId").GetString()!)[0].CropRef!;
+        host.Services.GetRequiredService<EnrichmentCropStore>().Delete([reference]);
+
+        JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray()];
+
+        Assert.Equal([gone, bare, kept], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal([false, true, true], items.Select(item => item.GetProperty("cropKept").GetBoolean()));
+        Assert.Equal([false, false, true], items.Select(item => item.GetProperty("contextKept").GetBoolean()));
+        Assert.Equal($"api/v1/plates/reads/{kept}/crop", items[2].GetProperty("cropUrl").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{gone}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{bare}/context")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{Reads}/{kept}/context")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reads_page_newest_first_and_the_text_filter_takes_wildcards_and_one_edit()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string[] made = [.. Enumerable.Range(0, ModuleListsApi.PageSize + 3).Select(i => Read(host, "gate", $"QX{i:0000}", 0.9, 200 - i))];
+        string near = Read(host, "gate", "ZZ7KZ93", 0.9, 5);
+        Read(host, "gate", "ZZ7KZ93", 0.5, 4); // a weaker read of another track; still its own track's best
+
+        JsonElement first = await host.Client.GetFromJsonAsync<JsonElement>(Reads);
+        string next = first.GetProperty("next").GetString()!;
+        JsonElement second = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?cursor={Uri.EscapeDataString(next)}");
+
+        Assert.Equal(ModuleListsApi.PageSize, first.GetProperty("items").GetArrayLength());
+        Assert.Equal(5, second.GetProperty("items").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("next").ValueKind);
+        Assert.Equal(made[0], Names(second, "id")[^1]);
+        Assert.Equal([made[52], made[42], made[32], made[22], made[12], made[2]], Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=QX00%3F2"), "id"));
+        Assert.Contains(near, Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=ZZ7KZ9"), "id"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.GetAsync($"{Reads}?cursor=nonsense")).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_names_are_unique_per_module()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        string other = await NewList(host, "VIP");
+
+        using HttpResponseMessage twice = await host.Client.PostAsJsonAsync(Lists, new { name = "Banned" });
+        using HttpResponseMessage renamed = await host.Client.PutAsJsonAsync($"{Lists}/{other}", new { name = "Banned" });
+        using HttpResponseMessage blank = await host.Client.PostAsJsonAsync(Lists, new { name = "  " });
+        // Another module's list of the same name does not count.
+        host.Services.GetRequiredService<ListStore>().Create("faces", "Staff");
+        using HttpResponseMessage same = await host.Client.PostAsJsonAsync(Lists, new { name = "Staff" });
+
+        JsonElement problem = await Json(twice, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name", problem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, renamed.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blank.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, same.StatusCode);
+        Assert.Equal(["Banned", "Staff", "VIP"], Names(await host.Client.GetFromJsonAsync<JsonElement>(Lists)));
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Lists}/{host.Services.GetRequiredService<ListStore>().List("faces")[0].Id}/members")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Banned plates" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Writes_answer_409_while_plates_are_off_and_reads_still_answer()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+
+        using HttpResponseMessage write = await host.Client.PostAsJsonAsync(Lists, new { name = "VIP" });
+        using HttpResponseMessage member = await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "QX7KZ93" });
+
+        Assert.Equal(Problems.ModuleOff, (await Json(write, HttpStatusCode.Conflict)).GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, member.StatusCode);
+        Assert.Equal(["Banned"], Names(await host.Client.GetFromJsonAsync<JsonElement>(Lists)));
+    }
+
+    [Fact]
+    public async Task Module_delete_all_needs_the_confirmation_token_and_is_audited()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await AuditHooksTests.StartAuditAsync(host);
+        string list = await NewList(host, "Banned");
+        string read = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string vehicle = (await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { readId = read }), HttpStatusCode.Created))
+            .GetProperty("identityId").GetString()!;
+        await Json(await host.Client.PostAsJsonAsync(Vehicles, new { name = "Grey van", texts = OneText }), HttpStatusCode.Created);
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, $"INSERT INTO list_cooldowns (list_id, identity_id, camera_id, module, last_push_ms) VALUES ('{list}', '{vehicle}', 'gate', 'plates', 1);");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+
+        using HttpResponseMessage unconfirmed = await host.Client.DeleteAsync("api/v1/modules/plates/data");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unconfirmed.StatusCode);
+        Assert.Equal(1, Rows(control, "lists"));
+
+        using HttpResponseMessage confirmed = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.NoContent, confirmed.StatusCode);
+        foreach (string table in new[] { "lists", "list_members", "list_cooldowns", "identities", "identity_members" })
+        {
+            Assert.Equal(0, Rows(control, table));
+        }
+
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Vehicles)).GetProperty("items").EnumerateArray());
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted");
+    }
+
+    private static int Rows(ControlDatabase control, string table) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own table name.
+        command.CommandText = $"SELECT count(*) FROM {table}";
+#pragma warning restore CA2100
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    });
+
+    private static void Sql(ControlDatabase control, string sql) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own statements.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        return command.ExecuteNonQuery();
+    });
+}

@@ -36,6 +36,7 @@ public class ModuleContributionTests
         manifest["api"]!["prefix"] = "/api/v1/demo";
         manifest["tables"] = new JsonArray();
         manifest.Remove("tier2");
+        manifest.Remove("identities");
         manifest["contributes"] = new JsonObject
         {
             ["settings"] = new JsonArray(
@@ -62,6 +63,22 @@ public class ModuleContributionTests
         ModuleRegistry registry = Load(("m.json", manifest));
         FailedModule failed = Assert.Single(registry.Failed);
         return failed.Problems;
+    }
+
+    [Fact]
+    public void A_modules_identities_need_their_shared_tables_and_a_route_of_their_own()
+    {
+        // 1f Task 13: the lists API serves lists and reads itself, and deleting a module's data must reach its identities.
+        Assert.Equal(new ModuleIdentities("plate", "plate_text", "vehicles"), ModuleRegistry.Builtin().Find("plates")!.Identities);
+        JsonObject clash = Demo();
+        clash["identities"] = new JsonObject { ["kind"] = "plate", ["member"] = "plate_text", ["route"] = "lists" };
+        clash["tables"] = new JsonArray(Table("control", "identities", true), Table("control", "lists", true));
+
+        IReadOnlyList<string> problems = ProblemsOf(clash);
+
+        Assert.Contains(problems, problem => problem.Contains("cannot be served at lists", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem.Contains("not the shared control table identity_members", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem.Contains("not the shared control table list_cooldowns", StringComparison.Ordinal));
     }
 
     [Fact]

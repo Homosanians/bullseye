@@ -37,6 +37,9 @@ public static class EnrichmentText
         return FoldNormal(normal);
     }
 
+    /// <summary>A pattern normalized, its <c>?</c> and <c>*</c> kept: a list entry with a character it cannot read (Q4), as stored.</summary>
+    public static string NormalizePattern(string? pattern) => Clean(pattern, wildcards: true);
+
     /// <summary>A pattern normalized and folded, its <c>?</c> and <c>*</c> kept.</summary>
     public static string FoldPattern(string? pattern) => FoldNormal(Clean(pattern, wildcards: true));
 

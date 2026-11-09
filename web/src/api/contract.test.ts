@@ -47,22 +47,7 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/{viewId}',
   'DELETE live-views/{viewId}',
   'PUT live-views/order',
-  // Phase 1f: the plates' reads, pictures, lists and vehicles (Tasks 12 and 13) and the
-  // re-index job (Task 15).
-  'GET plates/reads',
-  'GET plates/reads/{id}/crop',
-  'GET plates/reads/{id}/context',
-  'GET plates/lists',
-  'POST plates/lists',
-  'PUT plates/lists/{id}',
-  'DELETE plates/lists/{id}',
-  'GET plates/lists/{id}/members',
-  'POST plates/lists/{id}/members',
-  'DELETE plates/lists/{id}/members/{identityId}',
-  'GET plates/vehicles',
-  'POST plates/vehicles',
-  'PUT plates/vehicles/{id}',
-  'DELETE plates/vehicles/{id}',
+  // Phase 1f: the re-index job (Task 15).
   'POST reindex',
   'GET reindex/{id}',
   'GET reindex',

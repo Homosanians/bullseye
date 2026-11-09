@@ -34,7 +34,7 @@ namespace Bullseye.Control.Host.Tier2;
 public sealed class EnrichmentIngest : ITier2Results
 {
     /// <summary>The names of the track event's data.</summary>
-    public const string TextData = "text", ConfidenceData = "confidence", ListsData = "lists", EnrichmentData = "enrichmentId",
+    public const string TextData = "text", ConfidenceData = "confidence", ListsData = Domain.Filters.ListMatchCondition.DataKey, EnrichmentData = "enrichmentId",
         ObjectData = "objectId", LowData = "low", ModelData = "model", ModelVersionData = "modelVersion";
 
     private readonly ModuleManifest _module;

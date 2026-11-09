@@ -686,6 +686,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new IdentityStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new TextReadStore(services.GetRequiredService<LogDatabase>()));
         // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
@@ -1144,6 +1145,7 @@ public static class ControlApp
         ClipApi.Map(api);
         TimeApi.Map(api);
         ModulesApi.Map(api);
+        ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
         I18nApi.Map(api);
 

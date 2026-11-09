@@ -67,6 +67,12 @@ public static class AuditActions
     /// </summary>
     public const string ReadGrantIssued = "read_grant_issued";
 
+    /// <summary>An admin made, renamed or deleted a module's list, or put an identity on it or took one off (1f Task 13).</summary>
+    public const string ListChanged = "list_changed";
+
+    /// <summary>An admin made, named, changed or deleted a module's identity (a known vehicle, 1f Task 13); its texts are never written out.</summary>
+    public const string IdentityChanged = "identity_changed";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -74,6 +80,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted, ReadGrantIssued,
+        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged,
     ];
 }

@@ -146,6 +146,17 @@
         "cropCapMiB": { "type": "integer", "minimum": 0, "maximum": 65536 }
       }
     },
+    "identities": {
+      "description": "Schema 2: the known someones or somethings the module keeps and puts on lists. kind: its identities' kind; member: the kind of member they are known by (with tier2.text, a text folded into the search key); route: the segment under the API prefix its identities are served at (its lists are served at lists, its reads at reads).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "member", "route"],
+      "properties": {
+        "kind": { "enum": ["person", "plate", "reid_cluster"] },
+        "member": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "route": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }
+      }
+    },
     "permissions": {
       "description": "What the module may touch, by name, each at its level.",
       "type": "array",

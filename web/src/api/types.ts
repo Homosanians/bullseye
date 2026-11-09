@@ -3961,6 +3961,13 @@ export interface PlateRead {
   vehicle: VehicleRef | null;
   cropUrl: string;
   contextUrl: string;
+  /**
+   * Add-only (1f Task 13): whether the pictures are on the disk. False for a crop the cap took, or a
+   * context picture only the track's best read kept: its URL answers 404, so draw no picture. Absent
+   * from an older box: try the URL.
+   */
+  cropKept?: boolean;
+  contextKept?: boolean;
 }
 
 /**
