@@ -1505,6 +1505,25 @@ test('in the camera panel an inherited row says nothing; an override says so and
   });
 });
 
+test("a row of the camera's Notifications tab, pressed with a staged break, asks before it leaves", async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel } = await openCamera(user, 'Gate');
+  await user.click(within(panel).getByRole('tab', { name: 'Notifications' }));
+  const form = await within(panel).findByRole('form', { name: 'Gate notifications' });
+  await type(user, form, 'Break between pushes', '5');
+  const before = window.location.hash;
+
+  const box = await within(panel).findByRole('list', { name: 'The box' });
+  await user.click(within(box).getByRole('button', { name: /^Camera offline/ }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Discard changes to Gate?' });
+  expect(window.location.hash).toBe(before);
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(within(form).getByRole('spinbutton', { name: 'Break between pushes' })).toHaveValue(5);
+});
+
 test("the break row is on the camera's Notifications tab: it writes the override and reset returns to inherited", async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';

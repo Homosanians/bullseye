@@ -378,6 +378,13 @@ test("a link with a filter opens that row's panel with the tab", async () => {
   expect(screen.getByRole('heading', { name: 'Gate' })).toBeInTheDocument();
 });
 
+test('a link to a filter no longer listed says so', async () => {
+  show(<NotificationsList devices={[]} openFilterId="gone" />, setup());
+
+  expect(await screen.findByText('That filter is no longer listed')).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Notify me' })).toBeNull();
+});
+
 test('an admin sets subscriptions of others, per user', async () => {
   const harness = setup();
   show(<OthersSubscriptionsCard />, harness);

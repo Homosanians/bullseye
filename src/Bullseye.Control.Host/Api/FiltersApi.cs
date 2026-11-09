@@ -147,7 +147,11 @@ public sealed record MySubscriptionModel(SubscriptionModel? Subscription)
 public sealed record CameraFiltersModel(
     string CameraId,
     IReadOnlyList<string> FilterIds,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, int>? Others);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, int>? Others)
+{
+    /// <summary>False when I left the camera out of the cameras I want to hear about: then none of them notifies me about it.</summary>
+    public bool Heard { get; init; } = true;
+}
 
 /// <summary>
 /// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
@@ -507,7 +511,8 @@ public static class FiltersApi
     /// other people's subscriptions each one has. A camera out of my scope is not found, as it is everywhere else.
     /// </summary>
     private static IResult Notifying(
-        string? camera, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, CameraStore cameras, NotificationStore notifications)
+        string? camera, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, CameraStore cameras, ZoneStore zones,
+        AlertRuleStore alertRules, NotificationStore notifications)
     {
         Principal viewer = context.Principal()!;
         FilterReader reader = ReaderOf(viewer, cameras);
@@ -516,20 +521,24 @@ public static class FiltersApi
             return Problems.Missing("The camera");
         }
 
-        // A camera left out of the ones I want to hear about tells me nothing, as the dispatcher's MayTell has it.
-        bool heard = notifications.Cameras(viewer.User.Id).Contains(camera);
-        string[] ids = heard ? [.. filters.Usable(viewer.User.Id).Where(filter => CameraNoticeReach.MayNotifyAbout(filter, camera)).Select(filter => filter.Id)] : [];
+        FilterZone[] cameraZones = [.. zones.List(camera).Select(zone => new FilterZone(camera, zone.Id, zone.Name))];
+        HashSet<string> silent = alertRules.List().Where(rule => rule.Builtin is null && !rule.Push).Select(rule => rule.Id).ToHashSet(StringComparer.Ordinal);
+        bool Reaches(Filter filter) => CameraNoticeReach.MayNotifyAbout(filter, camera, cameraZones, silent.Contains(filter.Id));
+
+        string[] ids = [.. filters.Usable(viewer.User.Id).Where(Reaches).Select(filter => filter.Id)];
         Dictionary<string, int>? others = null;
         if (viewer.User.Role == Role.Admin)
         {
-            HashSet<string> listed = [.. ids];
+            // Over every filter that reaches the camera, whether or not I hear about it myself.
+            HashSet<string> reaching = [.. filters.All().Where(Reaches).Select(filter => filter.Id)];
             others = subscriptions.List(null, null)
-                .Where(one => one.UserId != viewer.User.Id && listed.Contains(one.FilterId))
+                .Where(one => one.UserId != viewer.User.Id && reaching.Contains(one.FilterId))
                 .GroupBy(one => one.FilterId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         }
 
-        return Results.Ok(new CameraFiltersModel(camera, ids, others));
+        // A camera left out of the ones I want to hear about tells me nothing, as the dispatcher's MayTell has it: said, the rows still listed.
+        return Results.Ok(new CameraFiltersModel(camera, ids, others) { Heard = notifications.Cameras(viewer.User.Id).Contains(camera) });
     }
 
     private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)

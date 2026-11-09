@@ -3712,6 +3712,8 @@ export interface CameraFilters {
   filterIds: string[];
   /** Admins only: by filter id, how many other people are subscribed (none left out). */
   others?: Record<string, number>;
+  /** False when I left the camera out of the cameras I want to hear about: none of them notifies me about it. */
+  heard: boolean;
 }
 
 /** One filter's notices to me: how many today, each event's change once, and when the last was. */

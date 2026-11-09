@@ -1,5 +1,6 @@
 import { Bell, Info, Shapes, SlidersHorizontal, Video } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
@@ -157,6 +158,7 @@ export function CameraPanel({
   sheet = false,
 }: CameraPanelProps) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const [ownTab, setOwnTab] = useState<CameraPanelTab>(initialTab);
   const tab = heldTab ?? ownTab;
   const setTab = (next: CameraPanelTab) => {
@@ -251,7 +253,7 @@ export function CameraPanel({
         { value: 'settings', label: 'Settings', icon: SlidersHorizontal },
         { value: 'streams', label: 'Streams', icon: Video },
         ...(editsZones ? [{ value: 'zones' as const, label: 'Zones', icon: Shapes }] : []),
-        { value: 'notifications', label: 'Notifications', icon: Bell },
+        { value: 'notifications', label: t('cameraNotifications.tab'), icon: Bell },
       ]}
       tab={tab}
       onTabChange={setTab}

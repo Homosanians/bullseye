@@ -20687,6 +20687,9 @@
               ],
               "format": "int32"
             }
+          },
+          "heard": {
+            "type": "boolean"
           }
         }
       },

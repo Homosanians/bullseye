@@ -2524,6 +2524,7 @@ export const isCameraFilters = (value: unknown): value is CameraFilters =>
   isString(value.cameraId) &&
   Array.isArray(value.filterIds) &&
   value.filterIds.every(isString) &&
+  typeof value.heard === 'boolean' &&
   (value.others === undefined ||
     (isRecord(value.others) && Object.values(value.others).every(isNumber)));
 

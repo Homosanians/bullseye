@@ -1,5 +1,6 @@
 import { BellOff, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type {
@@ -12,6 +13,7 @@ import type {
 } from '../../api/types';
 import { PHONE_QUERY } from '../../breakpoints';
 import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { SearchField } from '../../components/SearchField';
@@ -62,6 +64,7 @@ export function NotificationsList({
   openFilterId?: string | null;
 }) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const { me } = usePermissions();
   const filters = useFilters();
   const notices = useMyNotices();
@@ -90,6 +93,8 @@ export function NotificationsList({
   const shown = searching ? searched(grouped, words) : grouped;
   const open = rows.find((row) => row.filter.id === openId) ?? null;
   const ready = filters.loaded && mine !== null;
+  // A link to a row that is gone (the filter deleted, or no longer mine to use) says so.
+  const gone = ready && openId !== null && open === null;
 
   const save = async (filter: SavedFilter, draft: FilterSubscriptionDraft) => {
     put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
@@ -145,6 +150,7 @@ export function NotificationsList({
           }}
         />
       )}
+      {gone && <Callout tone="info">{t('notificationRows.notListed')}</Callout>}
       {ready && shown.length === 0 && (
         <EmptyState icon={searching ? Search : BellOff}>
           {searching && words.trim() !== ''

@@ -118,3 +118,18 @@ test('an administrator reads how many other people each one notifies; anyone els
   await within(container).findByRole('list', { name: 'The box' });
   expect(container.textContent).not.toContain('subscribed');
 });
+
+test('a camera I left out of the cameras I hear about says so over its rows', async () => {
+  const harness = await setup();
+  const real = harness.api.listCameraFilters.bind(harness.api);
+  vi.spyOn(harness.api, 'listCameraFilters').mockImplementation(async (id) => ({
+    ...(await real(id)),
+    heard: false,
+  }));
+  show(harness.gate, harness);
+
+  expect(
+    await screen.findByText(/You don't get notifications about Gate: it is left out/),
+  ).toBeInTheDocument();
+  expect(await screen.findByRole('list', { name: 'The box' })).toBeInTheDocument();
+});

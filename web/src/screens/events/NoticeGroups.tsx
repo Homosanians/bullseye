@@ -1,5 +1,6 @@
 import { HardDrive, PowerOff, ServerCrash, Video, VideoOff } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { FilterSubscription, SubscriptionActivity } from '../../api/types';
 import { IconTile, type IconTileTone } from '../../components/IconTile';
@@ -114,6 +115,7 @@ export function NoticeGroups({
   onOpen: (row: NoticeRow) => void;
   more?: (row: NoticeRow) => string | null;
 }) {
+  const { t } = useTranslation('core');
   return groups.map((group) => (
     <div key={group.key} className={tab.group}>
       <h3 className={tab.groupTitle}>{group.label}</h3>
@@ -129,7 +131,7 @@ export function NoticeGroups({
                 label={row.name}
                 detail={
                   valueText(subscription, now) +
-                  (locked ? ', set by an administrator' : '') +
+                  (locked ? `, ${t('notificationRows.setByAdmin')}` : '') +
                   (extra === null ? '' : `, ${extra}`)
                 }
                 meta={lastFiredText(row.activity?.lastAt, now)}

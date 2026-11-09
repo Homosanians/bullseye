@@ -903,12 +903,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       const filterIds = all()
         .filter((filter) => usable(filter) && mockNotifiesAbout(filter, camera))
         .map((filter) => filter.id);
-      if (!env.isAdmin()) return ok(200, { cameraId: camera, filterIds });
+      if (!env.isAdmin()) return ok(200, { cameraId: camera, filterIds, heard: true });
       const others: Record<string, number> = {};
       for (const one of subscriptions.values())
         if (one.userId !== env.userId() && filterIds.includes(one.filterId))
           others[one.filterId] = (others[one.filterId] ?? 0) + 1;
-      return ok(200, { cameraId: camera, filterIds, others });
+      return ok(200, { cameraId: camera, filterIds, others, heard: true });
     },
 
     'GET subscriptions': (_request, _id, query) => {

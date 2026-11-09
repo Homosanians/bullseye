@@ -5,6 +5,7 @@ import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { CameraFilters, Device } from '../../api/types';
 import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
 import { CompactRows, SettingGroup } from '../../components/SettingRow';
 import { useFilters } from '../../filters/useFilters';
@@ -88,6 +89,11 @@ export function CameraNotificationRows({ device }: { device: Device }) {
           </div>
         </div>
       )}
+      {reach?.heard === false && (
+        <Callout tone="warning">
+          {t('cameraNotifications.notHeard', { camera: device.name })}
+        </Callout>
+      )}
       {ready && rows.length === 0 && (
         <EmptyState icon={BellOff}>
           {t('cameraNotifications.nothing', { camera: device.name })}
@@ -119,7 +125,11 @@ export function CameraNotifications({ device, scope }: { device: Device; scope: 
         {scope.settings === null ? (
           <ScopeLoading scope={scope} />
         ) : (
-          <SectionForm scope={scope} name={`${device.name} notifications`} savesWithBar>
+          <SectionForm
+            scope={scope}
+            name={t('cameraNotifications.form', { camera: device.name })}
+            savesWithBar
+          >
             <SettingGroup title={t('cameraNotifications.pushes')}>
               <BreakTimeSetting scope={scope} layer="camera" />
             </SettingGroup>
