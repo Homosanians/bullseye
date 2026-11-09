@@ -46,6 +46,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private long _frames;
+    private long _delivered;
     private long _lastRateWarning = long.MinValue;
     private readonly HourlyCount _shedHour;
     private bool _paused;
@@ -118,6 +119,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     /// <summary>Units read from the camera's feed so far, decoded or not.</summary>
     internal long UnitsRead => _decoding.UnitsRead;
+
+    /// <summary>Frames the worker has handed back to the camera so far, with their detections.</summary>
+    internal long Delivered => Interlocked.Read(ref _delivered);
 
     /// <summary>
     /// A camera event wakes tier 1 until <paramref name="until"/> (Q5). A camera whose own motion is its gate decodes again from
@@ -351,6 +355,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         frame.Detected(detections, model, elapsed);
         _inbox.Enqueue(frame);
+        Interlocked.Increment(ref _delivered);
     }
 
     // The camera's thread (or the disposing one, once that thread has ended).

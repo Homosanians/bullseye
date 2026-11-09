@@ -154,6 +154,42 @@ internal sealed class RuntimeRig : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Writes the camera's units at 10 a second from <paramref name="from"/> to <paramref name="to"/> seconds, a keyframe every
+    /// <paramref name="keyframeEvery"/> units, with <paramref name="time"/> moved to each unit's time first. Each unit waits until
+    /// the camera has read it and the worker has handed back every frame offered so far, so the camera applies each frame's
+    /// detections before the next unit: what it does hangs on nothing but the units.
+    /// </summary>
+    public void PumpSettled(string camera, double from, double to, Media.ManualTimeProvider time, int keyframeEvery = 10)
+    {
+        MemoryFeed feed = Opened(camera);
+        CameraRunner runner = Runtime.Runner(camera) ?? throw new InvalidOperationException(camera + " has no runner.");
+        int units = (int)Math.Round((to - from) * 10);
+        for (int i = 0; i < units; i++)
+        {
+            DateTimeOffset at = Start.AddSeconds(from + (i / 10.0));
+            if (at > time.GetUtcNow())
+            {
+                time.Advance(at - time.GetUtcNow());
+            }
+
+            ulong sequence = ++_sequence[camera];
+            long expected = runner.UnitsRead + 1;
+            Write(camera, feed, new EncodedUnit(sequence, at, (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
+            Until(() => runner.UnitsRead >= expected, $"{camera} to read unit {sequence}");
+            Until(() => runner.Delivered >= runner.Slot.Copies - runner.Slot.Shed, $"the worker to hand back {camera}'s frame");
+        }
+    }
+
+    /// <summary>Waits until the result queue is empty and every result in it has been read into <see cref="Received"/>.</summary>
+    public void SettleResults()
+    {
+        Until(() => Results.Count == 0, "the results to be read");
+
+        // The reader takes a result off the queue a moment before it adds it to the list.
+        Thread.Sleep(100);
+    }
+
     public void Opened(string camera, int width)
     {
         lock (Opens)
