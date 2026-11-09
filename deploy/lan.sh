@@ -100,6 +100,8 @@ update() {
     docker build --tag bullseye:lan --label "bullseye.commit=$sha" "$src"
     echo "lan: sending the image to the machine"
     docker save bullseye:lan | gzip -1 | remote "gunzip | $docker_cmd load"
+    # The build this one replaced is now untagged here; only images labelled as ours are removed, never a prune.
+    docker images -q -f dangling=true -f label=bullseye.commit | xargs -r docker image rm >/dev/null 2>&1 || true
     up="up --no-build --pull never"
   fi
 
@@ -116,6 +118,9 @@ if [[ ! -f .env ]]; then
   echo "made .env (edit it on the machine for other settings)"
 fi
 $compose $up --detach --remove-orphans --wait --wait-timeout 180
+# Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
+# 68 GB). Once the new one is healthy, remove only untagged images labelled as ours; never a prune.
+$docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true
 EOF
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }
