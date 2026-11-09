@@ -3184,6 +3184,19 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">[ Exporting… ]</span>])}
       />
       <FilterDoDont
+        title="More results by Load more, never a cap"
+        why="Search stopped at 500 with 'Showing the first 500 results. Narrow the time range or filters to see more.'."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button>Load more</Button>
+              <span>Under the results, every page by the cursor, as in Logs.</span>
+            </span>
+          </span>
+        }
+        bad={bad([<span key="a">Showing the first 500 results. Narrow the time range.</span>])}
+      />
+      <FilterDoDont
         title="Highlights apart"
         why="The selected row and a hovered neighbour merged into one block."
         good={bad([

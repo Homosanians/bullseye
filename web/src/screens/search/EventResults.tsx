@@ -12,7 +12,6 @@ import { describeError } from '../errors';
 import { ResultCard } from './ResultCard';
 import { ResultRow } from './ResultRow';
 import type { EventSearch } from './useEventSearch';
-import { KEEP_MAX } from './useEventSearch';
 import styles from './search.module.css';
 
 export type ResultsView = 'list' | 'grid';
@@ -352,12 +351,6 @@ export function EventResults({
           <Button className={styles.touch} onClick={more} waiting={loadingMore}>
             {moreError !== null ? 'Try again' : 'Load more'}
           </Button>
-        )}
-        {search.capped && (
-          <p className={styles.message}>
-            Showing the first {String(KEEP_MAX)} results. Narrow the time range or filters to see
-            more.
-          </p>
         )}
       </div>
     </>

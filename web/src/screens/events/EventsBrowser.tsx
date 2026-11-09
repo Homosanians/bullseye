@@ -139,7 +139,6 @@ const WAITING: EventSearch = {
   items: [],
   total: null,
   hasMore: false,
-  capped: false,
   error: null,
   loadingMore: false,
   moreError: null,
