@@ -138,10 +138,36 @@ test('a gap shows as no footage', () => {
     />,
   );
   const gap = document.querySelector('[data-gap]') as HTMLElement;
-  expect(gap).toHaveTextContent('No footage');
   // From the last frame before it (9.9 s), 2.1 s long.
   expect(leftOf(gap)).toBeCloseTo(33, 0);
   expect(Number.parseFloat(gap.style.width)).toBeCloseTo(7, 0);
+  // Its words whole, however narrow the gap: on their own pill, centred on it, kept inside the strip.
+  const words = document.querySelector('[data-gap-words]') as HTMLElement;
+  expect(words).toHaveTextContent('No footage');
+  expect(words.style.left).toContain('36.5%');
+  expect(words.style.left).toMatch(/^clamp\(/);
+});
+
+test("a woken run's cause shows whole or not at all", () => {
+  // Every band too narrow for its words, as measured where it is drawn.
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(80);
+  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(40);
+  try {
+    render(
+      <ReplayStrip
+        series={mockTrace().series()}
+        span={SPAN}
+        playheadMs={T0}
+        onSeek={() => undefined}
+      />,
+    );
+    const bands = [...document.querySelectorAll('[data-gate]')];
+    expect(bands.length).toBeGreaterThan(0);
+    for (const band of bands) expect(band.textContent).toBe('');
+  } finally {
+    scroll.mockRestore();
+    client.mockRestore();
+  }
 });
 
 test('the strip shows no pre-roll', () => {

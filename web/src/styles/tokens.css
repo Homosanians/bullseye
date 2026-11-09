@@ -235,7 +235,8 @@
   --size-pressure-strip: 8px;             /* a pressure strip's cells (PressureStrip); its width is its container's */
   --size-pressure-label: 112px;           /* a pressure strip's name column (PressureStrip): every strip's cells start at the same place, so strips in a row of cards line up */
   --size-replay-lane: 16px;               /* one lane of a replay strip (ReplayStrip): motion, woken, detector ticks, the score; a track's bar is half of it */
-  --size-replay-plot: 48px;               /* the lane of a replay strip that draws a line (motion, the best score) */
+  --size-replay-gap-words: 88px;          /* the widest "No footage" pill on a replay strip (ReplayStrip): its middle is kept half this inside the strip */
+  --size-replay-plot: 48px;              /* the lane of a replay strip that draws a line (motion, the best score) */
   --size-flow-band: 48px;                 /* the band under a flow path's stages and the room its lost branches drop into (FlowPath) */
   --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
   --size-tooltip: 280px;                  /* widest info tip */

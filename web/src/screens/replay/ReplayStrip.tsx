@@ -39,8 +39,8 @@ function causeWords(t: TFunction, cause: string): string {
   }
 }
 
-/** Words fit a band this wide, in pixels; a narrower one shows its colour only. */
-const WORDS_MIN_PX = 72;
+/** Half the "No footage" pill's width at most, so its middle is kept this far inside the strip. */
+const GAP_WORDS_HALF = 'calc(var(--size-replay-gap-words) / 2)';
 /** A key's step along the strip. */
 const KEY_STEP_MS = 1_000;
 
@@ -67,22 +67,53 @@ const areaOf = (points: readonly StripPoint[]) => {
   return `${String(Math.round(first.x * 1000))},100 ${pointsOf(points)} ${String(Math.round(last.x * 1000))},100`;
 };
 
-/** The plot's width, measured where the browser can say it; null until then. */
-function useWidth() {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
+/**
+ * A woken run: its band, and its cause in words only where they fit whole (README rule 18). The
+ * words are measured as drawn; a band too narrow for them shows its colour alone. Each change of
+ * its size measures again.
+ */
+function GateBand({
+  from,
+  to,
+  cause,
+  words,
+}: {
+  from: number;
+  to: number;
+  cause: string;
+  words: string;
+}) {
+  const band = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(true);
+  // A new size: try the words again.
+  const size = `${String(from)}:${String(to)}`;
+  const [measured, setMeasured] = useState(size);
+  if (measured !== size) {
+    setMeasured(size);
+    setShown(true);
+  }
+  // Drawn and cut short: drop them, before the browser paints.
   useLayoutEffect(() => {
-    const element = box.current;
+    const element = band.current;
+    if (shown && element && element.scrollWidth > element.clientWidth) setShown(false);
+  }, [shown, size, words]);
+  // The strip resized: try the words again.
+  useLayoutEffect(() => {
+    const element = band.current;
     if (!element || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(() => {
-      setWidth(element.getBoundingClientRect().width);
+      setShown(true);
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
   }, []);
-  return { box, width };
+  return (
+    <span ref={band} data-gate={cause} className={styles.gate} style={stretch(from, to)}>
+      {shown ? words : null}
+    </span>
+  );
 }
 
 /**
@@ -96,8 +127,6 @@ function useWidth() {
 export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: ReplayStripProps) {
   const { t } = useTranslation('core');
   const layout = layoutStrip(series, span, { weak });
-  const { box, width } = useWidth();
-  const fits = (from: number, to: number) => width === null || (to - from) * width >= WORDS_MIN_PX;
   const length = Math.max(1, span.toMs - span.fromMs);
   const playhead = Math.min(1, Math.max(0, (playheadMs - span.fromMs) / length));
   const seconds = Math.round(
@@ -134,7 +163,7 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
       style={{ '--replay-track-rows': Math.max(1, layout.trackRows) } as CSSProperties}
     >
       {lane(1, t('analysisReplay.strip.lane.motion'), t('analysisReplay.strip.about.motion'))}
-      <div className={styles.plot} data-lane="motion" style={{ gridRow: 1 }} ref={box}>
+      <div className={styles.plot} data-lane="motion" style={{ gridRow: 1 }}>
         <svg
           className={styles.lines}
           viewBox="0 0 1000 100"
@@ -158,14 +187,13 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
       {lane(2, t('analysisReplay.strip.lane.gate'), t('analysisReplay.strip.about.gate'))}
       <div className={styles.lane} data-lane="gate" style={{ gridRow: 2 }}>
         {layout.gate.map((band) => (
-          <span
+          <GateBand
             key={`${String(band.from)}-${band.cause}`}
-            data-gate={band.cause}
-            className={styles.gate}
-            style={stretch(band.from, band.to)}
-          >
-            {fits(band.from, band.to) ? causeWords(t, band.cause) : null}
-          </span>
+            from={band.from}
+            to={band.to}
+            cause={band.cause}
+            words={causeWords(t, band.cause)}
+          />
         ))}
       </div>
 
@@ -259,8 +287,24 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
         onKeyDown={onKeyDown}
       >
         {layout.gaps.map((gap) => (
-          <span key={gap.from} data-gap="" className={styles.gap} style={stretch(gap.from, gap.to)}>
-            {fits(gap.from, gap.to) ? t('analysisReplay.gap.noFootage') : null}
+          <span
+            key={gap.from}
+            data-gap=""
+            className={styles.gap}
+            style={stretch(gap.from, gap.to)}
+          />
+        ))}
+        {/* Its words whole, on their own pill centred on the gap, wider than it if need be, kept inside the strip. */}
+        {layout.gaps.map((gap) => (
+          <span
+            key={gap.from}
+            data-gap-words=""
+            className={styles.gapWords}
+            style={{
+              left: `clamp(${GAP_WORDS_HALF}, ${percent((gap.from + gap.to) / 2)}, calc(100% - ${GAP_WORDS_HALF}))`,
+            }}
+          >
+            {t('analysisReplay.gap.noFootage')}
           </span>
         ))}
         <span className={styles.playhead} style={{ left: percent(playhead) }} />
