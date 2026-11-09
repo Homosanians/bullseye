@@ -46,7 +46,7 @@ internal static class MediaComposition
             recordedBitsPerSecond: core.RecordedBitsPerSecond,
 
             // Read at each pass, never captured: a lock or an event footage set the control plane sends applies to the next pass.
-            marks: () => new RetentionMarks(core.EventFootage.Events, core.Configuration.Locked),
+            marks: () => new RetentionMarks(core.EventFootage.Events, core.Configuration.Locked) { EventsKnown = core.EventFootageKnown },
             meter: core.Meter);
     }
 }

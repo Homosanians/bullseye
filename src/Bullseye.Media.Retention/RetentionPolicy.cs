@@ -80,6 +80,13 @@ public sealed record CameraRetention
     public double? MaxDays { get; init; }
 
     /// <summary>
+    /// <c>events.hold_window</c> of a camera whose <c>recording.mode</c> is Events only; null for Always and Never. Regular footage, footage
+    /// no kept event's padded range overlaps, is kept this long from its end and no longer (<see cref="EventFootageRules.Held"/>); event
+    /// footage is kept as the rest of the retention says. Not required: a sender that predates Events only is read as Always.
+    /// </summary>
+    public TimeSpan? EventsOnlyHold { get; init; }
+
+    /// <summary>
     /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is overwritten in place and its
     /// picture is kept. Null is the video's retention, so audio goes only with its segment. Not required, so that a
     /// configuration saved before the setting existed still loads.

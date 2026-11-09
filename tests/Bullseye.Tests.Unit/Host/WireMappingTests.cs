@@ -40,6 +40,18 @@ public class WireMappingTests
     private static CoreConfiguration Map(Wire.DesiredConfiguration desired, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds) =>
         WireMapping.ToCore(desired, gopCacheBytes: 1_000, out problems, out holds);
 
+    [Fact]
+    public void The_hold_window_of_events_only_comes_from_the_message_and_a_sender_that_says_nothing_records_always()
+    {
+        CoreConfiguration plain = Map(Desired(), out _, out _);
+        CoreConfiguration set = Map(Desired(desired => desired.Cameras[0].Retention.HoldSeconds = 600), out _, out _);
+
+        Assert.Null(plain.GlobalRetention.EventsOnlyHold);
+        Assert.Null(plain.Cameras[0].Retention.EventsOnlyHold);
+        Assert.Null(set.GlobalRetention.EventsOnlyHold);
+        Assert.Equal(TimeSpan.FromMinutes(10), set.Cameras[0].Retention.EventsOnlyHold);
+    }
+
     [Theory]
     [InlineData(Wire.RetentionStrategy.Unspecified, Bullseye.Media.Retention.RetentionStrategy.Days)]
     [InlineData((Wire.RetentionStrategy)7, Bullseye.Media.Retention.RetentionStrategy.Days)]

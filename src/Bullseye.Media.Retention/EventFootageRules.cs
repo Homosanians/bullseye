@@ -42,6 +42,15 @@ public static class EventFootageRules
         strategy == RetentionStrategy.Days ? Math.Max(regularTarget, DaysTicks(camera, stream)) : regularTarget;
 
     /// <summary>
+    /// The age at which a segment that no kept event's range overlaps has aged out, given its regular target: for a camera in Events only
+    /// (<see cref="CameraRetention.EventsOnlyHold"/>) the smaller of that and the hold, under both strategies; otherwise the regular target.
+    /// Footage an event's range overlaps keeps its regular target, or its event target, whatever the event mode: the hold cuts only what no
+    /// event keeps.
+    /// </summary>
+    public static long Held(CameraRetention camera, long regularTarget) =>
+        camera.EventsOnlyHold is { } hold ? Math.Min(regularTarget, Math.Max(0, hold.Ticks)) : regularTarget;
+
+    /// <summary>
     /// Whether event footage of the stream, <paramref name="ageTicks"/> old from its end, is protected before any share cap: in
     /// <see cref="EventFootageMode.Days"/> while younger than its days, in <see cref="EventFootageMode.Share"/> whenever covered.
     /// </summary>

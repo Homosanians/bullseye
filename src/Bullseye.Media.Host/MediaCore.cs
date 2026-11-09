@@ -54,6 +54,7 @@ public sealed class MediaCore : IAsyncDisposable
 
     // Replaced whole, read and written through Volatile, never under the gate.
     private EventFootageSet _eventFootage;
+    private volatile bool _eventFootageKnown;
 
     // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
@@ -167,6 +168,7 @@ public sealed class MediaCore : IAsyncDisposable
         DiskWrites = new DiskWriteTiming(time);
         _recordedStore = new TimedSegmentStore(store, DiskWrites);
         _eventFootage = _options.StartEventFootage ?? EventFootageSet.None;
+        _eventFootageKnown = _options.StartEventFootageKnown;
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
@@ -575,7 +577,14 @@ public sealed class MediaCore : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(set);
         Volatile.Write(ref _eventFootage, set);
+        _eventFootageKnown = true;
     }
+
+    /// <summary>
+    /// Whether <see cref="EventFootage"/> is the control plane's set: one was sent since the start, or a saved one was read at it. Until then
+    /// retention cuts nothing at the hold window of Events only (<see cref="RetentionMarks.EventsKnown"/>).
+    /// </summary>
+    public bool EventFootageKnown => _eventFootageKnown;
 
     /// <summary>
     /// What a pipeline is made with, as the core makes its own (the store, the writing thread, the clock, the budget, the
@@ -2042,6 +2051,12 @@ public sealed class MediaCoreOptions
     /// already protects it. Null: none, until the control plane sends one.
     /// </summary>
     public EventFootageSet? StartEventFootage { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="StartEventFootage"/> is the control plane's set: false when no saved set was there to read, or it could not be read.
+    /// Then <see cref="MediaCore.EventFootageKnown"/> is false until a set is sent.
+    /// </summary>
+    public bool StartEventFootageKnown { get; init; } = true;
 
     /// <summary>
     /// The memory the live viewers of every stream share, previews included (<see cref="LiveMemoryBudget"/>): frames

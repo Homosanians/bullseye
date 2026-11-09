@@ -379,6 +379,18 @@ public sealed class EventFootageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_core_that_started_without_a_saved_set_knows_the_kept_events_only_once_one_is_sent()
+    {
+        // Events only cuts nothing at its hold window until then (RetentionMarks.EventsKnown).
+        await using var core = new MediaCore(Path.Combine(_directory.Path, "recordings"), CoreConfiguration.Empty, _store, new RecordedLogFactory(_log), _time, static () => 0, new MediaCoreOptions { Sessions = Silent, StartEventFootageKnown = false });
+
+        Assert.False(core.EventFootageKnown);
+        core.HoldEventFootage(EventFootageSet.None);
+        Assert.True(core.EventFootageKnown);
+        Assert.True(_core.EventFootageKnown);
+    }
+
+    [Fact]
     public void A_file_without_an_open_range_field_loads_its_ranges()
     {
         File.WriteAllText(FootageFile, "{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":[1],\"EndsMs\":[2]}]}");

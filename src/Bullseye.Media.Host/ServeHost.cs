@@ -443,6 +443,9 @@ public static class ServeHost
                     Index = services.GetRequiredService<SegmentIndex>(),
                     StartCameras = saved.Cameras,
                     StartEventFootage = eventFootage,
+
+                    // A missing file is no set at all: the control plane's comes at the first connect, and Events only waits for it.
+                    StartEventFootageKnown = !eventFootageUnreadable && File.Exists(eventFootageFile.FilePath),
                     LiveMemoryBytes = template.LiveMemoryBytes,
 
                     // The control plane's wizard checked each address; a name may resolve elsewhere since, so every connect is judged again.

@@ -110,7 +110,7 @@
   "screens/settings/search/ActionResults.tsx": 1,
   "screens/settings/search/SearchResults.tsx": 6,
   "screens/settings/SectionForm.tsx": 14,
-  "screens/settings/sections.tsx": 144,
+  "screens/settings/sections.tsx": 140,
   "screens/settings/StorageOverview.tsx": 8,
   "screens/settings/StoragePerCamera.tsx": 6,
   "screens/settings/TimeSection.tsx": 23,

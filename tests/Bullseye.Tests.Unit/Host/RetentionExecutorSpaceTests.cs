@@ -499,4 +499,22 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
             Assert.Equal(Now - (Ten * (expected / segment)), budget.EventOldestUtc);
         }
     }
+
+    [Fact]
+    public async Task An_events_only_camera_loses_its_regular_footage_past_the_hold_window_without_an_age_cap_or_pressure()
+    {
+        // The space strategy keeps everything until space is needed; Events only still cuts what no event keeps at the hold window.
+        CameraRetention eventsOnly = SpaceSplit with { EventsOnlyHold = TimeSpan.FromMinutes(10) };
+        _configuration = _configuration with { SpaceLimitBytes = 1_000_000 * U, Cameras = [Camera("gate", retention: eventsOnly), Camera("yard")] };
+        SegmentId[] gate = Record("gate", StreamRole.Sub, 1, 1);
+        SegmentId[] yard = Record("yard", StreamRole.Sub, 1, 1);
+        _marks = new RetentionMarks([new RecordedEvent("gate", gate[10].StartUtc.AddMinutes(1), gate[10].StartUtc.AddMinutes(2), Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        // The newest gate segment ends now, within the hold; the event's segment stays; the yard records Always.
+        Assert.Equal(gate.Length - 2, report.Deleted);
+        Assert.Equal([gate[10], gate[^1]], Remaining("gate", StreamRole.Sub));
+        Assert.Equal(yard, Remaining("yard", StreamRole.Sub));
+    }
 }

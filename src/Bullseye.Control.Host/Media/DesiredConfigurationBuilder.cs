@@ -302,6 +302,14 @@ public static class DesiredConfigurationBuilder
             retention.AudioRetentionDays = audio;
         }
 
+        // Events only: regular footage is held for the hold window, and never less than the pre-roll, so that an event's pre-roll is
+        // always there however short the window is set. Always and Never leave the field out.
+        if (settings.Mode == RecordingMode.EventsOnly)
+        {
+            TimeSpan hold = settings.HoldWindow > settings.PreRoll ? settings.HoldWindow : settings.PreRoll;
+            retention.HoldSeconds = (int)Math.Ceiling(hold.TotalSeconds);
+        }
+
         return retention;
     }
 }

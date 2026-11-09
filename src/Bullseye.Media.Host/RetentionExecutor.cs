@@ -57,6 +57,13 @@ public sealed class RetentionExecutorOptions
 public sealed record RetentionMarks(IReadOnlyList<RecordedEvent> Events, IReadOnlyList<LockedRange> Locked)
 {
     public static RetentionMarks None { get; } = new([], []);
+
+    /// <summary>
+    /// Whether <see cref="Events"/> is the control plane's set: false while the media core has neither received one since it started
+    /// nor read a saved one. Until then Events only cuts nothing at its hold window (<see cref="CameraRetention.EventsOnlyHold"/>), for
+    /// footage that an unknown event keeps would go with it; everything else ages as usual.
+    /// </summary>
+    public bool EventsKnown { get; init; } = true;
 }
 
 /// <summary>
@@ -362,9 +369,18 @@ public sealed class RetentionExecutor : IDisposable
         Dictionary<string, CameraRetention> cameras = CamerasOf(current);
         long? configured = ConfiguredLimit(current, figures?.TotalBytes ?? _lastTotalBytes, out string? limitProblem);
         bool spaceStrategy = current.RetentionStrategy == RetentionStrategy.Space;
+        if (!marks.EventsKnown)
+        {
+            // Events only waits for the kept events: without them its hold would cut event footage too.
+            foreach (string id in cameras.Keys.ToList())
+            {
+                cameras[id] = cameras[id] with { EventsOnlyHold = null };
+            }
+        }
+
         var policy = new RetentionPolicy
         {
-            Global = current.GlobalRetention,
+            Global = marks.EventsKnown ? current.GlobalRetention : current.GlobalRetention with { EventsOnlyHold = null },
             Cameras = cameras,
             SpaceLimitBytes = configured ?? NoLimit,
             Strategy = current.RetentionStrategy,
@@ -968,7 +984,7 @@ public sealed class RetentionExecutor : IDisposable
             bool capped = false;
             foreach ((string camera, StreamRole stream) in streams)
             {
-                DateTimeOffset before = now - TimeSpan.FromTicks(RegularTarget(camera, stream)) + ExpiryMargin;
+                DateTimeOffset before = now - TimeSpan.FromTicks(UncoveredTarget(camera, stream)) + ExpiryMargin;
                 foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, stream, before))
                 {
                     if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now))
@@ -1236,10 +1252,10 @@ public sealed class RetentionExecutor : IDisposable
             long? frontierSub = null;
             _mainsRead = false;
 
-            // Past the cap on age (retention.max_days): the planner decides which has really aged out.
+            // Past the cap on age (retention.max_days), or the hold window of Events only: the planner decides which has really aged out.
             foreach (StreamFigure stream in figures)
             {
-                long target = RegularTarget(stream.CameraId, stream.Stream);
+                long target = UncoveredTarget(stream.CameraId, stream.Stream);
                 if (target == long.MaxValue)
                 {
                     continue;
@@ -1248,7 +1264,9 @@ public sealed class RetentionExecutor : IDisposable
                 DateTimeOffset before = now - TimeSpan.FromTicks(target) + ExpiryMargin;
                 foreach (IndexedSegment segment in owner._index.ClosedBefore(stream.CameraId, stream.Stream, before))
                 {
-                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held)
+                    // In Events only the read reaches back to the hold window only: event footage younger than the cap is not in it.
+                    Mark mark = _marks.Classify(segment);
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held || (mark == Mark.Event && !AgedOut(segment, mark)))
                     {
                         continue;
                     }
@@ -1840,19 +1858,28 @@ public sealed class RetentionExecutor : IDisposable
         }
 
         /// <summary>
+        /// How long footage of the stream that no kept event overlaps is kept, in ticks: its regular target, cut at the hold window when its
+        /// camera records Events only (<see cref="EventFootageRules.Held"/>).
+        /// </summary>
+        private long UncoveredTarget(string camera, StreamRole stream) => EventFootageRules.Held(RetentionOf(camera), RegularTarget(camera, stream));
+
+        /// <summary>
         /// The planner's expiry: the segment's age from its end has reached its target. Regular footage has its stream's
-        /// target, event footage the target its camera's mode gives it (<see cref="EventFootageRules.Target"/>), locked or
-        /// held-back footage none.
+        /// target (cut at the hold window in Events only), event footage the target its camera's mode gives it
+        /// (<see cref="EventFootageRules.Target"/>), locked or held-back footage none.
         /// </summary>
         private bool AgedOut(IndexedSegment segment, Mark mark)
         {
-            long target = RegularTarget(segment.Id.CameraId, segment.Id.Stream);
+            long target;
             switch (mark)
             {
                 case Mark.Locked or Mark.Held:
                     return false;
                 case Mark.Event:
-                    target = EventFootageRules.Target(RetentionOf(segment.Id.CameraId), segment.Id.Stream, target, policy.Strategy);
+                    target = EventFootageRules.Target(RetentionOf(segment.Id.CameraId), segment.Id.Stream, RegularTarget(segment.Id.CameraId, segment.Id.Stream), policy.Strategy);
+                    break;
+                default:
+                    target = UncoveredTarget(segment.Id.CameraId, segment.Id.Stream);
                     break;
             }
 
@@ -1866,11 +1893,9 @@ public sealed class RetentionExecutor : IDisposable
         private bool HasAgedOut(Deletion deletion, long endTicks)
         {
             SegmentId id = deletion.Segment;
-            long target = RegularTarget(id.CameraId, id.Stream);
-            if (_marks.IsEvent(id.CameraId, id.StartUtc.UtcTicks, endTicks))
-            {
-                target = EventFootageRules.Target(RetentionOf(id.CameraId), id.Stream, target, policy.Strategy);
-            }
+            long target = _marks.IsEvent(id.CameraId, id.StartUtc.UtcTicks, endTicks)
+                ? EventFootageRules.Target(RetentionOf(id.CameraId), id.Stream, RegularTarget(id.CameraId, id.Stream), policy.Strategy)
+                : UncoveredTarget(id.CameraId, id.Stream);
 
             return _now - endTicks >= target;
         }

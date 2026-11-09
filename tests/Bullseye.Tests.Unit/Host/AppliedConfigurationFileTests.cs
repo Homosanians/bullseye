@@ -158,6 +158,18 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void The_hold_window_of_events_only_survives_a_restart_and_an_older_file_records_always()
+    {
+        AppliedConfigurationFile file = File();
+        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { EventsOnlyHold = TimeSpan.FromMinutes(10) } });
+
+        Assert.Equal(TimeSpan.FromMinutes(10), file.Load(out _)!.GlobalRetention.EventsOnlyHold);
+
+        file.Save(Sample());
+        Assert.Null(file.Load(out _)!.GlobalRetention.EventsOnlyHold);
+    }
+
+    [Fact]
     public void The_event_footage_mode_survives_a_restart()
     {
         CameraRetention share = CoreConfiguration.DefaultRetention with

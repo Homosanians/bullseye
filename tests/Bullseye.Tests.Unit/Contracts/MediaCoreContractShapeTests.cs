@@ -122,6 +122,7 @@ public partial class MediaCoreContractShapeTests
           15 event_quality EventFootageQuality
           16 event_quality_own bool
           17 event_hq_percent optional int32
+          18 hold_seconds optional int32
         message StreamSettings
           1 role StreamRole
           2 address string

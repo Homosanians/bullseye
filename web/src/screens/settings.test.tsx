@@ -1286,18 +1286,26 @@ test('a setting the server does not list has no row', async () => {
 
 // ---------- Recording ----------
 
-test('Events only is offered but not choosable in this release, with a tip that says why', async () => {
+test('Events only is chosen globally with the hold window shown beside it, and saved', async () => {
+  const user = userEvent.setup();
   window.location.hash = '#/settings/recording';
-  renderSettings();
+  const { calls } = renderSettings();
   const form = await recording();
   const mode = within(form).getByRole('radiogroup', { name: 'Recording mode' });
 
   expect(within(mode).getByRole('radio', { name: 'Always' })).toBeChecked();
-  expect(within(mode).getByRole('radio', { name: 'Events only' })).toBeDisabled();
+  expect(within(form).queryByRole('spinbutton', { name: 'Keep other footage for' })).toBeNull();
+
+  await user.click(within(mode).getByRole('radio', { name: 'Events only' }));
+  expect(within(form).getByRole('spinbutton', { name: 'Keep other footage for' })).toHaveValue(10);
   expect(
-    within(form).getByRole('button', { name: 'More about Events only' }),
-  ).toHaveAccessibleDescription('Comes with event detection in a later version.');
-  expect(within(form).queryByRole('spinbutton', { name: 'Hold unprotected footage' })).toBeNull();
+    within(form).getByRole('button', { name: 'More about Keep other footage for' }),
+  ).toHaveAccessibleDescription(/Footage outside events is deleted once it is this old/);
+  await save(user);
+
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"recording.mode":"events_only"},"revision":1}',
+  );
 });
 
 test('the recording mode is saved as chosen', async () => {
@@ -1442,6 +1450,22 @@ async function openCamera(user: User, name: string) {
   const form = await within(panel).findByRole('form', { name: `${name} settings` });
   return { panel, form };
 }
+
+test('one camera is set to Events only on its own, with its hold window shown', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  const { calls } = renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+  const mode = within(form).getByRole('radiogroup', { name: 'Recording mode' });
+
+  await user.click(within(mode).getByRole('radio', { name: 'Events only' }));
+  expect(within(form).getByRole('spinbutton', { name: 'Keep other footage for' })).toHaveValue(10);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/devices/gate/settings {"values":{"recording.mode":"events_only"},"revision":1}',
+  );
+});
 
 test('a camera row opens a docked panel on its facts; the page stays usable', async () => {
   const user = userEvent.setup();

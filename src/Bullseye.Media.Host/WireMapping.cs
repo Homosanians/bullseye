@@ -310,6 +310,7 @@ public static class WireMapping
             HighQualityShare = retention.HasHighQualityPercent ? retention.HighQualityPercent : RetentionLimits.DefaultHighQualityShare,
             MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
             AudioRetentionDays = retention.HasAudioRetentionDays ? retention.AudioRetentionDays : null,
+            EventsOnlyHold = retention.HasHoldSeconds ? TimeSpan.FromSeconds(retention.HoldSeconds) : null,
             EventMode = EventModeOf(retention),
             EventHighQualityDays = retention.HasEventHqDays ? retention.EventHqDays : OldEventDays(retention),
             EventLowQualityDays = retention.HasEventLqDays ? retention.EventLqDays : OldEventDays(retention),

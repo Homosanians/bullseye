@@ -187,7 +187,7 @@ public class SettingsApiTests
     [InlineData("retention.event_days", 2147483647)]
     [InlineData("storage.space_limit_percent", 150)]
     [InlineData("retention.total_days", "many")]
-    [InlineData("recording.mode", "events_only")]
+    [InlineData("recording.mode", "sometimes")]
     [InlineData("no.such.setting", 1)]
     public async Task A_value_that_cannot_be_used_is_a_422_that_names_the_setting_and_nothing_is_saved(string path, object value)
     {

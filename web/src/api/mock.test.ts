@@ -1,6 +1,5 @@
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient } from './client';
-import { EVENTS_ONLY_REFUSAL } from './mockSettings';
 import { settingDefault } from './settingDefaults';
 import {
   MOCK_ADMIN_PASSWORD,
@@ -948,20 +947,14 @@ test('a camera added at a documentation-range address fails its test in the way 
   expect(ordinary.passed).toBe(true);
 });
 
-test('events only is refused at both layers in this release, without the value', async () => {
+test('events only is saved globally and per camera, a camera override beating the global value', async () => {
   const { client } = box();
 
-  const global = await problemOf(
-    client.updateSettings({ values: { 'recording.mode': 'events_only' } }),
-  );
-  const camera = await problemOf(
-    client.updateCameraSettings('gate', { values: { 'recording.mode': 'events_only' } }),
-  );
+  await client.updateSettings({ values: { 'recording.mode': 'events_only' } });
+  await client.updateCameraSettings('gate', { values: { 'recording.mode': 'always' } });
 
-  for (const refused of [global, camera]) {
-    expect(refused.errors).toEqual([{ path: 'recording.mode', message: EVENTS_ONLY_REFUSAL }]);
-  }
-  expect(entry(await client.getSettings(), 'recording.mode')?.value).toBe('always');
+  expect(entry(await client.getSettings(), 'recording.mode')?.value).toBe('events_only');
+  expect(entry(await client.getCameraSettings('gate'), 'recording.mode')?.value).toBe('always');
 });
 
 test('every setting the mock lists has a built-in default in the shared copy', async () => {

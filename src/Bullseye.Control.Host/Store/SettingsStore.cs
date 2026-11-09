@@ -85,7 +85,7 @@ public sealed record SettingsSaveResult(
 /// Saving. A layer is checked before it is stored: on its own (<see cref="SettingsValidator.Validate(SettingsLayer?, SettingLayer, IReadOnlyCollection{string}?)"/>)
 /// and then in the installation it joins, because a change to the global layer can make a camera's
 /// resolved settings invalid (<see cref="SettingsValidator.ValidateInstallation"/>), with this release's
-/// own rule: <c>events_only</c> needs events, which are Phase 2 (decision D24). A save that fails
+/// own rules. A save that fails
 /// changes nothing and returns every problem. The problems that count are those of the layer being
 /// saved and those the save would add anywhere; a layer that was wrong before (made by hand, say) does
 /// not stop a save elsewhere.
@@ -554,13 +554,6 @@ public sealed class SettingsStore
             .. SettingsValidator.ValidateInstallation(BuiltInDefaults.Settings, after.Global, after.Cameras)
                 .Where(problem => problem.CameraId == cameraId || !existing.Contains(Key(problem))),
         ];
-
-        if (next.Mode == RecordingMode.EventsOnly)
-        {
-            problems.Add(new InstallationProblem(
-                cameraId,
-                new SettingProblem(SettingPaths.Mode, "Events only needs events, which come with a later release; use always or never.")));
-        }
 
         // The network a scan on opening Add camera covers follows the scan route's own rule
         //, so a range saved here is one the scan then takes.

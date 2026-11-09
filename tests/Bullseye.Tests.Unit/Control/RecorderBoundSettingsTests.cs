@@ -74,6 +74,8 @@ public class RecorderBoundSettingsTests
     [InlineData(SettingPaths.SegmentLength, "DesiredConfiguration.segment_seconds")]
     [InlineData(SettingPaths.MainSilenceTimeout, "StreamSettings.silence_seconds")]
     [InlineData(SettingPaths.Mode, "StreamSettings.recorded")]
+    [InlineData(SettingPaths.HoldWindow, "RetentionSettings.hold_seconds")]
+    [InlineData(SettingPaths.PreRoll, "RetentionSettings.hold_seconds")]
     [InlineData(SettingPaths.Plates, "CameraSettings.tier2_reads")]
     [InlineData(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads")]
     public void A_setting_lists_the_field_it_feeds(string path, string field)
