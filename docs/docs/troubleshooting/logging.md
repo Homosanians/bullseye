@@ -146,7 +146,10 @@ The redactor guesses where a secret's value ends, and it cannot know every name 
 | `is larger than the write-queue budget` | Error | The write-queue budget is set too small for this stream's frames. | Raise `storage.write_queue_budget_bytes` to at least the figure in the line. |
 | `Storing a segment ... failed` | Error | A write failed: disk full, read-only volume or another error. | Check the disk. Recording resumes by itself. |
 | `The recording of ... breaks here` | Warning | A break in the stream's time. The file ends and a new one starts at the next keyframe. | Occasional breaks are normal. Frequent ones point at the camera or the network. |
-| `Recovered the volume` | Information | Partial files from a crash were renamed or removed at start. | Nothing. |
+| `Start: ... in ... ms` | Information | How long one step of the media core's start took: building the host, opening the segment index, making the core from the saved configuration. | A step of seconds on every start: report it with the line. |
+| `Start: listening and recording` | Information | The media core listens and records; the time since the process began, and how much of it the runtime took before the program ran. | Nothing. Tens of seconds point at the runtime or a slow disk; compare with the steps above. |
+| `Looked for partial files across the volume` | Information | After the start, beside the recording, the whole recordings location was listed for partial files a crash left. Its time grows with the archive. | Nothing. |
+| `Recovered the volume` | Information | Partial files from a crash were renamed or removed, beside the recording, just after the start. | Nothing. |
 | `The partial file ... could not be recovered` | Warning | A partial file was left as it is. | Look at the file by hand. |
 
 For more detail about one camera, give it a camera rule at `Debug`. At that level the ingest component logs each answer from the camera, the login scheme it chose, the keep-alives it sent and the packets it dropped.

@@ -13,7 +13,7 @@ internal static class MediaComposition
 {
     /// <summary>
     /// The index at the root of the volume, opened before the core is made (the core owns it from then on and closes it
-    /// in its stop), with what a crash left half-named put right after it (<see cref="MediaCoreService.OpenIndex(FileSegmentStore, ILogger, TimeProvider, out string?)"/>).
+    /// in its stop): <see cref="MediaCoreService.OpenIndex(FileSegmentStore, ILogger, TimeProvider, out string?)"/>, which lists no file.
     /// </summary>
     internal static OpenedVolume Volume(IServiceProvider services)
     {

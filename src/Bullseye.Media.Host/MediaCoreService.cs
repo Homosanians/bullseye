@@ -7,9 +7,9 @@ namespace Bullseye.Media.Host;
 /// <summary>
 /// Runs the media core for as long as the process lives: starts it, writes the status lines at the start and then
 /// once a minute, and stops it in order when the host is told to stop (Ctrl+C or SIGTERM), so every open segment is
-/// completed, and the index has every report, before the process ends. What a crash left on the volume was put right
-/// before the index was opened (<see cref="OpenIndex"/>), and the core reconciles the index with the files itself,
-/// beside the recording.
+/// completed, and the index has every report, before the process ends. The index is opened before the core is made
+/// (<see cref="OpenIndex"/>), and the core puts right what a crash left on the volume and reconciles the index with
+/// the files itself, beside the recording.
 /// </summary>
 internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null, RunJournalService? journal = null) : BackgroundService
 {
@@ -24,8 +24,9 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
     /// The start of the volume, in its order. The index is opened first, which takes its lock file: a second process
     /// on the same volume is refused here, before it has touched anything, and in particular before it could rename or
     /// remove a partial file that the first process is writing. Opening it lists no segment (it is neither checked nor
-    /// filled here: the core does both beside the recording, which never waits for a scan). Then what a crash or a
-    /// power failure left half-named is put right, before anything records and before the core's reconcile lists the volume.
+    /// filled here: the core does both beside the recording, which never waits for a scan). What a crash or a power
+    /// failure left half-named is not looked for here either: that lists the whole volume, minutes on a full one, so
+    /// the core's upkeep does it beside the recording, before its first reconcile lists the volume (<see cref="IndexUpkeep"/>).
     /// <para>
     /// What cannot be opened is told apart by its cause. A file the process may not read or write (another user's, after
     /// the owner of the volume changed; read-only) is moved aside once and a new index made, as for a damaged one, so the
@@ -63,16 +64,6 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
         if (setAside is not null)
         {
             HostLog.IndexSetAside(logger, path, setAside);
-        }
-
-        try
-        {
-            RecoverVolume(store, logger);
-        }
-        catch
-        {
-            index.Dispose();
-            throw;
         }
 
         return index;
@@ -129,21 +120,6 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
             {
                 HostLog.RetentionNotStopped(logger, timeout.TotalSeconds);
             }
-        }
-    }
-
-    /// <summary>Before anything records: what a crash or a power failure left half-named on the volume is put right.</summary>
-    private static void RecoverVolume(FileSegmentStore store, ILogger logger)
-    {
-        PartialFileRecovery recovery = store.RecoverPartialFiles();
-        if (recovery.Restored.Count + recovery.Removed.Count + recovery.Failed.Count > 0)
-        {
-            HostLog.VolumeRecovered(logger, recovery.Restored.Count, recovery.Removed.Count, recovery.Failed.Count);
-        }
-
-        foreach (string file in recovery.Failed)
-        {
-            HostLog.PartialFileLeft(logger, file);
         }
     }
 }
