@@ -116,6 +116,28 @@ public sealed class ReindexTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reindexed_track_event_names_its_new_read_even_when_the_old_one_was_surer()
+    {
+        // The track's event is made by a v1 read at 0.99; the re-index reads v2 at 0.95 and replaces that read.
+        string car = Car(Hour.AddMinutes(10));
+        _runner.ReadOthers = true;
+        _jobs.Enqueue(car, Camera, Module, Tier2Classes.Detection, Hour.AddMinutes(10), Hour.AddMinutes(10).AddSeconds(5));
+        await DrainAsync();
+        Assert.Equal("v1", PlateEvent().Data[EnrichmentIngest.ModelVersionData]);
+
+        _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
+        await DrainAsync();
+
+        Bullseye.Control.Host.Store.Enrichment read = Assert.Single(_enrichments.ForObject(car, Module));
+        Bullseye.Control.Domain.Events.BoxEvent plate = PlateEvent();
+        Assert.Equal((read.Id, "v2"), (plate.Data[EnrichmentIngest.EnrichmentData], plate.Data[EnrichmentIngest.ModelVersionData]));
+    }
+
+    private Bullseye.Control.Domain.Events.BoxEvent PlateEvent() =>
+        Assert.Single(_logs.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)),
+            e => e.Kind == "plate");
+
+    [Fact]
     public async Task Objects_whose_footage_is_gone_keep_their_old_rows_and_are_counted()
     {
         string gone = Car(Hour.AddMinutes(5), read: "v1");
@@ -268,6 +290,9 @@ public sealed class ReindexTests : IDisposable
 
         public bool Hold { get; set; }
 
+        /// <summary>Whether a track's job of another class reads too: v1, more sure than the re-index's v2.</summary>
+        public bool ReadOthers { get; set; }
+
         public void Release() => _gate.TrySetResult();
 
         public async Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
@@ -283,15 +308,16 @@ public sealed class ReindexTests : IDisposable
             }
 
             var reply = new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };
-            if (job.Klass == Tier2Classes.Reindex)
+            if (job.Klass == Tier2Classes.Reindex || (ReadOthers && job.ObjectId.Length > 0))
             {
+                bool reindex = job.Klass == Tier2Classes.Reindex;
                 reply.Enrichments.Add(new Bullseye.Contracts.Ai.Enrichment
                 {
                     Kind = "plate",
                     Model = "ocr",
-                    ModelVersion = "v2",
+                    ModelVersion = reindex ? "v2" : "v1",
                     ValueJson = JsonSerializer.Serialize(new { text = "QX7KZ93" }),
-                    Confidence = 0.95,
+                    Confidence = reindex ? 0.95 : 0.99,
                     CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, 2]),
                     AtUnixMs = job.MomentsUnixMs.FirstOrDefault(),
                 });
