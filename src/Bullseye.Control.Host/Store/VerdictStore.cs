@@ -69,7 +69,7 @@ public sealed class VerdictStore(LogDatabase database, TimeProvider time)
                     updated_ms = excluded.updated_ms;
                 """;
             command.Parameters.AddWithValue("$event", eventId);
-            command.Parameters.AddWithValue("$urgency", NoticeLevels.Name(after.Verdict.Urgency));
+            command.Parameters.AddWithValue("$urgency", AlertRuleStore.UrgencyName(after.Verdict.Urgency));
             command.Parameters.AddWithValue("$keeps", after.Verdict.KeepsFootage ? 1 : 0);
             command.Parameters.AddWithValue("$filters", JsonSerializer.Serialize(after.Filters));
             command.Parameters.AddWithValue("$critical", JsonSerializer.Serialize(after.Critical));

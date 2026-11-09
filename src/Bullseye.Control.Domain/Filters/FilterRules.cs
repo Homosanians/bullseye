@@ -186,7 +186,7 @@ public static class FilterRuleReader
     }
 
     /// <summary>
-    /// The verdict of the rules on the event: urgent when a filter it passes carries an urgent priority rule, keeping when one carries a
+    /// The verdict of the rules on the event: critical when a filter it passes carries a critical urgency rule, keeping when one carries a
     /// keep-footage rule. <paramref name="checking"/> is told each filter checked (a test's count of the work); <paramref name="passing"/>
     /// each filter the event passed (kept with the verdict).
     /// </summary>
