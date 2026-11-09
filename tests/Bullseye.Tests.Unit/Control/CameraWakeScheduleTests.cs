@@ -85,6 +85,21 @@ public sealed class CameraWakeScheduleTests
     }
 
     [Fact]
+    public void A_capped_event_begun_a_cap_and_a_window_before_the_span_still_reaches_it()
+    {
+        // Cap 600 s: the event's last wake is at 595 s and lasts to 605 s, so one that starts 603 s before the span reaches 2 s into it.
+        TimeSpan cap = TimeSpan.FromSeconds(600);
+        DateTimeOffset from = T0.AddSeconds(603);
+        IReadOnlyList<(DateTimeOffset At, DateTimeOffset Until)> wakes =
+            CameraWakeSchedule.Wakes([Event(0, null)], ByCameraEvents, cap, from, from.AddSeconds(30));
+
+        (DateTimeOffset At, DateTimeOffset Until) last = Assert.Single(wakes);
+        Assert.Equal((595, 605), ((last.At - T0).TotalSeconds, (last.Until - T0).TotalSeconds));
+        Assert.True(CameraWakeSchedule.EventsFrom(from, cap) <= T0);
+        Assert.Equal(from - cap - CameraWakeSchedule.Window, CameraWakeSchedule.EventsFrom(from, cap));
+    }
+
+    [Fact]
     public void Wakes_of_several_events_come_in_time_order()
     {
         IReadOnlyList<(DateTimeOffset At, DateTimeOffset Until)> wakes = CameraWakeSchedule.Wakes(
