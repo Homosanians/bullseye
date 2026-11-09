@@ -31,14 +31,6 @@ const API_ONLY: readonly string[] = [
   'GET health/ready',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
-  // The model library (1d Task 18b): served by the server's PR; the page that calls them is the web PR's, which moves them to ROUTES.
-  'GET intelligence/models',
-  'POST intelligence/models/{name}/download',
-  'DELETE intelligence/models/{name}/download',
-  'PUT intelligence/models/{name}',
-  'POST intelligence/models/{name}/confirm',
-  'DELETE intelligence/models/{name}',
-  'POST intelligence/models/{name}/test',
 ];
 
 /**

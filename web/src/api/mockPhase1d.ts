@@ -56,6 +56,7 @@ import {
   type Zone,
 } from './types';
 import type { MockEventFacts } from './mockFilters';
+import { catalogueModel, createMockModels } from './mockModels';
 import {
   MOCK_ALERT_RULES,
   forbidden,
@@ -94,6 +95,8 @@ export interface Phase1dEnv {
   hasCamera(cameraId: string): boolean;
   /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** The model `detection.model` names now (the model library's In use); the default's when not given. */
+  detectionModel?: () => string;
   /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
   /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
@@ -510,20 +513,23 @@ export function createMockPhase1d(env: Phase1dEnv): {
 
   const intelligence = (): IntelligenceStatus => {
     const count = wrongCount();
+    // The model loaded is the one detection.model names, its facts the library's catalogue entry.
+    const inUse = env.detectionModel?.() ?? MODEL;
+    const entry = catalogueModel(inUse);
     return {
       running: true,
       siteId: 'site-mock-0001',
       device: 'openvino-gpu',
-      model: MODEL,
-      modelVersion: MODEL_VERSION,
+      model: inUse,
+      modelVersion: entry?.version ?? MODEL_VERSION,
       modelLoaded: true,
       models: [
         {
-          name: MODEL,
-          version: MODEL_VERSION,
-          family: 'yolo',
-          licence: 'Apache-2.0',
-          trainingData: 'COCO 2017',
+          name: inUse,
+          version: entry?.version ?? MODEL_VERSION,
+          family: entry?.family ?? 'yolo',
+          licence: entry?.licence ?? 'Apache-2.0',
+          trainingData: entry?.trainingData ?? 'COCO 2017',
           refused: null,
         },
         {
@@ -706,7 +712,14 @@ export function createMockPhase1d(env: Phase1dEnv): {
     return [];
   };
 
+  const models = createMockModels({
+    mayManageSystem: () => env.mayManageSystem(),
+    detectionModel: () => env.detectionModel?.() ?? 'yolo26n',
+  });
+
   const handlers: Phase1dHandlers = {
+    ...models,
+
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
       if (!env.maySeeCamera(id)) return forbidden();
