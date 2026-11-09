@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
+import { chooseOption } from '../../test/chooseOption';
 import type { EventRange } from './searchAddress';
 import { TimeMenu } from './TimeMenu';
 
@@ -43,11 +44,13 @@ test('the field says the range, and opens the menu with the days first and the p
   const days = within(menu()).getByRole('radiogroup', { name: 'The day to pick' });
   expect(within(days).getByRole('radio', { name: /^From / })).toBeChecked();
   expect(within(menu()).getByRole('grid')).toBeInTheDocument();
-  const quick = within(menu()).getByRole('radiogroup', { name: 'Quick ranges' });
+  const quick = within(menu()).getByRole('combobox', { name: 'Quick ranges' });
+  expect(quick).toHaveTextContent('Last 24 hours');
+  await user.click(quick);
   expect(
-    within(quick)
-      .getAllByRole('radio')
-      .map((radio) => radio.closest('label')?.textContent),
+    within(menu())
+      .getAllByRole('option')
+      .map((option) => option.textContent),
   ).toEqual([
     'Any time',
     'Last hour',
@@ -57,7 +60,6 @@ test('the field says the range, and opens the menu with the days first and the p
     'Last 7 days',
     'Last 30 days',
   ]);
-  expect(within(quick).getByRole('radio', { name: 'Last 24 hours' })).toBeChecked();
 });
 
 test('two days picked show those whole days; the field reads them back as days', async () => {
@@ -100,12 +102,24 @@ test('times are optional, and a time the clocks skip keeps the button off with t
   });
 });
 
-test('a preset applies at once', async () => {
+test('a preset applies at once and closes the menu', async () => {
   const { onChange, user } = renderMenu();
   await user.click(field());
-  await user.click(within(menu()).getByRole('radio', { name: 'Last 7 days' }));
+  await chooseOption('Quick ranges', 'Last 7 days', user);
   expect(onChange).toHaveBeenLastCalledWith('7d');
+  expect(screen.queryByRole('dialog', { name: 'Time' })).toBeNull();
   expect(field()).toHaveTextContent('Last 7 days');
+});
+
+test('with days chosen, the quick ranges say the days above', async () => {
+  const { user } = renderMenu({
+    from: Date.parse('2026-11-04T23:00:00Z'),
+    to: Date.parse('2026-11-10T23:00:00Z'),
+  });
+  await user.click(field());
+  expect(within(menu()).getByRole('combobox', { name: 'Quick ranges' })).toHaveTextContent(
+    'The days above',
+  );
 });
 
 test('Escape closes the menu and gives the focus back to the field', async () => {

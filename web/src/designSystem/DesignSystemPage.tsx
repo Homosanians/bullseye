@@ -3189,7 +3189,7 @@ function FiltersDoDontPattern() {
         good={bad([
           <span key="a">[ 5 to 10 Nov ▾ ]</span>,
           <span key="b">Days: [ From 5 Nov | To 10 Nov ], the calendar, times optional</span>,
-          <span key="c">Quick ranges: ( ) Last 24 hours ( ) Last 7 days</span>,
+          <span key="c">Quick ranges: [ Last 24 hours ▾ ]</span>,
         ])}
         bad={bad([<span key="a">[ Last 24 hours ▾ ] … Custom…</span>])}
       />

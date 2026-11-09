@@ -427,6 +427,7 @@ export const english = {
       last30Days: 'Last 30 days',
       span: '{from} to {to}',
       dayAt: '{day}, {time}',
+      daysAbove: 'The days above',
     },
   },
 } as const;

@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/Button';
 import { DatePicker } from '../../components/DatePicker';
 import { Popover } from '../../components/Popover';
-import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { SelectField } from '../../components/Select';
+import { Select, SelectField } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
 import fieldStyles from '../../components/TextInput.module.css';
 import { formatClock, formatDateWords } from '../../time/boxTime';
@@ -49,6 +48,9 @@ function presetWords(preset: RangePreset | 'any', t: Translate): string {
 
 type Edge = 'from' | 'to';
 
+/** The quick ranges' value while a range of days is chosen. */
+const DAYS = 'days';
+
 export interface TimeMenuProps {
   zone: string;
   now: number;
@@ -62,7 +64,7 @@ export interface TimeMenuProps {
 /**
  * The time of the Events page's search: a field with the range in words that opens the time menu
  * (a `Popover`). Days come first: a from-day and a to-day on one calendar, each with an optional
- * time, applied by "Show these days". The presets stay under them and apply at once.
+ * time, applied by "Show these days". The presets stay under them, in a `Select`, and apply at once.
  */
 export function TimeMenu({
   zone,
@@ -75,7 +77,6 @@ export function TimeMenu({
   const { t } = useTranslation('core');
   const labelId = useId();
   const boxId = useId();
-  const quickId = useId();
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -132,21 +133,23 @@ export function TimeMenu({
                 close(true);
               }}
             />
-            <section className={styles.timeMenuSection} aria-labelledby={quickId}>
-              <h3 id={quickId} className={styles.timeMenuHeading}>
-                {t('searchTime.quick')}
-              </h3>
-              <RadioGroup<RangePreset | 'any' | ''>
-                label={t('searchTime.quick')}
-                labelledBy={quickId}
-                options={PRESETS.map((value) => ({ value, label: presetWords(value, t) }))}
-                // A range of days checks none of them.
-                value={typeof range === 'string' ? range : ''}
-                onChange={(value) => {
-                  if (value !== '') onChange(value);
-                }}
-              />
-            </section>
+            <Select
+              label={t('searchTime.quick')}
+              options={[
+                ...PRESETS.map((value) => ({ value, label: presetWords(value, t) })),
+                // A range of days is none of them: the field says so, and it is picked above.
+                ...(typeof range === 'string'
+                  ? []
+                  : [{ value: DAYS, label: t('searchTime.daysAbove'), disabled: true }]),
+              ]}
+              value={typeof range === 'string' ? range : DAYS}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === DAYS) return;
+                onChange(value as RangePreset | 'any');
+                close(true);
+              }}
+            />
           </div>
         </Popover>
       )}
