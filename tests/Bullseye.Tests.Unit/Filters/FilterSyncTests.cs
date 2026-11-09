@@ -101,9 +101,9 @@ public sealed class FilterSyncTests
         // F5b, the owner's ruling: once switched, a view with a rule or priority list becomes a filter without those lists, with a note that
         // says so (urgent events have their own lane); it is never pending again.
         string withRules = (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Urgent", filter = new { priority = "urgent" } }))).GetProperty("id").GetString()!;
-        Assert.Equal("Urgent limit removed: urgent events have their own lane.", filters.Find(withRules)!.Note);
+        Assert.Equal("Critical limit removed: critical events have their own lane.", filters.Find(withRules)!.Note);
         JsonElement listed = await FiltersApiTests.JsonOf(await vic.GetAsync($"api/v1/filters/{withRules}"));
-        Assert.Equal("Urgent limit removed: urgent events have their own lane.", listed.GetProperty("note").GetString());
+        Assert.Equal("Critical limit removed: critical events have their own lane.", listed.GetProperty("note").GetString());
         using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
         {
             Assert.DoesNotContain(withRules, FilterMigration.PendingViews(connection, null));

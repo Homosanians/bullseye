@@ -254,7 +254,7 @@ public sealed class SwitchoverTests
         Assert.Equal(FilterMigrationMap.FromView(withRule with { Rules = Pick.Any<string>() }).ToJson(), door.Conditions!.ToJson());
         Assert.Equal("Rule limit removed: open the Front door filter instead.", door.Note);
         Assert.Equal(FilterMigrationMap.FromView(FeedFilter.Any).ToJson(), urgent.Conditions!.ToJson());
-        Assert.Equal("Urgent limit removed: urgent events have their own lane.", urgent.Note);
+        Assert.Equal("Critical limit removed: critical events have their own lane.", urgent.Note);
         Assert.Contains(filters.Places("anna"), place => place.FilterId == "v-door");
         Assert.Null(box.Meta(FilterMigration.PendingKey));
 
@@ -326,7 +326,7 @@ public sealed class SwitchoverTests
             _ => row,
         })], CameraScope.All);
         box.Execute($"INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('ada', 'r-door', {adaMute});");
-        box.Execute($"UPDATE alert_rules SET priority = 'normal', cooldown_ms = {TimeSpan.FromMinutes(10).TotalMilliseconds} WHERE id = 'r-door';");
+        box.Execute($"UPDATE alert_rules SET urgency = 'normal', cooldown_ms = {TimeSpan.FromMinutes(10).TotalMilliseconds} WHERE id = 'r-door';");
         box.Insert(Late);
         notifications.Save("anna", [.. notifications.Rules("anna", isAdmin: false).Select(row => row.Trigger == Late.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
     }

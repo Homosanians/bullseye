@@ -39,6 +39,8 @@ public sealed class FilterMigrationTests : IDisposable
         }
 
         _database = ControlDatabase.Open(path);
+        // The rules are written through today's store, so at today's schema (no migration between touches them).
+        FillRules(_database);
         _log = LogDatabase.Open(Path.Combine(_directory.Path, "log.sqlite"), _time, NullLogger.Instance);
         FillLog(_log);
     }
@@ -384,7 +386,7 @@ public sealed class FilterMigrationTests : IDisposable
 
     private FilterMigration Migration() => new(_database, _log, _time, NullLogger.Instance);
 
-    private void Fill(ControlDatabase database)
+    private static void Fill(ControlDatabase database)
     {
         database.Write((connection, transaction) =>
         {
@@ -393,20 +395,28 @@ public sealed class FilterMigrationTests : IDisposable
                 Execute(connection, transaction, $"INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('{user}', '{user}', '{user}', 'x', 'viewer', 0);");
             }
 
-            var rules = new AlertRuleStore(database, _time);
-            foreach (Rule rule in Rules)
-            {
-                rules.Insert(connection, transaction, rule);
-            }
-
             View(connection, transaction, "v-anna-street", "anna", "No street", 0,
                 new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ByName("Street")]) }, Pick.Any<string>(), null));
             View(connection, transaction, "v-anna-cars", "anna", "Urgent cars", 1,
                 new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("car") }, Pick.Only("r-cars"), NoticeLevel.Critical));
             View(connection, transaction, "v-ivan-people", "ivan", "People", 0, new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("person") }, Pick.Any<string>(), null));
             Execute(connection, transaction, $"INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');");
-            Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', 9999999999999), ('ivan', 'r-cars', 9999999999999);");
             Execute(connection, transaction, "INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ('anna', 'alert_rule.r-door', 1, 0), ('ivan', 'alert_rule.r-door', 0, 1);");
+            return 0;
+        });
+    }
+
+    private void FillRules(ControlDatabase database)
+    {
+        database.Write((connection, transaction) =>
+        {
+            var rules = new AlertRuleStore(database, _time);
+            foreach (Rule rule in Rules)
+            {
+                rules.Insert(connection, transaction, rule);
+            }
+
+            Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', 9999999999999), ('ivan', 'r-cars', 9999999999999);");
             return 0;
         });
     }

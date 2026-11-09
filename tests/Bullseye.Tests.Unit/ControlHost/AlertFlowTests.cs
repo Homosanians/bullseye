@@ -558,7 +558,7 @@ public sealed class AlertFlowTests
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone, AlertWalk.PorchZone]));
 
         FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
-        Assert.Equal((walk.RuleTrigger(AlertWalk.PorchZone), "Critical:Person at the Porch"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.Equal((walk.RuleTrigger(AlertWalk.PorchZone), "Critical: Person at the Porch"), (call.Notice.Trigger, call.Notice.Title));
     }
 
     [Fact]

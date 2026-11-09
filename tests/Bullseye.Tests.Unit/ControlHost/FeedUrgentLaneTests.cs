@@ -63,7 +63,7 @@ public sealed class FeedUrgentLaneTests : IDisposable
         (IReadOnlyList<FeedRow> rest, _) = feed.Page(FeedShow.All, query with { Before = next });
 
         Assert.Equal(
-            [(Id(Switched + 10000, 2), "urgent"), (Id(Switched - 20000, 0), "urgent"), (Id(Switched + 20000, 3), "normal")],
+            [(Id(Switched + 10000, 2), "critical"), (Id(Switched - 20000, 0), "critical"), (Id(Switched + 20000, 3), "normal")],
             first.Select(row => (row.Id, row.Urgency)));
         Assert.Equal([(Id(Switched - 10000, 1), "normal")], rest.Select(row => (row.Id, row.Urgency)));
     }
