@@ -1451,6 +1451,24 @@ async function openCamera(user: User, name: string) {
   return { panel, form };
 }
 
+test('a camera that follows a global Events only shows the hold window it follows', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'recording.mode': 'events_only', 'events.hold_window': 900 },
+  });
+  window.location.hash = '#/settings/cameras';
+  renderSettings(undefined, box);
+  const { form } = await openCamera(user, 'Gate');
+
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Recording mode' })).getByRole('radio', {
+      name: 'Events only',
+    }),
+  ).toBeChecked();
+  expect(within(form).getByRole('spinbutton', { name: 'Keep other footage for' })).toHaveValue(15);
+});
+
 test('one camera is set to Events only on its own, with its hold window shown', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
