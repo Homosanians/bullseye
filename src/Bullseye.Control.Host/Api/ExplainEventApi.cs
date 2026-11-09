@@ -24,7 +24,8 @@ public sealed record ExplainConditionModel(
 
 /// <summary>
 /// One notice of the event from the notice log: when, whose (<c>mine</c>; the user's name), by which filter at which revision (its name now;
-/// null when it is gone), the channel, the level and how it went.
+/// null when it is gone), the channel, the level and how it went: its result, what the user's delivery settings did with it (<c>sent</c>,
+/// <c>silent</c>, <c>held</c>, <c>paused</c>, <c>no_channel</c>) and, for one held back or that reached no one, why.
 /// </summary>
 public sealed record ExplainNoticeModel(
     DateTimeOffset At,
@@ -35,7 +36,20 @@ public sealed record ExplainNoticeModel(
     int FilterRevision,
     string Channel,
     string Level,
-    string Result);
+    string Result,
+    string Delivery,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExplainReasonModel? Reason);
+
+/// <summary>
+/// Why a notice was held back or reached no one, as the box decided it then: <c>break</c> (the camera's break between pushes), <c>own_break</c>
+/// (the filter's own break), <c>window</c> (one per trigger and camera in a window), <c>hourly_cap</c>, <c>retry_dropped</c> (no longer wanted
+/// when it was tried again), <c>channels_off</c> (every channel of its level off) or <c>not_set_up</c> (no device or address). <c>since</c>:
+/// when the push that started a break or the window went. <c>limit</c>: the break or window in seconds, or the hourly cap in notices.
+/// </summary>
+public sealed record ExplainReasonModel(
+    string Code,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? Since,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Limit);
 
 /// <summary>
 /// "Why is this here?" for one event in one filter, worked out when asked: the filter as the caller may read it, its
@@ -115,7 +129,8 @@ public static class ExplainEventApi
         [
             .. notices.ForEvent(e.Id, admin ? null : viewer.User.Id, MaxNotices).Select(row => new ExplainNoticeModel(
                 row.At, row.UserId == viewer.User.Id, NameOf(row.UserId) ?? "A removed user", row.FilterId, filters.Find(row.FilterId)?.Name, row.FilterRevision,
-                row.Channel, NoticeLevels.Name(row.Level), row.Result)),
+                row.Channel, NoticeLevels.Name(row.Level), row.Result, NoticeDeliveries.Name(row.Delivery),
+                row.Reason is { } why ? new ExplainReasonModel(why.Code, why.Since, why.Limit) : null)),
         ];
 
         StoredVerdict verdict = verdicts.Find(e.Id) ?? StoredVerdict.None;

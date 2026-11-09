@@ -283,11 +283,33 @@ public sealed class NotificationRulesTests
         var coalescer = new NoticeCoalescer();
 
         Assert.Equal(new CoalesceDecision(true, 0), coalescer.Offer("u", "camera_offline", "gate", Start));
-        Assert.Equal(new CoalesceDecision(false, 0), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(1)));
-        Assert.Equal(new CoalesceDecision(false, 0), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(4)));
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: Start), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(1)));
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: Start), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(4)));
         Assert.Equal(new CoalesceDecision(true, 2), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(5)));
-        Assert.Equal(new CoalesceDecision(false, 0), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(6)));
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: Start.AddMinutes(5)), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(6)));
         Assert.Equal(new CoalesceDecision(true, 1), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(10)));
+    }
+
+    [Fact]
+    public void A_held_notice_says_what_held_it_the_break_the_filters_own_break_the_window_or_the_hourly_cap()
+    {
+        var coalescer = new NoticeCoalescer();
+        TimeSpan pause = TimeSpan.FromMinutes(2);
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "gate", Start, pause).Send);
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Break, LastSent: Start), coalescer.Offer("u", "onvif_profile_m.vehicle", "gate", Start.AddMinutes(1), pause));
+
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "yard", Start, pause, "f-yard").Send);
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.OwnBreak, LastSent: Start), coalescer.Offer("u", "onvif_profile_m.person", "yard", Start.AddMinutes(1), pause, "f-yard"));
+
+        var capped = new NoticeCoalescer();
+        for (int camera = 0; camera < NoticeCoalescer.MaxPerHour; camera++)
+        {
+            Assert.True(capped.Offer("u", "camera_offline", $"cam-{camera}", Start).Send);
+        }
+
+        CoalesceDecision over = capped.Offer("u", "camera_offline", "cam-over", Start.AddSeconds(1));
+        Assert.Equal(HoldReason.HourlyCap, over.HeldBy);
+        Assert.Null(over.LastSent);
     }
 
     [Fact]

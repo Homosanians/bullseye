@@ -378,6 +378,17 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE event_verdicts DROP COLUMN priority;
         CREATE INDEX event_verdicts_critical ON event_verdicts (event_id) WHERE critical <> '[]';
         """,
+
+        // "What happened" in plain words: why a notice was held back or reached no one, as the box decided it then
+        // (NoticeReasons): the camera's break, the notice's own break, the window, the hourly cap, a retry no longer wanted, every channel off
+        // or none set up. For a break or the window, when the push that started it went; the break, window or cap in force. Null on a row
+        // that went, and on every row of before.
+        """
+        ALTER TABLE notice_log ADD COLUMN reason TEXT
+            CHECK (reason IN ('break', 'own_break', 'window', 'hourly_cap', 'retry_dropped', 'channels_off', 'not_set_up'));
+        ALTER TABLE notice_log ADD COLUMN reason_since_ms INTEGER;
+        ALTER TABLE notice_log ADD COLUMN reason_limit INTEGER;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

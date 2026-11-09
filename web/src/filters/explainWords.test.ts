@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { isEventExplain } from '../api/shapes';
 import type { EventExplain, SavedFilter } from '../api/types';
 import {
   explainPanel,
@@ -43,6 +44,7 @@ const sent: EventExplain['notices'][number] = {
   channel: 'push',
   level: 'important',
   result: 'sent',
+  delivery: 'sent',
 };
 
 const explain: EventExplain = {
@@ -68,6 +70,7 @@ const explain: EventExplain = {
       channel: 'push',
       level: 'important',
       result: 'sent',
+      delivery: 'sent',
     },
   ],
   urgency: 'critical',
@@ -111,7 +114,11 @@ test('a zone row names the zones the object entered; footage kept is a row of it
     names,
   );
   expect(panel.conditions).toEqual([{ mark: 'matched', label: 'In its zone', value: 'Dune' }]);
-  expect(panel.happened.at(-1)).toEqual({ mark: 'footage', label: 'Footage', value: 'Kept' });
+  expect(panel.happened.at(-1)).toEqual({
+    mark: 'footage',
+    label: 'Footage',
+    value: 'Kept as event footage',
+  });
 });
 
 test('a filter changed since says so under the link; a camera I may not see is counted, never named', () => {
@@ -150,15 +157,17 @@ test('every result the notice log keeps reads in plain words, never its code', (
     noticeReason({ ...sent, result, ...(delivery === undefined ? {} : { delivery }) });
   expect(reason('sent')).toBe('Sent');
   expect(reason('sending')).toBe('On its way');
-  expect(reason('pending')).toBe('Not sent yet: tried again soon');
-  expect(reason('failed')).toBe('Not sent: it could not be delivered');
+  expect(reason('pending')).toBe('Not sent yet: it did not get through, it will be tried again');
+  expect(reason('failed')).toBe('Not sent: it did not get through and will not be tried again');
   expect(reason('skipped')).toBe('Not sent: held back');
   expect(reason('something new')).toBe('Not sent');
   // What the delivery settings did comes first (the notice log's delivery, PR 158).
   expect(reason('skipped', 'paused')).toBe('Not sent: paused');
   expect(reason('skipped', 'held')).toBe('Not sent: quiet hours');
   expect(reason('sent', 'silent')).toBe('Sent silently: quiet hours');
-  expect(reason('failed', 'silent')).toBe('Not sent: it could not be delivered');
+  expect(reason('failed', 'silent')).toBe(
+    'Not sent: it did not get through and will not be tried again',
+  );
   expect(reason('sent', 'sent')).toBe('Sent');
 });
 
@@ -168,7 +177,7 @@ test('a notice that went rings a bell, one that did not a bell off; another user
       ...explain,
       conditions: [],
       notices: [
-        { ...sent, delivery: 'paused', result: 'skipped' } as ExplainedNotice,
+        { ...sent, delivery: 'paused', result: 'skipped' },
         {
           ...sent,
           mine: false,
@@ -189,11 +198,118 @@ test('a notice that went rings a bell, one that did not a bell off; another user
     { mark: 'not_notified', label: 'Push to you', value: 'Not sent: paused' },
     {
       mark: 'not_notified',
-      label: 'Email to vic by a removed filter',
-      value: 'Not sent: it could not be delivered',
+      label: 'E-mail to vic by a removed filter',
+      value: 'Not sent: it did not get through and will not be tried again',
     },
     { mark: 'notified', label: 'Push to ann', value: 'On its way' },
   ]);
+});
+
+test('a held-back notice says what held it, with the numbers the box used then', () => {
+  const held = (reason: ExplainedNotice['reason']) =>
+    noticeReason({ ...sent, at: '2026-11-06T19:07:30Z', result: 'skipped', reason });
+  const since = '2026-11-06T19:04:00Z';
+  expect(held({ code: 'break', since, limit: 600 })).toBe(
+    'Not sent: a push about this camera went 3 min ago (break between pushes)',
+  );
+  expect(held({ code: 'break', since: '2026-11-06T19:07:00Z', limit: 600 })).toBe(
+    'Not sent: a push about this camera went under a minute ago (break between pushes)',
+  );
+  expect(held({ code: 'own_break', since, limit: 120 })).toBe(
+    "Not sent: a push by this filter about this camera went 3 min ago (the filter's own break between pushes)",
+  );
+  expect(held({ code: 'window', since, limit: 300 })).toBe(
+    'Not sent: the same kind of push about this camera went 3 min ago (at most one every 5 min)',
+  );
+  expect(held({ code: 'window', since, limit: 90 })).toBe(
+    'Not sent: the same kind of push about this camera went 3 min ago (at most one every 90 s)',
+  );
+  expect(held({ code: 'hourly_cap', limit: 40 })).toBe(
+    'Not sent: the hourly limit of 40 notices was reached',
+  );
+  expect(held({ code: 'retry_dropped' })).toBe(
+    'Not sent: no longer wanted when it was tried again',
+  );
+  // An old row, or a reason a newer box added: held back, never its code.
+  expect(held(undefined)).toBe('Not sent: held back');
+  expect(held({ code: 'something_new' })).toBe('Not sent: held back');
+  // A delivery a newer box added: not sent, never its code.
+  expect(noticeReason({ ...sent, delivery: 'snoozed_by_module' })).toBe('Not sent');
+  // Quiet hours and pause say themselves first.
+  expect(noticeReason({ ...sent, result: 'skipped', delivery: 'held' })).toBe(
+    'Not sent: quiet hours',
+  );
+});
+
+test('a notice that reached no one names its person and why, never "No_channel"', () => {
+  const unreached = {
+    ...sent,
+    channel: 'no_channel',
+    result: 'no_channel',
+    delivery: 'no_channel' as const,
+  };
+  const panel = explainPanel(
+    {
+      ...explain,
+      conditions: [],
+      notices: [
+        { ...unreached, reason: { code: 'not_set_up' } },
+        { ...unreached, mine: false, userName: 'inna', reason: { code: 'not_set_up' } },
+        {
+          ...unreached,
+          mine: false,
+          userName: 'polina',
+          level: 'normal',
+          reason: { code: 'channels_off' },
+        },
+        { ...unreached, mine: false, userName: 'old' },
+      ],
+      urgency: 'normal',
+    },
+    names,
+  );
+  expect(panel.happened).toEqual([
+    {
+      mark: 'not_notified',
+      label: 'You',
+      value: 'Not sent: no way to reach you (no phone or e-mail set up)',
+    },
+    {
+      mark: 'not_notified',
+      label: 'inna',
+      value: 'Not sent: no way to reach them (no phone or e-mail set up)',
+    },
+    {
+      mark: 'not_notified',
+      label: 'polina',
+      value: 'Not sent: no way to reach them (every channel is off for normal notices)',
+    },
+    { mark: 'not_notified', label: 'old', value: 'Not sent: no way to reach them' },
+  ]);
+  for (const row of panel.happened) expect(`${row.label} ${row.value}`).not.toMatch(/_/);
+});
+
+test('a channel this release does not know is a notice, and a missing condition is never its code', () => {
+  const panel = explainPanel(
+    {
+      ...explain,
+      conditions: [{ index: 9, kind: 'zone_enters', state: 'matched' }],
+      notices: [{ ...sent, channel: 'some_module.sms' }],
+      urgency: 'normal',
+    },
+    names,
+  );
+  expect(panel.happened[0]?.label).toBe('Notice to you');
+  expect(panel.conditions[0]?.label).toBe('A condition');
+});
+
+test('an explain answer with a delivery or reason a newer box added is still read', () => {
+  const newer = {
+    ...explain,
+    notices: [{ ...sent, delivery: 'snoozed_by_module', reason: { code: 'something_new' } }],
+  };
+  expect(isEventExplain(newer)).toBe(true);
+  expect(explainPanel(newer, names).happened[0]?.value).toBe('Not sent');
 });
 
 test('a filter this release cannot read says it lets nothing through', () => {

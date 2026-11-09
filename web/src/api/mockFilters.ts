@@ -1195,6 +1195,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 channel,
                 level: shown(mine).level,
                 result: 'sent',
+                delivery: 'sent' as const,
               }))
             : [],
         urgency: passes && critical(filter.id) ? 'critical' : 'normal',

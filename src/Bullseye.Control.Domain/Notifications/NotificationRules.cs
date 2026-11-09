@@ -290,7 +290,29 @@ public static class NotificationRules
 /// <param name="Summarise">True once an hour, when the user's hourly cap first holds a notice back: send one summary in its place.</param>
 /// <param name="HeldOverCap">On a send: how many notices the cap held back since the last one that went; for the log.</param>
 /// <param name="HeldInBreak">On a send: how many notices about the same camera, of any trigger, the break held since the last push about it.</param>
-public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0, int HeldInBreak = 0);
+/// <param name="HeldBy">On a hold: what held it; <see cref="HoldReason.None"/> on a send.</param>
+/// <param name="LastSent">On a hold by a break or the window: when the push that started it went; null otherwise.</param>
+public readonly record struct CoalesceDecision(
+    bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0, int HeldInBreak = 0, HoldReason HeldBy = HoldReason.None, DateTimeOffset? LastSent = null);
+
+/// <summary>What made <see cref="NoticeCoalescer"/> hold a notice back.</summary>
+public enum HoldReason
+{
+    /// <summary>Not held.</summary>
+    None,
+
+    /// <summary>The camera's break between pushes (<c>notifications.break_time</c>).</summary>
+    Break,
+
+    /// <summary>A break of the notice's own: its subscription's break, or an alert rule's cooldown.</summary>
+    OwnBreak,
+
+    /// <summary>One notice per user, trigger and camera in <see cref="NoticeCoalescer.Window"/>.</summary>
+    Window,
+
+    /// <summary>The user's <see cref="NoticeCoalescer.MaxPerHour"/> notices in an hour.</summary>
+    HourlyCap,
+}
 
 /// <summary>
 /// Keeps a user's phone from buzzing for every flap. Per (user, trigger, camera) at most one notice in
@@ -362,7 +384,7 @@ public sealed class NoticeCoalescer
                 if (breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
                 {
                     pause.Held++;
-                    return new CoalesceDecision(false, 0);
+                    return new CoalesceDecision(false, 0, HeldBy: breakScope is null ? HoldReason.Break : HoldReason.OwnBreak, LastSent: started);
                 }
             }
 
@@ -385,7 +407,7 @@ public sealed class NoticeCoalescer
             if (!windowOpen)
             {
                 slot.Held++;
-                return new CoalesceDecision(false, 0);
+                return new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: slot.LastSent);
             }
 
             if (sent.Count >= MaxPerHour)
@@ -405,7 +427,7 @@ public sealed class NoticeCoalescer
                     cap.SummaryAt = now;
                 }
 
-                return new CoalesceDecision(false, 0, summarise);
+                return new CoalesceDecision(false, 0, summarise, HeldBy: HoldReason.HourlyCap);
             }
 
             int folded = slot.Held;

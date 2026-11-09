@@ -124,6 +124,34 @@ public sealed class ExplainEventApiTests
     }
 
     [Fact]
+    public async Task A_notice_says_what_the_delivery_settings_did_and_why_one_was_held_or_reached_no_one()
+    {
+        (ControlHostFixture host, HttpClient vic, string vicId) = await HostAsync();
+        await using ControlHostFixture hosted = host;
+        string filter = await FiltersApiTests.MakeAsync(host.Client, "Gate", "public", FiltersApiTests.Cameras("gate"));
+        string e = PersonEvent(host, "gate", 1, host.Time.GetUtcNow().AddHours(1));
+        NoticeLogStore log = host.Services.GetRequiredService<NoticeLogStore>();
+        DateTimeOffset at = host.Time.GetUtcNow().AddHours(1);
+        DateTimeOffset before = at.AddMinutes(-3);
+        log.Begin(new NoticeLogRow(at, vicId, "s1", filter, 1, e, "start", "enters", "push", NoticeLevel.Normal, "skipped",
+            Reason: new NoticeReason(NoticeReasons.Break, before, 600)));
+        log.Begin(new NoticeLogRow(at, vicId, "s1", filter, 1, e, "start", "enters", "email", NoticeLevel.Normal, "skipped", NoticeDelivery.Held));
+        log.Begin(new NoticeLogRow(at, vicId, "s1", filter, 1, e, "start", "enters", "no_channel", NoticeLevel.Normal, "no_channel", NoticeDelivery.NoChannel,
+            new NoticeReason(NoticeReasons.NotSetUp)));
+
+        JsonElement[] notices = [.. (await FiltersApiTests.JsonOf(await vic.GetAsync(Explain(e, filter)))).GetProperty("notices").EnumerateArray()];
+
+        Assert.Equal(["sent", "held", "no_channel"], notices.Select(notice => notice.GetProperty("delivery").GetString()));
+        JsonElement held = notices[0].GetProperty("reason");
+        Assert.Equal(("break", before, 600), (held.GetProperty("code").GetString(), held.GetProperty("since").GetDateTimeOffset(), held.GetProperty("limit").GetInt32()));
+        Assert.False(notices[1].TryGetProperty("reason", out _));
+        JsonElement none = notices[2].GetProperty("reason");
+        Assert.Equal("not_set_up", none.GetProperty("code").GetString());
+        Assert.False(none.TryGetProperty("since", out _));
+        Assert.False(none.TryGetProperty("limit", out _));
+    }
+
+    [Fact]
     public async Task A_camera_the_caller_may_not_see_is_never_named()
     {
         (ControlHostFixture host, HttpClient vic, _) = await HostAsync();

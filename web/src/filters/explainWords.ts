@@ -1,4 +1,10 @@
-import type { EventExplain, ExplainNotice, FilterCondition } from '../api/types';
+import {
+  NOTICE_DELIVERIES,
+  type EventExplain,
+  type ExplainNotice,
+  type FilterCondition,
+  type NoticeLevel,
+} from '../api/types';
 import { filterSummary, orWords, type SummaryNames } from './conditionWords';
 
 const HOURS = 24;
@@ -41,48 +47,130 @@ export interface ExplainRow {
   value: string;
 }
 
-/**
- * What the user's delivery settings did with a notice (PR 158's notice log: sent, silent in quiet
- * hours, held in quiet hours, or paused). The explain answer carries it once the server adds it
- * to its notices; until then it is absent and the result alone is said.
- */
-export type ExplainDelivery = 'sent' | 'silent' | 'held' | 'paused';
-
-/** A notice as the panel reads it: the explain answer's, with its delivery when the server says it. */
-export type ExplainedNotice = ExplainNotice & { delivery?: ExplainDelivery };
+/** A notice as the panel reads it: the explain answer's. */
+export type ExplainedNotice = ExplainNotice;
 
 /**
  * Every result the notice log keeps (`DeliveryStates`), in plain words: never "(skipped)". A
- * result this release does not know is "Not sent".
+ * result this release does not know is "Not sent". A held-back notice with a reason says it
+ * instead (`heldWords`).
  */
 export const NOTICE_RESULT_WORDS: Readonly<Record<string, string>> = {
   sent: 'Sent',
   sending: 'On its way',
-  pending: 'Not sent yet: tried again soon',
-  failed: 'Not sent: it could not be delivered',
+  pending: 'Not sent yet: it did not get through, it will be tried again',
+  failed: 'Not sent: it did not get through and will not be tried again',
   skipped: 'Not sent: held back',
 };
 
+/** The channels the box has, in words; a channel this release does not know is a "Notice". */
+const CHANNEL_WORDS: Readonly<Record<string, string>> = { push: 'Push', email: 'E-mail' };
+
+const LEVEL_WORDS: Readonly<Record<NoticeLevel, string>> = {
+  normal: 'normal',
+  important: 'important',
+  critical: 'critical',
+};
+
+const MINUTE_S = 60;
+const MINUTE_MS = MINUTE_S * 1000;
+
+/** "3 min ago", "under a minute ago": from the push that started a break to this notice. */
+function agoWords(at: string, since: string): string {
+  const minutes = Math.floor((Date.parse(at) - Date.parse(since)) / MINUTE_MS);
+  return minutes < 1 ? 'under a minute ago' : `${String(minutes)} min ago`;
+}
+
+/** A break or window in seconds as words: "5 min", "90 s". */
+function spanWords(seconds: number): string {
+  return seconds % MINUTE_S === 0 ? `${String(seconds / MINUTE_S)} min` : `${String(seconds)} s`;
+}
+
+/**
+ * Why the box held a notice back (the notice log's reason), in plain words; null for a reason
+ * this release does not know. Every number is the one the box used then (its `since` and
+ * `limit`), never one of this app's.
+ */
+export function heldWords(notice: ExplainedNotice): string | null {
+  const reason = notice.reason;
+  if (reason === undefined) return null;
+  const ago = reason.since === undefined ? null : agoWords(notice.at, reason.since);
+  switch (reason.code) {
+    case 'break':
+      return ago === null
+        ? 'Not sent: the break between pushes about this camera'
+        : `Not sent: a push about this camera went ${ago} (break between pushes)`;
+    case 'own_break':
+      return ago === null
+        ? "Not sent: the filter's own break between pushes"
+        : `Not sent: a push by this filter about this camera went ${ago} (the filter's own break between pushes)`;
+    case 'window': {
+      const every =
+        reason.limit === undefined ? '' : ` (at most one every ${spanWords(reason.limit)})`;
+      return ago === null
+        ? `Not sent: the same kind of push about this camera went just before${every}`
+        : `Not sent: the same kind of push about this camera went ${ago}${every}`;
+    }
+    case 'hourly_cap':
+      return reason.limit === undefined
+        ? 'Not sent: the hourly limit of notices was reached'
+        : `Not sent: the hourly limit of ${String(reason.limit)} notices was reached`;
+    case 'retry_dropped':
+      return 'Not sent: no longer wanted when it was tried again';
+    default:
+      return null;
+  }
+}
+
 /** Whether the notice reached the person, or is on its way: a bell, else a bell off. */
+/** A delivery this release knows; one a newer box added is "Not sent", never its code. */
+const knownDelivery = (notice: ExplainedNotice) =>
+  (NOTICE_DELIVERIES as readonly string[]).includes(notice.delivery);
+
 const went = (notice: ExplainedNotice) =>
+  knownDelivery(notice) &&
   notice.delivery !== 'held' &&
   notice.delivery !== 'paused' &&
   (notice.result === 'sent' || notice.result === 'sending');
 
 /** How a notice went, in plain words: what the delivery settings did first, then its result. */
 export function noticeReason(notice: ExplainedNotice): string {
+  if (!knownDelivery(notice)) return 'Not sent';
   if (notice.delivery === 'paused') return 'Not sent: paused';
   if (notice.delivery === 'held') return 'Not sent: quiet hours';
   if (notice.delivery === 'silent' && notice.result === 'sent') return 'Sent silently: quiet hours';
+  if (notice.result === 'skipped') return heldWords(notice) ?? 'Not sent: held back';
   return NOTICE_RESULT_WORDS[notice.result] ?? 'Not sent';
 }
 
-/** A notice's row: "Push to you", or to someone else by name (an admin's view), and how it went. */
+/** A notice that reached no one (the notice log's `no_channel`): why, to me or of someone else. */
+function unreachedWords(notice: ExplainedNotice): string {
+  const whom = notice.mine ? 'you' : 'them';
+  switch (notice.reason?.code) {
+    case 'not_set_up':
+      return `Not sent: no way to reach ${whom} (no phone or e-mail set up)`;
+    case 'channels_off':
+      return `Not sent: no way to reach ${whom} (every channel is off for ${LEVEL_WORDS[notice.level]} notices)`;
+    default:
+      return `Not sent: no way to reach ${whom}`;
+  }
+}
+
+/**
+ * A notice's row: "Push to you", or to someone else by name (an admin's view), and how it went;
+ * one that reached no one is named by its person alone ("You", "inna").
+ */
 function noticeRow(notice: ExplainedNotice, filterId: string): ExplainRow {
   const by = notice.filterId === filterId ? '' : ` by ${notice.filterName ?? 'a removed filter'}`;
+  if (notice.result === 'no_channel' || notice.delivery === 'no_channel')
+    return {
+      mark: 'not_notified',
+      label: `${notice.mine ? 'You' : notice.userName}${by}`,
+      value: unreachedWords(notice),
+    };
   return {
     mark: went(notice) ? 'notified' : 'not_notified',
-    label: `${capital(notice.channel)} to ${notice.mine ? 'you' : notice.userName}${by}`,
+    label: `${CHANNEL_WORDS[notice.channel] ?? 'Notice'} to ${notice.mine ? 'you' : notice.userName}${by}`,
     value: noticeReason(notice),
   };
 }
@@ -92,13 +180,15 @@ const percent = (score: number) => `${String(Math.round(score * 100))}%`;
 const unseen = (hidden: number, what: string) =>
   `${String(hidden)} ${what}${hidden === 1 ? '' : 's'} you can't see`;
 
-/** A condition's name and its value as the event had it: "Camera" "Dune", "Person" "89%". */
+/**
+ * A condition's name and its value as the event had it: "Camera" "Dune", "Person" "89%". One
+ * the filter no longer has at that place is "A condition", never its kind's code.
+ */
 function conditionWords(
   condition: FilterCondition | undefined,
-  kind: string,
   names: SummaryNames,
 ): { label: string; value: string } {
-  if (condition === undefined) return { label: capital(kind), value: '' };
+  if (condition === undefined) return { label: 'A condition', value: '' };
   const hidden = condition.hidden ?? 0;
   switch (condition.kind) {
     case 'camera': {
@@ -147,7 +237,7 @@ export interface ExplainPanel {
 export function explainPanel(explain: EventExplain, names: SummaryNames): ExplainPanel {
   const all = explain.filter.conditions?.all ?? [];
   const conditions = explain.conditions.map((line): ExplainRow => {
-    const words = conditionWords(all[line.index], line.kind, names);
+    const words = conditionWords(all[line.index], names);
     const seen =
       line.score !== undefined
         ? percent(line.score)
@@ -168,7 +258,7 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
       : explain.conditions.length === 0
         ? 'The filter has no conditions: every event is in it.'
         : null;
-  const notices = explain.notices as readonly ExplainedNotice[];
+  const notices = explain.notices;
   const happened: ExplainRow[] = [
     ...(notices.length === 0
       ? [{ mark: 'not_notified' as const, label: 'Notices', value: 'None sent' }]
@@ -177,7 +267,7 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
       ? [{ mark: 'critical' as const, label: 'Urgency', value: 'Critical' }]
       : []),
     ...(explain.keepsFootage
-      ? [{ mark: 'footage' as const, label: 'Footage', value: 'Kept' }]
+      ? [{ mark: 'footage' as const, label: 'Footage', value: 'Kept as event footage' }]
       : []),
   ];
   return {

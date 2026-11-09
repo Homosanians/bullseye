@@ -3015,7 +3015,13 @@ function FiltersDoDontPattern() {
                 label="Push to you"
                 value="Not sent: paused"
               />
-              <FactRow icon={Save} tone="neutral" mark="Footage" label="Footage" value="Kept" />
+              <FactRow
+                icon={Save}
+                tone="neutral"
+                mark="Footage"
+                label="Footage"
+                value="Kept as event footage"
+              />
             </FactList>
           </div>
         }
@@ -3023,6 +3029,35 @@ function FiltersDoDontPattern() {
           <span key="a">Camera Dune: yes.</span>,
           <span key="b">Push to you by Dune (revision 3) was not sent (skipped).</span>,
           <span key="c">Working it out…</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="What happened says why"
+        why="'No_channel to inna', 'FootageKept' (a value that says nothing) and 'Not sent: held back' with no reason: a code on screen, and a hold that does not say what held it. The numbers are the ones the box stored with the notice."
+        good={
+          <div className={styles.doDontSpecimen}>
+            <FactList label="What happened, a specimen">
+              <FactRow
+                icon={BellOff}
+                tone="muted"
+                mark="No notice"
+                label="Push to you"
+                value="Not sent: a push about this camera went 3 min ago (break between pushes)"
+              />
+              <FactRow
+                icon={BellOff}
+                tone="muted"
+                mark="No notice"
+                label="inna"
+                value="Not sent: no way to reach them (no phone or e-mail set up)"
+              />
+            </FactList>
+          </div>
+        }
+        bad={bad([
+          <span key="a">No_channel to inna: Not sent</span>,
+          <span key="b">Push to you: Not sent: held back</span>,
+          <span key="c">FootageKept</span>,
         ])}
       />
       <FilterDoDont
