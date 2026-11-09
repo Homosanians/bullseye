@@ -73,7 +73,8 @@ test("Bullseye's motion and each label of its detector are paths of their own, a
     source: 'server_motion',
     kind: 'motion',
   });
-  for (const label of ['person', 'vehicle', 'animal']) {
+  // The plate reads (1f D11) are a switch of their own, on until switched off.
+  for (const label of ['person', 'vehicle', 'animal', 'plate']) {
     expect(isEventRecordPath(`events.record.server_analytics.${label}`)).toBe(true);
     expect(eventRecordDefault(`events.record.server_analytics.${label}`)).toBe(true);
   }

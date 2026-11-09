@@ -230,6 +230,10 @@ public sealed partial class ModuleRegistry
                 DeliverySteps = root.TryGetProperty("deliverySteps", out JsonElement steps)
                     ? [.. steps.EnumerateArray().Select(step => new ModuleDeliveryStep(Text(step, "id"), step.GetProperty("order").GetInt32(), Text(step, "permission")))]
                     : [],
+                Tier2 = root.TryGetProperty("tier2", out JsonElement tier2)
+                    ? new ModuleTier2(Text(tier2, "kind"), Texts(tier2, "labels"), Text(tier2, "event"), Text(tier2, "minConfidence"),
+                        tier2.GetProperty("text").GetBoolean(), tier2.GetProperty("moments").GetInt32(), tier2.GetProperty("cropCapMiB").GetInt32())
+                    : null,
             };
         }
     }

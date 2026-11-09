@@ -4,7 +4,8 @@ import { DETECTOR_LABELS } from './types';
  * The paths of the event-recording family, `events.record.<source>.<kind>`, read by the shape the
  * server reads them by (`EventRecordPaths` in the control domain): one of the camera's two sources,
  * a dot, and a kind of the topic map's shape; or Bullseye's own motion (`server_motion.motion`) or a
- * label of its detector (`server_analytics.<label>`), every detection being a switch.
+ * label of its detector or a kind its modules' reads make (`server_analytics.<label>`), every
+ * detection being a switch.
  * The source never holds a dot; the kind may (`vendor.RuleEngine/FieldDetector`). Every reader of these paths in the app and the mock uses
  * this file. The server also refuses a camera's status reports, which are always recorded; that
  * needs the class of a kind, which the app takes from the server and the mock from `mockClassOf`.
@@ -20,6 +21,12 @@ export const SERVER_MOTION = 'server_motion';
 
 /** Bullseye's own detector: one kind per label. */
 export const SERVER_ANALYTICS = 'server_analytics';
+
+/**
+ * The kinds of Bullseye's detections that its modules' reads make (1f D11), each a switch like a
+ * label (`EventRecordPaths.ModuleKinds` on the server).
+ */
+export const MODULE_EVENT_KINDS: readonly string[] = ['face', 'plate'];
 
 /** The sources whose event types can be switched off: the camera's own two and Bullseye's two. */
 export const EVENT_RECORD_SOURCES: readonly string[] = [
@@ -47,7 +54,11 @@ export function parseEventRecordPath(path: string): { source: string; kind: stri
   if (!EVENT_RECORD_SOURCES.includes(source)) return null;
   if (kind.length === 0 || kind.length > MAX_KIND_LENGTH || !KIND.test(kind)) return null;
   if (source === SERVER_MOTION && kind !== 'motion') return null;
-  if (source === SERVER_ANALYTICS && !(DETECTOR_LABELS as readonly string[]).includes(kind)) {
+  if (
+    source === SERVER_ANALYTICS &&
+    !MODULE_EVENT_KINDS.includes(kind) &&
+    !(DETECTOR_LABELS as readonly string[]).includes(kind)
+  ) {
     return null;
   }
   return { source, kind };

@@ -283,6 +283,14 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>True when the review item is an alert (1f Q3: a track already an alert has its plate read ahead of other work).</summary>
+    public bool IsAlert(string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(itemId);
+        using SqliteConnection connection = database.Connect();
+        return ItemById(connection, null, itemId)?.Severity == Alert;
+    }
+
     /// <summary>The object of id <paramref name="id"/> with every column; null when there is none.</summary>
     public ObjectRow? Find(string id)
     {

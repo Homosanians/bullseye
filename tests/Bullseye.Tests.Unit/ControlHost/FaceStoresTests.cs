@@ -384,9 +384,33 @@ public sealed class FaceStoresTests : IDisposable
         Assert.Equal(0, new FileInfo(logsLog).Length);
     }
 
-    [Fact(Skip = "Task 6 and Task 12 own the crop store: they sweep crop files that no enrichment or sample names (a crash between commit and file delete), and turn this on.")]
+    [Fact]
     public void Crop_files_no_row_names_are_swept()
     {
+        // The crop store of 1f Task 12 over real files: one crop a sighting names, one a sample names, one nobody names (a crash
+        // between a commit and its file delete).
+        var store = new EnrichmentCropStore(_directory.Path, _logs.Loggers);
+        string sighting = store.Write("faces", "door", LogsHarness.Start, "sighting", [0xFF, 0xD8]);
+        string sample = store.Write("faces", "gallery", LogsHarness.Start, "sample", [0xFF, 0xD8]);
+        string orphan = store.Write("faces", "door", LogsHarness.Start, "orphan", [0xFF, 0xD8]);
+        foreach (string crop in new[] { sighting, sample, orphan })
+        {
+            File.SetLastWriteTimeUtc(store.PathOf(crop)!, _logs.Time.GetUtcNow().UtcDateTime - TimeSpan.FromHours(1));
+        }
+
+        AnObject("o");
+        var enrichments = new EnrichmentStore(_logs.Database, _logs.Time, store);
+        Assert.True(enrichments.Add(new Enrichment(enrichments.NewId(), "o", "faces", "face", "recorded", "face_embed", "v1", "{}", 0.8, null, sighting,
+            LogsHarness.Start, LogsHarness.Start)));
+        Identity person = new IdentityStore(_control, _logs.Time).Create("faces", "person", null, "admin");
+        Assert.NotNull(new FaceSampleStore(_control, "faces", _logs.Time, store, _logs.Database)
+            .Add(person.Id, sample, "upload", null, 0.9, "face_embed", "v1", Vector(3), "admin"));
+
+        Assert.Equal(1, new Bullseye.Control.Host.Tier2.EnrichmentCropSweep(store, _logs.Database, _control, _logs.Time, _logs.Loggers).SweepOnce());
+
+        Assert.NotNull(store.PathOf(sighting));
+        Assert.NotNull(store.PathOf(sample));
+        Assert.Null(store.PathOf(orphan));
     }
 
     [Fact]

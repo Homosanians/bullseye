@@ -985,4 +985,19 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The read-grant key could not be read or made ({ErrorType}); tier-2 jobs are refused their recorded reads until the key directory is fixed and the server restarted")]
     public static partial void ReadGrantKeyUnreadable(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A crop file could not be listed or deleted ({ErrorType}); the next sweep tries again")]
+    public static partial void CropNotDeleted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The crop files were not swept ({ErrorType}); the next sweep tries again")]
+    public static partial void CropsNotSwept(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Module {Module} read {Text} on {Camera} at {Confidence:0.00}{Low}")]
+    public static partial void EnrichmentRead(ILogger logger, string module, string text, string camera, double confidence, string low);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A read of module {Module} on {Camera} was not stored ({ErrorType}); the job is tried again")]
+    public static partial void EnrichmentNotStored(ILogger logger, string module, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A tier-2 job for a track on {Camera} was not queued ({ErrorType}); the track's next pass asks again")]
+    public static partial void Tier2JobNotQueued(ILogger logger, string camera, string errorType);
 }

@@ -211,6 +211,31 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>
+    /// Rewrites a recorded event that is not held as open (a plate read a later pass read better, 1f D11) and publishes it as updated,
+    /// with the facts that changed since <paramref name="before"/>.
+    /// </summary>
+    /// <returns>The event as it is now.</returns>
+    public BoxEvent Revise(BoxEvent before, BoxEvent revised)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(revised);
+        if (before.Id != revised.Id)
+        {
+            throw new ArgumentException("A revision keeps the event's id.", nameof(revised));
+        }
+
+        lock (_gate)
+        {
+            Write(revised, insert: false);
+            _bus.Publish(new EventChange(revised, EventPhase.Updated)
+            {
+                NewFacts = [.. revised.Data.Where(fact => !before.Data.TryGetValue(fact.Key, out string? held) || held != fact.Value).Select(fact => fact.Key)],
+            });
+            return revised;
+        }
+    }
+
     /// <summary>Moves the end of a recorded event out (a crash loop is one outage), with the severity, message and reason it now has, and publishes it as updated.</summary>
     /// <returns>The event as it is now.</returns>
     public BoxEvent Extend(BoxEvent e, DateTimeOffset endUtc, EventSeverity severity, string message, string reason)

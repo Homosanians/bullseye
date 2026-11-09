@@ -1,0 +1,283 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Wire = Bullseye.Contracts.Ai;
+
+namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>
+/// The reads of a module's done tier-2 job, by what its manifest declares (<see cref="ModuleTier2"/>; licence plates in 1f: D11, D12, Q4,
+/// Q5), so the core names no module:
+/// <list type="bullet">
+/// <item>Each read of the module's kind is one <c>enrichments</c> row of the module: its model and version, and <c>low</c> in its value
+/// when below the module's confidence setting (kept, never alerts). With <see cref="ModuleTier2.Text"/>, its <c>text</c> is normalized
+/// and its folded form is the search key (<see cref="EnrichmentText"/>). Its crop is a file of the crop store; the job's best read also
+/// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
+/// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
+/// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (filled by Task 14),
+/// <c>enrichmentId</c>, <c>objectId</c>, and <c>low</c> when low. Its kind is a decision-67 switch like every kind: off, the reads are
+/// kept and no event is.</item>
+/// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention (Q5).</item>
+/// </list>
+/// A read's text never reaches a log line unredacted (<see cref="EnrichmentText.Redact"/>).
+/// </summary>
+public sealed class EnrichmentIngest : ITier2Results
+{
+    /// <summary>The names of the track event's data.</summary>
+    public const string TextData = "text", ConfidenceData = "confidence", ListsData = "lists", EnrichmentData = "enrichmentId",
+        ObjectData = "objectId", LowData = "low", ModelData = "model", ModelVersionData = "modelVersion";
+
+    private readonly ModuleManifest _module;
+    private readonly ModuleTier2 _tier2;
+    private readonly EnrichmentStore _enrichments;
+    private readonly EnrichmentCropStore _crops;
+    private readonly ObjectStore _objects;
+    private readonly EventStore _events;
+    private readonly OpenEvents _open;
+    private readonly SettingsStore? _settings;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
+
+    /// <param name="module">A module whose manifest declares tier-2 work.</param>
+    public EnrichmentIngest(ModuleManifest module, EnrichmentStore enrichments, EnrichmentCropStore crops, ObjectStore objects, EventStore events, OpenEvents open,
+        SettingsStore? settings, TimeProvider time, ILoggerFactory loggers)
+    {
+        _module = module ?? throw new ArgumentNullException(nameof(module));
+        _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
+        _enrichments = enrichments ?? throw new ArgumentNullException(nameof(enrichments));
+        _crops = crops ?? throw new ArgumentNullException(nameof(crops));
+        _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+        _events = events ?? throw new ArgumentNullException(nameof(events));
+        _open = open ?? throw new ArgumentNullException(nameof(open));
+        _settings = settings;
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
+    }
+
+    public string ModuleId => _module.Id;
+
+    /// <summary>The event's message: a read's text is in its data, never in a message.</summary>
+    public string Message => $"{_module.Name}: read";
+
+    /// <summary>
+    /// The id of an object's event of a module: the object's start prefix and a digest of the module and object ids, so a later pass finds
+    /// the same event.
+    /// </summary>
+    public static string EventIdOf(string moduleId, string objectId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(moduleId);
+        ArgumentException.ThrowIfNullOrEmpty(objectId);
+        string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(moduleId + ":" + objectId)));
+        string prefix = objectId.Length >= 12 ? objectId[..12] : objectId;
+        return prefix + digest[..(GlobalIds.Length - prefix.Length)];
+    }
+
+    public void Accept(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(reply);
+        if (job.ObjectId is not { } objectId || _objects.Find(objectId) is not { } row)
+        {
+            // Purged while the job ran: nothing of it is kept.
+            return;
+        }
+
+        double least = Tier2Enqueuer.LeastConfidence(_tier2, _settings?.Resolve(row.CameraId).Settings ?? BuiltInDefaults.Settings);
+        List<(Wire.Enrichment Wire, string? Text, string Value)> reads = [];
+        foreach (Wire.Enrichment read in reply.Enrichments)
+        {
+            if (read.Kind == _tier2.Kind && Parse(read.ValueJson, read.Confidence < least) is { } parsed)
+            {
+                reads.Add((read, parsed.Text, parsed.Value));
+            }
+        }
+
+        if (reads.Count == 0)
+        {
+            return;
+        }
+
+        int best = 0;
+        for (int i = 1; i < reads.Count; i++)
+        {
+            if (reads[i].Wire.Confidence > reads[best].Wire.Confidence)
+            {
+                best = i;
+            }
+        }
+
+        var rows = new List<Enrichment>(reads.Count);
+        try
+        {
+            for (int i = 0; i < reads.Count; i++)
+            {
+                (Wire.Enrichment read, string? text, string value) = reads[i];
+                string id = _enrichments.NewId();
+                string? crop = read.CropJpeg.IsEmpty
+                    ? null
+                    : _crops.Write(_module.Id, row.CameraId, row.Start, id, read.CropJpeg.Span, i == best ? read.ContextJpeg.Span : default);
+                rows.Add(new Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, read.Model, read.ModelVersion, value,
+                    read.Confidence, text is null ? null : EnrichmentText.Fold(text), crop,
+                    read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : null, _time.GetUtcNow()));
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _crops.Delete([.. rows.Select(each => each.CropRef).OfType<string>()]);
+            ControlLog.EnrichmentNotStored(_logger, _module.Id, row.CameraId, error.GetType().Name);
+            throw;
+        }
+
+        if (!StoreRows(job, objectId, rows))
+        {
+            return;
+        }
+
+        Enrichment chosen = rows[best];
+        bool low = chosen.Confidence < least;
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            string redacted = reads[best].Text is { } text ? EnrichmentText.Redact(text) : "-";
+            ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
+        }
+
+        Event(row, chosen, reads[best].Text, low);
+    }
+
+    /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
+    private bool StoreRows(Tier2QueuedJob job, string objectId, List<Enrichment> rows)
+    {
+        if (job.Klass == Tier2Classes.Reindex)
+        {
+            IReadOnlyList<string> gone = _enrichments.Replace(objectId, _module.Id, _tier2.Kind, rows);
+            _crops.Delete(gone);
+            return _objects.Find(objectId) is not null;
+        }
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (!_enrichments.Add(rows[i]))
+            {
+                // The object went between the read above and this write: the rest are not written either.
+                _crops.Delete([.. rows.Skip(i + 1).Select(row => row.CropRef).OfType<string>()]);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Makes the track's event, or rewrites it when this read is better than the one it holds.</summary>
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low)
+    {
+        (string source, string kind) = _tier2.EventParts;
+        if (!Records(row.CameraId, source, kind))
+        {
+            return;
+        }
+
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
+            [ListsData] = "[]",
+            [EnrichmentData] = read.Id,
+            [ObjectData] = row.Id,
+            [ModelData] = read.Model,
+            [ModelVersionData] = read.ModelVersion,
+        };
+        if (text is not null)
+        {
+            data[TextData] = text;
+        }
+
+        if (low)
+        {
+            data[LowData] = "true";
+        }
+
+        string id = EventIdOf(_module.Id, row.Id);
+        DateTimeOffset end = row.End ?? (read.At is { } at && at > row.Start ? at : row.Start);
+        var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
+        if (_events.Find(id) is not { } held)
+        {
+            _open.Record(made);
+            return;
+        }
+
+        double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
+            && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
+        if ((read.Confidence ?? 0) > heldConfidence)
+        {
+            // The lists Task 14 matched stay until it matches the better text again.
+            if (held.Data.TryGetValue(ListsData, out string? lists))
+            {
+                data[ListsData] = lists;
+            }
+
+            _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
+        }
+    }
+
+    private bool Records(string camera, string source, string kind)
+    {
+        lock (_gate)
+        {
+            if (!_recording.TryGetValue(camera, out CameraEventRecording? recording))
+            {
+                recording = new CameraEventRecording(_settings, camera, _logger);
+                _recording[camera] = recording;
+            }
+
+            return recording.Records(source, kind);
+        }
+    }
+
+    /// <summary>
+    /// The read's value as stored: the module's JSON with <c>low</c> set and, for a module with text, its text normalized. Null when it is
+    /// not a JSON object, or a module with text sent none.
+    /// </summary>
+    private (string? Text, string Value)? Parse(string valueJson, bool low)
+    {
+        JsonObject value;
+        try
+        {
+            if (JsonNode.Parse(string.IsNullOrEmpty(valueJson) ? "{}" : valueJson) is not JsonObject parsed)
+            {
+                return null;
+            }
+
+            value = parsed;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        string? text = null;
+        if (_tier2.Text)
+        {
+            text = EnrichmentText.Normalize(value["text"] is JsonValue raw && raw.TryGetValue(out string? s) ? s : null);
+            if (text.Length == 0)
+            {
+                return null;
+            }
+
+            value["text"] = text;
+        }
+
+        value["low"] = low;
+        return (text, value.ToJsonString());
+    }
+}

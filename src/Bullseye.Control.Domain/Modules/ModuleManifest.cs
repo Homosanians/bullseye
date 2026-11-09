@@ -25,6 +25,63 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// permission it runs under. Empty for most modules. The core runs a step only while its module is on and declares it here.
     /// </summary>
     public IReadOnlyList<ModuleDeliveryStep> DeliverySteps { get; init; } = [];
+
+    /// <summary>
+    /// What the module reads from recorded footage (schema 2; 1f Task 12): which tracks get its tier-2 jobs, the enrichment kind its
+    /// reads come as, the event each track gets, and its crops' cap. Null for a module with no tier-2 work.
+    /// </summary>
+    public ModuleTier2? Tier2 { get; init; }
+}
+
+/// <summary>
+/// A module's tier-2 work (schema 2; 1f D8, D11, D12), so the core's enqueuer and ingest name no module:
+/// <list type="bullet">
+/// <item><paramref name="Kind"/>: the enrichment kind of its reads.</item>
+/// <item><paramref name="Labels"/>: the track labels it reads (a label of the detector, or a sub-label a model reports as one); weak tracks
+/// never.</item>
+/// <item><paramref name="Event"/>: the <c>source.kind</c> each track's best read is, one of its <c>eventKinds</c>.</item>
+/// <item><paramref name="MinConfidence"/>: the setting, one of its own, below which a read is kept as low and never alerts; a track with no
+/// read at or above it gets the second pass.</item>
+/// <item><paramref name="Text"/>: its reads carry a <c>text</c> (in their value) that is normalized, folded into the search key
+/// (<see cref="Tier2.EnrichmentText"/>) and redacted in every log line.</item>
+/// <item><paramref name="Moments"/>: how many best moments the second pass reads, 1 to 5.</item>
+/// <item><paramref name="CropCapMiB"/>: the most its crops take on the disk, oldest day first; 0 for no cap.</item>
+/// </list>
+/// </summary>
+public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, string Event, string MinConfidence, bool Text, int Moments, int CropCapMiB)
+{
+    /// <summary>The source and kind of <see cref="Event"/>.</summary>
+    public (string Source, string Kind) EventParts =>
+        Event.IndexOf('.', StringComparison.Ordinal) is int dot and > 0 ? (Event[..dot], Event[(dot + 1)..]) : (Event, string.Empty);
+}
+
+/// <summary>The rules of a manifest's tier-2 block that a schema cannot state.</summary>
+public static class ModuleTier2Rules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.Tier2 is not { } tier2)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares tier-2 work, which comes with manifest schema 2.";
+        }
+
+        if (!manifest.EventKinds.Contains(tier2.Event, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 event {tier2.Event} is not one of its eventKinds.";
+        }
+
+        if (!manifest.Settings.Contains(tier2.MinConfidence, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its tier-2 confidence setting {tier2.MinConfidence} is not one of its settings.";
+        }
+    }
 }
 
 /// <summary>
@@ -173,6 +230,7 @@ public static class ModuleManifestRules
 
         problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
+        problems.AddRange(ModuleTier2Rules.Problems(manifest));
         problems.AddRange(ModuleTableRules.Problems(manifest));
         return problems;
     }
