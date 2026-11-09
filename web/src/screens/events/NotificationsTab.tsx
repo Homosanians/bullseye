@@ -506,7 +506,7 @@ export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>
 }
 
 /**
- * Notices sent (R6): mine, and everyone's for an administrator: the filter, its
+ * Notifications sent (R6): mine, and everyone's for an administrator: the filter, its
  * revision, the channel, the level and the result, newest first. The owner: "Keep a log for pushes to see the truth".
  */
 export function NoticeLogCard() {
@@ -560,14 +560,14 @@ export function NoticeLogCard() {
     'A filter no longer listed';
 
   return (
-    <SettingGroup title="Notices sent">
+    <SettingGroup title="Notifications sent">
       <p className={styles.subscriptionNote}>
-        {isAdmin ? "Everyone's notices" : 'Your notices'}, newest first, with the revision of the
+        {isAdmin ? "Everyone's notifications" : 'Your notifications'}, newest first, with the revision of the
         filter each was sent by.
       </p>
-      {failed && <p className={styles.subscriptionNote}>The notices could not be read.</p>}
+      {failed && <p className={styles.subscriptionNote}>The notifications could not be read.</p>}
       {rows !== null && rows.length === 0 && (
-        <EmptyState icon={BellOff}>No notices sent yet</EmptyState>
+        <EmptyState icon={BellOff}>No notifications sent yet</EmptyState>
       )}
       {rows !== null && rows.length > 0 && (
         <div className={styles.noticeTableWrap}>
@@ -603,9 +603,9 @@ export function NoticeLogCard() {
         </div>
       )}
       {next !== undefined && (
-        <Button variant="link" onClick={more}>
-          Older notices
-        </Button>
+        <div className={styles.noticeMore}>
+          <Button onClick={more}>Load more</Button>
+        </div>
       )}
     </SettingGroup>
   );
