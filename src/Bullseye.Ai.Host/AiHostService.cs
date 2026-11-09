@@ -28,6 +28,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly Tier2.Tier2Executor? _tier2;
     private readonly SentModels? _sent;
     private readonly IDetectorFactory? _detectors;
+    private readonly Replay.ReplayService? _replay;
     private readonly Lock _gate = new();
     private int _testing;
     private AnalysisConfiguration? _configuration;
@@ -41,9 +42,11 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     /// <param name="tier2">The tier-2 executor (1f Task 7); null to refuse every job "unavailable" and report no module.</param>
     /// <param name="sent">The cache of the models the control host sends; null to refuse every model sent.</param>
     /// <param name="detectors">The detector factory a test of a model loads it from; null to refuse every test.</param>
+    /// <param name="replay">The analysis replays; null to end every replay <c>unavailable</c>.</param>
     public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null,
-        WorkerInfo? worker = null, Tier2.Tier2Executor? tier2 = null, SentModels? sent = null, IDetectorFactory? detectors = null)
+        WorkerInfo? worker = null, Tier2.Tier2Executor? tier2 = null, SentModels? sent = null, IDetectorFactory? detectors = null, Replay.ReplayService? replay = null)
     {
+        _replay = replay;
         _sent = sent;
         _detectors = detectors;
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
@@ -239,6 +242,16 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     {
         ArgumentNullException.ThrowIfNull(request);
         return new RemoveModelReply { Removed = _sent is not null && await _sent.RemoveAsync(request.Name, context?.CancellationToken ?? default).ConfigureAwait(false) };
+    }
+
+    /// <summary>An analysis replay: one at a time; cancelling the call cancels it.</summary>
+    public override Task RunReplay(ReplayRequest request, IServerStreamWriter<ReplayBatch> responseStream, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(responseStream);
+        return _replay is null
+            ? responseStream.WriteAsync(new ReplayBatch { End = new ReplayEnd { State = Replay.ReplayStates.Failed, Reason = Replay.ReplayReasons.Unavailable } })
+            : _replay.RunAsync(request, responseStream, context?.CancellationToken ?? default);
     }
 
     /// <summary>One model once on one picture: loaded on its own, never the cameras' detector, and let go after.</summary>

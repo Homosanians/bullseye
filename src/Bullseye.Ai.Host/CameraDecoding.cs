@@ -33,7 +33,8 @@ public sealed class CameraDecoding : IDisposable
     private long _lastErrorLog = long.MinValue;
     private int _analysisWidth;
     private int _openedWidth;
-    private readonly DecoderMetrics _metrics;
+    private readonly DecoderMetrics? _metrics;
+    private readonly ThreadPriority _priority;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Action<DecodedFrame> _onFrame;
@@ -61,13 +62,14 @@ public sealed class CameraDecoding : IDisposable
     /// every unit is decoded.
     /// </param>
     /// <param name="buffer">The camera's packet buffer, which a seek back reads; without it, decoding starts again at the feed's next keyframe.</param>
+    /// <param name="metrics">The camera's decode series; null records none (an analysis replay stores no metric).</param>
+    /// <param name="priority">The thread's priority: an analysis replay's runs below live analysis.</param>
     public CameraDecoding(
-        IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null,
-        StreamFormat? initialFormat = null, Func<EncodedUnit, DateTimeOffset?>? decodeFrom = null, PacketBuffer? buffer = null)
+        IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics? metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null,
+        StreamFormat? initialFormat = null, Func<EncodedUnit, DateTimeOffset?>? decodeFrom = null, PacketBuffer? buffer = null, ThreadPriority priority = ThreadPriority.Normal)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(decoder);
-        ArgumentNullException.ThrowIfNull(metrics);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(onFrame);
@@ -82,6 +84,7 @@ public sealed class CameraDecoding : IDisposable
         _format = initialFormat;
         _decodeFrom = decodeFrom;
         _buffer = buffer;
+        _priority = priority;
     }
 
     /// <summary>Formats opened so far: the first, and one per new format.</summary>
@@ -147,7 +150,7 @@ public sealed class CameraDecoding : IDisposable
                 return;
             }
 
-            _thread = new Thread(Run) { IsBackground = true, Name = "decode " + _feed.CameraId };
+            _thread = new Thread(Run) { IsBackground = true, Name = "decode " + _feed.CameraId, Priority = _priority };
             _thread.Start();
         }
     }
@@ -364,7 +367,7 @@ public sealed class CameraDecoding : IDisposable
         DecodedFrame? frame = _decoder.Decode(unit);
         long failures = _decoder.Failures;
         TimeSpan elapsed = _time.GetElapsedTime(start);
-        _metrics.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
+        _metrics?.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
         Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
         if (failures > _failures && _decoder.LastError is { } error)
         {

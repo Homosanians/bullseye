@@ -283,7 +283,7 @@ message ReplayBatch {
 message ReplayStart { string stream = 1; int32 width = 2; int32 height = 3; string model = 4; string model_version = 5; }
 message ReplayEnd {
   string state = 1;                   // done | cancelled | failed
-  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy | decoder | unavailable; empty when done
+  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy (another replay runs here) | read_busy (the media core's reads are all taken) | decoder | pipeline | unavailable; empty when done
   int32 fragments_skipped = 3;
 }
 // One verdict, its reason a code (worded at display).
@@ -291,13 +291,14 @@ message TraceRecord {
   int64 at_unix_ms = 1;               // the frame's own time on the stream read
   string stage = 2;                   // decode | motion | gate | detector | filter | tracker | weak_tracker | track | zone | gap
   string code = 3;                    // TraceCodes
-  float value = 4;                    // motion: changed share; detector: best score
+  float value = 4;                    // motion: changed share; detector: best score; gate: 1 when due; gap: the seconds without footage
   float line = 5;                     // motion: wake share; detector: least score
   repeated TraceBox boxes = 6;
   int64 track = 7;                    // the replay's own number, never a prefixed track id
   string zone_id = 8;
   bytes cells = 9;                    // motion only: the 16x9 bitset of changed cells
   bool weak = 10;
+  string hold = 11;                   // track only: what held it back or ended it (TraceCodes of TrackHold); empty for none
 }
 // A box in frame fractions.
 message TraceBox { float x1 = 1; float y1 = 2; float x2 = 3; float y2 = 4; float score = 5; string label = 6; string code = 7; int64 track = 8; }

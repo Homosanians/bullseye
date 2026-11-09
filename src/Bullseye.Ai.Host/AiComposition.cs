@@ -102,6 +102,7 @@ public static class AiComposition
         builder.Services.AddSingleton(services => GpuFigures.ForThisProcess(services.GetRequiredService<TimeProvider>()));
         AddAnalysis(builder.Services, options);
         AddTier2(builder.Services, options);
+        AddReplay(builder.Services, options);
         builder.Services.AddSingleton(services => new AiHostService(
             options.DataDirectory,
             services.GetRequiredService<ResultQueue>(),
@@ -112,7 +113,8 @@ public static class AiComposition
             Worker(options, services.GetRequiredService<Tier2.Tier2ModelPool>()),
             services.GetRequiredService<Tier2.Tier2Executor>(),
             services.GetRequiredService<SentModels>(),
-            services.GetRequiredService<IDetectorFactory>()));
+            services.GetRequiredService<IDetectorFactory>(),
+            services.GetRequiredService<Replay.ReplayService>()));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -292,6 +294,33 @@ public static class AiComposition
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
                 services.GetRequiredService<Tier2.Tier2Metrics>());
+        });
+    }
+
+    /// <summary>
+    /// The analysis replays: the recorded reads on the feed's channel (none when the feed is off), the replay's own decoders, and
+    /// the live worker, whose lowest priority serves them.
+    /// </summary>
+    private static void AddReplay(IServiceCollection services, AiHostOptions options)
+    {
+        services.AddSingleton(services =>
+        {
+            FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();
+            AnalysisRuntime runtime = services.GetRequiredService<AnalysisRuntime>();
+            Tier2.IRecordedReader? reader = options.FeedOff
+                ? null
+                : new Tier2.RecordedReader(new Bullseye.Contracts.Media.MediaCoreControl.MediaCoreControlClient(services.GetRequiredService<GrpcChannel>()), AiIdentity.LoadOrCreate(options.Keys).Token);
+            Func<string, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available
+                ? hw => new FfmpegDecoder(hw switch { "software" => HardwareDecode.Software, "vaapi" => HardwareDecode.Vaapi, _ => HardwareDecode.Auto })
+                : null;
+            return new Replay.ReplayService(
+                runtime.Worker,
+                reader,
+                decoders,
+                () => runtime.AnalysisWidth,
+                camera => runtime.Runner(camera)?.Format,
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Replay"));
         });
     }
 
