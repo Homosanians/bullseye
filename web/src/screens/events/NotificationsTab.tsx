@@ -562,8 +562,8 @@ export function NoticeLogCard() {
   return (
     <SettingGroup title="Notifications sent">
       <p className={styles.subscriptionNote}>
-        {isAdmin ? "Everyone's notifications" : 'Your notifications'}, newest first, with the revision of the
-        filter each was sent by.
+        {isAdmin ? "Everyone's notifications" : 'Your notifications'}, newest first, with the
+        revision of the filter each was sent by.
       </p>
       {failed && <p className={styles.subscriptionNote}>The notifications could not be read.</p>}
       {rows !== null && rows.length === 0 && (
