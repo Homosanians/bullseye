@@ -28,6 +28,7 @@ import {
   PROBLEM_SHARE_NOT_VALID,
   PROBLEM_SHARE_VIEWERS_FULL,
   PROBLEM_SIGN_IN_REFUSED,
+  PROBLEM_TOO_MANY_TESTS,
   PROBLEM_VALIDATION,
   SHARE_DURATIONS,
   type AccessLevel,
@@ -887,6 +888,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     fromAddress: mail.fromAddress,
   });
   const myDevices = () => pushDevices.get(currentId) ?? [];
+  /** When a device's test last went, as the box's one gate per user: one every 10 s. */
+  let lastDeviceTest: number | null = null;
   /** Each user's delivery settings; none: every channel for every level. */
   const deliveries = new Map<string, DeliverySettings>();
   const deliveryOf = (userId: string): DeliverySettings => {
@@ -1524,6 +1527,25 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         myDevices().map((one) => (one.id === id ? named : one)),
       );
       return ok(200, named);
+    },
+
+    'POST notifications/push/subscriptions/{subscriptionId}/test': (_request, id) => {
+      const device = myDevices().find((one) => one.id === id);
+      if (!device) return notFound('The device was not found');
+      if (lastDeviceTest !== null && env.now - lastDeviceTest < 10_000)
+        return problem(429, 'A test was sent a moment ago', { type: PROBLEM_TOO_MANY_TESTS });
+      lastDeviceTest = env.now;
+      // It got through: as a real delivery does, it clears the device's "Not getting through".
+      const reached = {
+        ...device,
+        lastDeliveredAt: new Date(env.now).toISOString(),
+        failing: false,
+      };
+      pushDevices.set(
+        currentId,
+        myDevices().map((one) => (one.id === id ? reached : one)),
+      );
+      return ok(200, { sent: true, problem: null, device: reached });
     },
 
     'GET notifications/delivery': () => ok(200, deliveryOf(currentId)),

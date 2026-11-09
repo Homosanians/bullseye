@@ -88,6 +88,19 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     }
 
     /// <summary>
+    /// Sends <paramref name="notice"/> to one device only (a device's "Send a test"), as a notice goes to each of the
+    /// user's devices: a push that gets through clears the device's "Not getting through", one that fails counts, and a device the
+    /// service says is gone is deleted.
+    /// </summary>
+    public async Task<PushSendResult> DeliverToDeviceAsync(PushSubscriptionRecord device, Notice notice, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(notice);
+        string urgency = notice.Silent ? "normal" : UrgencyOf(notice.Trigger);
+        return await SendOneAsync(device, PayloadFor(notice), urgency, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The payload the service worker shows: <c>{"v":1,"title","body","path","eventId","at"}</c> as UTF-8 JSON, with
     /// <c>"image"</c> (the notice's still or best frame, relative to the app) when it has one, and for an alert of our detector
     /// <c>"cameraId"</c>, <c>"camera"</c>, <c>"label"</c> and <c>"zone"</c>, fitted in <see cref="WebPushCrypto.MaxPlaintextBytes"/>:

@@ -1744,6 +1744,15 @@ export interface PushDevice {
   lastDeliveredAt: string | null;
   failing: boolean;
 }
+/**
+ * What a device's test came to: whether the push service took it, why not, and the device after it
+ * (its "Not getting through" cleared when it got through; null when the service said it is gone).
+ */
+export interface PushDeviceTest {
+  sent: boolean;
+  problem: string | null;
+  device: PushDevice | null;
+}
 /** The channels each level uses (how notices reach a person), by name. */
 export type DeliveryChannels = Record<NoticeLevel, string[]>;
 /**
@@ -2399,6 +2408,8 @@ export interface ApiRoutes {
   'DELETE notifications/push/subscriptions/{subscriptionId}': Route<undefined, undefined>;
   /** The device's new name, kept when the browser subscribes again; another user's is 404. */
   'PATCH notifications/push/subscriptions/{subscriptionId}': Route<{ label: string }, PushDevice>;
+  /** One test push to this device of mine only; another user's is 404; 429 `PROBLEM_TOO_MANY_TESTS`. */
+  'POST notifications/push/subscriptions/{subscriptionId}/test': Route<undefined, PushDeviceTest>;
   'GET notifications/delivery': Route<undefined, DeliverySettings>;
   /** The whole settings; 422 by field (`channels.normal`, `quietHours`, `timeZone`). */
   'PUT notifications/delivery': Route<DeliverySettingsRequest, DeliverySettings>;
@@ -3149,6 +3160,7 @@ export const PHASE_1B_ROUTES = [
   'POST notifications/push/subscriptions',
   'DELETE notifications/push/subscriptions/{subscriptionId}',
   'PATCH notifications/push/subscriptions/{subscriptionId}',
+  'POST notifications/push/subscriptions/{subscriptionId}/test',
   'GET notifications/delivery',
   'PUT notifications/delivery',
   'PUT notifications/email',

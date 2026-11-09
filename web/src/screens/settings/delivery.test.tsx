@@ -43,7 +43,15 @@ afterEach(() => {
 });
 
 /** The mocked box, with some routes answered by the test instead. */
-function setup(options: { refuse?: RegExp; devices?: PushDevice[]; me?: Me } = {}) {
+function setup(
+  options: {
+    refuse?: RegExp;
+    devices?: PushDevice[];
+    me?: Me;
+    /** Routes the test answers itself: the route, then the JSON body (200). */
+    answers?: Record<string, unknown>;
+  } = {},
+) {
   const box = createMockControlPlane(NOW, {});
   const sent: string[] = [];
   const fetch: Fetch = (input, init) => {
@@ -55,6 +63,15 @@ function setup(options: { refuse?: RegExp; devices?: PushDevice[]; me?: Me } = {
         new Response(JSON.stringify({ status: 500, title: 'The server could not save it' }), {
           status: 500,
           headers: { 'content-type': 'application/problem+json' },
+        }),
+      );
+    }
+    const answer = options.answers?.[route];
+    if (answer !== undefined) {
+      return Promise.resolve(
+        new Response(JSON.stringify(answer), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
         }),
       );
     }
@@ -162,6 +179,73 @@ test('a device row: its name, a warning badge while it is not getting through, t
   expect(within(first).getByText('Added 31 Oct, last sent 7 Nov 17:54')).toBeVisible();
   expect(within(second).queryByText('Not getting through')).toBeNull();
   expect(first.textContent).not.toContain('·');
+});
+
+test('a device sends a test to itself: busy, then Sent on the button, and the warning goes when it gets through', async () => {
+  const harness = setup({
+    devices: [SAFARI],
+    answers: {
+      'POST notifications/push/subscriptions/d1/test': {
+        sent: true,
+        problem: null,
+        device: { ...SAFARI, failing: false },
+      },
+    },
+  });
+  const user = userEvent.setup();
+  show(<PushDevicesCard />, harness);
+
+  const row = await screen.findByRole('listitem');
+  expect(within(row).getByText('Not getting through')).toBeVisible();
+  await user.click(within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }));
+
+  expect(
+    await within(row).findByRole('button', { name: 'Send a test to Safari on iPhone' }),
+  ).toHaveTextContent('Sent');
+  expect(within(row).queryByText('Not getting through')).toBeNull();
+  expect(harness.sent).toContain('POST notifications/push/subscriptions/d1/test ');
+  expect(screen.queryByRole('status', { name: /./ })).toBeNull();
+});
+
+test('a test that does not get through is marked on its button with the reason, never a line', async () => {
+  const harness = setup({
+    devices: [SAFARI],
+    answers: {
+      'POST notifications/push/subscriptions/d1/test': {
+        sent: false,
+        problem: 'The push service refused the test.',
+        device: SAFARI,
+      },
+    },
+  });
+  const user = userEvent.setup();
+  show(<PushDevicesCard />, harness);
+
+  const row = await screen.findByRole('listitem');
+  await user.click(within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }));
+
+  const button = within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' });
+  await waitFor(() => {
+    expect(button).toHaveAttribute('data-save-failed');
+  });
+  expect(button).toHaveAttribute('title', 'The push service refused the test.');
+  expect(screen.queryByText('The push service refused the test.')).toBeNull();
+});
+
+test('a refused test is marked on its button', async () => {
+  const harness = setup({ devices: [SAFARI], refuse: /\/test$/ });
+  const user = userEvent.setup();
+  show(<PushDevicesCard />, harness);
+
+  const row = await screen.findByRole('listitem');
+  await user.click(within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }));
+
+  await waitFor(() => {
+    expect(
+      within(row).getByRole('button', { name: 'Send a test to Safari on iPhone' }),
+    ).toHaveAttribute('data-save-failed');
+  });
+  expect(within(row).getByText('Not getting through')).toBeVisible();
 });
 
 test('a device is renamed in place and keeps the new name', async () => {

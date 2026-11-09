@@ -38,6 +38,7 @@ import {
   isDeliverySettings,
   isMyEmail,
   isPushDevice,
+  isPushDeviceTest,
   isUserDelivery,
   isPushKey,
   isShareCreated,
@@ -206,6 +207,7 @@ import type {
   DeliverySettings,
   DeliverySettingsRequest,
   PushDevice,
+  PushDeviceTest,
   UserDelivery,
   PushSubscriptionRequest,
   ShareCreated,
@@ -551,6 +553,8 @@ export interface ApiClient {
   removePushDevice(subscriptionId: string): Promise<void>;
   /** Names one of my devices; the name stays when the browser subscribes again. */
   renamePushDevice(subscriptionId: string, label: string): Promise<PushDevice>;
+  /** One test push to this device of mine only; one test every 10 s. */
+  testPushDevice(subscriptionId: string): Promise<PushDeviceTest>;
   /** How notices reach me: channels per level, quiet hours, pause all. */
   getDelivery(): Promise<DeliverySettings>;
   putDelivery(request: DeliverySettingsRequest): Promise<DeliverySettings>;
@@ -915,6 +919,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST notifications/push/subscriptions': isPushDevice,
   'DELETE notifications/push/subscriptions/{subscriptionId}': null,
   'PATCH notifications/push/subscriptions/{subscriptionId}': isPushDevice,
+  'POST notifications/push/subscriptions/{subscriptionId}/test': isPushDeviceTest,
   'GET notifications/delivery': isDeliverySettings,
   'PUT notifications/delivery': isDeliverySettings,
   'PUT notifications/email': isMyEmail,
@@ -1581,6 +1586,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('PATCH notifications/push/subscriptions/{subscriptionId}', subscriptionId, {
         label,
       });
+    },
+    testPushDevice(subscriptionId) {
+      return call(
+        'POST notifications/push/subscriptions/{subscriptionId}/test',
+        subscriptionId,
+        undefined,
+      );
     },
     getDelivery() {
       return call('GET notifications/delivery', null, undefined);

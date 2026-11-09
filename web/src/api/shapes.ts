@@ -65,6 +65,7 @@ import {
   type NotificationRules,
   type NotificationTestResult,
   type PushDevice,
+  type PushDeviceTest,
   type DeliverySettings,
   type UserDelivery,
   type ShareCreated,
@@ -1268,6 +1269,12 @@ export function isPushDevice(value: unknown): value is PushDevice {
     isBoolean(value.failing)
   );
 }
+
+export const isPushDeviceTest = (value: unknown): value is PushDeviceTest =>
+  isRecord(value) &&
+  isBoolean(value.sent) &&
+  isNullable(isString)(value.problem) &&
+  isNullable(isPushDevice)(value.device);
 
 const isChannelList = (value: unknown): value is string[] => isStringArray(value);
 

@@ -1,8 +1,12 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security.WebPush;
+using Bullseye.Tests.Unit.Filters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -130,6 +134,119 @@ public sealed class PushChannelTests
         await Channel(host).DeliverAsync(admin, NoticeOf(trigger), CancellationToken.None);
 
         Assert.Equal(urgency, Assert.Single(sender.Calls).Urgency);
+    }
+
+    private static string TestOf(string id) => $"api/v1/notifications/push/subscriptions/{id}/test";
+
+    [Fact]
+    public async Task A_devices_test_goes_to_that_device_only_marked_as_a_test_and_is_audited()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        await AuditHooksTests.StartAuditAsync(host);
+        string phone = Add(host, admin, "phone", "Safari on iPhone");
+        Add(host, admin, "laptop", "Firefox on Linux");
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (HttpStatusCode status, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsync(TestOf(phone), null));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True(answer.GetProperty("sent").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("problem").ValueKind);
+        Assert.Equal(phone, answer.GetProperty("device").GetProperty("id").GetString());
+        FakePushSender.Call call = Assert.Single(sender.Calls);
+        Assert.Equal(phone, call.SubscriptionId);
+        using JsonDocument payload = JsonDocument.Parse(call.Payload);
+        Assert.Equal(("Test notification", "test"), (payload.RootElement.GetProperty("title").GetString(), payload.RootElement.GetProperty("eventId").GetString()));
+        Assert.Empty(host.Services.GetRequiredService<NoticeLogStore>().Newest(null, 10));
+        IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(rows, row => row.Action == AuditActions.NoticeTested && row.Description == "admin sent a test push to their device Safari on iPhone." && row.Target == phone);
+        Assert.DoesNotContain("googleapis", host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_successful_test_clears_not_getting_through()
+    {
+        (ControlHostFixture host, _, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        string phone = Add(host, admin, "phone");
+        PushSubscriptionStore store = host.Services.GetRequiredService<PushSubscriptionStore>();
+        for (int failure = 0; failure < PushSubscriptionRecord.FailingFrom; failure++)
+        {
+            store.Failed(phone);
+        }
+
+        Assert.True(store.Find(phone)!.IsFailing);
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (_, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsync(TestOf(phone), null));
+
+        Assert.False(answer.GetProperty("device").GetProperty("failing").GetBoolean());
+        Assert.False(store.Find(phone)!.IsFailing);
+        Assert.Equal(Now, store.Find(phone)!.LastDeliveredUtc);
+    }
+
+    [Fact]
+    public async Task A_refused_test_says_so_and_counts_as_a_failure_and_a_gone_device_is_removed()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        string refused = Add(host, admin, "refused");
+        string gone = Add(host, admin, "gone");
+        sender.Answer = device => new PushSendResult(device.Id == gone ? PushOutcome.Gone : PushOutcome.Failed, null, 403);
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (_, JsonElement first) = await UsersApiTests.ReadAsync(await host.Client.PostAsync(TestOf(refused), null));
+        host.Time.Advance(SubscriptionNoticesApi.TestEvery);
+        (_, JsonElement second) = await UsersApiTests.ReadAsync(await host.Client.PostAsync(TestOf(gone), null));
+
+        Assert.False(first.GetProperty("sent").GetBoolean());
+        Assert.Equal("The push service refused the test.", first.GetProperty("problem").GetString());
+        Assert.Equal(1, host.Services.GetRequiredService<PushSubscriptionStore>().Find(refused)!.Failures);
+        Assert.False(second.GetProperty("sent").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("device").ValueKind);
+        Assert.Null(host.Services.GetRequiredService<PushSubscriptionStore>().Find(gone));
+    }
+
+    [Fact]
+    public async Task Only_the_callers_own_device_is_tested_admin_or_not()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        await UsersApiTests.SignInAdminAsync(host);
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        UserRecord veraUser = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera");
+        string adminsPhone = Add(host, admin, "admin");
+        string verasPhone = Add(host, veraUser, "vera");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsync(TestOf(verasPhone), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await vera.PostAsync(TestOf(adminsPhone), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await vera.PostAsync(TestOf("nothing"), null)).StatusCode);
+        Assert.Empty(sender.Calls);
+
+        Assert.Equal(HttpStatusCode.OK, (await vera.PostAsync(TestOf(verasPhone), null)).StatusCode);
+        Assert.Equal([verasPhone], sender.Calls.Select(call => call.SubscriptionId));
+    }
+
+    [Fact]
+    public async Task A_second_device_test_too_soon_is_refused_with_a_wait_then_goes_after_it()
+    {
+        (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
+        await using ControlHostFixture fixture = host;
+        string phone = Add(host, admin, "phone");
+        await UsersApiTests.SignInAdminAsync(host);
+        (await host.Client.PostAsync(TestOf(phone), null)).EnsureSuccessStatusCode();
+
+        using HttpResponseMessage again = await host.Client.PostAsync(TestOf(phone), null);
+        Assert.Equal(HttpStatusCode.TooManyRequests, again.StatusCode);
+        Assert.Equal("urn:bullseye:problem:too-many-tests", (await FiltersApiTests.JsonOf(again)).GetProperty("type").GetString());
+        Assert.NotNull(again.Headers.RetryAfter);
+
+        host.Time.Advance(SubscriptionNoticesApi.TestEvery);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync(TestOf(phone), null)).StatusCode);
+        Assert.Equal(2, sender.Calls.Count);
     }
 
     [Fact]

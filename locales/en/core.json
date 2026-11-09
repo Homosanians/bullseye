@@ -3,6 +3,12 @@
     "setByAdmin": "set by an administrator",
     "notListed": "That filter is no longer listed"
   },
+  "pushDevices": {
+    "sendTest": "Send a test",
+    "sendTestTo": "Send a test to {device}",
+    "sent": "Sent",
+    "notSent": "It was not sent."
+  },
   "cameraNotifications": {
     "tab": "Notifications",
     "form": "{camera} notifications",
