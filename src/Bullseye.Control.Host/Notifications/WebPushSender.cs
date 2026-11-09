@@ -60,8 +60,17 @@ public sealed class WebPushSender : IPushSender
         }
     }
 
-    /// <summary>The handler of the <c>push</c> client: 5 s to connect, no redirect, no cookie.</summary>
-    public static SocketsHttpHandler CreateHandler() => new() { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false, UseCookies = false };
+    /// <summary>
+    /// The handler of the <c>push</c> client: 5 s to connect, no redirect, no cookie, and names looked up one address family
+    /// at a time (<see cref="PushConnect"/>).
+    /// </summary>
+    public static SocketsHttpHandler CreateHandler() => new()
+    {
+        ConnectTimeout = TimeSpan.FromSeconds(5),
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        ConnectCallback = PushConnect.Callback(PushConnect.SystemLookup),
+    };
 
     public async Task<PushOutcome> SendAsync(PushSubscriptionRecord subscription, ReadOnlyMemory<byte> payload, TimeSpan ttl, string urgency, CancellationToken cancellation) =>
         (await SendDetailedAsync(subscription, payload, ttl, urgency, cancellation).ConfigureAwait(false)).Outcome;

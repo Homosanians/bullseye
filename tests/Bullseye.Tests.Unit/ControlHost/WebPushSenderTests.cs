@@ -225,6 +225,7 @@ public sealed class WebPushSenderTests : IDisposable
         Assert.False(handler.AllowAutoRedirect);
         Assert.False(handler.UseCookies);
         Assert.Equal(TimeSpan.FromSeconds(5), handler.ConnectTimeout);
+        Assert.NotNull(handler.ConnectCallback);
     }
 
     [Fact]
