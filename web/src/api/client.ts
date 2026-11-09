@@ -124,6 +124,7 @@ import {
   isSubscriptionTest,
   isSavedFilter,
   isSavedFilterList,
+  isReplayStarted,
 } from './shapes';
 import { PROBLEM_PASSWORD_CHANGE_REQUIRED, SHARE_HEADER } from './types';
 import type {
@@ -293,6 +294,8 @@ import type {
   MyFilterSubscription,
   SubscriptionActivity,
   SubscriptionTest,
+  ReplayRequest,
+  ReplayStarted,
   FilterSubscriptionDraft,
   FilterSummary,
   CameraFilters,
@@ -800,6 +803,12 @@ export interface ApiClient {
   getMySubscriptionActivity(): Promise<SubscriptionActivity[]>;
   /** "Send a test": one notice of my subscription, marked as a test, to me only. */
   testSubscription(subscriptionId: string): Promise<SubscriptionTest>;
+  /** Analysis replay (admin): runs a span of the camera's recording through its analysis; the records come on `replaySocketUrl`. */
+  startReplay(cameraId: string, request: ReplayRequest): Promise<ReplayStarted>;
+  /** Stops a replay and frees the box for the next one. */
+  cancelReplay(cameraId: string, replayId: string): Promise<void>;
+  /** The events socket bound to one replay: it carries only that replay's `ReplayTraceMessage`s. */
+  replaySocketUrl(replayId: string): string;
 }
 
 /**
@@ -1050,6 +1059,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET events/{id}/explain': isEventExplain,
   'GET subscriptions/mine/activity': isSubscriptionActivityList,
   'POST subscriptions/{id}/test': isSubscriptionTest,
+  'POST devices/{id}/replay': isReplayStarted,
+  'DELETE devices/{id}/replay/{replayId}': null,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -2141,6 +2152,21 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         undefined,
         signal,
       );
+    },
+    startReplay(cameraId, request) {
+      return call('POST devices/{id}/replay', cameraId, request);
+    },
+    cancelReplay(cameraId, replayId) {
+      return call(
+        'DELETE devices/{id}/replay/{replayId}',
+        cameraId,
+        undefined,
+        undefined,
+        replayId,
+      );
+    },
+    replaySocketUrl(replayId) {
+      return socketUrl(`${baseUrl}/events/stream?replay=${encodeURIComponent(replayId)}`);
     },
   };
 }

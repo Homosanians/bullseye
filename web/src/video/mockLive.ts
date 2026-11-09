@@ -15,6 +15,7 @@
  */
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
 import { liveFramesMark } from '../screens/liveEdge';
+import { mockReplay } from '../api/mockReplay';
 
 /** The mocked box's description of a stream. It has no clock and no cache, so it says neither `startMs`, `cameraOffsetMs` nor `backlogMs`. */
 type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs' | 'backlogMs'>;
@@ -98,11 +99,72 @@ export function emitMockBoxEvent(event: unknown): void {
   }
 }
 
+/** How long the mocked replay takes to send one second of footage: the 30 s trace fills in over 6 s. */
+export const MOCK_REPLAY_BATCH_MS = 200;
+
+/**
+ * An events socket bound to an analysis replay (`?replay=<id>`): it plays that replay's canned
+ * trace, one message per `MOCK_REPLAY_BATCH_MS`, and nothing else (no box events). Closing it
+ * cancels the replay, as on the box; an unknown replay closes it at once.
+ */
+function createMockReplaySocket(replayId: string): WebSocketLike & { readonly label: string } {
+  const replay = mockReplay(replayId);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
+  const socket: WebSocketLike & { readonly label: string } = {
+    label: MOCK_LIVE_MARK,
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    close() {
+      if (closed) return;
+      closed = true;
+      if (timer !== null) clearTimeout(timer);
+      if (replay) {
+        replay.cancelled = true;
+        replay.finish();
+      }
+    },
+  };
+  let next = 0;
+  const play = () => {
+    timer = null;
+    if (closed || !replay || replay.cancelled) return;
+    const message = replay.messages[next];
+    if (message === undefined) return;
+    next += 1;
+    socket.onmessage?.({ data: JSON.stringify(message) });
+    if (next >= replay.messages.length) {
+      replay.finish();
+      return;
+    }
+    timer = setTimeout(play, MOCK_REPLAY_BATCH_MS);
+  };
+  timer = setTimeout(() => {
+    if (closed) return;
+    if (!replay) {
+      closed = true;
+      socket.onclose?.({ code: CLOSE_NO_STREAM });
+      return;
+    }
+    socket.onopen?.();
+    play();
+  }, 0);
+  return socket;
+}
+
 /** A socket that never touches the network. Everything it says arrives on a later task, as from a network. */
 export function createMockLiveSocket(
   url: string,
   script?: MockLiveScript,
 ): WebSocketLike & { readonly label: string } {
+  // Before the plain events socket: a replay's socket hears no box events (D11).
+  const replay = /\/events\/stream\?(?:.*&)?replay=([^&]+)/.exec(url);
+  if (script === undefined && replay) {
+    return createMockReplaySocket(decodeURIComponent(replay[1] ?? ''));
+  }
   if (script === undefined && /\/events\/stream(?:\?.*)?$/.test(url)) {
     return createMockEventsSocket();
   }
