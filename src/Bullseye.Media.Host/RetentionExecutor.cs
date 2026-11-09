@@ -984,8 +984,7 @@ public sealed class RetentionExecutor : IDisposable
             bool capped = false;
             foreach ((string camera, StreamRole stream) in streams)
             {
-                DateTimeOffset before = now - TimeSpan.FromTicks(UncoveredTarget(camera, stream)) + ExpiryMargin;
-                foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, stream, before))
+                foreach (IndexedSegment segment in AgedReads(camera, stream))
                 {
                     if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now))
                     {
@@ -1255,18 +1254,11 @@ public sealed class RetentionExecutor : IDisposable
             // Past the cap on age (retention.max_days), or the hold window of Events only: the planner decides which has really aged out.
             foreach (StreamFigure stream in figures)
             {
-                long target = UncoveredTarget(stream.CameraId, stream.Stream);
-                if (target == long.MaxValue)
+                foreach (IndexedSegment segment in AgedReads(stream.CameraId, stream.Stream))
                 {
-                    continue;
-                }
-
-                DateTimeOffset before = now - TimeSpan.FromTicks(target) + ExpiryMargin;
-                foreach (IndexedSegment segment in owner._index.ClosedBefore(stream.CameraId, stream.Stream, before))
-                {
-                    // In Events only the read reaches back to the hold window only: event footage younger than the cap is not in it.
+                    // In Events only the read reaches back to the hold window: event footage younger than the cap is not in it.
                     Mark mark = _marks.Classify(segment);
-                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held || (mark == Mark.Event && !AgedOut(segment, mark)))
+                    if (_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held || !AgedOut(segment, mark))
                     {
                         continue;
                     }
@@ -1858,10 +1850,51 @@ public sealed class RetentionExecutor : IDisposable
         }
 
         /// <summary>
-        /// How long footage of the stream that no kept event overlaps is kept, in ticks: its regular target, cut at the hold window when its
-        /// camera records Events only (<see cref="EventFootageRules.Held"/>).
+        /// How long footage of the stream that no kept event overlaps, starting at <paramref name="startTicks"/>, is kept, in ticks: its
+        /// regular target, cut at the hold window when its camera records Events only and it was recorded since (<see cref="EventFootageRules.Held"/>).
         /// </summary>
-        private long UncoveredTarget(string camera, StreamRole stream) => EventFootageRules.Held(RetentionOf(camera), RegularTarget(camera, stream));
+        private long UncoveredTarget(string camera, StreamRole stream, long startTicks) =>
+            EventFootageRules.Held(RetentionOf(camera), RegularTarget(camera, stream), startTicks);
+
+        /// <summary>
+        /// The closed segments of the stream old enough to have aged out, with a second to spare (the planner decides which really has):
+        /// those past the regular target, oldest first, and in Events only those recorded since the switch and past the hold window. Footage
+        /// recorded before the switch and younger than its target is not read, however long the camera has been in Events only.
+        /// </summary>
+        private IEnumerable<IndexedSegment> AgedReads(string camera, StreamRole stream)
+        {
+            long regular = RegularTarget(camera, stream);
+            long regularCut = regular == long.MaxValue ? long.MinValue : _now - regular + ExpiryMargin.Ticks;
+            if (regular != long.MaxValue)
+            {
+                foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, stream, new DateTimeOffset(Math.Max(0, regularCut), TimeSpan.Zero)))
+                {
+                    yield return segment;
+                }
+            }
+
+            if (RetentionOf(camera) is not { EventsOnlyHold: { } hold, EventsOnlySince: { } since })
+            {
+                yield break;
+            }
+
+            long from = Math.Max(since.UtcTicks, regularCut);
+            long to = _now - Math.Max(0, hold.Ticks) + ExpiryMargin.Ticks;
+            if (to <= from)
+            {
+                yield break;
+            }
+
+            foreach (IndexedSegment segment in owner._index.Segments(camera, stream, new DateTimeOffset(from, TimeSpan.Zero), new DateTimeOffset(to, TimeSpan.Zero)))
+            {
+                // The range is what touches it: a segment that starts before it was read above, or was recorded before the switch.
+                long start = segment.Id.StartUtc.UtcTicks;
+                if (!segment.Open && start >= from && start < to)
+                {
+                    yield return segment;
+                }
+            }
+        }
 
         /// <summary>
         /// The planner's expiry: the segment's age from its end has reached its target. Regular footage has its stream's
@@ -1879,7 +1912,7 @@ public sealed class RetentionExecutor : IDisposable
                     target = EventFootageRules.Target(RetentionOf(segment.Id.CameraId), segment.Id.Stream, RegularTarget(segment.Id.CameraId, segment.Id.Stream), policy.Strategy);
                     break;
                 default:
-                    target = UncoveredTarget(segment.Id.CameraId, segment.Id.Stream);
+                    target = UncoveredTarget(segment.Id.CameraId, segment.Id.Stream, segment.Id.StartUtc.UtcTicks);
                     break;
             }
 
@@ -1895,7 +1928,7 @@ public sealed class RetentionExecutor : IDisposable
             SegmentId id = deletion.Segment;
             long target = _marks.IsEvent(id.CameraId, id.StartUtc.UtcTicks, endTicks)
                 ? EventFootageRules.Target(RetentionOf(id.CameraId), id.Stream, RegularTarget(id.CameraId, id.Stream), policy.Strategy)
-                : UncoveredTarget(id.CameraId, id.Stream);
+                : UncoveredTarget(id.CameraId, id.Stream, id.StartUtc.UtcTicks);
 
             return _now - endTicks >= target;
         }

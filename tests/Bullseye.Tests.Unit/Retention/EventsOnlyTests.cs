@@ -11,7 +11,8 @@ public class EventsOnlyTests
 {
     private static readonly TimeSpan Hold = TimeSpan.FromMinutes(10);
 
-    private static readonly CameraRetention EventsOnly = Footage.Camera with { EventsOnlyHold = Hold };
+    /// <summary>Events only since long before any footage of these tests.</summary>
+    private static readonly CameraRetention EventsOnly = Footage.Camera with { EventsOnlyHold = Hold, EventsOnlySince = DateTimeOffset.MinValue };
 
     private static bool Deleted(RetentionPlan plan, RecordedSegment segment) => plan.Deletions.Any(deletion => deletion.Segment == segment.Id);
 
@@ -62,6 +63,31 @@ public class EventsOnlyTests
 
         Assert.Equal([yard.Id], yardOnly.Deletions.Select(deletion => deletion.Segment));
         Assert.Equal([yard.Id], allButPorch.Deletions.Select(deletion => deletion.Segment));
+    }
+
+    [Fact]
+    public void Footage_recorded_before_the_switch_keeps_its_retention_and_only_footage_from_the_switch_on_is_cut()
+    {
+        // Seven days of regular footage, then the switch an hour ago: nothing of the seven days goes, the hour's footage past the hold does.
+        RecordedSegment[] week = [.. Enumerable.Range(1, 7).Select(days => Footage.AgedDays("gate", StreamRole.Main, days))];
+        RecordedSegment straddling = Footage.Segment("gate", StreamRole.Main, Footage.Now - TimeSpan.FromHours(1) - TimeSpan.FromSeconds(30));
+        RecordedSegment since = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromMinutes(30));
+        RecordedSegment young = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromMinutes(5));
+        RetentionSnapshot snapshot = Footage.Snapshot([.. week, straddling, since, young]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(EventsOnly with { EventsOnlySince = Footage.Now - TimeSpan.FromHours(1) }));
+
+        Assert.Equal([since.Id], plan.Deletions.Select(deletion => deletion.Segment));
+    }
+
+    [Fact]
+    public void A_hold_without_a_switch_time_cuts_nothing()
+    {
+        RecordedSegment segment = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromHours(3));
+
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment]), Footage.Policy(EventsOnly with { EventsOnlySince = null }));
+
+        Assert.Empty(plan.Deletions);
     }
 
     [Fact]

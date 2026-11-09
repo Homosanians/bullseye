@@ -184,7 +184,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // The first configuration is applied to a core that runs nothing, by the same rules as every later one.
-        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], configuration, []);
+        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], EventsOnlySince.Stamp(CoreConfiguration.Empty, configuration, time.GetUtcNow()), []);
         foreach (CameraRefusal refusal in plan.Refused)
         {
             HostLog.CameraRefused(_logger, refusal.CameraId, configuration.Version, refusal.Reason);
@@ -1045,7 +1045,8 @@ public sealed class MediaCore : IAsyncDisposable
         lock (_gate)
         {
             stopping.ThrowIfCancellationRequested();
-            plan = Plan.Make(_configuration, _streams, desired, holds);
+            // When a camera became Events only is the core's to record, at the apply that turns its hold on.
+            plan = Plan.Make(_configuration, _streams, EventsOnlySince.Stamp(_configuration, desired, _time.GetUtcNow()), holds);
             runningVersion = _configuration.Version;
         }
 

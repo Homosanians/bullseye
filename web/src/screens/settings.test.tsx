@@ -1295,12 +1295,17 @@ test('Events only is chosen globally with the hold window shown beside it, and s
 
   expect(within(mode).getByRole('radio', { name: 'Always' })).toBeChecked();
   expect(within(form).queryByRole('spinbutton', { name: 'Keep other footage for' })).toBeNull();
+  expect(
+    within(form).getByRole('button', { name: 'More about Recording mode' }),
+  ).toHaveAccessibleDescription(
+    /It applies to footage recorded from now on; earlier footage is kept as before\./,
+  );
 
   await user.click(within(mode).getByRole('radio', { name: 'Events only' }));
   expect(within(form).getByRole('spinbutton', { name: 'Keep other footage for' })).toHaveValue(10);
   expect(
     within(form).getByRole('button', { name: 'More about Keep other footage for' }),
-  ).toHaveAccessibleDescription(/Footage outside events is deleted once it is this old/);
+  ).toHaveAccessibleDescription(/At least 2 minutes/);
   await save(user);
 
   expect(calls).toContain(

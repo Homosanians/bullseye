@@ -12,7 +12,8 @@ public sealed partial class RetentionExecutorTests
 {
     private static readonly TimeSpan HoldWindow = TimeSpan.FromMinutes(10);
 
-    private static readonly CameraRetention EventsOnlyRetention = CoreConfiguration.DefaultRetention with { EventsOnlyHold = HoldWindow };
+    /// <summary>Events only since long before any footage of these tests.</summary>
+    private static readonly CameraRetention EventsOnlyRetention = CoreConfiguration.DefaultRetention with { EventsOnlyHold = HoldWindow, EventsOnlySince = DateTimeOffset.UnixEpoch };
 
     private static CoreCamera RecordingCamera(string id, CameraRetention retention) =>
         new(id, null, null, [new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.1/main"), TimeSpan.FromSeconds(20), true), new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.1/sub"), TimeSpan.FromSeconds(20), true)], retention);
@@ -40,6 +41,26 @@ public sealed partial class RetentionExecutorTests
         Assert.DoesNotContain(regular, OnDisk);
         Assert.DoesNotContain(regular, Rows);
         Assert.Equal(new HashSet<SegmentId> { evented, young, always }, OnDisk.ToHashSet());
+    }
+
+    [Fact]
+    public async Task A_camera_switched_to_events_only_keeps_its_seven_days_of_regular_footage_and_only_new_footage_is_cut()
+    {
+        // The camera switched now; footage recorded since, and past the hold window by the next passes, goes.
+        _configuration = _configuration with { GlobalRetention = EventsOnlyRetention with { EventsOnlySince = Now } };
+        SegmentId[] week = [.. Enumerable.Range(0, 14).Select(i => Recorded(daysAgo: 7 - (i * 0.5), units: 1))];
+        SegmentId straddling = RecordedMinutesAgo(0.5);
+        SegmentId recordedSince = RecordedMinutesAgo(-1);
+        SegmentId newest = RecordedMinutesAgo(-25);
+        RetentionExecutor executor = Executor();
+
+        RetentionReport first = await executor.RunOnceAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(30));
+        RetentionReport second = await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal((0, 1), (first.Deleted, second.Deleted));
+        Assert.DoesNotContain(recordedSince, OnDisk);
+        Assert.Equal(new HashSet<SegmentId>([.. week, straddling, newest]), OnDisk.ToHashSet());
     }
 
     [Fact]

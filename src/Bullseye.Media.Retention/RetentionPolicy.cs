@@ -87,6 +87,13 @@ public sealed record CameraRetention
     public TimeSpan? EventsOnlyHold { get; init; }
 
     /// <summary>
+    /// When the camera became Events only (as another recorder does): the hold cuts only footage that starts at or after it, and
+    /// footage recorded before keeps its retention. The media core records it when a configuration that turns the hold on takes effect
+    /// (<c>EventsOnlySince.Stamp</c>) and keeps it while the hold stays on. Null with a hold cuts nothing.
+    /// </summary>
+    public DateTimeOffset? EventsOnlySince { get; init; }
+
+    /// <summary>
     /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is overwritten in place and its
     /// picture is kept. Null is the video's retention, so audio goes only with its segment. Not required, so that a
     /// configuration saved before the setting existed still loads.

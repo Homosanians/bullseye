@@ -157,11 +157,11 @@ public class DesiredConfigurationBuilderTests
     [Fact]
     public void A_hold_window_shorter_than_the_pre_roll_is_sent_as_the_pre_roll_so_the_pre_roll_is_always_there()
     {
-        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.Zero, PreRoll = TimeSpan.FromSeconds(8) };
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromMinutes(2), PreRoll = TimeSpan.FromMinutes(5) };
 
         Wire.DesiredConfiguration set = Build(global, cameras: "gate");
 
-        Assert.Equal(8, set.Cameras[0].Retention.HoldSeconds);
+        Assert.Equal(300, set.Cameras[0].Retention.HoldSeconds);
     }
 
     [Fact]

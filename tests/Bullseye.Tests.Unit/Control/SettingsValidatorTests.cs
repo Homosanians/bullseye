@@ -98,10 +98,19 @@ public class SettingsValidatorTests
 
     [Theory]
     [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(119)]
     [InlineData((24 * 3600) + 1)]
     public void The_hold_window_must_be_in_range(int seconds)
     {
         AssertProblems(new SettingsLayer { HoldWindow = Seconds(seconds) }, SettingLayer.Camera, SettingPaths.HoldWindow);
+    }
+
+    [Fact]
+    public void A_hold_window_of_two_minutes_is_the_shortest_taken()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(2), SettingLimits.MinHoldWindow);
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { HoldWindow = SettingLimits.MinHoldWindow }, SettingLayer.Camera));
     }
 
     [Theory]
@@ -252,7 +261,7 @@ public class SettingsValidatorTests
             Audio = true,
             PreRoll = Seconds(5),
             PostRoll = Seconds(5),
-            HoldWindow = Seconds(60),
+            HoldWindow = Seconds(600),
             MaxEventDuration = Seconds(60),
             RetentionTotalDays = 7,
             RetentionTiered = true,

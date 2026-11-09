@@ -305,8 +305,8 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: BOTH,
     fallback: SETTING_DEFAULTS['events.hold_window'] ?? null,
     unit: 'seconds',
-    description: 'How long unprotected segments wait before deletion in Events only.',
-    check: seconds(0, 86_400),
+    description: 'How long footage outside events is kept in Events only, 2 minutes to 24 hours.',
+    check: seconds(120, 86_400),
   },
   {
     path: 'events.max_duration',

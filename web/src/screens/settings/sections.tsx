@@ -297,7 +297,7 @@ export function RecordingRows({
             path="events.hold_window"
             label={t('recordingMode.holdLabel')}
             info={t('recordingMode.holdInfo')}
-            min={0}
+            min={120}
             max={86_400}
           />
         )}

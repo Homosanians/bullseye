@@ -284,10 +284,10 @@ export const english = {
       notInLibrary: 'Not in the library',
     },
     recordingMode: {
-      info: 'Always keeps everything for as long as retention says. Events only records all the time, keeps the footage of events that keep footage as retention says, and deletes the rest once it is older than the hold time. Never records nothing.',
+      info: 'Always keeps everything for as long as retention says. Events only records all the time, keeps the footage of events that keep footage as retention says, and deletes the rest once it is older than the hold time. It applies to footage recorded from now on; earlier footage is kept as before. Never records nothing.',
       holdLabel: 'Keep other footage for',
       holdInfo:
-        'Footage outside events is deleted once it is this old, and never sooner than the pre-roll. An event found within this time, such as by server analysis, still keeps its footage.',
+        'Footage outside events is deleted once it is this old, and never sooner than the pre-roll. At least 2 minutes, so that an event found a little later, such as by server analysis, still keeps its footage.',
     },
   },
 } as const;

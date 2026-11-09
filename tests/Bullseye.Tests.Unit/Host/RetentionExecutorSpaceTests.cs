@@ -504,7 +504,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     public async Task An_events_only_camera_loses_its_regular_footage_past_the_hold_window_without_an_age_cap_or_pressure()
     {
         // The space strategy keeps everything until space is needed; Events only still cuts what no event keeps at the hold window.
-        CameraRetention eventsOnly = SpaceSplit with { EventsOnlyHold = TimeSpan.FromMinutes(10) };
+        CameraRetention eventsOnly = SpaceSplit with { EventsOnlyHold = TimeSpan.FromMinutes(10), EventsOnlySince = DateTimeOffset.UnixEpoch };
         _configuration = _configuration with { SpaceLimitBytes = 1_000_000 * U, Cameras = [Camera("gate", retention: eventsOnly), Camera("yard")] };
         SegmentId[] gate = Record("gate", StreamRole.Sub, 1, 1);
         SegmentId[] yard = Record("yard", StreamRole.Sub, 1, 1);

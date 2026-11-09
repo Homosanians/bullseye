@@ -957,6 +957,16 @@ test('events only is saved globally and per camera, a camera override beating th
   expect(entry(await client.getCameraSettings('gate'), 'recording.mode')?.value).toBe('always');
 });
 
+test('a hold window under two minutes is refused', async () => {
+  const { client } = box();
+
+  const refused = await problemOf(client.updateSettings({ values: { 'events.hold_window': 119 } }));
+  await client.updateSettings({ values: { 'events.hold_window': 120 } });
+
+  expect(refused.errors?.map((error) => error.path)).toEqual(['events.hold_window']);
+  expect(entry(await client.getSettings(), 'events.hold_window')?.value).toBe(120);
+});
+
 test('every setting the mock lists has a built-in default in the shared copy', async () => {
   const { client } = box();
   for (const value of (await client.getSettings()).values) {
