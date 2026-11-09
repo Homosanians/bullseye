@@ -72,8 +72,8 @@ public sealed class InferenceWorker : IDisposable
     /// <summary>
     /// Serves <paramref name="slot"/> as the other overload does. <paramref name="dropped"/> gets the order of a frame the worker
     /// took but could not infer (no model, or the detector failed), once its buffer is back in the slot. With
-    /// <paramref name="measured"/> false, the slot's inferences stay out of the camera's inference series (an analysis replay
-    /// stores no metric).
+    /// <paramref name="measured"/> false, the slot's inferences stay out of the camera's inference series, and its failures out
+    /// of the camera's failure count and log (an analysis replay stores no metric, and its failure is reported by the replay).
     /// </summary>
     public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver, Action<long>? dropped, bool measured)
     {
@@ -221,7 +221,13 @@ public sealed class InferenceWorker : IDisposable
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Drop(next, frame);
-            Failed(next.Slot.CameraId, error);
+
+            // A replay's failure is its own (it ends unavailable): never in the camera's live count or log.
+            if (next.Measured)
+            {
+                Failed(next.Slot.CameraId, error);
+            }
+
             return true;
         }
 

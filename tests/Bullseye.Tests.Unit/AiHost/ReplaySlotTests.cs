@@ -177,6 +177,50 @@ public sealed class ReplaySlotTests : IDisposable
     }
 
     [Fact]
+    public async Task A_detector_failure_on_a_replay_frame_fails_the_call_and_is_not_the_cameras()
+    {
+        var logged = new List<string>();
+        using var worker = new InferenceWorker(_factory, null, TimeProvider.System, new ListLogger(logged));
+        _ = worker.UseModelAsync("blob-a");
+        var live = new LatestFrameSlot("gate");
+        worker.Add(live, (frame, _, _, _) => live.Return(frame));
+        live.Offer(Frame(0), DetectionPriority.TierZero, 1);
+        while (worker.Step())
+        {
+        }
+
+        using var replay = new ReplaySlot("gate", worker);
+        Assert.Single(_factory.Built).Broken = true;
+        Task<(IReadOnlyList<Detection> Found, DetectorIdentity Model)> detect = replay.DetectAsync(Frame(1), CancellationToken.None);
+        while (worker.Step())
+        {
+        }
+
+        await Assert.ThrowsAsync<DetectorUnavailableException>(() => detect);
+        Assert.Empty(logged);
+        Assert.Equal(0, replay.Shed);
+
+        // The same failure on the live camera's own frame is its to log.
+        live.Offer(Frame(2), DetectionPriority.TierZero, 2);
+        while (worker.Step())
+        {
+        }
+
+        Assert.Single(logged);
+    }
+
+    private sealed class ListLogger(List<string> lines) : Microsoft.Extensions.Logging.ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            lines.Add(formatter(state, exception));
+    }
+
+    [Fact]
     public void One_call_at_a_time()
     {
         using var replay = new ReplaySlot("gate", _worker);

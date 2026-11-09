@@ -273,7 +273,7 @@ message ReplayRequest {
   repeated ReplayWake wakes = 10;     // in time order
 }
 message ReplayWake { int64 at_unix_ms = 1; int64 until_unix_ms = 2; }
-// The records of one second of footage (at most 512 a batch).
+// The records of one second of footage.
 message ReplayBatch {
   ReplayStart start = 1;              // first batch only
   repeated TraceRecord records = 2;
