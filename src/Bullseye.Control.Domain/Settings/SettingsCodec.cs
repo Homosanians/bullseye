@@ -115,6 +115,7 @@ public static class SettingsCodec
         new Reference<IReadOnlyList<string>>(SettingPaths.DetectionLabels, layer => layer.DetectionLabels, (layer, value) => layer with { DetectionLabels = value }, Kinds.Labels, settings => settings.DetectionLabels),
         new Plain<double>(SettingPaths.DetectionMinScore, layer => layer.DetectionMinScore, (layer, value) => layer with { DetectionMinScore = value }, Kinds.Number, settings => settings.DetectionMinScore),
         new Plain<double>(SettingPaths.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, (layer, value) => layer with { DetectionMinBoxHeight = value }, Kinds.Number, settings => settings.DetectionMinBoxHeight),
+        new Plain<double>(SettingPaths.MotionLookbackSeconds, layer => layer.MotionLookbackSeconds, (layer, value) => layer with { MotionLookbackSeconds = value }, Kinds.Number, settings => settings.MotionLookbackSeconds),
         new Plain<bool>(SettingPaths.PtzAwayAlerts, layer => layer.PtzAwayAlerts, (layer, value) => layer with { PtzAwayAlerts = value }, Kinds.Boolean, settings => settings.PtzAwayAlerts),
         new Plain<HardwareDecodeMode>(SettingPaths.HardwareDecode, layer => layer.HardwareDecode, (layer, value) => layer with { HardwareDecode = value }, Kinds.HardwareDecode, settings => settings.HardwareDecode),
         new Reference<string>(SettingPaths.DetectionModel, layer => layer.DetectionModel, (layer, value) => layer with { DetectionModel = value }, Kinds.Text, settings => settings.DetectionModel),

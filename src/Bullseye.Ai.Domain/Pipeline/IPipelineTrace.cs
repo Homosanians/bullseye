@@ -41,8 +41,9 @@ public interface IPipelineTrace
 
 /// <summary>
 /// Why a frame was due for the detector (<see cref="Always"/>, <see cref="Motion"/>, <see cref="Trigger"/>, <see cref="Ptz"/>, the
-/// 1 fps <see cref="Floor"/> of a reported track), or why not: awake but too soon for the rate (<see cref="Rate"/>), or nothing awake
-/// (<see cref="Asleep"/>).
+/// 1 fps <see cref="Floor"/> of a reported track, or <see cref="MotionLookback"/>: a frame from before a server-motion wake, sent at
+/// the wake), or why not: awake but too soon for the rate (<see cref="Rate"/>), or nothing awake (<see cref="Asleep"/>). A lookback
+/// frame was first said asleep or too soon, at its own time; its verdict is said again at the wake.
 /// </summary>
 public enum GateCause
 {
@@ -53,6 +54,7 @@ public enum GateCause
     Floor,
     Rate,
     Asleep,
+    MotionLookback,
 }
 
 /// <summary>Why a detection never reached the tracker: a label not looked for, under the minimum size, or over a remembered parked object.</summary>

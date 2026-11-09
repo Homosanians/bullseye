@@ -89,6 +89,7 @@ public class SettingsCodecTests
         [SettingPaths.DetectionLabels] = """["person","animal"]""",
         [SettingPaths.DetectionMinScore] = "0.6",
         [SettingPaths.DetectionMinBoxHeight] = "4.5",
+        [SettingPaths.MotionLookbackSeconds] = "1.5",
         [SettingPaths.PtzAwayAlerts] = "true",
         [SettingPaths.HardwareDecode] = "\"vaapi\"",
         [SettingPaths.DetectionModel] = "\"dfine-n\"",

@@ -62,6 +62,7 @@ public sealed class AnalysisConfigurationBuilderTests
             DetectionLabels = [DetectorLabels.Animal],
             DetectionMinScore = 0.7,
             DetectionMinBoxHeight = 20,
+            MotionLookbackSeconds = 2.5,
             PtzAwayAlerts = true,
         };
 
@@ -80,6 +81,7 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.Equal([DetectorLabels.Animal], gate.Labels);
         Assert.Equal(0.7, gate.MinScore);
         Assert.Equal(20, gate.MinBoxHeight);
+        Assert.Equal(2.5, gate.MotionLookbackSeconds);
         Assert.True(gate.Ptz);
         Assert.True(gate.PtzAwayAlerts);
 
@@ -91,6 +93,7 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.Equal([DetectorLabels.Person, DetectorLabels.Vehicle], yard.Labels);
         Assert.Equal(0.5, yard.MinScore);
         Assert.Equal(3, yard.MinBoxHeight);
+        Assert.Equal(1, yard.MotionLookbackSeconds);
         Assert.False(yard.Ptz);
         Assert.False(yard.PtzAwayAlerts);
 

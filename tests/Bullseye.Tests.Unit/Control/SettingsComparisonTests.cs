@@ -85,6 +85,7 @@ public class SettingsComparisonTests
         [SettingPaths.DetectionLabels] = s => s with { DetectionLabels = ["person"] },
         [SettingPaths.DetectionMinScore] = s => s with { DetectionMinScore = 0.7 },
         [SettingPaths.DetectionMinBoxHeight] = s => s with { DetectionMinBoxHeight = 8 },
+        [SettingPaths.MotionLookbackSeconds] = s => s with { MotionLookbackSeconds = 2 },
         [SettingPaths.PtzAwayAlerts] = s => s with { PtzAwayAlerts = true },
         [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
         [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },

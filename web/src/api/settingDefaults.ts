@@ -87,6 +87,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.labels': ['person', 'vehicle', 'animal'],
   'detection.min_score': 0.5,
   'detection.min_box_height': 3,
+  'detection.motion_lookback_seconds': 1,
   'detection.ptz_away_alerts': false,
   'detection.model': 'yolo26n',
   // Licence plates: off until switched on; the reader's thresholds as the server ships them.
