@@ -126,6 +126,7 @@ public static class SettingsResolver
             DetectionLabels = pass.Reference(SettingCatalog.DetectionLabels, layer => layer.DetectionLabels, defaults.DetectionLabels) ?? defaults.DetectionLabels,
             DetectionMinScore = pass.Value(SettingCatalog.DetectionMinScore, layer => layer.DetectionMinScore, defaults.DetectionMinScore),
             DetectionMinBoxHeight = pass.Value(SettingCatalog.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, defaults.DetectionMinBoxHeight),
+            MotionLookbackSeconds = pass.Value(SettingCatalog.MotionLookbackSeconds, layer => layer.MotionLookbackSeconds, defaults.MotionLookbackSeconds),
             PtzAwayAlerts = pass.Value(SettingCatalog.PtzAwayAlerts, layer => layer.PtzAwayAlerts, defaults.PtzAwayAlerts),
             HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
             DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,

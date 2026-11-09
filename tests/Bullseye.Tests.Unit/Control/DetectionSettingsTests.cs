@@ -17,6 +17,7 @@ public class DetectionSettingsTests
         SettingPaths.DetectionLabels,
         SettingPaths.DetectionMinScore,
         SettingPaths.DetectionMinBoxHeight,
+        SettingPaths.MotionLookbackSeconds,
         SettingPaths.PtzAwayAlerts,
         SettingPaths.HardwareDecode,
         SettingPaths.DetectionModel,
@@ -173,6 +174,30 @@ public class DetectionSettingsTests
 
         Assert.Equal(SettingPaths.DetectionMinBoxHeight, problem.Path);
         Assert.Equal("Must be a number from 0 to 30 percent of the picture's height.", problem.Message);
+    }
+
+    [Theory]
+    [InlineData(-0.5)]
+    [InlineData(3.5)]
+    [InlineData(double.NaN)]
+    public void A_motion_lookback_outside_zero_to_three_seconds_is_refused(double seconds)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { MotionLookbackSeconds = seconds }));
+
+        Assert.Equal(SettingPaths.MotionLookbackSeconds, problem.Path);
+        Assert.Equal("Must be a number from 0 to 3 seconds.", problem.Message);
+    }
+
+    [Fact]
+    public void The_motion_lookback_is_one_second_by_default_and_a_cameras_own_value_beats_the_global_one()
+    {
+        Assert.Empty(Global(new SettingsLayer { MotionLookbackSeconds = 0 }));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { MotionLookbackSeconds = 3 }, SettingLayer.Camera));
+        Assert.Equal(1, BuiltInDefaults.Settings.MotionLookbackSeconds);
+
+        var global = new SettingsLayer { MotionLookbackSeconds = 2 };
+        Assert.Equal(2, SettingsResolver.Resolve(BuiltInDefaults.Settings, global).Settings.MotionLookbackSeconds);
+        Assert.Equal(0, SettingsResolver.Resolve(BuiltInDefaults.Settings, global, new SettingsLayer { MotionLookbackSeconds = 0 }).Settings.MotionLookbackSeconds);
     }
 
     [Fact]

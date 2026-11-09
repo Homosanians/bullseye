@@ -249,6 +249,9 @@ public sealed record SettingsLayer
     /// <summary><c>detection.min_box_height</c>: percent of the frame height, 0 to 30.</summary>
     public double? DetectionMinBoxHeight { get; init; }
 
+    /// <summary><c>detection.motion_lookback_seconds</c>: 0 to 3; 0 is off.</summary>
+    public double? MotionLookbackSeconds { get; init; }
+
     /// <summary><c>detection.ptz_away_alerts</c>: alert on the whole picture while a PTZ camera is away from home.</summary>
     public bool? PtzAwayAlerts { get; init; }
 
@@ -500,6 +503,9 @@ public sealed record EffectiveSettings
     /// <summary>Percent of the frame height (D27); the AI host's own fraction is made from it there.</summary>
     public required double DetectionMinBoxHeight { get; init; }
 
+    /// <summary>The seconds before a server-motion wake the detector also looks at (<c>detection.motion_lookback_seconds</c>); 0 is off.</summary>
+    public required double MotionLookbackSeconds { get; init; }
+
     public required bool PtzAwayAlerts { get; init; }
 
     public required HardwareDecodeMode HardwareDecode { get; init; }
@@ -679,6 +685,7 @@ public sealed record EffectiveSettings
         DetectionLabels = DetectionLabels,
         DetectionMinScore = DetectionMinScore,
         DetectionMinBoxHeight = DetectionMinBoxHeight,
+        MotionLookbackSeconds = MotionLookbackSeconds,
         PtzAwayAlerts = PtzAwayAlerts,
         HardwareDecode = HardwareDecode,
         DetectionModel = DetectionModel,
@@ -810,6 +817,7 @@ public static class BuiltInDefaults
         DetectionLabels = Analysis.DetectorLabels.All,
         DetectionMinScore = 0.5,
         DetectionMinBoxHeight = 3,
+        MotionLookbackSeconds = 1,
         PtzAwayAlerts = false,
         HardwareDecode = HardwareDecodeMode.Auto,
         DetectionModel = "yolo26n",

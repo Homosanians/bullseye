@@ -42,6 +42,34 @@ public class ReplayJobTests
         // Each wake comes in the middle of a group of pictures (keyframes each second): live and replay seek back to its keyframe.
         SameAsLiveAsync(RuntimeRig.Camera("gate", rateFps: 2, motionSource: "camera"), EventScene, [(0, 3.4), (3.4, 15), (15, 30)], [(3.35, 8), (14.95, 22)], serverMotion: false);
 
+    [Fact]
+    public Task A_replay_with_a_motion_lookback_gives_the_same_tracks_as_live_analysis_of_the_same_frames()
+    {
+        // The lookback frames go through the worker ahead of the frame that woke it, in time order, live as in the replay.
+        CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 5, motionSource: "server");
+        camera.MotionLookbackSeconds = 1;
+        return SameAsLiveAsync(camera, MotionLookbackTests.FastCar, [(0, 6)], [], serverMotion: true);
+    }
+
+    [Fact]
+    public async Task A_lookback_frame_says_motion_lookback_at_its_own_time_once()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 5, motionSource: "server");
+        camera.MotionLookbackSeconds = 1;
+        using var rig = new ReplayRig { Scene = MotionLookbackTests.FastCar };
+        rig.Recording.Add(0, 6);
+
+        await rig.RunAsync(ReplayRig.Request(camera, 0, 6));
+
+        List<TraceRecord> gates = [.. rig.Records.Where(r => r.Stage == TraceCodes.Stage.Gate)];
+        List<TraceRecord> lookback = [.. gates.Where(r => r.Code == "motion_lookback")];
+        Assert.NotEmpty(lookback);
+        Assert.All(lookback, r => Assert.Equal(1, r.Value));
+        Assert.True(lookback.Max(r => r.AtUnixMs) < gates.First(r => r.Code == "motion").AtUnixMs);
+        Assert.Equal(gates.Count, gates.Select(r => r.AtUnixMs).Distinct().Count());
+        Assert.All(lookback, r => Assert.Contains(rig.Records, d => d.Stage == TraceCodes.Stage.Detector && d.AtUnixMs == r.AtUnixMs));
+    }
+
     // The same units, settings and wakes through the live runner (fed so that each frame's detections are back before the next
     // unit) and through the replay: the same track changes and motion changes, track numbers by order of appearance, no picture.
     private static async Task SameAsLiveAsync(CameraAnalysis camera, Func<double, Box[]> scene, (double From, double To)[] segments, (double At, double Until)[] wakes, bool serverMotion)

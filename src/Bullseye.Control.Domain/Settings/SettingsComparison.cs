@@ -127,6 +127,7 @@ public static class SettingsComparison
         Live(SettingPaths.DetectionLabels, SameSet(before.DetectionLabels, after.DetectionLabels));
         Live(SettingPaths.DetectionMinScore, before.DetectionMinScore == after.DetectionMinScore);
         Live(SettingPaths.DetectionMinBoxHeight, before.DetectionMinBoxHeight == after.DetectionMinBoxHeight);
+        Live(SettingPaths.MotionLookbackSeconds, before.MotionLookbackSeconds == after.MotionLookbackSeconds);
         Live(SettingPaths.PtzAwayAlerts, before.PtzAwayAlerts == after.PtzAwayAlerts);
         Live(SettingPaths.HardwareDecode, before.HardwareDecode == after.HardwareDecode);
         Live(SettingPaths.DetectionModel, string.Equals(before.DetectionModel, after.DetectionModel, StringComparison.Ordinal));

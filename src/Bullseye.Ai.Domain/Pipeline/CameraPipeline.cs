@@ -94,6 +94,17 @@ public sealed class CameraPipeline
     private DateTimeOffset _lastFrameAt;
     private long _tooSmallBefore;
 
+    // detection.motion_lookback_seconds: the frames kept while the detector sleeps (null when off, or with no server motion), the
+    // time of the last one kept, whether the last frame was tier 0, and the frames lent at the last wake.
+    private LookbackRing? _ring;
+    private DateTimeOffset? _lastKeptAt;
+    private bool _awake;
+    private DateTimeOffset _awakeSince;
+    private readonly List<DecodedFrame> _lookback = [];
+
+    // Rings replaced by new settings with frames still lent: each is dropped once its last frame is back.
+    private readonly List<LookbackRing> _retired = [];
+
     /// <param name="nextTrackNumber">The AI host's one counter of track numbers (D30's <c>n</c>), shared by every camera.</param>
     /// <param name="trace">The verdicts' observer, with the reason of each; null in live analysis. It changes nothing the sink gets.</param>
     public CameraPipeline(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink, IPipelineTrace? trace = null)
@@ -141,10 +152,56 @@ public sealed class CameraPipeline
     /// <summary>Called with each stage's name just before it runs: the tests' view of the order.</summary>
     internal Action<string>? StageObserver { get; set; }
 
+    /// <summary>
+    /// The frames from before a server-motion wake (<c>detection.motion_lookback_seconds</c>), lent at the frame that woke the
+    /// detector: oldest first, each older than that frame and newer than any the detector saw, for the detector before that frame,
+    /// at the verdict's priority. Empty at any other frame; the list is rewritten at the next frame, the frames stay valid until
+    /// they are given back (<see cref="ReturnLookback"/>).
+    /// </summary>
+    public IReadOnlyList<DecodedFrame> Lookback => _lookback;
+
+    /// <summary>
+    /// The detector is done with a lookback frame: it goes back to the ring that lent it (the ring keeps frames again once all of
+    /// its own are back), the one in force or one new settings replaced.
+    /// </summary>
+    public void ReturnLookback(DecodedFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (_ring?.Return(frame) == true)
+        {
+            return;
+        }
+
+        // A frame lent before the settings changed goes back to the ring that lent it, never to the new one.
+        for (int i = 0; i < _retired.Count; i++)
+        {
+            if (_retired[i].Return(frame))
+            {
+                if (_retired[i].Lent == 0)
+                {
+                    _retired.RemoveAt(i);
+                }
+
+                return;
+            }
+        }
+    }
+
+    /// <summary>Old rings still waiting for lent frames, for the tests.</summary>
+    internal int RetiredRings => _retired.Count;
+
+    /// <summary>The lookback ring, for the tests; null when the lookback is off.</summary>
+    internal LookbackRing? Ring => _ring;
+
     /// <summary>Steps 1 and 2 for a decoded frame: motion, then whether the frame is due for the detector, and its priority.</summary>
     public FrameVerdict OnDecoded(DecodedFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        if (_lookback.Count > 0)
+        {
+            _lookback.Clear();
+        }
+
         _lastFrameAt = frame.At;
         var analysis = new AnalysisFrame(CameraId, frame, []);
         Run(_motionStage, analysis);
@@ -238,6 +295,33 @@ public sealed class CameraPipeline
         _weakTracker = settings.WeakFloor > 0 ? new ByteTracker(ByteTracker.Options.Weak(settings.WeakFloor), () => ++_weakNumbers) : null;
         _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;
+        BuildRing(settings);
+    }
+
+    // The ring only for a camera whose detector server motion wakes, sized for the lookback at the rate; one of the same size is
+    // kept with its buffers. What it held goes: the stages started again.
+    private void BuildRing(CameraSettings settings)
+    {
+        int capacity = settings.Always || settings.MotionSource == MotionSource.Camera || settings.MotionLookbackSeconds <= 0
+            ? 0
+            : (int)Math.Ceiling(settings.MotionLookbackSeconds * settings.RateFps);
+        if (_ring?.Capacity == capacity)
+        {
+            _ring.Clear();
+        }
+        else
+        {
+            // The old ring goes; one with frames still lent waits for them, so their pictures are not written over.
+            if (_ring is { Lent: > 0 })
+            {
+                _retired.Add(_ring);
+            }
+
+            _ring = capacity == 0 ? null : new LookbackRing(capacity);
+        }
+
+        _lastKeptAt = null;
+        _awake = false;
     }
 
     private void Run(IFrameProcessor stage, in AnalysisFrame frame)
@@ -317,6 +401,23 @@ public sealed class CameraPipeline
     {
         DateTimeOffset at = frame.At;
         bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true };
+        bool woke = tierZero && !_awake;
+        if (woke)
+        {
+            _awakeSince = at;
+        }
+        else if (tierZero && _ring is not null && at - _awakeSince >= LookbackRing.FreeAfterAwake)
+        {
+            // Awake a long while: the ring's buffers go back until the camera sleeps again.
+            _ring.Free();
+        }
+
+        _awake = tierZero;
+        if (woke && _ring is not null && TierZeroCause(at) == GateCause.Motion)
+        {
+            LendLookback(at);
+        }
+
         TimeSpan interval;
         if (tierZero)
         {
@@ -330,6 +431,7 @@ public sealed class CameraPipeline
         {
             _verdict = FrameVerdict.NotDue;
             _trace?.Gate(at, GateCause.Asleep, due: false);
+            Keep(frame.Frame);
             return;
         }
 
@@ -338,12 +440,58 @@ public sealed class CameraPipeline
         {
             _verdict = FrameVerdict.NotDue;
             _trace?.Gate(at, GateCause.Rate, due: false);
+            if (!tierZero)
+            {
+                Keep(frame.Frame);
+            }
+
             return;
         }
 
         _lastDueAt = at;
         _verdict = new FrameVerdict(true, Priority());
         _trace?.Gate(at, tierZero ? TierZeroCause(at) : GateCause.Floor, due: true);
+    }
+
+    // A frame the sleeping detector does not see, into the ring at the detection rate.
+    private void Keep(DecodedFrame frame)
+    {
+        if (_ring is null)
+        {
+            return;
+        }
+
+        TimeSpan interval = TimeSpan.FromSeconds(1.0 / _settings.RateFps);
+        if (_lastKeptAt is { } kept && frame.At < kept)
+        {
+            // Time stepped back (a new feed): what was kept is not before this frame.
+            _ring.Clear();
+        }
+        else if (_lastKeptAt is { } last && frame.At - last < interval - (interval / 10))
+        {
+            return;
+        }
+
+        if (_ring.Capture(frame))
+        {
+            _lastKeptAt = frame.At;
+        }
+    }
+
+    // Server motion woke the detector at this frame: the frames kept from the lookback before it, newer than the last the
+    // detector saw (its tracker takes frames in time order), go to it first.
+    private void LendLookback(DateTimeOffset at)
+    {
+        DateTimeOffset after = _lastDueAt ?? DateTimeOffset.MinValue;
+        _ring!.Lend(after, at - TimeSpan.FromSeconds(_settings.MotionLookbackSeconds), at, _lookback);
+        _lastKeptAt = null;
+        if (_trace is not null)
+        {
+            foreach (DecodedFrame frame in _lookback)
+            {
+                _trace.Gate(frame.At, GateCause.MotionLookback, due: true);
+            }
+        }
     }
 
     /// <summary>For the trace: the first of tier 0's reasons that holds, in the gate's own order.</summary>

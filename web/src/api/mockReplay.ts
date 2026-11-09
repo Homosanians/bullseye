@@ -6,7 +6,8 @@
  * The trace is 30 s of a sub stream at 10 fps, whatever span was asked, with every stage and
  * every code the web words, so the overlay, the strip and the panel have each case to draw:
  *
- * - 0 to 2 s: nothing moves, the gate sleeps.
+ * - 0 to 2 s: nothing moves, the gate sleeps. At the motion wake, the frames at 1.6 and 1.8 s
+ *   go to the detector too (motion_lookback).
  * - 2 to 9 s: motion wakes the detector. A person (track 1) is started, confirmed, held back
  *   until it has moved, reported, enters and leaves the zone "Dune", and ends. A parked
  *   vehicle is dropped as stationary, a small animal as too small, a package as a label not
@@ -102,12 +103,14 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
         : second >= 12
           ? 'trigger'
           : 'motion';
-  const due = awake && index % 2 === 0;
+  // The motion wake at 2 s looks back: the frames just before it go to the detector too.
+  const lookback = index === 16 || index === 18;
+  const due = (awake && index % 2 === 0) || lookback;
   // A reported track keeps its 1 fps floor while nothing else wakes the detector.
   const floor = !awake && second >= 9 && second < 10 && index % 10 === 0;
   at({
     stage: 'gate',
-    code: floor ? 'floor' : due ? cause : awake ? 'rate' : 'asleep',
+    code: lookback ? 'motion_lookback' : floor ? 'floor' : due ? cause : awake ? 'rate' : 'asleep',
   });
   if (!due && !floor) return records;
 

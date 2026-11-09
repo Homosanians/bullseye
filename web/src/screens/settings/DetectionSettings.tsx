@@ -11,6 +11,7 @@ import {
   aloneOrSomeWords,
   AloneOrSomeSetting,
   ChecklistSetting,
+  current,
   NumberSetting,
   OnOffSetting,
   type AloneOrSomeShape,
@@ -30,6 +31,7 @@ export const DETECTION_PATHS = [
   'detection.labels',
   'detection.wake',
   'detection.motion_sensitivity',
+  'detection.motion_lookback_seconds',
   'detection.motion_event_sensitivity',
   'detection.rate_fps',
   'detection.min_score',
@@ -123,6 +125,7 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.labels': 'Look for',
   'detection.wake': 'Woken by',
   'detection.motion_sensitivity': 'Motion sensitivity',
+  'detection.motion_lookback_seconds': 'Look back on motion',
   'detection.motion_event_sensitivity': 'Motion event sensitivity',
   'detection.rate_fps': 'Frames a second, at most',
   'detection.min_score': 'Least score',
@@ -160,6 +163,9 @@ export function useDetectionGroupDrawn(target: string): boolean {
 function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
   const label = DETECTION_LABELS;
   const wake = useWake();
+  const { t } = useTranslation('core');
+  const wakeNow = current(scope, 'detection.wake');
+  const wokenByMotion = Array.isArray(wakeNow) && wakeNow.includes('motion');
   return (
     <>
       <OnOffSetting
@@ -194,6 +200,20 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         min={1}
         max={100}
       />
+      {/* It does something only where the box's own motion wakes the detector; the global card lists it for every camera. */}
+      {(layer === 'global' || wokenByMotion) && (
+        <NumberSetting
+          scope={scope}
+          layer={layer}
+          path="detection.motion_lookback_seconds"
+          label={label['detection.motion_lookback_seconds']}
+          info={t('detectionLookback.info')}
+          unit={t('detectionLookback.unit')}
+          min={0}
+          max={3}
+          step="any"
+        />
+      )}
       {/* Bullseye motion's event sensitivity is an option of its events: Settings › Events. */}
       <NumberSetting
         scope={scope}

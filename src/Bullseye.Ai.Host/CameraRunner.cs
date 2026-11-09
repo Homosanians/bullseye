@@ -86,6 +86,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     public LatestFrameSlot Slot => _slot;
 
+    /// <summary>The camera's pipeline, for the tests.</summary>
+    internal CameraPipeline Pipeline => _driver.Pipeline;
+
     /// <summary>The camera's decoding ended on an error; the other cameras go on.</summary>
     public bool Failed => _decoding.Failed;
 
@@ -144,6 +147,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 RateInForce = _driver.Pipeline.Settings.RateFps,
                 ShedFramesHour = _shedHour.Over(shed),
                 ShedFramesTotal = shed,
+                LookbackFramesTotal = _slot.Lookbacks,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
@@ -230,9 +234,21 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         Drain();
         FrameVerdict verdict = _driver.OnFrame(frame);
+
+        // Server motion woke the detector at this frame: the frames before it go first, oldest first (detection.motion_lookback_seconds).
+        IReadOnlyList<DecodedFrame> lookback = _driver.Lookback;
+        for (int i = 0; i < lookback.Count; i++)
+        {
+            _slot.OfferLookback(lookback[i], verdict.Priority, _order());
+        }
+
         if (verdict.Due)
         {
             _slot.Offer(frame, verdict.Priority, _order());
+        }
+
+        if (verdict.Due || lookback.Count > 0)
+        {
             _worker.Wake();
         }
 
@@ -333,6 +349,12 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             {
                 System.Diagnostics.Debug.Fail("The camera's inbox holds only frames and driver commands, not " + item.GetType().Name + ".");
             }
+        }
+
+        // Lookback frames back from the worker (used here, or dropped there): the ring may keep frames again once all are.
+        while (_slot.TryTakeLentReturn(out DecodedFrame? back))
+        {
+            _driver.ReturnLookback(back);
         }
     }
 }

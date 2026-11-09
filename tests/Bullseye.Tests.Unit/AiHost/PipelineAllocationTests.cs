@@ -86,6 +86,53 @@ public class PipelineAllocationTests(ITestOutputHelper output)
         Assert.True((more - few) / Measured < NewAllocationPerFrame / 2, $"{few / Measured} bytes a frame with {fewSamples} samples, {more / Measured} with {moreSamples}");
     }
 
+    /// <summary>
+    /// The slope for <c>detection.motion_lookback_seconds</c>: a quiet camera, its detector asleep, with the lookback off and at
+    /// its most (3 s). Every other frame (the 5 a second of the rate, frames 0.1 s apart) is copied into the ring's buffers, made
+    /// once: the bytes a frame are about the same.
+    /// </summary>
+    [Fact]
+    public void Frames_kept_for_the_lookback_allocate_nothing_more()
+    {
+        (long off, _) = MeasureQuietFrames(lookback: 0);
+        (long on, LookbackRing? ring) = MeasureQuietFrames(lookback: 3);
+
+        Assert.NotNull(ring);
+        Assert.Equal(15, ring.Capacity);
+        Assert.Equal(15, ring.Count);
+        Assert.Equal(15, ring.Buffers);
+        Assert.True((on - off) / Measured < NewAllocationPerFrame / 2, $"{off / Measured} bytes a frame with no lookback, {on / Measured} with 3 s");
+    }
+
+    private (long Bytes, LookbackRing? Ring) MeasureQuietFrames(double lookback)
+    {
+        DecodedFrame drawn = new SceneRenderer().Frame(PipelineRig.Start);
+        (byte[] bgr, byte[] grey) = (drawn.Bgr.ToArray(), drawn.Grey.Pixels.ToArray());
+        const int warmUp = 400;
+        var frames = new DecodedFrame[warmUp + Measured];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            frames[i] = new DecodedFrame(PipelineRig.At(i / 10.0), PipelineRig.Width, PipelineRig.Height, bgr, new GreyPlane(160, 90, grey));
+        }
+
+        var pipeline = new CameraPipeline(PipelineRig.Settings() with { MotionLookbackSeconds = lookback }, () => 1, new CountingSink(), trace: null);
+        for (int i = 0; i < warmUp; i++)
+        {
+            Assert.False(pipeline.OnDecoded(frames[i]).Due);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = warmUp; i < warmUp + Measured; i++)
+        {
+            pipeline.OnDecoded(frames[i]);
+        }
+
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        output.WriteLine($"{bytes} bytes over {Measured} quiet frames, lookback {lookback} s");
+        Assert.False(pipeline.MotionActive);
+        return (bytes, pipeline.Ring);
+    }
+
     /// <summary>The bytes the motion stage alone allocates over <see cref="Measured"/> frames (the detector never answers), and its samples.</summary>
     private (long Bytes, long Samples) MeasureMotionFrames(double spacing)
     {

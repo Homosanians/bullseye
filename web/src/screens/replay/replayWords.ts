@@ -59,6 +59,8 @@ function gateWords(t: TFunction, code: string): string | null {
       return t('analysisReplay.gate.ptz');
     case 'floor':
       return t('analysisReplay.gate.floor');
+    case 'motion_lookback':
+      return t('analysisReplay.gate.motionLookback');
     case 'rate':
       return t('analysisReplay.gate.rate');
     case 'asleep':

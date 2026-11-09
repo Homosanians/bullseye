@@ -95,6 +95,7 @@ public static class SettingPaths
     public const string DetectionLabels = "detection.labels";
     public const string DetectionMinScore = "detection.min_score";
     public const string DetectionMinBoxHeight = "detection.min_box_height";
+    public const string MotionLookbackSeconds = "detection.motion_lookback_seconds";
     public const string PtzAwayAlerts = "detection.ptz_away_alerts";
     public const string HardwareDecode = "analysis.hw_decode";
     public const string DetectionModel = "detection.model";
@@ -380,6 +381,9 @@ public static class SettingCatalog
     public static SettingInfo DetectionMinBoxHeight { get; } = new(
         SettingPaths.DetectionMinBoxHeight, GlobalAndCamera, "percent", "Objects shorter than this share of the picture's height are ignored, 0 to 30 percent; insects at the infrared lights at night are the usual reason to raise it.");
 
+    public static SettingInfo MotionLookbackSeconds { get; } = new(
+        SettingPaths.MotionLookbackSeconds, GlobalAndCamera, "seconds", "When motion the server finds itself wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off. Each such camera keeps those frames in memory, at most 16 MB.");
+
     public static SettingInfo PtzAwayAlerts { get; } = new(
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
 
@@ -539,6 +543,7 @@ public static class SettingCatalog
         DetectionLabels,
         DetectionMinScore,
         DetectionMinBoxHeight,
+        MotionLookbackSeconds,
         PtzAwayAlerts,
         HardwareDecode,
         DetectionModel,

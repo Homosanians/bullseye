@@ -124,6 +124,7 @@ public class SettingsResolverTests
         new(SettingCatalog.DetectionLabels, (l, n) => l with { DetectionLabels = LabelLists[n - 1] }, s => s.DetectionLabels, n => LabelLists[n - 1]),
         new(SettingCatalog.DetectionMinScore, (l, n) => l with { DetectionMinScore = 0.5 + (n / 10.0) }, s => s.DetectionMinScore, n => 0.5 + (n / 10.0)),
         new(SettingCatalog.DetectionMinBoxHeight, (l, n) => l with { DetectionMinBoxHeight = 3 + n }, s => s.DetectionMinBoxHeight, n => 3.0 + n),
+        new(SettingCatalog.MotionLookbackSeconds, (l, n) => l with { MotionLookbackSeconds = n / 2.0 }, s => s.MotionLookbackSeconds, n => n / 2.0),
         new(SettingCatalog.PtzAwayAlerts, (l, n) => l with { PtzAwayAlerts = n != 2 }, s => s.PtzAwayAlerts, n => n != 2),
         new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
         new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
