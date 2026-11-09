@@ -21,6 +21,8 @@
     <None Include="Audio\Fixtures\*.g726" CopyToOutputDirectory="PreserveNewest" />
     <!-- A segment recorded before audio could be recorded (Phase 1e, Task 6): with recording.audio off the recorder still writes it byte for byte. -->
     <None Include="Recording\Fixtures\*.mp4" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The camera runner's output captured before its glue moved to CameraPipelineDriver; RunnerBaselineTests says how to capture it again. -->
+    <None Include="AiHost\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
