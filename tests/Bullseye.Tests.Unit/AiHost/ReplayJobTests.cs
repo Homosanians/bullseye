@@ -365,6 +365,31 @@ public class ReplayJobTests
     }
 
     [Fact]
+    public async Task The_media_cores_busy_reads_are_not_another_replay()
+    {
+        using var rig = new ReplayRig();
+        rig.Recording.Reason = "busy";
+
+        await rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 5));
+
+        Assert.Equal((ReplayStates.Failed, ReplayReasons.ReadBusy), (rig.End!.State, rig.End.Reason));
+    }
+
+    [Fact]
+    public async Task A_fault_in_the_pipeline_ends_the_replay_failed_as_the_pipeline_not_the_decoder()
+    {
+        using var rig = new ReplayRig { Scene = Walking };
+        rig.Sink.Throws = true;
+        rig.Recording.Add(0, 10);
+
+        await rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 10));
+
+        Assert.Equal((ReplayStates.Failed, ReplayReasons.Pipeline), (rig.End!.State, rig.End.Reason));
+        Assert.True(rig.DecodedNow().Count < 100, "the replay went on after its pipeline failed");
+        Assert.False(rig.Service.Running);
+    }
+
+    [Fact]
     public async Task The_first_batch_names_the_stream_and_the_decoded_size()
     {
         using var rig = new ReplayRig { Scene = Walking };

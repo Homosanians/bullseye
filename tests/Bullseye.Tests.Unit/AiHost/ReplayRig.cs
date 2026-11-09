@@ -22,7 +22,8 @@ internal sealed class ReplayRig : IDisposable
 {
     public static readonly DateTimeOffset Start = RuntimeRig.Start;
 
-    public ReplayRig(FakeDetectorFactory? factory = null, InferenceWorker? worker = null, bool startWorker = true)
+    /// <param name="model">The model in force on the rig's own worker, as a configuration push names it; null for a box with none yet.</param>
+    public ReplayRig(FakeDetectorFactory? factory = null, InferenceWorker? worker = null, bool startWorker = true, string? model = "blob-a")
     {
         Factory = factory ?? new FakeDetectorFactory();
         OwnsWorker = worker is null;
@@ -30,6 +31,18 @@ internal sealed class ReplayRig : IDisposable
         if (OwnsWorker && startWorker)
         {
             Worker.Start();
+        }
+
+        if (OwnsWorker && model is not null)
+        {
+            // Named only: it loads at the first frame due, as live's does. A worker the test steps by hand is stepped once here.
+            Task<string?> named = Worker.UseModelAsync(model);
+            if (!startWorker)
+            {
+                Worker.Step();
+            }
+
+            Assert.Null(named.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult());
         }
 
         Service = new ReplayService(Worker, Recording, _ => new Decoder(this), () => AnalysisWidth, camera => LiveFormats.GetValueOrDefault(camera), TimeProvider.System, NullLogger.Instance)
@@ -237,8 +250,16 @@ internal sealed class ReplayRig : IDisposable
             }
         }
 
+        /// <summary>Set to make the pipeline fail at its first track change.</summary>
+        public bool Throws { get; set; }
+
         public void Track(TrackReport report)
         {
+            if (Throws)
+            {
+                throw new InvalidOperationException("the pipeline broke");
+            }
+
             lock (Tracks)
             {
                 Tracks.Add(report);

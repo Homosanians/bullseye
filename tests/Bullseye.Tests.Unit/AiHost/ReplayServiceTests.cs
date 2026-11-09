@@ -18,8 +18,10 @@ public class ReplayServiceTests
         CameraAnalysis wrong = RuntimeRig.Camera("gate");
         wrong.RateFps = 50;
         ReplayRequest settings = ReplayRig.Request(wrong, 0, 5);
+        ReplayRequest ungranted = ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 5);
+        ungranted.Grant = string.Empty;
 
-        foreach (ReplayRequest request in (ReplayRequest[])[stream, backwards, settings])
+        foreach (ReplayRequest request in (ReplayRequest[])[stream, backwards, settings, ungranted])
         {
             RpcException refused = await Assert.ThrowsAsync<RpcException>(() => rig.RunAsync(request));
             Assert.Equal(StatusCode.InvalidArgument, refused.StatusCode);
@@ -47,17 +49,45 @@ public class ReplayServiceTests
     }
 
     [Fact]
-    public async Task A_box_with_no_model_named_replays_on_the_model_the_request_names()
+    public async Task A_replay_on_a_box_with_no_model_in_force_leaves_the_worker_and_the_runtime_as_they_were()
     {
-        using var rig = new ReplayRig();
+        await using var live = new RuntimeRig();
+        WorkerStatus before = live.Runtime.Worker.Status;
+        int width = live.Runtime.AnalysisWidth;
+        Assert.Equal(string.Empty, before.Model);
+        using var rig = new ReplayRig(worker: live.Runtime.Worker);
         rig.Recording.Add(0, 3);
-        rig.Scene = s => [Ai.PipelineRig.Walker(0.1 + (s * 0.05))];
 
         await rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 3));
 
-        Assert.Equal("blob-a", rig.Worker.Status.Model);
-        Assert.Equal(["blob-a"], rig.Factory.Loads);
-        Assert.Equal("blob-a", rig.Batches[0].Start.Model);
+        ReplayBatch end = Assert.Single(rig.Batches);
+        Assert.Equal((ReplayStates.Failed, ReplayReasons.Unavailable), (end.End.State, end.End.Reason));
+        Assert.Equal(before, live.Runtime.Worker.Status);
+        Assert.Equal(width, live.Runtime.AnalysisWidth);
+        Assert.Empty(live.Factory.Loads);
+        Assert.Empty(rig.Recording.Windows);
+    }
+
+    [Fact]
+    public async Task A_configuration_push_during_a_replay_wins()
+    {
+        await using var live = new RuntimeRig();
+        await live.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a"));
+        using var rig = new ReplayRig(worker: live.Runtime.Worker) { Scene = s => [Ai.PipelineRig.Walker(0.05 + (s * 0.05))] };
+        rig.Recording.Add(0, 10);
+        rig.Recording.PartGate = new SemaphoreSlim(1);
+        Task run = rig.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 10));
+        ReplayRig.Until(() => rig.DecodedNow().Count >= 20, "the replay's first part");
+
+        // The push switches the model while the replay runs; the replay neither holds it back nor puts the old one back.
+        ApplyAnalysisReply reply = await live.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b"));
+        rig.Recording.PartGate.Release(100);
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(string.Empty, reply.RefusedModel);
+        Assert.Equal(ReplayStates.Done, rig.End?.State);
+        Assert.Equal("blob-b", live.Runtime.Worker.Status.Model);
+        Assert.Equal(FakeDetectorFactory.EntryB.InputWidth, live.Runtime.AnalysisWidth);
     }
 
     [Fact]

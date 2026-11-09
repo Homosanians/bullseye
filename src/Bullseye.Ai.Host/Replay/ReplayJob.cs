@@ -33,6 +33,9 @@ public sealed class ReplayJob : IDisposable
     /// <summary>Batches decided and not yet sent: a slow reader holds the replay back, never the other way round.</summary>
     public const int BatchesAhead = 4;
 
+    /// <summary>The media core's reason when its recorded reads are all taken (<c>RecordedBatch.reason</c>).</summary>
+    private const string MediaBusy = "busy";
+
     /// <summary>The longest the media core may wait for footage still being written (it bounds this itself at 10 s).</summary>
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
@@ -207,7 +210,9 @@ public sealed class ReplayJob : IDisposable
         }
 
         // Footage partly read (gone, start_gone, not_written): what was read was replayed. Nothing read: the replay failed.
-        return _feed.Units > 0 || _feed.Reason.Length == 0 ? (ReplayStates.Done, _feed.Reason) : (ReplayStates.Failed, _feed.Reason);
+        // The media core's own "busy" (its read slots are full) is not this host's "another replay runs".
+        string said = _feed.Reason == MediaBusy ? ReplayReasons.ReadBusy : _feed.Reason;
+        return _feed.Units > 0 || said.Length == 0 ? (ReplayStates.Done, said) : (ReplayStates.Failed, said);
     }
 
     // The decoding thread, before each unit: the seconds no seek back can reach any more go out, then the wakes the footage has
@@ -237,6 +242,11 @@ public sealed class ReplayJob : IDisposable
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
+            return null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not OperationCanceledException)
+        {
+            Failed(error);
             return null;
         }
     }
@@ -270,6 +280,17 @@ public sealed class ReplayJob : IDisposable
         {
             Fail(ReplayReasons.Unavailable);
         }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Failed(error);
+        }
+    }
+
+    // A fault in the pipeline or the driver, not in the footage: said as such, never as the decoder's.
+    private void Failed(Exception error)
+    {
+        AiLog.ReplayFailed(_logger, _request.ReplayId, error.GetType().Name, error.Message);
+        Fail(ReplayReasons.Pipeline);
     }
 
     // The decoding thread: the footage ended. The tracks end, as live ends them when its feed does.
@@ -340,6 +361,12 @@ public static class ReplayReasons
 
     /// <summary>The footage did not decode.</summary>
     public const string Decoder = "decoder";
+
+    /// <summary>The pipeline or its driver failed on the footage (a fault of ours, not of the footage).</summary>
+    public const string Pipeline = "pipeline";
+
+    /// <summary>The media core's recorded reads were all taken: worth asking again.</summary>
+    public const string ReadBusy = "read_busy";
 
     /// <summary>The detector or the recording could not be reached, or this host runs no replays.</summary>
     public const string Unavailable = "unavailable";

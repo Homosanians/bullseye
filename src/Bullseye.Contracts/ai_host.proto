@@ -283,7 +283,7 @@ message ReplayBatch {
 message ReplayStart { string stream = 1; int32 width = 2; int32 height = 3; string model = 4; string model_version = 5; }
 message ReplayEnd {
   string state = 1;                   // done | cancelled | failed
-  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy | decoder | unavailable; empty when done
+  string reason = 2;                  // gone | start_gone | not_written | not_allowed | busy (another replay runs here) | read_busy (the media core's reads are all taken) | decoder | pipeline | unavailable; empty when done
   int32 fragments_skipped = 3;
 }
 // One verdict, its reason a code (worded at display).

@@ -10,8 +10,9 @@ namespace Bullseye.Ai.Host.Replay;
 /// <summary>
 /// The AI host's <c>RunReplay</c>: one analysis replay at a time on the box, a second one answered <c>busy</c>. It checks the
 /// request, parses its camera as live parses a camera (<see cref="AnalysisRuntime.Parse"/>), picks the recorded stream and the
-/// width the request names, makes sure the worker has a model, and runs a <see cref="ReplayJob"/>. It never changes live
-/// analysis: a worker that already has a model keeps it, and the replay runs on that model, which its first batch names.
+/// width the request names, and runs a <see cref="ReplayJob"/> on the model live analysis has in force, which its first batch
+/// names. It never loads, switches or names a model itself: the model is the runtime's, set only by configuration pushes, so a
+/// box with no model in force yet (no configuration applied) answers <c>unavailable</c>.
 /// </summary>
 public sealed class ReplayService
 {
@@ -78,11 +79,11 @@ public sealed class ReplayService
                 return;
             }
 
-            // Task 4's note: a box with detection off on every camera has no model named yet. One that has one keeps it.
-            if (_worker.Status.Model.Length == 0 && request.Model.Length > 0
-                && await _worker.UseModelAsync(request.Model).WaitAsync(cancellation).ConfigureAwait(false) is { } refused)
+            // No model in force: loading one here would change live's model behind the runtime's back. A box with detection off on
+            // every camera still has one named by its configuration push (the runtime applies the model whatever the cameras).
+            if (_worker.Status.Model.Length == 0)
             {
-                AiLog.ReplayFailed(_logger, request.ReplayId, "model", refused);
+                AiLog.ReplayFailed(_logger, request.ReplayId, "model", "no model is in force on this box");
                 await write(Ended(ReplayReasons.Unavailable)).ConfigureAwait(false);
                 return;
             }
@@ -105,6 +106,12 @@ public sealed class ReplayService
         if (request.Camera is not { CameraId.Length: > 0 } wire)
         {
             throw Invalid("The replay names no camera.");
+        }
+
+        if (request.Grant.Length == 0)
+        {
+            // The AI host never reads without the control host's grant, nor makes one.
+            throw Invalid("The replay carries no read grant.");
         }
 
         if (request.PrerollFromUnixMs > request.FromUnixMs || request.FromUnixMs >= request.ToUnixMs)
