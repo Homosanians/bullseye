@@ -6,7 +6,7 @@ using Bullseye.Tests.Unit.Storage;
 
 namespace Bullseye.Tests.Unit.Host;
 
-/// <summary>The start of a volume in the host process: the index first, which takes its lock, then the partial files.</summary>
+/// <summary>The start of a volume in the host process: the index first, which takes its lock; the partial files beside the recording, before the first reconcile.</summary>
 public sealed class MediaCoreServiceTests : IDisposable
 {
     private readonly TempDirectory _directory = new();
@@ -36,15 +36,37 @@ public sealed class MediaCoreServiceTests : IDisposable
     }
 
     [Fact]
-    public void A_volume_nobody_else_has_open_gets_its_partial_files_put_right_once_the_index_is_open()
+    public void Opening_the_index_lists_no_file_so_a_partial_file_waits_for_the_upkeep_beside_the_recording()
     {
         string partial = PartialFile();
 
         using SegmentIndex index = MediaCoreService.OpenIndex(new FileSegmentStore(_directory.Path), _log, TimeProvider.System);
 
-        Assert.False(File.Exists(partial));
+        Assert.True(File.Exists(partial));
         Assert.True(File.Exists(Path.Combine(_directory.Path, SegmentIndex.FileName)));
-        Assert.Contains(_log.Lines, line => line.Message.Contains("Recovered the volume", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_upkeep_puts_partial_files_right_before_its_first_reconcile()
+    {
+        string partial = PartialFile();
+        var store = new FileSegmentStore(_directory.Path);
+        using SegmentIndex index = MediaCoreService.OpenIndex(store, _log, TimeProvider.System);
+        using var upkeep = new IndexUpkeep(index, store, TimeProvider.System, _log, meter: null);
+
+        upkeep.Start();
+        using var cap = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!index.IsComplete)
+        {
+            await Task.Delay(5, cap.Token);
+        }
+
+        Assert.True(await upkeep.StopAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(File.Exists(partial));
+        List<LoggedLine> lines = [.. _log.Lines];
+        int recovered = lines.FindIndex(line => line.Message.Contains("Recovered the volume", StringComparison.Ordinal));
+        int reconciled = lines.FindIndex(line => line.Message.Contains("reconciled with the files", StringComparison.Ordinal));
+        Assert.InRange(recovered, 0, reconciled - 1);
     }
 
     [Fact]

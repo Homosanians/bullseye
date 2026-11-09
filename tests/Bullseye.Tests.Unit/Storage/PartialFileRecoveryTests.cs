@@ -141,4 +141,43 @@ public sealed class PartialFileRecoveryTests : IDisposable
         Assert.Throws<SegmentStoreException>(() => store.Begin(new SegmentId("gate", StreamRole.Main, T0), new byte[] { 1 }));
         Assert.Equal(TwoFragments, File.ReadAllBytes(Path.Combine(Root, Name("gate"))));
     }
+
+    [Fact]
+    public async Task A_partial_file_this_store_is_beginning_is_left_to_its_begin_while_the_recording_runs()
+    {
+        // The recovery runs beside the recording now: a Begin's header-only partial file, between its write and its rename,
+        // must not be taken for a crash's trace and removed.
+        using var atMove = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var store = new FileSegmentStore(Root)
+        {
+            BeforeMove = _ =>
+            {
+                atMove.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            },
+        };
+        Task<ISegmentWriter> beginning = Task.Run(() => store.Begin(new SegmentId("gate", StreamRole.Main, T0), HeaderOnly));
+        Assert.True(atMove.Wait(TimeSpan.FromSeconds(30)));
+
+        PartialFileRecovery recovery = store.RecoverPartialFiles();
+        release.Set();
+        using ISegmentWriter writer = await beginning;
+
+        Assert.Empty(recovery.Restored);
+        Assert.Empty(recovery.Removed);
+        Assert.Empty(recovery.Failed);
+        Assert.Equal([Name("gate")], Files());
+    }
+
+    [Fact]
+    public void A_stop_ends_the_listing()
+    {
+        Write(Name("gate") + ".part", TwoFragments);
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => new FileSegmentStore(Root).RecoverPartialFiles(stopped.Token));
+        Assert.Equal([Name("gate") + ".part"], Files());
+    }
 }
