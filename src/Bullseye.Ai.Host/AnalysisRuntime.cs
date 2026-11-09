@@ -119,6 +119,12 @@ public sealed class AnalysisRuntime : IDisposable
 
     internal InferenceWorker Worker => _worker;
 
+    /// <summary>
+    /// Tests only: an observer for the pipelines of the runners started after it is set, to prove the trace changes nothing a
+    /// runner sends. Live analysis leaves it null.
+    /// </summary>
+    internal IPipelineTrace? PipelineTrace { get; set; }
+
     internal CameraRunner? Runner(string cameraId)
     {
         lock (_gate)
@@ -471,7 +477,7 @@ public sealed class AnalysisRuntime : IDisposable
             TrackPrefix,
             () => Interlocked.Increment(ref _order),
             _analysisWidth,
-            _decoderMetrics, _time, _logger, format, _feed.Buffer(settings.CameraId));
+            _decoderMetrics, _time, _logger, format, _feed.Buffer(settings.CameraId), PipelineTrace);
         if (_ptz.TryGetValue(settings.CameraId, out PtzCommandState ptz))
         {
             runner.SetPtz(ptz.AtHome, ptz.Moving);

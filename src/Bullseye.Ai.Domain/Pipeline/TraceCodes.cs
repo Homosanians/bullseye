@@ -1,0 +1,62 @@
+using Bullseye.Ai.Domain.Tracking;
+
+namespace Bullseye.Ai.Domain.Pipeline;
+
+/// <summary>
+/// The wire codes of the trace's verdicts (record the truth as a code, word it at display): each value's name in
+/// snake_case. The web words each code; a code, once sent, is never renamed.
+/// </summary>
+public static class TraceCodes
+{
+    public static string Of(GateCause cause) => cause switch
+    {
+        GateCause.Always => "always",
+        GateCause.Motion => "motion",
+        GateCause.Trigger => "trigger",
+        GateCause.Ptz => "ptz",
+        GateCause.Floor => "floor",
+        GateCause.Rate => "rate",
+        GateCause.Asleep => "asleep",
+        _ => throw new ArgumentOutOfRangeException(nameof(cause), cause, null),
+    };
+
+    public static string Of(DropReason reason) => reason switch
+    {
+        DropReason.LabelNotLookedFor => "label_not_looked_for",
+        DropReason.TooSmall => "too_small",
+        DropReason.Stationary => "stationary",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+    };
+
+    public static string Of(Association outcome) => outcome switch
+    {
+        Association.MatchedHigh => "matched_high",
+        Association.MatchedLow => "matched_low",
+        Association.Started => "started",
+        Association.UnderNewTrack => "under_new_track",
+        Association.UnmatchedLow => "unmatched_low",
+        Association.BelowFloor => "below_floor",
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
+    };
+
+    public static string Of(TrackEvent change) => change switch
+    {
+        TrackEvent.Confirmed => "confirmed",
+        TrackEvent.Held => "held",
+        TrackEvent.Reported => "reported",
+        TrackEvent.Updated => "updated",
+        TrackEvent.Ended => "ended",
+        TrackEvent.Remembered => "remembered",
+        _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
+    };
+
+    public static string Of(TrackHold hold) => hold switch
+    {
+        TrackHold.None => "none",
+        TrackHold.NotMoved => "not_moved",
+        TrackHold.Excluded => "excluded",
+        TrackHold.PtzAway => "ptz_away",
+        TrackHold.EndedByPtz => "ended_by_ptz",
+        _ => throw new ArgumentOutOfRangeException(nameof(hold), hold, null),
+    };
+}

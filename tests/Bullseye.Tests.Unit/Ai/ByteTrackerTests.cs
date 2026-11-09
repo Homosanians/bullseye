@@ -458,4 +458,31 @@ public sealed class ByteTrackerTests
         // The result list and its three records are the whole cost: about 0.5 KB, with room to spare.
         Assert.InRange(perStep, 0, 1024);
     }
+
+    [Fact]
+    public void Outcome_says_what_the_last_step_did_with_each_detection()
+    {
+        // High 0.5, a new track from 0.6, low 0.1: a person tracked for three steps, then the scene of the fourth.
+        ByteTracker tracker = NewTracker();
+        for (int step = 0; step < 3; step++)
+        {
+            tracker.Step(T(0.2 * step), [Person(0.1f + (0.03f * step))]);
+            Assert.Equal(step == 0 ? Association.Started : Association.MatchedHigh, tracker.Outcome(0));
+            Assert.Equal(step == 2 ? 1 : 0, tracker.TrackOf(0));
+        }
+
+        tracker.Step(T(0.6), [Person(0.19f, score: 0.3f), Person(0.6f, score: 0.55f), Person(0.8f, score: 0.3f), Car(0.4f, score: 0.05f), Car(0.9f, score: 0.7f)]);
+
+        Assert.Equal(Association.MatchedLow, tracker.Outcome(0));
+        Assert.Equal(1, tracker.TrackOf(0));
+        Assert.Equal(Association.UnderNewTrack, tracker.Outcome(1));
+        Assert.Equal(Association.UnmatchedLow, tracker.Outcome(2));
+        Assert.Equal(Association.BelowFloor, tracker.Outcome(3));
+        Assert.Equal(Association.Started, tracker.Outcome(4));
+        Assert.Equal(0, tracker.TrackOf(4));
+        for (int i = 1; i < 5; i++)
+        {
+            Assert.Equal(i == 4, tracker.Took(i));
+        }
+    }
 }

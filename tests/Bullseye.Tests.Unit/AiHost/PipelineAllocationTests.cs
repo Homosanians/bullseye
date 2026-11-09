@@ -20,10 +20,34 @@ public class PipelineAllocationTests(ITestOutputHelper output)
     /// </summary>
     private const int KnownBytesPerFrame = 320;
 
+    /// <summary>
+    /// The same scene measured just before the trace's hooks went in (2026-11-09): 228 bytes a frame. With no trace each hook is a
+    /// null check; a new allocation of 24 bytes or more per detection or per motion sample (every other frame) adds 12 a frame.
+    /// </summary>
+    private const int BytesPerFrameBeforeTheTrace = 228;
+
     private const int Positions = 20;
+
+    private const int Measured = 1000;
 
     [Fact]
     public void A_steady_state_frame_allocates_nothing_beyond_the_known_figure()
+    {
+        long bytes = MeasureLiveFrames();
+
+        Assert.True(bytes / Measured <= KnownBytesPerFrame, $"{bytes / Measured} bytes a frame");
+    }
+
+    [Fact]
+    public void A_frame_with_no_trace_allocates_nothing_new()
+    {
+        long bytes = MeasureLiveFrames();
+
+        Assert.True(bytes / Measured < BytesPerFrameBeforeTheTrace + 12, $"{bytes / Measured} bytes a frame");
+    }
+
+    /// <summary>The bytes a live pipeline (no trace) allocates over <see cref="Measured"/> frames of the steady state.</summary>
+    private long MeasureLiveFrames()
     {
         // Everything a decoder and a detector would hand over is made first: 20 pictures of a walker pacing to and fro, their
         // detections, and a frame wrapper per time (a decoder allocates that wrapper, not the pipeline).
@@ -36,8 +60,8 @@ public class PipelineAllocationTests(ITestOutputHelper output)
             pictures[p] = (drawn.Bgr.ToArray(), drawn.Grey.Pixels.ToArray(), detector.Detect(drawn, CameraPipeline.DetectorFloor));
         }
 
-        const int warmUp = 400, measured = 1000;
-        var frames = new DecodedFrame[warmUp + measured];
+        const int warmUp = 400;
+        var frames = new DecodedFrame[warmUp + Measured];
         for (int i = 0; i < frames.Length; i++)
         {
             int cycle = i % (2 * Positions);
@@ -47,7 +71,7 @@ public class PipelineAllocationTests(ITestOutputHelper output)
 
         var sink = new CountingSink();
         long numbers = 0;
-        var pipeline = new CameraPipeline(PipelineRig.Settings(), () => ++numbers, sink);
+        var pipeline = new CameraPipeline(PipelineRig.Settings(), () => ++numbers, sink, trace: null);
         var slot = new LatestFrameSlot("cam");
         int due = 0;
         void Run(int i)
@@ -73,20 +97,20 @@ public class PipelineAllocationTests(ITestOutputHelper output)
 
         int dueBefore = due, reportsBefore = sink.Reports;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = warmUp; i < warmUp + measured; i++)
+        for (int i = warmUp; i < warmUp + Measured; i++)
         {
             Run(i);
         }
 
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        output.WriteLine($"{bytes} bytes over {measured} frames ({bytes / measured} a frame), {due - dueBefore} detections, {sink.Reports - reportsBefore} changes");
+        output.WriteLine($"{bytes} bytes over {Measured} frames ({bytes / Measured} a frame), {due - dueBefore} detections, {sink.Reports - reportsBefore} changes");
 
         // The scene is the steady state it is meant to be: one track, tracked at the cap, its changes sent.
         Assert.Equal(1, numbers);
         Assert.True(pipeline.MotionActive);
         Assert.InRange(due - dueBefore, 450, 550);
         Assert.InRange(sink.Reports - reportsBefore, 45, 55);
-        Assert.True(bytes / measured <= KnownBytesPerFrame, $"{bytes / measured} bytes a frame");
+        return bytes;
     }
 
     private sealed class CountingSink : IPipelineSink

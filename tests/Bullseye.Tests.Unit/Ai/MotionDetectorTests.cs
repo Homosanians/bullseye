@@ -582,4 +582,52 @@ public sealed class MotionDetectorTests
         Assert.False(bigger.IsMasked(4, 0));
         Assert.Equal(16, bigger.UnmaskedCount);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_last_sample_says_its_share_its_wake_line_and_only_when_asked_its_cells(bool captureCells)
+    {
+        var planes = new SyntheticPlanes();
+        MotionDetector detector = NewDetector();
+        detector.CaptureCells = captureCells;
+        MotionSample hit = default;
+        for (int n = 0; n < 50 && !detector.Active; n++)
+        {
+            detector.Offer(Frame(n), n < 25 ? planes.Next() : planes.Next(block: Walker(n)));
+            if (detector.LastSampleHit)
+            {
+                hit = detector.Last;
+            }
+        }
+
+        Assert.True(detector.Active);
+        Assert.Equal(detector.LastChangedShare, detector.Last.ChangedShare);
+        Assert.True(detector.Last.Active);
+
+        // The wake line of an unmasked 160 × 90 plane is MinChangedShare of it.
+        Assert.Equal(MotionDetector.MinChangedShare, hit.WakeShare, 5);
+        Assert.True(hit.ChangedShare >= hit.WakeShare);
+        if (!captureCells)
+        {
+            Assert.True(hit.Cells.IsEmpty);
+            return;
+        }
+
+        // The walker's cells: about 5 to 25 px across of the 160, 40 to 68 px down of the 90, on the 16 × 9 grid of 10 px cells.
+        byte[] cells = hit.Cells.ToArray();
+        Assert.Equal(18, cells.Length);
+        for (int cell = 0; cell < 144; cell++)
+        {
+            bool set = (cells[cell / 8] & (1 << (cell % 8))) != 0;
+            (int column, int row) = (cell % 16, cell / 16);
+            if (set)
+            {
+                Assert.InRange(column, 0, 3);
+                Assert.InRange(row, 3, 7);
+            }
+        }
+
+        Assert.Contains(cells, b => b != 0);
+    }
 }

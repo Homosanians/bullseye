@@ -145,10 +145,26 @@ public class CameraPipelineDriverTests
         Assert.Contains(sink.Tracks, t => t.Phase == TrackReportPhase.Ended);
     }
 
-    private static CameraPipelineDriver Driver(CameraSettings settings, Sink? sink = null)
+    [Fact]
+    public void The_trace_hears_each_unit_decoded_or_skipped()
+    {
+        var trace = new RecordingTrace();
+        var driver = Driver(PipelineRig.Settings(source: MotionSource.Camera), trace: trace);
+        driver.Apply(new DriverCommand.Wake(PipelineRig.At(1), ArrivedAt: PipelineRig.At(0.5)));
+
+        for (int i = 0; i < 20; i++)
+        {
+            driver.DecodeFrom(PipelineRig.At(i / 10.0));
+        }
+
+        Assert.Equal(20, trace.Decodes.Count);
+        Assert.All(trace.Decodes, d => Assert.Equal(d.At < PipelineRig.At(1), d.Decoded));
+    }
+
+    private static CameraPipelineDriver Driver(CameraSettings settings, Sink? sink = null, IPipelineTrace? trace = null)
     {
         long numbers = 0;
-        return new CameraPipelineDriver(settings, () => ++numbers, sink ?? new Sink());
+        return new CameraPipelineDriver(settings, () => ++numbers, sink ?? new Sink(), trace);
     }
 
     private sealed class Sink : IPipelineSink

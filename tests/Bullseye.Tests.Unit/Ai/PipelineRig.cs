@@ -27,10 +27,11 @@ internal sealed class PipelineRig : IPipelineSink
     private long _numbers;
 
     /// <param name="detect">The detector; the <c>colorblob</c> one when null. A test that sets scores wraps it.</param>
-    public PipelineRig(CameraSettings? settings = null, Func<DecodedFrame, float, IReadOnlyList<Detection>>? detect = null)
+    /// <param name="trace">The pipeline's observer; none, as in live analysis, when null.</param>
+    public PipelineRig(CameraSettings? settings = null, Func<DecodedFrame, float, IReadOnlyList<Detection>>? detect = null, IPipelineTrace? trace = null)
     {
         _detect = detect ?? new ColorBlobDetector(DetectorFactoryTests.ColorBlobEntry).Detect;
-        Pipeline = new CameraPipeline(settings ?? Settings(), () => ++_numbers, this);
+        Pipeline = new CameraPipeline(settings ?? Settings(), () => ++_numbers, this, trace);
     }
 
     /// <summary>The <c>colorblob</c> detector, for a test that wraps it.</summary>
