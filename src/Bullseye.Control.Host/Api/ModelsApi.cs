@@ -85,7 +85,12 @@ public static class ModelsApi
         {
             AuditEntry audit = context.Audit(AuditActions.ModelChanged, $"{UserName(context)} downloaded the model {name}.", target: name);
             DownloadStart start = downloads.Start(name, audit);
-            if (start != DownloadStart.Started)
+            if (start == DownloadStart.Started)
+            {
+                // The admin's action is on record at once; its outcome follows when the download ends.
+                context.Record(audit with { Description = $"{UserName(context)} started the download of the model {name}." });
+            }
+            else
             {
                 context.Record(audit with { Outcome = "refused", Description = $"{UserName(context)} was refused the download of the model {name}: {start}." });
             }
@@ -332,6 +337,12 @@ public static class ModelsApi
         TestModelReply reply;
         try
         {
+            // A model uploaded a moment ago may not have gone out with a configuration yet: it goes now, before its test.
+            if (context.RequestServices.GetService<ModelSender>() is { } sender)
+            {
+                await sender.SyncAsync(cancellation).ConfigureAwait(false);
+            }
+
             reply = await ai.TestModelAsync(
                 new TestModelRequest { Name = name, Width = width, Height = height, Bgr = Google.Protobuf.ByteString.CopyFrom(pixels) },
                 cancellation).ConfigureAwait(false);

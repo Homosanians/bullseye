@@ -630,6 +630,10 @@ public static class ControlApp
 
         // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.
         builder.Services.AddSingleton(_ => new Library.ModelLibrary(Path.Combine(options.DataDirectory, "models"), Library.ModelCatalogue.Builtin()));
+        builder.Services.AddSingleton(services => new Library.ModelSender(
+            services.GetRequiredService<Library.ModelLibrary>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
         builder.Services.AddSingleton(services => new Library.ModelDownloads(
             services.GetRequiredService<Library.ModelLibrary>(),
             Library.ModelDownloads.PlatformHandler(),

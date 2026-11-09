@@ -114,6 +114,34 @@ public sealed class DetectorFactoryTests : IDisposable
     }
 
     [Fact]
+    public void A_detector_opened_for_a_test_leaves_the_cameras_state_alone()
+    {
+        using var meter = new Meter("test.detector." + Guid.NewGuid().ToString("N"));
+        var metrics = new DetectorMetrics(meter);
+        using var listener = new MeterListener();
+        int loaded = -1;
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter == meter && instrument.Name == "bullseye.ai.model.loaded")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<int>((_, value, _, _) => loaded = value);
+        listener.Start();
+        DetectorFactory factory = Factory([new ColorBlobFamily()], metrics);
+        using IDetector cameras = factory.Load("colorblob", CancellationToken.None);
+
+        IDetector test = factory.Open("colorblob", CancellationToken.None);
+        test.Dispose();
+
+        listener.RecordObservableInstruments();
+        Assert.Equal(1, loaded);
+        Assert.Empty(factory.RefusedDevices);
+        Assert.Throws<DetectorLoadException>(() => factory.Open("nothing", CancellationToken.None));
+    }
+
+    [Fact]
     public void Two_families_that_claim_one_name_are_refused()
     {
         Assert.Throws<ArgumentException>(() => Factory([new StubFamily("same"), new StubFamily("same")]));

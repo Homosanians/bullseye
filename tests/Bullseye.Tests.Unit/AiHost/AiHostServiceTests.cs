@@ -32,6 +32,42 @@ public sealed class AiHostServiceTests : IDisposable
     private static AnalysisResult Motion(long at) => new() { Motion = new MotionChange { CameraId = "gate", Started = true, AtUnixMs = at } };
 
     [Fact]
+    public async Task A_test_of_a_model_runs_it_once_on_the_picture_and_refuses_a_picture_of_the_wrong_size()
+    {
+        string user = Directory.CreateDirectory(Path.Combine(_directory.Path, "user")).FullName;
+        string builtIn = Directory.CreateDirectory(Path.Combine(_directory.Path, "built-in")).FullName;
+        File.WriteAllText(Path.Combine(builtIn, Bullseye.Ai.Inference.ModelRegistry.FileName), """{ "models": [] }""");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "colorblob.models.json"), Path.Combine(user, Bullseye.Ai.Inference.ModelRegistry.FileName));
+        Bullseye.Ai.Domain.Detection.IDetectorFamily[] families = [new Bullseye.Ai.Testing.ColorBlobFamily()];
+        var factory = new Bullseye.Ai.Inference.DetectorFactory(
+            Bullseye.Ai.Inference.ModelRegistry.Load(builtIn, user, families, NullLogger.Instance), families, null, TimeProvider.System, NullLogger.Instance);
+        var service = new AiHostService(_directory.Path, _queue, "0000000000010123456789abcdef0123", NullLogger.Instance, detectors: factory);
+
+        // A magenta block, the colorblob family's person, in a grey picture.
+        const int Width = 64, Height = 48;
+        byte[] bgr = new byte[Width * Height * 3];
+        Array.Fill(bgr, (byte)128);
+        for (int y = 10; y < 40; y++)
+        {
+            for (int x = 20; x < 36; x++)
+            {
+                int at = ((y * Width) + x) * 3;
+                (bgr[at], bgr[at + 1], bgr[at + 2]) = ((byte)255, (byte)0, (byte)255);
+            }
+        }
+
+        TestModelReply ran = await service.TestModel(new TestModelRequest { Name = "colorblob", Width = Width, Height = Height, Bgr = Google.Protobuf.ByteString.CopyFrom(bgr) }, null!);
+        TestModelReply wrong = await service.TestModel(new TestModelRequest { Name = "colorblob", Width = Width, Height = Height, Bgr = Google.Protobuf.ByteString.CopyFrom(bgr, 0, 10) }, null!);
+        TestModelReply unknown = await service.TestModel(new TestModelRequest { Name = "nothing", Width = Width, Height = Height, Bgr = Google.Protobuf.ByteString.CopyFrom(bgr) }, null!);
+
+        Assert.Equal(string.Empty, ran.Refused);
+        Assert.Equal("person", Assert.Single(ran.Detections).Label);
+        Assert.NotEqual(string.Empty, wrong.Refused);
+        Assert.NotEqual(string.Empty, unknown.Refused);
+        Assert.Empty(factory.RefusedDevices);
+    }
+
+    [Fact]
     public async Task Every_status_carries_the_worker_info()
     {
         WorkerInfo worker = Bullseye.Ai.Host.Tier2.WorkerInfoProbe.From("local", new(2, 1L << 30, [], false));

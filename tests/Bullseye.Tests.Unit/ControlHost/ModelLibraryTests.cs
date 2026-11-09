@@ -94,7 +94,13 @@ public sealed class ModelLibraryTests : IDisposable
         // The admin's action: one fetch, from the catalogue's address, never one the request names.
         using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/intelligence/models/alpha/download?source=https%3A%2F%2Felsewhere.example%2Fx.onnx", null);
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
-        await host.Services.GetRequiredService<ModelDownloads>().Work("alpha")!.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { }, TaskScheduler.Default);
+
+        // The download's outcome is audited last: wait for it, bounded.
+        for (int tries = 0; !audit.Entries.Any(entry => entry.Description.Contains("downloaded the model alpha:", StringComparison.Ordinal)); tries++)
+        {
+            Assert.True(tries < 200, "The download did not end.");
+            await Task.Delay(50);
+        }
 
         Assert.Equal([AlphaSource], source.Asked);
         LibraryEntry alpha = host.Services.GetRequiredService<ModelLibrary>().Find("alpha")!;
@@ -356,6 +362,23 @@ public sealed class ModelLibraryTests : IDisposable
         // Nothing more to send: the second pass changes nothing, and the image's own model is never sent.
         Assert.False(await sender.SyncAsync(CancellationToken.None));
         Assert.DoesNotContain("base", ai.Models.Keys);
+    }
+
+    [Fact]
+    public async Task An_entry_put_in_the_library_by_hand_before_it_is_still_sent_with_its_file()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "mine.onnx"), CustomBytes);
+        await File.WriteAllTextAsync(Path.Combine(_directory, ModelLibrary.ListFile), $$"""
+            { "models": [ { "name": "mine", "version": "1", "family": "yolo", "file": "mine.onnx", "sha256": "{{Sha(CustomBytes)}}" } ] }
+            """);
+        using ModelLibrary library = Library();
+        var ai = new FakeAiHost { Status = new AiStatusReply() };
+
+        Assert.True(library.Offers("mine"));
+        Assert.True(await new ModelSender(library, ai, new LoggerFactory().CreateLogger("test")).SyncAsync(CancellationToken.None));
+
+        Assert.Equal(CustomBytes, ai.Models["mine"].File);
     }
 
     [Fact]

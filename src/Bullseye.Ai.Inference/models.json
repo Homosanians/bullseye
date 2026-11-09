@@ -1,4 +1,4 @@
-// The built-in detector models (D2). A user's own entries go in <data>/models/models.json; one of the same name wins.
+// The detector models (D2) and the model library's catalogue. The custom models are the library's (<data>/models/models.json).
 // Each entry is data only: a new model of a known family is a new entry here, never new code.
 //
 // The default (coordinator's ruling, 1d Task 9, 2026-10-26): Task 1's spike named no default, because no candidate reached
@@ -21,6 +21,7 @@
 //   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
 // - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
 //   comes only as an admin's upload; "builtIn": true for the one model the image ships.
+//   yolo11n and dfine-n are our own exports with no public copy yet (the models-<date> release is private): upload only.
 // Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
 // kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
@@ -69,7 +70,7 @@
       "sha256": "0174f479b56ed842258ab846d705e504a9ba7407aede3d814377bfc0914bd6aa",
       "task": "detect",
       "size": 10741396,
-      "source": "https://github.com/Homosanians/bullseye/releases/download/models-2026-11-02/yolo11n.onnx",
+      "source": null,
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "letterbox",

@@ -81,6 +81,11 @@ internal sealed class FakeAiHost : IAiHost
             await file.CopyToAsync(bytes, cancellation);
         }
 
+        if (first.Size != bytes.Length)
+        {
+            return new PutModelReply { Refused = "The file's size is not the one said." };
+        }
+
         string name = System.Text.Json.Nodes.JsonNode.Parse(first.EntryJson)!["name"]!.GetValue<string>();
         string sha256 = System.Text.Json.Nodes.JsonNode.Parse(first.EntryJson)!["sha256"]?.GetValue<string>() ?? string.Empty;
         lock (_gate)

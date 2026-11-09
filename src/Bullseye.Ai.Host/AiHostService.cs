@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Frames;
+using Bullseye.Ai.Inference;
 using Bullseye.Contracts.Ai;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
@@ -263,7 +264,8 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         IDetector detector;
         try
         {
-            detector = detectors.Load(request.Name, cancellation);
+            // Never Load: that one is the cameras' and sets their refused devices and the loaded gauge.
+            detector = detectors is DetectorFactory factory ? factory.Open(request.Name, cancellation) : detectors.Load(request.Name, cancellation);
         }
         catch (DetectorLoadException error)
         {

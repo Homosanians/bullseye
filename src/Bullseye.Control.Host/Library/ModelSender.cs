@@ -52,11 +52,12 @@ public sealed class ModelSender
                 continue;
             }
 
-            var first = new ModelPart { EntryJson = item.Entry.ToJsonString(), Size = item.Path is null ? 0 : item.Size };
             PutModelReply reply;
             try
             {
+                // The size is the file's own: an entry put in the library by hand before it (D2) names none.
                 await using FileStream? file = item.Path is null ? null : File.OpenRead(item.Path);
+                var first = new ModelPart { EntryJson = item.Entry.ToJsonString(), Size = file?.Length ?? 0 };
                 reply = await _ai.PutModelAsync(first, file, cancellation).ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
