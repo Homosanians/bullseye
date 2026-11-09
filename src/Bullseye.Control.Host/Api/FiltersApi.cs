@@ -140,6 +140,16 @@ public sealed record MySubscriptionModel(SubscriptionModel? Subscription)
 }
 
 /// <summary>
+/// <c>GET filters/notifying?camera=</c>: the ids of the filters I may use that can notify about the camera, in the list's order.
+/// <paramref name="Others"/>: for an admin, by filter id, how many other people are subscribed (a filter none is left out); left out for
+/// anyone else.
+/// </summary>
+public sealed record CameraFiltersModel(
+    string CameraId,
+    IReadOnlyList<string> FilterIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, int>? Others);
+
+/// <summary>
 /// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
 /// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
 /// </summary>
@@ -259,6 +269,13 @@ public static class FiltersApi
             .RequireAccess(AccessAction.UseApp)
             .Produces<IReadOnlyList<FilterSummaryModel>>()
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapGet("filters/notifying", Notifying)
+            .WithName("FiltersNotifyingAboutCamera").WithTags("Filters")
+            .WithDescription("The filters I may use that can notify about one camera (`camera=`), as the dispatcher lets notices through: a system filter by its trigger (camera offline and back online, never the box-wide ones), any other by its camera conditions, an OR group's included. For an admin, how many other people each one notifies. 404 for a camera out of my scope.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<CameraFiltersModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("filters/places", Places)
             .WithName("ListFilterPlaces").WithTags("Filters")
@@ -483,6 +500,33 @@ public static class FiltersApi
             [.. usable.Select(filter => Model(filter, reader))],
             others,
             [.. groups.Ordered.Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order))]));
+    }
+
+    /// <summary>
+    /// The filters I may use that can notify about the camera (<see cref="CameraNoticeReach"/>), in the list's order; for an admin, how many
+    /// other people's subscriptions each one has. A camera out of my scope is not found, as it is everywhere else.
+    /// </summary>
+    private static IResult Notifying(string? camera, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, CameraStore cameras)
+    {
+        Principal viewer = context.Principal()!;
+        FilterReader reader = ReaderOf(viewer, cameras);
+        if (string.IsNullOrEmpty(camera) || cameras.Find(camera) is null || reader.Cameras is { } seen && !seen.Contains(camera, StringComparer.Ordinal))
+        {
+            return Problems.Missing("The camera");
+        }
+
+        string[] ids = [.. filters.Usable(viewer.User.Id).Where(filter => CameraNoticeReach.MayNotifyAbout(filter, camera)).Select(filter => filter.Id)];
+        Dictionary<string, int>? others = null;
+        if (viewer.User.Role == Role.Admin)
+        {
+            HashSet<string> listed = [.. ids];
+            others = subscriptions.List(null, null)
+                .Where(one => one.UserId != viewer.User.Id && listed.Contains(one.FilterId))
+                .GroupBy(one => one.FilterId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        }
+
+        return Results.Ok(new CameraFiltersModel(camera, ids, others));
     }
 
     private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)

@@ -10411,6 +10411,66 @@
         }
       }
     },
+    "/api/v1/filters/notifying": {
+      "get": {
+        "tags": [
+          "Filters"
+        ],
+        "description": "The filters I may use that can notify about one camera (\u0060camera=\u0060), as the dispatcher lets notices through: a system filter by its trigger (camera offline and back online, never the box-wide ones), any other by its camera conditions, an OR group\u0027s included. For an admin, how many other people each one notifies. 404 for a camera out of my scope.",
+        "operationId": "FiltersNotifyingAboutCamera",
+        "parameters": [
+          {
+            "name": "camera",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraFiltersModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/filters/places": {
       "get": {
         "tags": [
@@ -20593,6 +20653,39 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StreamFiguresModel"
+            }
+          }
+        }
+      },
+      "CameraFiltersModel": {
+        "required": [
+          "cameraId",
+          "filterIds",
+          "others"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "filterIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "others": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
             }
           }
         }
