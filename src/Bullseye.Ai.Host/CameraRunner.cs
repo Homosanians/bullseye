@@ -4,7 +4,6 @@ using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Feed;
 using Bullseye.Ai.Domain.Pipeline;
-using Bullseye.Ai.Domain.Tracking;
 using Bullseye.Contracts.Ai;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
@@ -15,17 +14,18 @@ using WireZoneVisit = Bullseye.Contracts.Ai.ZoneVisit;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// One camera in the AI host: its feed and decoder on a thread of its own (<see cref="CameraDecoding"/>), its pipeline, its
-/// latest-frame slot and its best-frame encoder. Everything that touches the pipeline runs on that thread: the frames, the
-/// detections the worker hands back, triggers, PTZ states and new settings, the last four through an inbox the thread empties
-/// before each frame. A camera whose feed is quiet takes them at its next frame. Results go to the result queue, never blocking.
+/// One camera in the AI host: its feed and decoder on a thread of its own (<see cref="CameraDecoding"/>), its pipeline driver
+/// (which units are decoded, and the commands in order: <see cref="CameraPipelineDriver"/>), its latest-frame slot and its
+/// best-frame encoder. Everything that touches the pipeline runs on that thread: the frames, the detections the worker hands
+/// back, triggers, PTZ states and new settings, the last four through an inbox the thread empties before each unit and each
+/// frame. A camera whose feed is quiet takes them at its next unit. Results go to the result queue, never blocking.
 /// </summary>
 public sealed class CameraRunner : IDisposable, IPipelineSink
 {
     /// <summary>Server motion samples 5 times a second (D12); fewer decoded frames than this and it misses motion.</summary>
     public const int MinMotionFps = 5;
 
-    private readonly CameraPipeline _pipeline;
+    private readonly CameraPipelineDriver _driver;
     private readonly LatestFrameSlot _slot;
     private readonly CameraDecoding _decoding;
     private readonly InferenceWorker _worker;
@@ -49,14 +49,6 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private long _delivered;
     private long _lastRateWarning = long.MinValue;
     private readonly HourlyCount _shedHour;
-    private bool _paused;
-
-    // The camera's thread: the latest camera trigger, its end and when it came.
-    private DateTimeOffset _triggerUntil = DateTimeOffset.MinValue;
-    private DateTimeOffset _triggerAt;
-
-    // The camera's thread: the last unit decoded for a PTZ move.
-    private DateTimeOffset _wokenUntil = DateTimeOffset.MinValue;
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
@@ -81,15 +73,15 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _order = order;
         _time = time;
         _logger = logger;
-        _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
+        _driver = new CameraPipelineDriver(settings, nextTrackNumber, this);
         _slot = new LatestFrameSlot(settings.CameraId);
         _shedHour = new HourlyCount(time);
         _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);
     }
 
-    public string CameraId => _pipeline.CameraId;
+    public string CameraId => _driver.Pipeline.CameraId;
 
-    public CameraSettings Settings => _pipeline.Settings;
+    public CameraSettings Settings => _driver.Pipeline.Settings;
 
     public LatestFrameSlot Slot => _slot;
 
@@ -97,7 +89,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     public bool Failed => _decoding.Failed;
 
     /// <summary>Detections dropped under the minimum size so far (D27); read by the meter from another thread, a count that may lag a frame.</summary>
-    public long TooSmall => _pipeline.TooSmall;
+    public long TooSmall => _driver.Pipeline.TooSmall;
 
     /// <summary>The camera's decoder's last error (Task 8's N3); null before any.</summary>
     public string? LastDecoderError => _decoding.LastDecoderError;
@@ -128,14 +120,14 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// the newest keyframe at or before the event's arrival, which is when it is taken to have happened: the request has no
     /// time of its own.
     /// </summary>
-    public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new TriggerCommand(until, _time.GetUtcNow()));
+    public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new DriverCommand.Wake(until, _time.GetUtcNow()));
 
-    public void SetPtz(bool atHome, bool moving) => _inbox.Enqueue(new PtzCommand(atHome, moving));
+    public void SetPtz(bool atHome, bool moving) => _inbox.Enqueue(new DriverCommand.Ptz(atHome, moving));
 
-    public void Configure(CameraSettings settings) => _inbox.Enqueue(settings);
+    public void Configure(CameraSettings settings) => _inbox.Enqueue(new DriverCommand.Reconfigure(settings));
 
     /// <summary>Ends the live tracks at the camera's next frame (a model switch: queued before the new model's first detections).</summary>
-    public void EndTracks() => _inbox.Enqueue(EndCommand.Instance);
+    public void EndTracks() => _inbox.Enqueue(DriverCommand.EndTracks.Instance);
 
     public CameraAnalysisStatus Status()
     {
@@ -148,7 +140,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 DecodeMsPerFrame = _decoding.DecodeMsPerFrame,
                 InferenceMs = _inferenceMs,
                 DecodedFps = _frameInterval > 0 ? 1 / _frameInterval : 0,
-                RateInForce = _pipeline.Settings.RateFps,
+                RateInForce = _driver.Pipeline.Settings.RateFps,
                 ShedFramesHour = _shedHour.Over(shed),
                 ShedFramesTotal = shed,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
@@ -179,7 +171,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _worker.Remove(_slot);
         _decoding.Dispose();
         Drain();
-        _pipeline.EndAll();
+        _driver.Pipeline.EndAll();
         _encoder?.Dispose();
     }
 
@@ -236,7 +228,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         Drain();
-        FrameVerdict verdict = _pipeline.OnDecoded(frame);
+        FrameVerdict verdict = _driver.OnFrame(frame);
         if (verdict.Due)
         {
             _slot.Offer(frame, verdict.Priority, _order());
@@ -246,11 +238,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         lock (_gate)
         {
             // After a pause the gap to the last frame is the pause, not the stream's rate.
-            if (_paused)
-            {
-                _paused = false;
-            }
-            else if (_lastFrameAt is { } last && frame.At > last)
+            if (!_driver.TakePaused() && _lastFrameAt is { } last && frame.At > last)
             {
                 double interval = (frame.At - last).TotalSeconds;
                 _frameInterval = _frameInterval <= 0 ? interval : _frameInterval + ((interval - _frameInterval) / 16);
@@ -258,8 +246,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
             _lastFrameAt = frame.At;
             _frames++;
-            _motion = _pipeline.MotionActive;
-            _ptzAway = _pipeline.Ptz.Away;
+            _motion = _driver.Pipeline.MotionActive;
+            _ptzAway = _driver.Pipeline.Ptz.Away;
             _feedState = "open";
             _shedHour.Over(_slot.Shed);
         }
@@ -267,10 +255,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         WarnOfLowRate();
     }
 
-    // The camera's thread, before each unit: whether to decode it, and from when a decoder out of step seeks back. With the
-    // camera's own word as its gate (motion_source camera, not always), a unit is decoded only while something needs frames: a trigger not
-    // yet expired, a PTZ move, or a live track (the 1 fps floor) until the tracker's remove-after time past the last of those.
-    // With server motion (server or both), or always, every unit is.
+    // The camera's thread, before each unit: what came in the inbox first, then the driver's gate.
     private DateTimeOffset? DecodeFrom(EncodedUnit unit)
     {
         if (_stopped)
@@ -279,48 +264,14 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         Drain();
-        if (_pipeline.Settings.Always || _pipeline.Settings.MotionSource != MotionSource.Camera)
-        {
-            return unit.At;
-        }
-
-        if (_pipeline.Ptz is { IsPtz: true, Moving: true })
-        {
-            _wokenUntil = unit.At > _wokenUntil ? unit.At : _wokenUntil;
-            return unit.At;
-        }
-
-        if (unit.At < _triggerUntil)
-        {
-            return _triggerAt;
-        }
-
-        if (_pipeline.LiveTracks > 0)
-        {
-            // The 1 fps floor, but only for as long as the tracker would take to see a track go: an object that stays in view is
-            // matched on every frame and its track would never end, so the camera would never pause. After that the tracks end.
-            DateTimeOffset woken = _triggerUntil > _wokenUntil ? _triggerUntil : _wokenUntil;
-            if (unit.At - woken < ByteTracker.DefaultRemoveAfter)
-            {
-                return unit.At;
-            }
-
-            _pipeline.EndAll();
-        }
-
-        lock (_gate)
-        {
-            _paused = true;
-        }
-
-        return null;
+        return _driver.DecodeFrom(unit.At);
     }
 
     // Task 6's ruling: server motion needs 5 decoded frames a second; fewer (a keyframe-only or slow sub stream) leaves it blind
     // with no error. Said at most once a minute per camera.
     private void WarnOfLowRate()
     {
-        if (_pipeline.Settings.MotionSource == MotionSource.Camera || _frames < 32 || _frameInterval <= 1.0 / MinMotionFps)
+        if (_driver.Pipeline.Settings.MotionSource == MotionSource.Camera || _frames < 32 || _frameInterval <= 1.0 / MinMotionFps)
         {
             return;
         }
@@ -337,7 +288,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private void OnEnded(string reason)
     {
         Drain();
-        _pipeline.EndAll();
+        _driver.Pipeline.EndAll();
         lock (_gate)
         {
             _feedState = "ended: " + reason;
@@ -363,45 +314,20 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     {
         while (_inbox.TryDequeue(out object? item))
         {
-            switch (item)
+            if (item is SlotFrame frame)
             {
-                case SlotFrame frame:
-                    _pipeline.OnDetections(frame.Frame, frame.Detections, frame.Model);
-                    lock (_gate)
-                    {
-                        _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);
-                    }
+                _driver.OnDetections(frame.Frame, frame.Detections, frame.Model);
+                lock (_gate)
+                {
+                    _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);
+                }
 
-                    _slot.Return(frame);
-                    break;
-                case TriggerCommand trigger:
-                    if (trigger.Until > _triggerUntil)
-                    {
-                        _triggerUntil = trigger.Until;
-                        _triggerAt = trigger.At;
-                    }
-
-                    _pipeline.Trigger(trigger.Until);
-                    break;
-                case PtzCommand ptz:
-                    _pipeline.SetPtz(ptz.AtHome, ptz.Moving);
-                    break;
-                case CameraSettings settings:
-                    _pipeline.Configure(settings);
-                    break;
-                case EndCommand:
-                    _pipeline.EndAll();
-                    break;
+                _slot.Return(frame);
+            }
+            else
+            {
+                _driver.Apply((DriverCommand)item);
             }
         }
-    }
-
-    private sealed record TriggerCommand(DateTimeOffset Until, DateTimeOffset At);
-
-    private sealed record PtzCommand(bool AtHome, bool Moving);
-
-    private sealed class EndCommand
-    {
-        public static readonly EndCommand Instance = new();
     }
 }

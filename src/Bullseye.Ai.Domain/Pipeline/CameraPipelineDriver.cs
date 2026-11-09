@@ -1,0 +1,140 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Tracking;
+
+namespace Bullseye.Ai.Domain.Pipeline;
+
+/// <summary>
+/// One camera's pipeline and what decides around it: which units are decoded at all, and the commands that reach it between
+/// frames (detections, camera events, PTZ states, settings, the end of its tracks), applied in the order they came. It reads
+/// no clock: a camera event brings the time it arrived. Not thread-safe: its owner calls it from one thread.
+/// </summary>
+public sealed class CameraPipelineDriver
+{
+    // The latest camera event: when its wake ends, and when it came.
+    private DateTimeOffset _triggerUntil = DateTimeOffset.MinValue;
+    private DateTimeOffset _triggerAt;
+
+    // The last unit decoded for a PTZ move.
+    private DateTimeOffset _wokenUntil = DateTimeOffset.MinValue;
+
+    private bool _paused;
+
+    public CameraPipelineDriver(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink)
+    {
+        Pipeline = new CameraPipeline(settings, nextTrackNumber, sink);
+    }
+
+    public CameraPipeline Pipeline { get; }
+
+    /// <summary>
+    /// Before each unit: whether to decode it (null: skip it), and from when a decoder out of step seeks back. With the camera's
+    /// own word as its gate (motion source camera, not always), a unit is decoded only while something needs frames: a camera
+    /// event not yet expired (from the event's arrival), a PTZ move, or a live track (the 1 fps floor) until the tracker's
+    /// remove-after time past the last of those; then the tracks end. With server motion (server or both), or always, every
+    /// unit is.
+    /// </summary>
+    public DateTimeOffset? DecodeFrom(DateTimeOffset unitAt)
+    {
+        if (Pipeline.Settings.Always || Pipeline.Settings.MotionSource != MotionSource.Camera)
+        {
+            return unitAt;
+        }
+
+        if (Pipeline.Ptz is { IsPtz: true, Moving: true })
+        {
+            _wokenUntil = unitAt > _wokenUntil ? unitAt : _wokenUntil;
+            return unitAt;
+        }
+
+        if (unitAt < _triggerUntil)
+        {
+            return _triggerAt;
+        }
+
+        if (Pipeline.LiveTracks > 0)
+        {
+            // The 1 fps floor, but only for as long as the tracker would take to see a track go: an object that stays in view is
+            // matched on every frame and its track would never end, so the camera would never pause. After that the tracks end.
+            DateTimeOffset woken = _triggerUntil > _wokenUntil ? _triggerUntil : _wokenUntil;
+            if (unitAt - woken < ByteTracker.DefaultRemoveAfter)
+            {
+                return unitAt;
+            }
+
+            Pipeline.EndAll();
+        }
+
+        _paused = true;
+        return null;
+    }
+
+    /// <summary>Whether a unit was skipped since the last call; clears it. After a pause the gap to the last frame is the pause, not the stream's rate.</summary>
+    public bool TakePaused()
+    {
+        bool paused = _paused;
+        _paused = false;
+        return paused;
+    }
+
+    /// <summary>A decoded frame through the pipeline: whether it is due for detection, and at what priority.</summary>
+    public FrameVerdict OnFrame(DecodedFrame frame) => Pipeline.OnDecoded(frame);
+
+    /// <summary>A frame's detections, as <see cref="DriverCommand.Detections"/> without the command.</summary>
+    public void OnDetections(DecodedFrame frame, IReadOnlyList<Detection.Detection> found, DetectorIdentity model) =>
+        Pipeline.OnDetections(frame, found, model);
+
+    public void Apply(DriverCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        switch (command)
+        {
+            case DriverCommand.Detections detections:
+                OnDetections(detections.Frame, detections.Found, detections.Model);
+                break;
+            case DriverCommand.Wake wake:
+                if (wake.Until > _triggerUntil)
+                {
+                    _triggerUntil = wake.Until;
+                    _triggerAt = wake.ArrivedAt;
+                }
+
+                Pipeline.Trigger(wake.Until);
+                break;
+            case DriverCommand.Ptz ptz:
+                Pipeline.SetPtz(ptz.AtHome, ptz.Moving);
+                break;
+            case DriverCommand.Reconfigure reconfigure:
+                Pipeline.Configure(reconfigure.Settings);
+                break;
+            case DriverCommand.EndTracks:
+                Pipeline.EndAll();
+                break;
+        }
+    }
+}
+
+/// <summary>What reaches a camera's pipeline between frames; <see cref="CameraPipelineDriver.Apply"/> takes them in order.</summary>
+public abstract record DriverCommand
+{
+    private DriverCommand()
+    {
+    }
+
+    /// <summary>The detector's boxes for a frame the pipeline offered.</summary>
+    public sealed record Detections(DecodedFrame Frame, IReadOnlyList<Detection.Detection> Found, DetectorIdentity Model) : DriverCommand;
+
+    /// <summary>A camera event wakes tier 1 until <see cref="Until"/>; a camera gated by its own motion decodes from <see cref="ArrivedAt"/>.</summary>
+    public sealed record Wake(DateTimeOffset Until, DateTimeOffset ArrivedAt) : DriverCommand;
+
+    /// <summary>Where a PTZ camera is (D26).</summary>
+    public sealed record Ptz(bool AtHome, bool Moving) : DriverCommand;
+
+    /// <summary>Changed settings for the camera; its live tracks end.</summary>
+    public sealed record Reconfigure(CameraSettings Settings) : DriverCommand;
+
+    /// <summary>Ends the live tracks (a model switch).</summary>
+    public sealed record EndTracks : DriverCommand
+    {
+        public static EndTracks Instance { get; } = new();
+    }
+}
