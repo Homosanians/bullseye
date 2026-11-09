@@ -291,13 +291,14 @@ message TraceRecord {
   int64 at_unix_ms = 1;               // the frame's own time on the stream read
   string stage = 2;                   // decode | motion | gate | detector | filter | tracker | weak_tracker | track | zone | gap
   string code = 3;                    // TraceCodes
-  float value = 4;                    // motion: changed share; detector: best score
+  float value = 4;                    // motion: changed share; detector: best score; gate: 1 when due; gap: the seconds without footage
   float line = 5;                     // motion: wake share; detector: least score
   repeated TraceBox boxes = 6;
   int64 track = 7;                    // the replay's own number, never a prefixed track id
   string zone_id = 8;
   bytes cells = 9;                    // motion only: the 16x9 bitset of changed cells
   bool weak = 10;
+  string hold = 11;                   // track only: what held it back or ended it (TraceCodes of TrackHold); empty for none
 }
 // A box in frame fractions.
 message TraceBox { float x1 = 1; float y1 = 2; float x2 = 3; float y2 = 4; float score = 5; string label = 6; string code = 7; int64 track = 8; }

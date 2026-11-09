@@ -119,6 +119,18 @@ public sealed class AnalysisRuntime : IDisposable
 
     internal InferenceWorker Worker => _worker;
 
+    /// <summary>The width the cameras decode at now: the model's input width (<see cref="WidthOf"/>).</summary>
+    internal int AnalysisWidth
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _analysisWidth;
+            }
+        }
+    }
+
     /// <summary>
     /// Tests only: an observer for the pipelines of the runners started after it is set, to prove the trace changes nothing a
     /// runner sends. Live analysis leaves it null.

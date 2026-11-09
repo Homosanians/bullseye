@@ -1,0 +1,346 @@
+using System.Threading.Channels;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Feed;
+using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Host.Tier2;
+using Bullseye.Contracts.Ai;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host.Replay;
+
+/// <summary>
+/// One analysis replay: a span of one camera's recording through the camera's tier 0 and tier 1 code as live runs it. The span is
+/// read with the request's range grant and decoded by the same <see cref="CameraDecoding"/> as live (its gate, its seek back); a
+/// fresh <see cref="CameraPipelineDriver"/> with the request's settings and its own track numbers from 1 decides which units are
+/// decoded and what goes to the detector. The camera events' wakes are applied as the footage reaches them, each as if it arrived
+/// at its time. A frame due for the detector waits for its detections at <see cref="DetectionPriority.Replay"/>, below every live
+/// camera, and they are applied before the next frame (live applies them a frame or more later: a known difference). The trace
+/// goes back in batches of one second of footage; nothing is stored, no result reaches the result queue, no best frame is encoded,
+/// and no metric is recorded. The decoding thread runs at the lowest priority.
+/// </summary>
+public sealed class ReplayJob : IDisposable
+{
+    /// <summary>The stream live analysed: the recorded sub stream, at the analysis width.</summary>
+    public const string Sub = "sub";
+
+    /// <summary>No recorded sub stream: the main stream, scaled to the width live decoded the sub stream at.</summary>
+    public const string MainScaled = "main_scaled";
+
+    /// <summary>A diagnostic: the main stream at its own width.</summary>
+    public const string MainFull = "main_full";
+
+    /// <summary>Batches decided and not yet sent: a slow reader holds the replay back, never the other way round.</summary>
+    public const int BatchesAhead = 4;
+
+    /// <summary>The longest the media core may wait for footage still being written (it bounds this itself at 10 s).</summary>
+    public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
+
+    private readonly ReplayRequest _request;
+    private readonly CameraSettings _settings;
+    private readonly IRecordedReader _reader;
+    private readonly IDecoder _decoder;
+    private readonly InferenceWorker _worker;
+    private readonly int _width;
+    private readonly Tier2.RecordedRole _role;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly IPipelineSink? _watch;
+    private readonly DateTimeOffset _prerollFrom;
+    private readonly DateTimeOffset _from;
+    private readonly DateTimeOffset _to;
+    private readonly Queue<ReplayWake> _wakes;
+
+    // The decoding thread's, then the caller's once that thread has ended.
+    private CameraPipelineDriver? _driver;
+    private ReplayTraceRecorder? _recorder;
+    private RecordedFeed? _feed;
+    private CameraDecoding? _decoding;
+    private ReplaySlot? _slot;
+    private Channel<ReplayBatch>? _batches;
+    private CancellationTokenSource? _stop;
+    private string _failure = string.Empty;
+    private bool _started;
+    private (int Width, int Height)? _frameSize;
+    private DetectorIdentity? _model;
+
+    /// <param name="settings">The request's camera, parsed as live parses it; the replay keeps it to its end.</param>
+    /// <param name="decoder">The replay's own decoder; the job owns it.</param>
+    /// <param name="width">The width to decode at, never past the stream's own.</param>
+    /// <param name="role">The recorded stream to read.</param>
+    /// <param name="watch">Tests only: sees what the pipeline hands its sink.</param>
+    public ReplayJob(
+        ReplayRequest request, CameraSettings settings, IRecordedReader reader, IDecoder decoder, InferenceWorker worker, int width, RecordedRole role,
+        TimeProvider time, ILogger logger, IPipelineSink? watch = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(decoder);
+        ArgumentNullException.ThrowIfNull(worker);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        _request = request;
+        _settings = settings;
+        _reader = reader;
+        _decoder = decoder;
+        _worker = worker;
+        _width = width;
+        _role = role;
+        _time = time;
+        _logger = logger;
+        _watch = watch;
+        _prerollFrom = DateTimeOffset.FromUnixTimeMilliseconds(request.PrerollFromUnixMs);
+        _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
+        _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
+        _wakes = new Queue<ReplayWake>(request.Wakes.OrderBy(wake => wake.AtUnixMs));
+    }
+
+    /// <summary>
+    /// Runs the replay to its end, handing each batch to <paramref name="write"/> in order, the last with its end. Cancelling stops
+    /// it within a frame and hands no more; every buffer goes back, and the replay's slot leaves the worker.
+    /// </summary>
+    public async Task RunAsync(Func<ReplayBatch, Task> write, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        _stop = stop;
+        _recorder = new ReplayTraceRecorder(_from, _to, _settings.MinScore);
+        long numbers = 0;
+        _driver = new CameraPipelineDriver(_settings, () => ++numbers, new ReplaySink(_watch), _recorder);
+        _batches = Channel.CreateBounded<ReplayBatch>(new BoundedChannelOptions(BatchesAhead) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
+        var buffer = new PacketBuffer();
+        TimeSpan ahead = _to - _time.GetUtcNow();
+        var window = new RecordedWindow(_request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role);
+        _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
+        _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        _slot = new ReplaySlot(_request.Camera.CameraId, _worker);
+        _decoding = new CameraDecoding(_feed, _decoder, _width, metrics: null, _time, _logger, OnFrame, OnEnded, initialFormat: null, DecodeFrom, buffer, ThreadPriority.Lowest);
+        Exception? writeFailed = null;
+        long reached = _from.ToUnixTimeMilliseconds();
+        try
+        {
+            _decoding.Start();
+            await foreach (ReplayBatch batch in _batches.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                if (writeFailed is not null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await write(batch).ConfigureAwait(false);
+                    reached = batch.ReachedUnixMs;
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    // The caller is gone: the replay stops, and the batches still coming are let go.
+                    writeFailed = error;
+                    await stop.CancelAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            // Joins the decoding thread: from here on the driver, the recorder and the feed are this thread's.
+            _decoding.Dispose();
+            _slot.Dispose();
+        }
+
+        if (writeFailed is not null)
+        {
+            throw writeFailed;
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            // The caller is gone with the call: there is no one to tell.
+            double seconds = (reached - _from.ToUnixTimeMilliseconds()) / 1000.0;
+            AiLog.ReplayEnded(_logger, _request.ReplayId, _request.Camera.CameraId, ReplayStates.Cancelled, string.Empty, seconds, _request.Stream);
+            return;
+        }
+
+        (string state, string reason) = End();
+        foreach (ReplayBatch batch in _recorder.TakeAll())
+        {
+            await write(Stamp(batch)).ConfigureAwait(false);
+        }
+
+        var last = Stamp(new ReplayBatch { ReachedUnixMs = _to.ToUnixTimeMilliseconds() });
+        last.End = new ReplayEnd { State = state, Reason = reason, FragmentsSkipped = _feed.FragmentsSkipped };
+        await write(last).ConfigureAwait(false);
+        AiLog.ReplayEnded(_logger, _request.ReplayId, _request.Camera.CameraId, state, reason, (_to - _from).TotalSeconds, _request.Stream);
+    }
+
+    /// <summary>Stops the decoding thread if <see cref="RunAsync"/> left it running, and takes the replay's slot off the worker.</summary>
+    public void Dispose()
+    {
+        if (_decoding is null)
+        {
+            // Never run: nothing else took the decoder.
+            _decoder.Dispose();
+        }
+
+        _decoding?.Dispose();
+        _slot?.Dispose();
+    }
+
+    /// <summary>The replay's end: done (with the media core's reason when footage was missing), or failed and why.</summary>
+    private (string State, string Reason) End()
+    {
+        if (_failure.Length > 0)
+        {
+            return (ReplayStates.Failed, _failure);
+        }
+
+        if (_feed!.Failure is { } failure)
+        {
+            AiLog.ReplayFailed(_logger, _request.ReplayId, failure.GetType().Name, failure.Message);
+            return (ReplayStates.Failed, ReplayReasons.Unavailable);
+        }
+
+        if (_decoding!.Failed || (_feed.Formats > 0 && _decoding.Opens == 0))
+        {
+            return (ReplayStates.Failed, ReplayReasons.Decoder);
+        }
+
+        // Footage partly read (gone, start_gone, not_written): what was read was replayed. Nothing read: the replay failed.
+        return _feed.Units > 0 || _feed.Reason.Length == 0 ? (ReplayStates.Done, _feed.Reason) : (ReplayStates.Failed, _feed.Reason);
+    }
+
+    // The decoding thread, before each unit: the seconds no seek back can reach any more go out, then the wakes the footage has
+    // reached, then the driver's gate.
+    private DateTimeOffset? DecodeFrom(EncodedUnit unit)
+    {
+        CancellationToken stop = _stop!.Token;
+        if (stop.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (ReplayBatch batch in _feed!.Settled is { } settled ? _recorder!.TakeFinal(settled) : [])
+            {
+                _batches!.Writer.WriteAsync(Stamp(batch), stop).AsTask().GetAwaiter().GetResult();
+            }
+
+            while (_wakes.TryPeek(out ReplayWake? wake) && wake.AtUnixMs <= unit.At.ToUnixTimeMilliseconds())
+            {
+                _wakes.Dequeue();
+                _driver!.Apply(new DriverCommand.Wake(DateTimeOffset.FromUnixTimeMilliseconds(wake.UntilUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(wake.AtUnixMs)));
+            }
+
+            return _driver!.DecodeFrom(unit.At);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    // The decoding thread: a decoded frame through the pipeline, and its detections before the next one.
+    private void OnFrame(DecodedFrame frame)
+    {
+        CancellationToken stop = _stop!.Token;
+        if (stop.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            _frameSize ??= (frame.Width, frame.Height);
+            _recorder!.Redecoded(frame.At);
+            FrameVerdict verdict = _driver!.OnFrame(frame);
+            if (verdict.Due)
+            {
+                (IReadOnlyList<Detection> found, DetectorIdentity model) = _slot!.DetectAsync(frame, stop).GetAwaiter().GetResult();
+                _model ??= model;
+                _driver.OnDetections(frame, found, model);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // Cancelled: the slot has its buffer back.
+        }
+        catch (DetectorUnavailableException)
+        {
+            Fail(ReplayReasons.Unavailable);
+        }
+    }
+
+    // The decoding thread: the footage ended. The tracks end, as live ends them when its feed does.
+    private void OnEnded(string reason)
+    {
+        if (!_stop!.IsCancellationRequested)
+        {
+            _driver!.EndAll();
+        }
+    }
+
+    private void Fail(string reason)
+    {
+        _failure = reason;
+        _stop!.Cancel();
+    }
+
+    /// <summary>The first batch names the stream, the decoded size and the model.</summary>
+    private ReplayBatch Stamp(ReplayBatch batch)
+    {
+        if (_started)
+        {
+            return batch;
+        }
+
+        _started = true;
+        (int width, int height) = _frameSize ?? FormatSize();
+        WorkerStatus worker = _worker.Status;
+        batch.Start = new ReplayStart
+        {
+            Stream = _request.Stream,
+            Width = width,
+            Height = height,
+            Model = _model?.Model ?? worker.Model,
+            ModelVersion = _model?.Version ?? worker.ModelVersion,
+        };
+        return batch;
+    }
+
+    // Before any frame: the size the decoder opens at (its rule: even, the stream's aspect, never past its width).
+    private (int Width, int Height) FormatSize()
+    {
+        if (_decoding?.Format is not { Width: > 0, Height: > 0 } format)
+        {
+            return (0, 0);
+        }
+
+        int width = Even(Math.Min(_width, format.Width));
+        return (width, Math.Max(2, Even((int)Math.Round((double)width * format.Height / format.Width))));
+    }
+
+    private static int Even(int value) => value & ~1;
+}
+
+/// <summary>The states a replay ends in (<c>ReplayEnd.state</c>).</summary>
+public static class ReplayStates
+{
+    public const string Done = "done";
+    public const string Cancelled = "cancelled";
+    public const string Failed = "failed";
+}
+
+/// <summary>Why a replay ended short (<c>ReplayEnd.reason</c>), beside the media core's own reasons, passed on as they are.</summary>
+public static class ReplayReasons
+{
+    /// <summary>Another replay runs on this box.</summary>
+    public const string Busy = "busy";
+
+    /// <summary>The footage did not decode.</summary>
+    public const string Decoder = "decoder";
+
+    /// <summary>The detector or the recording could not be reached, or this host runs no replays.</summary>
+    public const string Unavailable = "unavailable";
+}
