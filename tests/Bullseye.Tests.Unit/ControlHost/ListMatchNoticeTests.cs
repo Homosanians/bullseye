@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
@@ -7,6 +8,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
@@ -120,7 +122,7 @@ public sealed class ListMatchNoticeTests
         Assert.Equal(NotificationTriggers.ForListMatch(box.List), push.Trigger);
         Assert.Equal($"{Plate} on Banned", push.Title);
         Assert.StartsWith("Drive, ", push.Body, StringComparison.Ordinal);
-        Assert.EndsWith(", read 95% sure.", push.Body, StringComparison.Ordinal);
+        Assert.EndsWith(", 95% sure.", push.Body, StringComparison.Ordinal);
         // The crop is an address the device fetches with the user's session, never the picture in the payload (1d Q17).
         Assert.Equal($"api/v1/plates/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
     }
@@ -257,6 +259,88 @@ public sealed class ListMatchNoticeTests
         });
 
         Assert.Equal($"{Plate} on Banned", Assert.Single(Pushes(box)).Title);
+    }
+
+    [Fact]
+    public async Task A_filter_of_a_list_or_a_person_still_tells_its_person_events()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord bob = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("bob", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        var either = new FilterConditions([new AnyOfCondition([[new ListMatchCondition([box.List])], [new KindCondition(Bullseye.Control.Domain.Alerts.Pick.Only(CameraEventKinds.Person))]])]);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(bob.Id, "Banned or a person", either);
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random), bob.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+
+        await box.Walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "drive");
+        box.Walk.Host.Time.Advance(TimeSpan.FromMinutes(1));
+        await ReadAsync(box);
+
+        Assert.Equal([Person, NotificationTriggers.ForListMatch(box.List)], box.Walk.Push.Calls.Where(call => call.UserId == bob.Id).Select(call => call.Notice.Trigger));
+    }
+
+    [Fact]
+    public async Task A_list_made_in_the_app_pushes_its_creator_a_read_the_ingest_recorded()
+    {
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        services.GetRequiredService<SettingsStore>().SaveCamera("drive", new SettingsLayer { Plates = true });
+        await box.Walk.Host.SignInAsync();
+        UserRecord admin = services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        using HttpResponseMessage made = await box.Walk.Host.Client.PostAsJsonAsync("api/v1/plates/lists", new { name = "VIP" });
+        string list = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        using HttpResponseMessage added = await box.Walk.Host.Client.PostAsJsonAsync($"api/v1/plates/lists/{list}/members", new { text = "AB1234" });
+        string vehicle = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identityId").GetString()!;
+
+        // The event as the ingest records it: through the open events, whose change on the bus is what the dispatcher gets.
+        var changes = new List<EventChange>();
+        using IDisposable listening = services.GetRequiredService<IEventBus>().Subscribe("list-test", (change, _) =>
+        {
+            lock (changes)
+            {
+                changes.Add(change);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        services.GetRequiredService<OpenEvents>().Record(new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", "drive", EventSeverity.Info,
+            now.AddSeconds(-5), now, "Licence plates: read", new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [EnrichmentIngest.TextData] = "AB1234",
+                [EnrichmentIngest.ConfidenceData] = "0.930",
+                [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+                [ListMatchCondition.DataKey] = JsonSerializer.Serialize(new[] { list }),
+                [ListMatchCondition.IdentitiesKey] = JsonSerializer.Serialize(new Dictionary<string, string> { [list] = vehicle }),
+            }));
+        EventChange recorded = await WaitForAsync(changes);
+        await services.GetRequiredService<NotificationDispatcher>().HandleAsync(recorded, CancellationToken.None);
+
+        Assert.Equal(EventPhase.Started, recorded.Phase);
+        Assert.Equal("AB1234 on VIP", Assert.Single(box.Walk.Push.Calls, call => call.UserId == admin.Id).Notice.Title);
+    }
+
+    private static async Task<EventChange> WaitForAsync(List<EventChange> changes)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            lock (changes)
+            {
+                if (changes.Count > 0)
+                {
+                    return changes[0];
+                }
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("No change reached the bus.");
     }
 
     [Fact]

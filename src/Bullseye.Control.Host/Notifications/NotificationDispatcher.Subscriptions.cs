@@ -458,7 +458,9 @@ public sealed partial class NotificationDispatcher
             return null;
         }
 
-        if (filter.Conditions is { } conditions && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named)
+        // A read on one of the filter's lists is told as a list match; any other event it passes (an OR group's person) as ever.
+        if (filter.Conditions is { } conditions && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named
+            && ListMatchCondition.Matched(e.Data).Any(id => named.Contains(id, StringComparer.Ordinal)))
         {
             return ListNoticing(named, change);
         }
