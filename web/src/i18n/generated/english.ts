@@ -89,7 +89,6 @@ export const english = {
         leastConfidence: 'Least confidence',
         leastInfo:
           "Empty: the camera's own least score. A filter can only raise it, never lower it.",
-        camerasDefault: "Camera's",
         cameraSource: 'Camera {part}',
         remove: 'Remove',
         removeNamed: 'Remove {name}',
@@ -99,7 +98,6 @@ export const english = {
         readFailed: 'Your subscription could not be read.',
         setByAdmin: 'Set by an administrator',
         mayNotLeave: 'An administrator set this subscription and it may not be left.',
-        urgency: 'Urgency',
         level: {
           normal: 'Normal',
           important: 'Important',
@@ -144,6 +142,33 @@ export const english = {
         whoIsNotified: 'Who is notified',
         allPeople: 'All people',
       },
+    },
+    urgency: {
+      label: 'Urgency',
+      info: "Set for everyone. Each person's notices of this filter go at it, by the channels their own Settings give the level. Critical also marks its events in the feed, and always arrives.",
+      forMe: 'For me',
+      forMeInfo:
+        "One level louder or quieter than the filter's urgency, for you only. The filter's urgency stays as the administrator set it.",
+      follows: 'As the filter',
+      louder: 'One level louder',
+      quieter: 'One level quieter',
+      louderTwo: 'Two levels louder',
+      quieterTwo: 'Two levels quieter',
+      line: {
+        normal: '{level}: {channels}, held in quiet hours',
+        important: '{level}: {channels}, silent in quiet hours',
+        critical: '{level}: {channels}, even in quiet hours and a pause',
+        none: '{level}: no channel in your Settings, not sent',
+      },
+    },
+    filterWhere: {
+      movingOnly: 'Only moving objects',
+      movingInfo:
+        'On: an object counts only when it entered the zones picked under Where while moving, or, on a whole picture, when it was seen moving. Counted from when it was turned on.',
+      leastDefault: "Camera's default",
+      percent: '{value}%',
+      sameObjectAdded: 'Now the object in a zone must be the one with the label.',
+      tooMany: 'Too many conditions to save: at most {max}. Pick fewer cameras or zones.',
     },
     modulePlacement: {
       thisBox: 'This box',

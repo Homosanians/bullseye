@@ -76,7 +76,7 @@ public sealed class FiltersE2ReviewTests
     {
         await using ControlHostFixture host = await HostAsync();
         string door = await MakeAsync(host.Client, "Door", "public");
-        (await host.Client.PostAsJsonAsync($"{FiltersApiTests.Filters}/{door}/rules", new { kind = "priority", @params = new { level = "urgent" } })).EnsureSuccessStatusCode();
+        (await host.Client.PostAsJsonAsync($"{FiltersApiTests.Filters}/{door}/rules", new { kind = "urgency", @params = new { level = "critical" } })).EnsureSuccessStatusCode();
         (await host.Client.PutAsJsonAsync($"{FiltersApiTests.Filters}/{door}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
 
         using HttpResponseMessage response = await host.Client.GetAsync($"{FiltersApiTests.Filters}/summary");
@@ -87,8 +87,8 @@ public sealed class FiltersE2ReviewTests
         Assert.True(row.GetProperty("notifiesMe").GetBoolean());
         Assert.Equal(0, row.GetProperty("count").GetInt32());
         JsonElement priority = row.GetProperty("rules").EnumerateArray().Single();
-        Assert.Equal(("priority", true), (priority.GetProperty("kind").GetString(), priority.GetProperty("on").GetBoolean()));
-        Assert.Equal("urgent", priority.GetProperty("level").GetString());
+        Assert.Equal(("urgency", true), (priority.GetProperty("kind").GetString(), priority.GetProperty("on").GetBoolean()));
+        Assert.Equal("critical", priority.GetProperty("level").GetString());
         Assert.True(summary.GetArrayLength() <= FiltersApi.SummaryMaxFilters);
     }
 
@@ -105,7 +105,7 @@ public sealed class FiltersE2ReviewTests
         JsonElement rule = summary.EnumerateArray().Single(one => one.GetProperty("filterId").GetString() == door).GetProperty("rules").EnumerateArray().Single();
 
         Assert.Equal(["kind", "level", "offUntil", "on"], rule.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
-        Assert.Equal(("priority", "urgent"), (rule.GetProperty("kind").GetString(), rule.GetProperty("level").GetString()));
+        Assert.Equal(("urgency", "critical"), (rule.GetProperty("kind").GetString(), rule.GetProperty("level").GetString()));
     }
 
     [Fact]

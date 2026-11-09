@@ -173,7 +173,7 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
     ...(notices.length === 0
       ? [{ mark: 'not_notified' as const, label: 'Notices', value: 'None sent' }]
       : notices.map((notice) => noticeRow(notice, explain.filter.id))),
-    ...(explain.urgent ? [{ mark: 'urgent' as const, label: 'Priority', value: 'Urgent' }] : []),
+    ...(explain.urgent ? [{ mark: 'urgent' as const, label: 'Urgency', value: 'Critical' }] : []),
     ...(explain.keepsFootage
       ? [{ mark: 'footage' as const, label: 'Footage', value: 'Kept' }]
       : []),

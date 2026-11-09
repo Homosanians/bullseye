@@ -2,7 +2,6 @@ import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  NOTICE_LEVELS,
   SUBSCRIPTION_BREAK_MAX_S,
   type FilterSubscription,
   type FilterSubscriptionDraft,
@@ -14,13 +13,21 @@ import { Collapsible } from '../components/Collapsible';
 import { Select } from '../components/Select';
 import { SettingRow } from '../components/SettingRow';
 import { useMyDelivery } from './SubscriptionForm';
+import { channelName, levelLine, nudged, nudgeOptions } from './urgencyWords';
+
+export { channelName, levelName } from './urgencyWords';
 
 /** The pause choices, in hours from the save; `none` (not paused) and `keep` (as it is) besides. */
 const PAUSE_HOURS = [1, 8, 24, 168];
 
-/** A subscription as the editor holds it until Save: the level, the break, the pause, the channels. */
+/**
+ * A subscription as the editor holds it until Save: my nudge of the filter's urgency,
+ * the break, the pause, the channels.
+ */
 export interface NotifyDraft {
-  level: NoticeLevel;
+  nudge: number;
+  /** The nudge keeps a level from before (it goes as that level went); false once I choose one. */
+  kept: boolean;
   breakSeconds: number | null;
   /** `keep` (as it is), `none` (not paused) or hours from the save. */
   pause: string;
@@ -29,9 +36,10 @@ export interface NotifyDraft {
   channels: string[];
 }
 
-/** What turning Notify me on starts with: normal, by the level's channels in Settings. */
+/** What turning Notify me on starts with: the filter's urgency, by the level's channels in Settings. */
 export const NEW_NOTIFY: NotifyDraft = {
-  level: 'normal',
+  nudge: 0,
+  kept: false,
   breakSeconds: null,
   pause: 'keep',
   custom: false,
@@ -41,7 +49,8 @@ export const NEW_NOTIFY: NotifyDraft = {
 export function notifyDraftOf(subscription: FilterSubscription | null): NotifyDraft {
   if (subscription === null) return NEW_NOTIFY;
   return {
-    level: subscription.level,
+    nudge: subscription.nudge,
+    kept: subscription.nudgeKept === true,
     breakSeconds: subscription.breakSeconds,
     pause: 'keep',
     custom: !subscription.followsLevel,
@@ -50,7 +59,7 @@ export function notifyDraftOf(subscription: FilterSubscription | null): NotifyDr
 }
 
 export const sameNotify = (a: NotifyDraft, b: NotifyDraft) =>
-  a.level === b.level &&
+  a.nudge === b.nudge &&
   a.breakSeconds === b.breakSeconds &&
   a.pause === b.pause &&
   a.custom === b.custom &&
@@ -64,7 +73,7 @@ export function subscriptionDraftOf(
 ): FilterSubscriptionDraft {
   return {
     channels: draft.custom ? (draft.channels as SubscriptionChannel[]) : null,
-    level: draft.level,
+    nudge: draft.nudge,
     breakSeconds: draft.breakSeconds,
     pausedUntil:
       draft.pause === 'keep'
@@ -103,32 +112,25 @@ function pauseWords(t: TFunction, hours: number): string {
     : t('filters.notify.pauseForHours', { count: hours });
 }
 
-/** A channel's name: the known ones from the catalog, one added later by its own name. */
-export function channelName(t: TFunction, channel: string): string {
-  if (channel === 'push') return t('filters.notify.channel.push');
-  if (channel === 'email') return t('filters.notify.channel.email');
-  return channel.charAt(0).toUpperCase() + channel.slice(1);
-}
-
-/** Normal, Important, Critical. */
-export function levelName(t: TFunction, level: NoticeLevel): string {
-  if (level === 'critical') return t('filters.notify.level.critical');
-  if (level === 'important') return t('filters.notify.level.important');
-  return t('filters.notify.level.normal');
-}
-
 /**
- * A subscription's settings as rows under Notify me: Urgency, At most once
- * every, Pause, and More (its channels: as in Settings, or this filter's own). Controlled: the
- * editor's one Save writes them.
+ * A subscription's settings as rows under Notify me: At most once every, Pause,
+ * and More: For me (one level louder or quieter than the filter's urgency, its level
+ * said in one line with my channels) and its channels (as in Settings, or this filter's own).
+ * Controlled: the editor's one Save writes them.
  */
 export function SubscriptionFields({
   draft,
+  urgency,
+  mayGoQuieter = true,
   onChange,
   pausedUntil,
   errors,
 }: {
   draft: NotifyDraft;
+  /** The filter's urgency, which the nudge moves. */
+  urgency: NoticeLevel;
+  /** False for an administrator's mandatory subscription: never quieter than the filter. */
+  mayGoQuieter?: boolean;
   onChange: (draft: NotifyDraft) => void;
   /** The pause as stored, for its words. */
   pausedUntil: string | null;
@@ -138,7 +140,9 @@ export function SubscriptionFields({
   const { t } = useTranslation('core');
   const delivery = useMyDelivery(true);
   const available = delivery?.available ?? ['push', 'email'];
-  const levelChannels = delivery?.channels[draft.level] ?? null;
+  // The level my notices of it go at: the filter's urgency with my nudge.
+  const level = nudged(urgency, draft.nudge);
+  const levelChannels = delivery?.channels[level] ?? null;
   // The moment the fields were opened: the pause's words do not flicker as time passes.
   const [openedAt] = useState(() => Date.now());
   const pausedNow = pausedUntil !== null && Date.parse(pausedUntil) > openedAt;
@@ -163,26 +167,6 @@ export function SubscriptionFields({
   };
   return (
     <>
-      <SettingRow
-        label={t('filters.notify.urgency')}
-        info={t('filters.notify.criticalNote')}
-        error={errors.level}
-      >
-        {(ids) => (
-          <Select
-            id={ids.controlId}
-            label={t('filters.notify.urgency')}
-            hideLabel
-            options={NOTICE_LEVELS.map((one) => ({ value: one, label: levelName(t, one) }))}
-            value={draft.level}
-            invalid={ids.invalid}
-            describedBy={ids.describedBy}
-            onChange={(event) => {
-              put({ level: event.target.value as NoticeLevel });
-            }}
-          />
-        )}
-      </SettingRow>
       <SettingRow
         label={t('filters.notify.breakLabel')}
         info={t('filters.notify.breakInfo')}
@@ -228,8 +212,34 @@ export function SubscriptionFields({
       <Collapsible
         title={t('filters.notify.more')}
         variant="link"
-        forceOpen={errors.channels !== undefined}
+        forceOpen={errors.channels !== undefined || errors.nudge !== undefined}
       >
+        <SettingRow
+          label={t('urgency.forMe')}
+          info={`${t('urgency.forMeInfo')} ${t('filters.notify.criticalNote')}`}
+          error={errors.nudge ?? errors.level}
+          note={levelLine(
+            t,
+            level,
+            delivery,
+            urgency === 'critical' && level !== 'critical' && !draft.kept,
+          )}
+        >
+          {(ids) => (
+            <Select
+              id={ids.controlId}
+              label={t('urgency.forMe')}
+              hideLabel
+              options={nudgeOptions(t, draft.nudge, mayGoQuieter)}
+              value={String(draft.nudge)}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(event) => {
+                put({ nudge: Number(event.target.value), kept: false });
+              }}
+            />
+          )}
+        </SettingRow>
         <SettingRow label={t('filters.notify.channels')} error={errors.channels}>
           {(ids) => (
             <Select
@@ -254,7 +264,7 @@ export function SubscriptionFields({
             items={available.map((channel) => {
               // A critical override keeps at least one channel: its last tick stays, and says why.
               const last =
-                draft.level === 'critical' &&
+                level === 'critical' &&
                 draft.channels.includes(channel) &&
                 draft.channels.length === 1;
               return {

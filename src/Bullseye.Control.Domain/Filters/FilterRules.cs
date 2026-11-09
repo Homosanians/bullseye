@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Control.Domain.Filters;
 
@@ -9,8 +10,17 @@ namespace Bullseye.Control.Domain.Filters;
 /// </summary>
 public static class FilterRuleKinds
 {
-    /// <summary>The starting level of everyone's notices and the urgent lane of the feed: normal or urgent (today's <c>alertPriority</c>).</summary>
-    public const string Priority = "priority";
+    /// <summary>
+    /// The filter's urgency: normal, important or critical, set by an admin for everyone. It marks the events (critical is the
+    /// urgent mark of the feed, the old Urgent), and every subscriber's notices go at it, moved by their own nudge. Normal is no rule.
+    /// </summary>
+    public const string Urgency = "urgency";
+
+    /// <summary>
+    /// The kind before a project decision (normal or urgent): still read, as <see cref="UrgencyParams"/> (urgent is critical), until
+    /// <c>UrgencyMigration</c> rewrites it; never written.
+    /// </summary>
+    public const string LegacyPriority = "priority";
 
     /// <summary>The event's footage is event footage (the keeping, which today reads "alert").</summary>
     public const string KeepFootage = "keep_footage";
@@ -60,12 +70,16 @@ public abstract record FilterRuleParams
 
             return kind switch
             {
-                FilterRuleKinds.Priority => root.TryGetProperty("level", out JsonElement level) && level.ValueKind == JsonValueKind.String
-                    ? level.GetString() switch
+                FilterRuleKinds.Urgency => root.TryGetProperty("level", out JsonElement level) && level.ValueKind == JsonValueKind.String
+                    && NoticeLevels.Parse(level.GetString()) is { } urgency
+                    ? new UrgencyParams(urgency)
+                    : null,
+                FilterRuleKinds.LegacyPriority => root.TryGetProperty("level", out JsonElement old) && old.ValueKind == JsonValueKind.String
+                    ? old.GetString() switch
                     {
-                        "normal" => new PriorityParams(Priority.Normal),
-                        "urgent" => new PriorityParams(Priority.Urgent),
-                        _ => null,
+                        "urgent" => new UrgencyParams(NoticeLevel.Critical),
+                        // An urgency's own names too: a priority rule an urgency was written to before the migration rewrote its kind.
+                        var name => NoticeLevels.Parse(name) is { } named ? new UrgencyParams(named) : null,
                     }
                     : null,
                 FilterRuleKinds.KeepFootage => new KeepFootageParams(),
@@ -82,13 +96,19 @@ public abstract record FilterRuleParams
     protected abstract void Write(Utf8JsonWriter json);
 }
 
-/// <summary>The params of a <see cref="FilterRuleKinds.Priority"/> rule.</summary>
-public sealed record PriorityParams(Priority Level) : FilterRuleParams
+/// <summary>The params of a <see cref="FilterRuleKinds.Urgency"/> rule.</summary>
+public sealed record UrgencyParams(NoticeLevel Level) : FilterRuleParams
 {
+    /// <summary>An alert rule's priority as a filter's urgency: urgent is critical, normal is normal.</summary>
+    public static UrgencyParams FromPriority(Priority priority) => new(priority == Priority.Urgent ? NoticeLevel.Critical : NoticeLevel.Normal);
+
+    /// <summary>True for the urgent mark of the feed and the notices' "Urgent:": critical, the old Urgent.</summary>
+    public bool Urgent => Level == NoticeLevel.Critical;
+
     protected override void Write(Utf8JsonWriter json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        json.WriteString("level", Level == Priority.Urgent ? "urgent" : "normal");
+        json.WriteString("level", NoticeLevels.Name(Level));
     }
 }
 
@@ -150,6 +170,25 @@ public static class FilterRuleReader
     }
 
     /// <summary>
+    /// A filter's urgency: its urgency rule's level, normal with none. The rules being off for everyone for a while does not
+    /// move it: that switch acts on the feed's urgent mark and the footage kept, as it always did, never on where a notice goes.
+    /// </summary>
+    public static NoticeLevel UrgencyOf(IEnumerable<FilterRule> rules, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        NoticeLevel level = NoticeLevel.Normal;
+        foreach (FilterRule rule in rules)
+        {
+            if (rule.FilterId == filterId && rule.Params is UrgencyParams urgency && urgency.Level > level)
+            {
+                level = urgency.Level;
+            }
+        }
+
+        return level;
+    }
+
+    /// <summary>
     /// The verdict of the rules on the event: urgent when a filter it passes carries an urgent priority rule, keeping when one carries a
     /// keep-footage rule. <paramref name="checking"/> is told each filter checked (a test's count of the work); <paramref name="passing"/>
     /// each filter the event passed (kept with the verdict).
@@ -186,7 +225,7 @@ public static class FilterRuleReader
             {
                 verdict = verdict.With(rule.Params switch
                 {
-                    PriorityParams priority => new RuleVerdict(priority.Level, false),
+                    UrgencyParams urgency => new RuleVerdict(urgency.Urgent ? Priority.Urgent : Priority.Normal, false),
                     KeepFootageParams => new RuleVerdict(Priority.Normal, true),
                     _ => RuleVerdict.None,
                 });

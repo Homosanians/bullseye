@@ -66,10 +66,10 @@ interface Day {
 
 /**
  * The results in runs of one day, newest day first. Urgent alerts (Search's Alerts, which the
- * feed lists urgent first) head them under "Urgent", as in the feed; each day is listed once.
+ * feed lists urgent first) head them under "Critical", as in the feed; each day is listed once.
  */
 export function daysOf(hits: readonly EventHit[], now: number, zone: string): Day[] {
-  const urgent: Day = { key: 'urgent', heading: 'Urgent', hits: [] };
+  const urgent: Day = { key: 'urgent', heading: 'Critical', hits: [] };
   const days = new Map<string, Day>();
   for (const hit of hits) {
     if (hit.urgent === true) {

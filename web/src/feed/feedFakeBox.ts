@@ -174,7 +174,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     userId: 'u1',
     filterId: 'rule-door',
     channels: [] as string[],
-    level: 'normal',
+    level: 'critical',
     breakSeconds: null,
     quietHours: null,
     setBy: 'self',
@@ -183,6 +183,8 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     pausedUntil: null as string | null,
     mayLeave: true,
     followsLevel: true,
+    nudge: 0,
+    urgency: 'critical',
   };
   let nextView = views.length + 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -220,7 +222,10 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     const subscriptionOf = /^filters\/([^/]+)\/subscription$/.exec(path)?.[1];
     if (subscriptionOf !== undefined && method === 'GET')
       return Promise.resolve(
-        json({ subscription: subscriptionOf === 'rule-door' ? doorSubscription : null }),
+        json({
+          subscription: subscriptionOf === 'rule-door' ? doorSubscription : null,
+          urgency: subscriptionOf === 'rule-door' ? 'critical' : 'normal',
+        }),
       );
     if (subscriptionOf !== undefined && method === 'PUT') {
       const sent = body as { channels?: string[] | null };
@@ -241,7 +246,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
             capped: false,
             notifiesMe: true,
             notifiesEveryone: false,
-            rules: [{ kind: 'priority', on: true, offUntil: null, level: 'urgent' }],
+            rules: [{ kind: 'urgency', on: true, offUntil: null, level: 'critical' }],
           },
           {
             filterId: 'mine',

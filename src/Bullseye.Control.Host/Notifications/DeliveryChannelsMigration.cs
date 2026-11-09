@@ -87,7 +87,10 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
             }
 
             var users = new List<DeliveryChannelsUser>();
+            // Each at the level it goes at (its filter's urgency with its nudge), never a stale stored level.
+            IReadOnlyList<Domain.Filters.FilterRule> rules = FilterRuleStore.All(connection, transaction);
             foreach (IGrouping<string, Subscription> user in SubscriptionStore.All(connection, transaction)
+                .Select(subscription => Urgencies.Effective(subscription, Domain.Filters.FilterRuleReader.UrgencyOf(rules, subscription.FilterId)))
                 .Where(subscription => !subscription.FollowsLevel)
                 .GroupBy(subscription => subscription.UserId, StringComparer.Ordinal)
                 .OrderBy(user => user.Key, StringComparer.Ordinal))

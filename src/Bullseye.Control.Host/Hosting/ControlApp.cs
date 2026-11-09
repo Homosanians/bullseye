@@ -529,6 +529,15 @@ public static class ControlApp
             services.GetService<DeliveryChannelsChoice>()?.Hold ?? false,
             !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
         builder.Services.AddHostedService(services => services.GetRequiredService<DeliveryChannelsMigration>());
+
+        // One urgency scale: the priority rules become the filters' urgency, and every subscription from before a nudge of
+        // it that keeps its level; once, waiting for nothing (a subscription without a nudge goes at its own level until then).
+        builder.Services.AddSingleton(services => new UrgencyMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<IAuditLog>(),
+            !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<UrgencyMigration>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,

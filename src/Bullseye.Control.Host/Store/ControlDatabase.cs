@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 25;
+    public const int SchemaVersion = 26;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -799,6 +799,18 @@ public sealed class ControlDatabase : IDisposable
             started_ms INTEGER NOT NULL,
             step TEXT NOT NULL,
             done_ms INTEGER) WITHOUT ROWID;
+        """,
+
+        // 26: One urgency scale: the filter carries the urgency, and each subscription only a nudge of it, -1, 0 or +1 (±2 kept
+        // by UrgencyMigration where a level differed by two). Null: a subscription from before, which goes at its own level until the
+        // migration sets its nudge, so no one's delivery changes on the day it runs.
+        """
+        ALTER TABLE subscriptions ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
+        -- 1: the nudge is the one the migration kept (a level from before), so a quieter one under a critical filter still goes as it went;
+        -- 0: the user's own (a quieter nudge keeps the critical guarantee).
+        ALTER TABLE subscriptions ADD COLUMN nudge_kept INTEGER NOT NULL DEFAULT 0 CHECK (nudge_kept IN (0, 1));
+        -- An audience "everyone" gives people added later the admin's nudge of the filter's urgency; null: one from before, at its level.
+        ALTER TABLE filter_audiences ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
         """,
     ];
 

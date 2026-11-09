@@ -22,7 +22,7 @@ public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> P
 /// <see cref="DoneKey"/>, after F3's subscriptions (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for F2's backfill). It
 /// never stops the host: a failure writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">
-/// <item><b>Priority:</b> each rule's filter gets a <see cref="FilterRuleKinds.Priority"/> rule of the rule's <c>alertPriority</c>.</item>
+/// <item><b>Priority:</b> each rule's filter gets a <see cref="FilterRuleKinds.Urgency"/> rule of the rule's <c>alertPriority</c> (urgent is critical).</item>
 /// <item><b>Keep footage</b>: wherever the rule's matches make "alert" footage today. Every rule but the built-in camera events
 /// rule makes its match's review item an alert, push or not (<c>AnalysisResultsIngest.Record</c>); the built-in rule's matches are camera events,
 /// which have no review item, so their footage was never alert footage, and its filter gets the priority only.</item>
@@ -95,7 +95,7 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
                     continue;
                 }
 
-                var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Priority, new PriorityParams(rule.Priority)) };
+                var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, UrgencyParams.FromPriority(rule.Priority)) };
                 if (rule.Builtin is null)
                 {
                     rules.Add((FilterRuleKinds.KeepFootage, new KeepFootageParams()));

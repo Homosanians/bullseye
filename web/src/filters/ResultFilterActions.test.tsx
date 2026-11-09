@@ -77,6 +77,8 @@ const subscription: FilterSubscription = {
   pausedUntil: null,
   mayLeave: true,
   followsLevel: false,
+  nudge: 0,
+  urgency: 'normal',
 };
 
 /** The box answers when told: the panel is open and waiting until then. */

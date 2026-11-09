@@ -18,6 +18,8 @@ const LOCKED: FilterSubscription = {
   pausedUntil: null,
   mayLeave: false,
   followsLevel: false,
+  nudge: 0,
+  urgency: 'normal',
 };
 
 test('a subscription that may not be left offers no Stop notifying me, and says why', () => {

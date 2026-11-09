@@ -703,9 +703,10 @@ public static class AlertRulesApi
 
         Dictionary<string, Domain.Filters.Filter> filters = context.RequestServices.GetRequiredService<FilterStore>().All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
         Dictionary<string, Priority> priorities = context.RequestServices.GetRequiredService<FilterRuleStore>().All()
-            .Where(rule => rule.Params is Domain.Filters.PriorityParams)
+            .Where(rule => rule.Params is Domain.Filters.UrgencyParams)
             .GroupBy(rule => rule.FilterId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => ((Domain.Filters.PriorityParams)group.First().Params!).Level, StringComparer.Ordinal);
+            // The old rules' two priorities: a critical filter is urgent; important and normal are normal.
+            .ToDictionary(group => group.Key, group => ((Domain.Filters.UrgencyParams)group.First().Params!).Urgent ? Priority.Urgent : Priority.Normal, StringComparer.Ordinal);
         return rules.Select(rule => filters.TryGetValue(rule.Id, out Domain.Filters.Filter? filter) && filter.BuiltIn is null
             ? rule with { Name = filter.Name, Priority = priorities.TryGetValue(rule.Id, out Priority priority) ? priority : rule.Priority }
             : rule);

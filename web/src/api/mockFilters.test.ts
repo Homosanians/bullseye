@@ -107,8 +107,8 @@ test('the mock keeps one subscription per user and filter, and rules are an admi
   });
   expect(second.id).toBe(first.id);
   expect((await client.getMyFilterSubscription(door.id))?.level).toBe('critical');
-  await client.addFilterRule(door.id, { kind: 'priority', params: { level: 'urgent' } });
-  expect(await problemOf(client.addFilterRule(door.id, { kind: 'priority' }))).toMatchObject({
+  await client.addFilterRule(door.id, { kind: 'urgency', params: { level: 'critical' } });
+  expect(await problemOf(client.addFilterRule(door.id, { kind: 'urgency' }))).toMatchObject({
     status: 409,
     type: PROBLEM_RULE_EXISTS,
   });

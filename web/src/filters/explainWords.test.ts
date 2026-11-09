@@ -92,7 +92,7 @@ test('each condition is a row: a tick, a cross or a clock, its name and what the
   ]);
   expect(panel.happened).toEqual([
     { mark: 'notified', label: 'Push to you', value: 'Sent' },
-    { mark: 'urgent', label: 'Priority', value: 'Urgent' },
+    { mark: 'urgent', label: 'Urgency', value: 'Critical' },
   ]);
 });
 
@@ -221,4 +221,41 @@ test('hours read as one range only when every day has the same single run', () =
   expect(hoursRange(Array.from({ length: 7 }, () => '1'.repeat(24)))).toBe('Any hour');
   expect(hoursRange([NIGHT, ...Array.from({ length: 6 }, () => '1'.repeat(24))])).toBeNull();
   expect(hoursRange(Array.from({ length: 7 }, () => '110000001111111111000000'))).toBeNull();
+});
+
+test("a filter in the cameras' own groups names its object once", () => {
+  const person = { kind: 'label' as const, include: ['person'], leaveOut: [] };
+  const grouped: EventExplain = {
+    ...explain,
+    filter: {
+      ...filter,
+      conditions: {
+        version: 1,
+        all: [
+          {
+            kind: 'any_of',
+            groups: [
+              [
+                { kind: 'camera', include: ['gate'], leaveOut: [] },
+                { kind: 'zone', include: [{ id: 'z-drive' }], leaveOut: [] },
+                person,
+              ],
+            ],
+          },
+          person,
+        ],
+      },
+    },
+    conditions: [
+      { index: 0, kind: 'any_of', state: 'matched' },
+      { index: 1, kind: 'label', state: 'matched', score: 0.87 },
+    ],
+  };
+  const panel = explainPanel(grouped, {
+    camera: (id) => (id === 'gate' ? 'Gate' : id),
+    zone: (id) => (id === 'z-drive' ? 'Dune' : id),
+  });
+  const said = panel.conditions.map((row) => row.label).join(' | ');
+  expect(said.match(/person/gi)).toHaveLength(1);
+  expect(panel.conditions[0]?.label).toBe('Gate, in the Dune zone');
 });
