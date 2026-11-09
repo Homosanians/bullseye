@@ -17,11 +17,15 @@ public sealed class CameraPipelineDriver
     // The last unit decoded for a PTZ move.
     private DateTimeOffset _wokenUntil = DateTimeOffset.MinValue;
 
+    private readonly IPipelineTrace? _trace;
+
     private bool _paused;
 
-    public CameraPipelineDriver(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink)
+    /// <param name="trace">The verdicts' observer, the pipeline's too; null in live analysis.</param>
+    public CameraPipelineDriver(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink, IPipelineTrace? trace = null)
     {
-        Pipeline = new CameraPipeline(settings, nextTrackNumber, sink);
+        Pipeline = new CameraPipeline(settings, nextTrackNumber, sink, trace);
+        _trace = trace;
     }
 
     /// <summary>
@@ -38,6 +42,13 @@ public sealed class CameraPipelineDriver
     /// unit is.
     /// </summary>
     public DateTimeOffset? DecodeFrom(DateTimeOffset unitAt)
+    {
+        DateTimeOffset? from = Gate(unitAt);
+        _trace?.Decode(unitAt, from is not null);
+        return from;
+    }
+
+    private DateTimeOffset? Gate(DateTimeOffset unitAt)
     {
         if (Pipeline.Settings.Always || Pipeline.Settings.MotionSource != MotionSource.Camera)
         {

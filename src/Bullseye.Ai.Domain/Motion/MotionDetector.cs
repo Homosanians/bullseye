@@ -68,8 +68,13 @@ public sealed class MotionDetector
     // A pixel's mark: bit 0 past the wake threshold, bit 1 past the event threshold. The erosion keeps the bits apart.
     private const byte WakeMark = 1, EventMark = 2;
 
+    // The trace's grid of cells (MotionSample.Cells): 16 × 9, one bit each.
+    private const int CellColumns = 16, CellRows = 9;
+
     private readonly Cutoff _wake = new();
     private readonly Cutoff _event = new();
+    private readonly byte[] _cells = new byte[((CellColumns * CellRows) + 7) / 8];
+    private bool _lastSettling;
     private int _wakeThreshold;
     private int _eventThreshold;
     private MotionMask _mask;
@@ -117,6 +122,15 @@ public sealed class MotionDetector
     /// <summary>The samples examined so far (for the meter); frames between samples are not.</summary>
     public long SamplesExamined { get; private set; }
 
+    /// <summary>
+    /// Whether each sample also marks the 16 × 9 cells that hold a changed pixel at the wake cutoff (<see cref="MotionSample.Cells"/>):
+    /// one more pass over the plane. Off unless a pipeline trace asks for it; live analysis never does.
+    /// </summary>
+    public bool CaptureCells { get; set; }
+
+    /// <summary>The last sample against the wake cutoff. Its cells are this detector's buffer, rewritten at the next sample.</summary>
+    public MotionSample Last => new(LastChangedShare, WakeLine(_sizedMask.UnmaskedCount), Active, _lastSettling, CaptureCells ? _cells : ReadOnlyMemory<byte>.Empty);
+
     /// <summary>The pixel threshold of a sensitivity: 40 grey levels at 1, falling evenly to 6 at 100.</summary>
     public static int ThresholdFor(int sensitivity)
     {
@@ -163,6 +177,11 @@ public sealed class MotionDetector
             : at + SampleEvery;
         _lastSampleAt = at;
         SamplesExamined++;
+        _lastSettling = false;
+        if (CaptureCells)
+        {
+            Array.Clear(_cells);
+        }
 
         if (!_seeded || backwards || gap || plane.Width != _width || plane.Height != _height)
         {
@@ -193,12 +212,18 @@ public sealed class MotionDetector
             LoadBackground(plane.Pixels.Span);
             _settleUntil = at + SettleFor;
             LastChangedShare = (float)raw / unmasked;
+            _lastSettling = true;
             return Relearn(at);
         }
 
         (int wakeLeft, int eventLeft) = Erode();
+        if (CaptureCells)
+        {
+            MarkCells();
+        }
+
         LastChangedShare = (float)wakeLeft / unmasked;
-        float floor = Math.Max(MinChangedShare * unmasked, MinChangedFrameShare * _width * _height);
+        float floor = HitFloor(unmasked);
         bool wakeHit = wakeLeft >= floor, eventHit = eventLeft >= floor;
 
         if (_settleUntil is { } settleUntil)
@@ -206,6 +231,7 @@ public sealed class MotionDetector
             if (at < settleUntil && (wakeHit || eventHit))
             {
                 LoadBackground(plane.Pixels.Span);
+                _lastSettling = true;
                 return Relearn(at);
             }
 
@@ -214,6 +240,36 @@ public sealed class MotionDetector
 
         _wake.Record(at, wakeHit);
         return _event.Record(at, eventHit);
+    }
+
+    /// <summary>The changed pixels, after erosion, that make a sample a hit at either cutoff.</summary>
+    private float HitFloor(int unmasked) => Math.Max(MinChangedShare * unmasked, MinChangedFrameShare * _width * _height);
+
+    /// <summary>The wake line: <see cref="HitFloor"/> as a share of the unmasked pixels, as <see cref="LastChangedShare"/> is.</summary>
+    private float WakeLine(int unmasked) => unmasked == 0 ? 0f : HitFloor(unmasked) / unmasked;
+
+    /// <summary>
+    /// For the trace only: marks each of the 16 × 9 cells that holds a pixel left by the erosion at the wake cutoff. Reads the
+    /// erosion's horizontal pass again rather than slowing <see cref="Erode"/>, which live analysis runs on every sample.
+    /// </summary>
+    private void MarkCells()
+    {
+        int width = _width, height = _height;
+        ReadOnlySpan<byte> horizontal = _horizontal;
+        for (int y = 1; y < height - 1; y++)
+        {
+            int row = y * width;
+            int cellRow = y * CellRows / height * CellColumns;
+            for (int x = 1; x < width - 1; x++)
+            {
+                int i = row + x;
+                if ((horizontal[i - width] & horizontal[i] & horizontal[i + width] & WakeMark) != 0)
+                {
+                    int cell = cellRow + (x * CellColumns / width);
+                    _cells[cell >> 3] |= (byte)(1 << (cell & 7));
+                }
+            }
+        }
     }
 
     /// <summary>The background was loaded from this sample: no hit at either cutoff, and their histories start again.</summary>
@@ -419,3 +475,12 @@ public sealed class MotionDetector
 
 /// <summary>Server motion started (<paramref name="Started"/>, at the first hit of the deciding samples) or ended (at the sample that decided it, or the last hit plus EndAfter across a break in time).</summary>
 public sealed record MotionChange(bool Started, DateTimeOffset At);
+
+/// <summary>
+/// One motion sample against the wake cutoff: the changed share of the unmasked pixels, the share that makes a hit (the wake
+/// line), whether motion is active after it, and whether it was taken as the picture settling (a whole-frame change, or a hit
+/// inside the settling window after one). <paramref name="Cells"/> is a 16 × 9 bitset (row by row, bit 0 of byte 0 the top left)
+/// of the cells holding a changed pixel at the wake cutoff, filled only with <see cref="MotionDetector.CaptureCells"/>; it is the
+/// detector's reused buffer.
+/// </summary>
+public readonly record struct MotionSample(float ChangedShare, float WakeShare, bool Active, bool Settling, ReadOnlyMemory<byte> Cells);

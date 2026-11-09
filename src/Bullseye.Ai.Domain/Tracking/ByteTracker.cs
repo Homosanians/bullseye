@@ -12,6 +12,22 @@ public enum TrackPhase
     Ended,
 }
 
+/// <summary>
+/// What a step did with one detection: fed a track in the first pass (<see cref="MatchedHigh"/>, at or over the high score) or
+/// the second (<see cref="MatchedLow"/>, under it: it can only extend a confirmed track), started a track, or was left: a high
+/// one under the new-track score (<see cref="UnderNewTrack"/>), a low one nothing took (<see cref="UnmatchedLow"/>), or one
+/// under the low score (<see cref="BelowFloor"/>).
+/// </summary>
+public enum Association
+{
+    MatchedHigh,
+    MatchedLow,
+    Started,
+    UnderNewTrack,
+    UnmatchedLow,
+    BelowFloor,
+}
+
 /// <summary>One change of a track at one step. <see cref="Matched"/> says whether a detection fed it at that step.</summary>
 public sealed record TrackUpdate(
     long Number,
@@ -53,6 +69,11 @@ public sealed class ByteTracker
     private readonly HashSet<int> _taken = [];
     private float[,] _cost = new float[8, 8];
 
+    // What the last step did with each of its detections, and the number of the track each fed (0: none, or not yet confirmed).
+    // Reused, grown only: a step allocates nothing for them.
+    private Association[] _outcomes = new Association[8];
+    private long[] _outcomeTracks = new long[8];
+
     public ByteTracker(Options options, Func<long> nextTrackNumber)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -91,6 +112,12 @@ public sealed class ByteTracker
     /// </summary>
     public bool Took(int index) => _taken.Contains(index);
 
+    /// <summary>What the last <see cref="Step"/> did with the detection at <paramref name="index"/>. Read only: the pipeline's trace reads it.</summary>
+    public Association Outcome(int index) => _outcomes[index];
+
+    /// <summary>The number of the track the detection at <paramref name="index"/> fed or started at the last step: 0 when none, or when that track is not confirmed yet.</summary>
+    public long TrackOf(int index) => _outcomeTracks[index];
+
     /// <summary>One step at <paramref name="at"/>; returns every track changed by it.</summary>
     public IReadOnlyList<TrackUpdate> Step(DateTimeOffset at, IReadOnlyList<Detection.Detection> detections)
     {
@@ -104,18 +131,31 @@ public sealed class ByteTracker
             track.MatchedNow = false;
         }
 
+        if (_outcomes.Length < detections.Count)
+        {
+            _outcomes = new Association[Math.Max(detections.Count, _outcomes.Length * 2)];
+            _outcomeTracks = new long[_outcomes.Length];
+        }
+
         _highDetections.Clear();
         _lowDetections.Clear();
         for (int i = 0; i < detections.Count; i++)
         {
             float score = detections[i].Score;
+            _outcomeTracks[i] = 0;
             if (score >= _options.High)
             {
                 _highDetections.Add(i);
+                _outcomes[i] = Association.UnderNewTrack;
             }
             else if (score >= _options.Low)
             {
                 _lowDetections.Add(i);
+                _outcomes[i] = Association.UnmatchedLow;
+            }
+            else
+            {
+                _outcomes[i] = Association.BelowFloor;
             }
         }
 
@@ -151,6 +191,9 @@ public sealed class ByteTracker
                 {
                     Confirm(track, at, ref changes);
                 }
+
+                _outcomes[index] = Association.Started;
+                _outcomeTracks[index] = track.Number;
             }
         }
 
@@ -250,6 +293,8 @@ public sealed class ByteTracker
             _taken.Add(columns[column]);
             track.MatchedNow = true;
             Feed(track, detection, at, ref changes);
+            _outcomes[columns[column]] = highPass ? Association.MatchedHigh : Association.MatchedLow;
+            _outcomeTracks[columns[column]] = track.Number;
         }
 
         if (highPass)

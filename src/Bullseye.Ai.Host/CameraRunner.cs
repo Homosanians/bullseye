@@ -56,10 +56,11 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
     /// <param name="analysisWidth">The model's input width: frames are decoded and scaled to it, never past the stream's own width.</param>
     /// <param name="buffer">The camera's packet buffer, for the seek back on a camera trigger (Q5); null to start at the next keyframe instead.</param>
+    /// <param name="trace">The pipeline's verdicts' observer: null in live analysis.</param>
     public CameraRunner(
         CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
         Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger,
-        StreamFormat? initialFormat = null, PacketBuffer? buffer = null)
+        StreamFormat? initialFormat = null, PacketBuffer? buffer = null, IPipelineTrace? trace = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(worker);
@@ -73,7 +74,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _order = order;
         _time = time;
         _logger = logger;
-        _driver = new CameraPipelineDriver(settings, nextTrackNumber, this);
+        _driver = new CameraPipelineDriver(settings, nextTrackNumber, this, trace);
         _slot = new LatestFrameSlot(settings.CameraId);
         _shedHour = new HourlyCount(time);
         _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);

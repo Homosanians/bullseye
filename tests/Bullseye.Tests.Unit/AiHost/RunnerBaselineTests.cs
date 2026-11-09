@@ -2,6 +2,9 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Motion;
+using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Domain.Tracking;
 using Bullseye.Ai.Host;
 using Bullseye.Contracts.Ai;
 using Bullseye.Tests.Unit.Ai;
@@ -38,12 +41,26 @@ public class RunnerBaselineTests
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>Analysis replay: the same runner with a trace observer on every camera sends exactly what it sends without one.</summary>
+    [Fact]
+    public async Task CameraRunner_output_is_unchanged_by_a_trace_observer()
+    {
+        var trace = new CountingTrace();
+        string actual = await RunAsync(trace);
+
+        string path = Path.Combine(AppContext.BaseDirectory, "AiHost", "Fixtures", FixtureName);
+        string expected = (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n");
+        Assert.Equal(expected, actual);
+        Assert.True(trace.Calls > 0);
+    }
+
     // A camera whose own motion is its gate, with PTZ: idle, woken by a camera event in the middle of a group of pictures, a
     // PTZ move, someone who stays in view after a second event ends, then its settings changed to server motion.
-    private static async Task<string> RunAsync()
+    private static async Task<string> RunAsync(IPipelineTrace? trace = null)
     {
         var time = new ManualTimeProvider(RuntimeRig.Start);
         await using var rig = new RuntimeRig(time);
+        rig.Runtime.PipelineTrace = trace;
         CameraAnalysis camera = RuntimeRig.Camera("gate", rateFps: 2, motionSource: "camera");
         camera.Ptz = true;
         await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", camera));
@@ -117,4 +134,28 @@ public class RunnerBaselineTests
         new() { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(untilSeconds).ToUnixTimeMilliseconds(), Source = "camera", Kind = "motion" };
 
     private static string SourceFixture([CallerFilePath] string here = "") => Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", FixtureName);
+
+    /// <summary>Counts the verdicts it hears, from the runner's thread.</summary>
+    private sealed class CountingTrace : IPipelineTrace
+    {
+        private long _calls;
+
+        public long Calls => Interlocked.Read(ref _calls);
+
+        public void Decode(DateTimeOffset at, bool decoded) => Interlocked.Increment(ref _calls);
+
+        public void Motion(DateTimeOffset at, in MotionSample sample) => Interlocked.Increment(ref _calls);
+
+        public void Gate(DateTimeOffset at, GateCause cause, bool due) => Interlocked.Increment(ref _calls);
+
+        public void Detected(DateTimeOffset at, ReadOnlySpan<Detection> raw) => Interlocked.Increment(ref _calls);
+
+        public void Dropped(DateTimeOffset at, in Detection detection, DropReason reason) => Interlocked.Increment(ref _calls);
+
+        public void Associated(DateTimeOffset at, in Detection detection, Association outcome, long track, bool weak) => Interlocked.Increment(ref _calls);
+
+        public void Track(DateTimeOffset at, long track, TrackEvent change, TrackHold hold, bool weak) => Interlocked.Increment(ref _calls);
+
+        public void Zone(DateTimeOffset at, long track, string zoneId, bool entered) => Interlocked.Increment(ref _calls);
+    }
 }

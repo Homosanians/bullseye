@@ -56,6 +56,9 @@ public sealed class CameraPipeline
 
     private readonly Func<long> _nextTrackNumber;
     private readonly IPipelineSink _sink;
+
+    // The verdicts' observer (analysis replay); null in live analysis, where each hook costs one null check.
+    private readonly IPipelineTrace? _trace;
     private readonly StationaryMemory _stationary = new();
     private readonly Dictionary<long, TrackState> _tracks = [];
 
@@ -92,13 +95,15 @@ public sealed class CameraPipeline
     private long _tooSmallBefore;
 
     /// <param name="nextTrackNumber">The AI host's one counter of track numbers (D30's <c>n</c>), shared by every camera.</param>
-    public CameraPipeline(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink)
+    /// <param name="trace">The verdicts' observer, with the reason of each; null in live analysis. It changes nothing the sink gets.</param>
+    public CameraPipeline(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink, IPipelineTrace? trace = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(nextTrackNumber);
         ArgumentNullException.ThrowIfNull(sink);
         _nextTrackNumber = nextTrackNumber;
         _sink = sink;
+        _trace = trace;
         _settings = settings;
         _motionStage = new MotionStage(this);
         _gateStage = new GateStage(this);
@@ -156,6 +161,7 @@ public sealed class CameraPipeline
             _raw.Add(detections[i]);
         }
 
+        _trace?.Detected(frame.At, CollectionsMarshal.AsSpan(_raw));
         Run(_trackingStage, new AnalysisFrame(CameraId, frame, CollectionsMarshal.AsSpan(_raw)));
 
         _crops.Clear();
@@ -189,7 +195,7 @@ public sealed class CameraPipeline
         _ptz = new PtzState(IsPtz: true, AtHome: atHome, Moving: moving);
         if (moveEnded)
         {
-            EndAll(remember: false);
+            EndAll(remember: false, byPtz: true);
             _stationary.Clear();
         }
     }
@@ -237,28 +243,29 @@ public sealed class CameraPipeline
         stage.OnFrame(frame);
     }
 
-    private void EndAll(bool remember)
+    /// <param name="byPtz">A PTZ move ended them (D26): the trace says so.</param>
+    private void EndAll(bool remember, bool byPtz = false)
     {
         foreach (TrackUpdate update in _tracker.EndAll(_lastFrameAt))
         {
             if (_tracks.Remove(update.Number, out TrackState? track))
             {
-                End(track, remember);
+                End(track, remember, _lastFrameAt, byPtz);
             }
         }
 
         foreach (TrackState track in _tracks.Values)
         {
-            End(track, remember);
+            End(track, remember, _lastFrameAt, byPtz);
         }
 
         _tracks.Clear();
-        EndWeak();
+        EndWeak(byPtz);
         _touched.Clear();
     }
 
     /// <summary>Ends every weak track (F7); a weak track is never put in the stationary memory.</summary>
-    private void EndWeak()
+    private void EndWeak(bool byPtz)
     {
         if (_weakTracker is not null)
         {
@@ -267,7 +274,7 @@ public sealed class CameraPipeline
 
         foreach (TrackState track in _weakTracks.Values)
         {
-            End(track, remember: false);
+            End(track, remember: false, _lastFrameAt, byPtz);
         }
 
         _weakTracks.Clear();
@@ -286,10 +293,20 @@ public sealed class CameraPipeline
             return;
         }
 
-        _motion ??= new MotionDetector(_settings.MotionSensitivity, _settings.MotionEventSensitivity, MotionMask.From(_masks, grey.Width, grey.Height));
+        // The trace's view of the cells costs a pass over the plane, so only a traced pipeline asks for it.
+        _motion ??= new MotionDetector(_settings.MotionSensitivity, _settings.MotionEventSensitivity, MotionMask.From(_masks, grey.Width, grey.Height))
+        {
+            CaptureCells = _trace is not null,
+        };
+        long samples = _motion.SamplesExamined;
         if (_motion.Offer(frame.At, grey) is { } change)
         {
             _sink.Motion(CameraId, change);
+        }
+
+        if (_trace is not null && _motion.SamplesExamined != samples)
+        {
+            _trace.Motion(frame.At, _motion.Last);
         }
     }
 
@@ -309,6 +326,7 @@ public sealed class CameraPipeline
         else
         {
             _verdict = FrameVerdict.NotDue;
+            _trace?.Gate(at, GateCause.Asleep, due: false);
             return;
         }
 
@@ -316,12 +334,21 @@ public sealed class CameraPipeline
         if (_lastDueAt is { } last && at >= last && at - last < interval - (interval / 10))
         {
             _verdict = FrameVerdict.NotDue;
+            _trace?.Gate(at, GateCause.Rate, due: false);
             return;
         }
 
         _lastDueAt = at;
         _verdict = new FrameVerdict(true, Priority());
+        _trace?.Gate(at, tierZero ? TierZeroCause(at) : GateCause.Floor, due: true);
     }
+
+    /// <summary>For the trace: the first of tier 0's reasons that holds, in the gate's own order.</summary>
+    private GateCause TierZeroCause(DateTimeOffset at) =>
+        _settings.Always ? GateCause.Always
+        : MotionActive ? GateCause.Motion
+        : at < _triggerUntil ? GateCause.Trigger
+        : GateCause.Ptz;
 
     private DetectionPriority Priority()
     {
@@ -360,16 +387,19 @@ public sealed class CameraPipeline
         {
             if (_labels.Count > 0 && !_labels.Contains(detection.Label))
             {
+                _trace?.Dropped(at, detection, DropReason.LabelNotLookedFor);
                 continue;
             }
 
             if (!_size.Keep(detection))
             {
+                _trace?.Dropped(at, detection, DropReason.TooSmall);
                 continue;
             }
 
             if (!MatchesLiveTrack(detection) && _stationary.Absorb(detection, at))
             {
+                _trace?.Dropped(at, detection, DropReason.Stationary);
                 continue;
             }
 
@@ -377,20 +407,27 @@ public sealed class CameraPipeline
         }
 
         _touched.Clear();
-        foreach (TrackUpdate update in _tracker.Step(at, _kept))
+        IReadOnlyList<TrackUpdate> updates = _tracker.Step(at, _kept);
+        if (_trace is not null)
+        {
+            TraceAssociations(at);
+        }
+
+        foreach (TrackUpdate update in updates)
         {
             switch (update.Phase)
             {
                 case TrackPhase.Confirmed:
                     var track = new TrackState(update, _model);
                     _tracks[track.Number] = track;
+                    _trace?.Track(at, track.Number, TrackEvent.Confirmed, TrackHold.None, weak: false);
                     Matched(track, update, at);
                     break;
                 case TrackPhase.Updated when update.Matched && _tracks.TryGetValue(update.Number, out TrackState? updated):
                     Matched(updated, update, at);
                     break;
                 case TrackPhase.Ended when _tracks.Remove(update.Number, out TrackState? ended):
-                    End(ended, remember: true);
+                    End(ended, remember: true, at);
                     break;
             }
         }
@@ -417,22 +454,41 @@ public sealed class CameraPipeline
             }
         }
 
-        foreach (TrackUpdate update in _weakTracker!.Step(at, _weakInput))
+        IReadOnlyList<TrackUpdate> updates = _weakTracker!.Step(at, _weakInput);
+        if (_trace is not null)
+        {
+            for (int i = 0; i < _weakInput.Count; i++)
+            {
+                _trace.Associated(at, _weakInput[i], _weakTracker.Outcome(i), _weakTracker.TrackOf(i), weak: true);
+            }
+        }
+
+        foreach (TrackUpdate update in updates)
         {
             switch (update.Phase)
             {
                 case TrackPhase.Confirmed:
                     var track = new TrackState(update, _model) { Weak = true };
                     _weakTracks[track.Number] = track;
+                    _trace?.Track(at, track.Number, TrackEvent.Confirmed, TrackHold.None, weak: true);
                     MatchedWeak(track, update, at);
                     break;
                 case TrackPhase.Updated when update.Matched && _weakTracks.TryGetValue(update.Number, out TrackState? updated):
                     MatchedWeak(updated, update, at);
                     break;
                 case TrackPhase.Ended when _weakTracks.Remove(update.Number, out TrackState? ended):
-                    End(ended, remember: false);
+                    End(ended, remember: false, at);
                     break;
             }
+        }
+    }
+
+    /// <summary>For the trace: what the camera's tracker did with each detection it was given, mapped back through <see cref="_kept"/>.</summary>
+    private void TraceAssociations(DateTimeOffset at)
+    {
+        for (int i = 0; i < _kept.Count; i++)
+        {
+            _trace!.Associated(at, _kept[i], _tracker.Outcome(i), _tracker.TrackOf(i), weak: false);
         }
     }
 
@@ -447,7 +503,7 @@ public sealed class CameraPipeline
         {
             _touched.Remove(track);
             _weakTracks.Remove(track.Number);
-            End(track, remember: false);
+            End(track, remember: false, at);
         }
     }
 
@@ -507,12 +563,14 @@ public sealed class CameraPipeline
                 track.Entered.Add(zone);
                 track.ZoneChanged = true;
                 track.AlertZones += _alertZones.Contains(zone) ? 1 : 0;
+                _trace?.Zone(at, track.Number, zone, entered: true);
             }
 
             foreach (string zone in step.Left)
             {
                 track.ZoneChanged = true;
                 track.AlertZones -= _alertZones.Contains(zone) ? 1 : 0;
+                _trace?.Zone(at, track.Number, zone, entered: false);
             }
         }
 
@@ -580,20 +638,29 @@ public sealed class CameraPipeline
                 {
                     track.Reported = true;
                     Send(track, TrackReportPhase.Confirmed, at, Visits(track), end: null);
+                    _trace?.Track(at, track.Number, TrackEvent.Reported, track.PtzAway ? TrackHold.PtzAway : TrackHold.None, track.Weak);
+                }
+                else
+                {
+                    _trace?.Track(at, track.Number, TrackEvent.Held, track.Moved ? TrackHold.Excluded : TrackHold.NotMoved, track.Weak);
                 }
             }
             else if (track.ZoneChanged || at - track.LastSentAt >= UpdateEvery)
             {
                 Send(track, TrackReportPhase.Updated, at, Visits(track), end: null);
+                _trace?.Track(at, track.Number, TrackEvent.Updated, track.PtzAway ? TrackHold.PtzAway : TrackHold.None, track.Weak);
             }
         }
     }
 
     private IReadOnlyList<ZoneVisit> Visits(TrackState track) => _ptz.ZonesApply ? _zones.Visits(track.Number) : [];
 
-    private void End(TrackState track, bool remember)
+    /// <param name="at">When it ended: the step that ended it, or the last frame for an end between frames.</param>
+    /// <param name="byPtz">A PTZ move ended it (the trace's reason).</param>
+    private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false)
     {
         IReadOnlyList<ZoneVisit> visits = _zones.Close(track.Number, track.LastMatchedAt);
+        bool remembered = false;
         if (track.Reported)
         {
             Send(track, TrackReportPhase.Ended, track.LastMatchedAt, _ptz.ZonesApply ? visits : [], end: track.LastMatchedAt);
@@ -601,8 +668,19 @@ public sealed class CameraPipeline
         else if (remember && !track.Moved)
         {
             _stationary.Remember(track.LastBox, track.LastMatchedAt);
+            remembered = true;
         }
+
+        _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, EndHold(track, byPtz), track.Weak);
     }
+
+    /// <summary>For the trace: why an ending track is as it is: ended by a PTZ move, seen away from home, or what held it back from the report.</summary>
+    private static TrackHold EndHold(TrackState track, bool byPtz) =>
+        byPtz ? TrackHold.EndedByPtz
+        : track.Reported ? (track.PtzAway ? TrackHold.PtzAway : TrackHold.None)
+        : !track.Moved ? TrackHold.NotMoved
+        : track.Excluded ? TrackHold.Excluded
+        : TrackHold.None;
 
     private void Send(TrackState track, TrackReportPhase phase, DateTimeOffset at, IReadOnlyList<ZoneVisit> zones, DateTimeOffset? end)
     {
