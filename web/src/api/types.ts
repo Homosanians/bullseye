@@ -2474,7 +2474,7 @@ export interface ApiRoutes {
   /**
    * Phase 1d. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
    * `unreviewed`), `from`, `to`, `before` (a row id), `limit` (1 to `FEED_MAX_LIMIT`), and the one filter (`FEED_FILTER_QUERY`;
-   * a zone is an id or `name:<name>`). Alerts urgent first, then newest; `groups` on the first page of alerts. 422.
+   * a zone is an id or `name:<name>`). Alerts critical first, then newest; `groups` on the first page of alerts. 422.
    */
   'GET feed': Route<undefined, FeedPage>;
   /** The user's unreviewed alerts, up to 999 (`more` past it). */
@@ -2630,8 +2630,8 @@ export const RULE_NAME_MAX = 60;
 export const RULE_STAYS_MIN_SECONDS = 5;
 export const RULE_STAYS_MAX_SECONDS = 600;
 export const RULE_MUTE_MAX_MINUTES = 1440;
-export const RULE_PRIORITIES = ['normal', 'urgent'] as const;
-export type RulePriority = (typeof RULE_PRIORITIES)[number];
+export const RULE_URGENCIES = ['normal', 'critical'] as const;
+export type RuleUrgency = (typeof RULE_URGENCIES)[number];
 export const RULE_TRIGGERS = ['enters', 'stays'] as const;
 export type RuleTriggerKind = (typeof RULE_TRIGGERS)[number];
 
@@ -2654,7 +2654,7 @@ export interface RuleConditions {
 }
 /**
  * The  one filter of the feed, Search and the timeline: a rule's conditions, plus the
- * rules and the priority (the feed's). In a query each list is a repeatable parameter and its
+ * rules and the urgency (the feed's). In a query each list is a repeatable parameter and its
  * leave-out list the same name with `not` (`FEED_FILTER_QUERY`); a zone is an id or `name:<name>`.
  */
 export interface FeedFilter {
@@ -2664,7 +2664,7 @@ export interface FeedFilter {
   sources?: RulePick;
   kinds?: RulePick;
   rules?: RulePick;
-  priority?: RulePriority | null;
+  urgency?: RuleUrgency | null;
   /** A saved filter's id, sent as `filter`: the rows must pass it too. */
   saved?: string;
 }
@@ -2681,7 +2681,7 @@ export const FEED_FILTER_QUERY = [
   'notKind',
   'rule',
   'notRule',
-  'priority',
+  'urgency',
 ] as const;
 export const FEED_SHOWS = ['alerts', 'detections', 'all'] as const;
 export type FeedShow = (typeof FEED_SHOWS)[number];
@@ -2709,7 +2709,7 @@ export interface FeedRow {
   // An alert's only:
   ruleId?: string;
   ruleName?: string;
-  priority?: RulePriority;
+  urgency?: RuleUrgency;
   trigger?: string;
   pushed?: boolean;
   reviewed?: boolean;
@@ -2760,7 +2760,7 @@ export interface AlertWhy {
   ruleName: string;
   ruleExists: boolean;
   conditions?: string; // the rule in words, while it exists
-  priority: RulePriority;
+  urgency: RuleUrgency;
   matched: {
     zones: { id: string; name: string | null }[];
     label: string | null;
@@ -2790,7 +2790,7 @@ export interface AlertRuleDraft {
   trigger: { kind: RuleTriggerKind; staysSeconds: number | null };
   schedule: WeekSchedule | null; // null = always
   minScore: number | null;
-  priority: RulePriority;
+  urgency: RuleUrgency;
   push: boolean;
   cooldownSeconds: number | null; // null = the camera's break; 0 = none
   ptzAwayWholeFrame: boolean;
@@ -3024,10 +3024,10 @@ export interface EventHit {
   preRollMs?: number;
   postRollMs?: number;
   /**
-   * Search's Alerts, read from the feed: an urgent alert, which heads the list under "Urgent" as
-   * it does in the feed. The search route never sends it.
+   * Search's Alerts, read from the feed: a critical alert, which heads the list under "Critical"
+   * as it does in the feed. The search route never sends it.
    */
-  urgent?: boolean;
+  urgency?: RuleUrgency;
   /**
    * The feed's row a result was read from (Alerts, Detections, a view): its rule's actions ("Why
    * is this here?", mute, edit) need it. The search route never sends it.
@@ -3375,8 +3375,8 @@ export interface SavedFilter {
   updated: string;
   hiddenCameras: number;
   /**
-   * F5b (add-only): a short note about how the filter came to be, null or absent for most. A feed view whose rule or priority list was
-   * dropped says so, e.g. "Rule limit removed: open the Front door filter instead." or "Urgent limit removed: urgent events have their own lane."
+   * F5b (add-only): a short note about how the filter came to be, null or absent for most. A feed view whose rule or urgency list was
+   * dropped says so, e.g. "Rule limit removed: open the Front door filter instead." or "Critical limit removed: critical events have their own lane."
    */
   note?: string | null;
   /**
@@ -3455,8 +3455,11 @@ export interface ExplainNotice {
   channel: string;
   level: NoticeLevel;
   result: string;
-  /** What the user's delivery settings did with it. */
-  delivery: NoticeDelivery;
+  /**
+   * What the user's delivery settings did with it: one of `NOTICE_DELIVERIES`, or a value a newer
+   * box added, which reads as "Not sent".
+   */
+  delivery: string;
   /** Why it was held back or reached no one, as the box decided it then. */
   reason?: ExplainReason;
 }
@@ -3474,7 +3477,7 @@ export interface ExplainReason {
 /**
  * "Why is this here?" worked out when asked: the filter as I may read it, its
  * conditions re-checked against the stored event (`asItIsNow` when it changed after the event),
- * the event's notices I may read, and whether it was urgent in this filter and keeps footage.
+ * the event's notices I may read, its urgency in this filter and whether it keeps footage.
  */
 export interface EventExplain {
   eventId: string;
@@ -3483,7 +3486,7 @@ export interface EventExplain {
   asItIsNow: boolean;
   conditions: ExplainCondition[];
   notices: ExplainNotice[];
-  urgent: boolean;
+  urgency: RuleUrgency;
   keepsFootage: boolean;
 }
 export const NOTICE_LEVELS = ['normal', 'important', 'critical'] as const;

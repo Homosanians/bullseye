@@ -79,7 +79,7 @@ test('a rule named as its camera is said once, with how long it lasted', () => {
     end: new Date(FAKE_NOW - HOUR + 12_000).toISOString(),
     ruleId: 'rule-dune',
     ruleName: 'Dune',
-    priority: 'normal',
+    urgency: 'normal',
   };
   const other: FeedRow = { ...alert, id: 'a-other', ruleName: 'Gate vehicles', cameraId: 'gate' };
   render(

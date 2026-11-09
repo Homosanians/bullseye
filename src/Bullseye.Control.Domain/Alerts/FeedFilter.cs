@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Control.Domain.Alerts;
 
@@ -11,11 +12,11 @@ public sealed record FeedFacts(string? CameraId, IReadOnlyList<string> ZonesEnte
 
 /// <summary>
 /// One filter for the Alerts feed, Search and the timeline: the include and leave-out lists of an alert rule's conditions
-/// (cameras, zones by id or by name, labels, sources, kinds), plus, for the feed, the rules and the priority. An empty include list is
+/// (cameras, zones by id or by name, labels, sources, kinds), plus, for the feed, the rules and the urgency (normal or critical). An empty include list is
 /// everything; a value left out never passes. Zones by name are resolved against the zones of the moment (<see cref="Resolve"/>), so a camera
 /// given a zone of that name later joins. Pure.
 /// </summary>
-public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, Priority? Priority)
+public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, NoticeLevel? Urgency)
 {
     /// <summary>A zone given in a query by its name: <c>name:Street</c>; anything else is a zone id.</summary>
     public const string ZoneNamePrefix = "name:";
@@ -25,9 +26,15 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
     /// <summary>Everything.</summary>
     public static FeedFilter Any { get; } = new(RuleConditions.Any, Pick.Any<string>(), null);
 
-    /// <summary>The query parameters of the filter, each repeatable: what is included, and with <c>not</c> what is left out.</summary>
+    /// <summary>The name of the urgency before a project decision (<c>priority</c>, normal or urgent): read for one release, never written.</summary>
+    public const string OldUrgencyName = "priority";
+
+    /// <summary>
+    /// The query parameters of the filter, each repeatable: what is included, and with <c>not</c> what is left out. <see cref="OldUrgencyName"/>
+    /// is still read from a cached app.
+    /// </summary>
     public static IReadOnlyList<string> QueryNames { get; } =
-        ["camera", "notCamera", "zone", "notZone", "label", "notLabel", "source", "notSource", "kind", "notKind", "rule", "notRule", "priority"];
+        ["camera", "notCamera", "zone", "notZone", "label", "notLabel", "source", "notSource", "kind", "notKind", "rule", "notRule", "urgency", OldUrgencyName];
 
     /// <summary>A zone as a query names it: <c>name:&lt;name&gt;</c> or an id.</summary>
     public static ZonePick ZoneOf(string text)
@@ -64,18 +71,20 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
 
         Pick<string> PickOf(string name) => new(Strings(name), Strings("not" + char.ToUpperInvariant(name[0]) + name[1..]));
         Pick<string> zones = PickOf("zone");
-        Priority? priority = null;
-        IReadOnlyList<string> priorities = values("priority");
-        if (priorities.Count > 1)
+        NoticeLevel? urgency = null;
+        // A cached app of before a project decision still sends priority; the new name wins when both come.
+        string urgencyName = values("urgency").Count > 0 ? "urgency" : OldUrgencyName;
+        IReadOnlyList<string> urgencies = values(urgencyName);
+        if (urgencies.Count > 1)
         {
-            problems.Add(new RuleProblem("priority", "Give one priority."));
+            problems.Add(new RuleProblem(urgencyName, "Give one urgency."));
         }
-        else if (priorities.Count == 1)
+        else if (urgencies.Count == 1)
         {
-            priority = PriorityOf(priorities[0]);
-            if (priority is null)
+            urgency = UrgencyOf(urgencies[0]);
+            if (urgency is null)
             {
-                problems.Add(new RuleProblem("priority", "Choose normal or urgent."));
+                problems.Add(new RuleProblem(urgencyName, "Choose normal or critical."));
             }
         }
 
@@ -87,7 +96,7 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
                 PickOf("source"),
                 PickOf("kind")),
             PickOf("rule"),
-            priority);
+            urgency);
         problems.AddRange(Check(filter).Select(problem => problem with { Path = QueryPath(problem.Path) }));
         return (filter, problems);
     }
@@ -145,12 +154,12 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
             Conditions.Kinds);
     }
 
-    /// <summary>The filter as a view keeps it: the shape of an alert rule's conditions, plus <c>rules</c> and <c>priority</c>.</summary>
+    /// <summary>The filter as a view keeps it: the shape of an alert rule's conditions, plus <c>rules</c> and <c>urgency</c>.</summary>
     public string ToJson()
     {
         static PickJson<T>? Of<T>(Pick<T> pick) => pick.Include.Count == 0 && pick.LeaveOut.Count == 0 ? null : new([.. pick.Include], [.. pick.LeaveOut]);
         return JsonSerializer.Serialize(
-            new FilterJson(Of(Conditions.Cameras), Of(Conditions.Zones), Of(Conditions.Labels), Of(Conditions.Sources), Of(Conditions.Kinds), Of(Rules), PriorityName(Priority)),
+            new FilterJson(Of(Conditions.Cameras), Of(Conditions.Zones), Of(Conditions.Labels), Of(Conditions.Sources), Of(Conditions.Kinds), Of(Rules), UrgencyName(Urgency), null),
             Json);
     }
 
@@ -165,13 +174,15 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
                 return null;
             }
 
-            Priority? priority = read.Priority is null ? null : PriorityOf(read.Priority);
-            if (read.Priority is not null && priority is null)
+            // A view kept before a project decision says priority (normal or urgent).
+            string? named = read.Urgency ?? read.Priority;
+            NoticeLevel? urgency = named is null ? null : UrgencyOf(named);
+            if (named is not null && urgency is null)
             {
                 return null;
             }
 
-            return new FeedFilter(new RuleConditions(To(read.Cameras), To(read.Zones), To(read.Labels), To(read.Sources), To(read.Kinds)), To(read.Rules), priority);
+            return new FeedFilter(new RuleConditions(To(read.Cameras), To(read.Zones), To(read.Labels), To(read.Sources), To(read.Kinds)), To(read.Rules), urgency);
         }
         catch (JsonException)
         {
@@ -179,21 +190,19 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
         }
     }
 
-    /// <summary><c>normal</c> or <c>urgent</c>; null for anything else.</summary>
-    public static Priority? PriorityOf(string? text) => text switch
+    /// <summary>
+    /// The feed's two urgencies: <c>normal</c> or <c>critical</c>, and <c>urgent</c>, critical's name before, still read for
+    /// one release; null for anything else.
+    /// </summary>
+    public static NoticeLevel? UrgencyOf(string? text) => text switch
     {
-        "normal" => Alerts.Priority.Normal,
-        "urgent" => Alerts.Priority.Urgent,
+        "normal" => NoticeLevel.Normal,
+        "critical" or "urgent" => NoticeLevel.Critical,
         _ => null,
     };
 
-    /// <summary>The priority as the contract spells it.</summary>
-    public static string? PriorityName(Priority? priority) => priority switch
-    {
-        Alerts.Priority.Normal => "normal",
-        Alerts.Priority.Urgent => "urgent",
-        _ => null,
-    };
+    /// <summary>The urgency as the contract spells it: <c>normal</c> or <c>critical</c>.</summary>
+    public static string? UrgencyName(NoticeLevel? urgency) => urgency is { } level ? NoticeLevels.Name(level) : null;
 
     private static string QueryPath(string path)
     {
@@ -233,7 +242,7 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, P
 
     private sealed record FilterJson(
         PickJson<string>? Cameras, PickJson<ZonePick>? Zones, PickJson<string>? Labels, PickJson<string>? Sources, PickJson<string>? Kinds,
-        PickJson<string>? Rules, string? Priority);
+        PickJson<string>? Rules, string? Urgency, string? Priority);
 }
 
 /// <summary>

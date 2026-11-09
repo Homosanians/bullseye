@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Notifications;
 using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Tests.Unit.Control;
@@ -7,7 +8,7 @@ namespace Bullseye.Tests.Unit.Control;
 public class AlertRuleRulesTests
 {
     private static Rule NewRule(int n, string? name = null) =>
-        new($"r{n}", name ?? $"Rule {n}", true, null, RuleConditions.Any, RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], n);
+        new($"r{n}", name ?? $"Rule {n}", true, null, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], n);
 
     [Fact]
     public void A_65th_rule_is_refused()

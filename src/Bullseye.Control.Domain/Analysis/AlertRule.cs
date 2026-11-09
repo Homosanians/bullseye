@@ -78,8 +78,11 @@ public static class AlertData
     /// <summary>The rule's name at the match.</summary>
     public const string RuleName = "alertRuleName";
 
-    /// <summary>The rule's priority at the match: <c>normal</c> or <c>urgent</c>.</summary>
-    public const string Priority = "alertPriority";
+    /// <summary>The rule's urgency at the match: <c>normal</c> or <c>critical</c>.</summary>
+    public const string Urgency = "alertUrgency";
+
+    /// <summary>The name of <see cref="Urgency"/> before a project decision (<c>normal</c> or <c>urgent</c>): still read from an event kept before, never written.</summary>
+    public const string OldPriority = "alertPriority";
 
     /// <summary>The match's row in <c>alert_matches</c>; new with every push-on match, so its update is a trigger.</summary>
     public const string Match = "alertMatch";
@@ -95,4 +98,18 @@ public static class AlertData
 
     /// <summary>Every push-on rule matched so far, in push order, joined with ","; a retry picks the first the user opted into.</summary>
     public const string Rules = "alertRules";
+
+    /// <summary>Whether the event's data holds the alert's urgency, by its name or by the one before a project decision.</summary>
+    public static bool HasUrgency(IReadOnlyDictionary<string, string> data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return data.ContainsKey(Urgency) || data.ContainsKey(OldPriority);
+    }
+
+    /// <summary>Whether the alert is critical: its urgency says so, or, in an event kept before a project decision, its priority says urgent.</summary>
+    public static bool IsCritical(IReadOnlyDictionary<string, string> data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return data.TryGetValue(Urgency, out string? urgency) ? urgency == "critical" : data.GetValueOrDefault(OldPriority) == "urgent";
+    }
 }

@@ -46,7 +46,7 @@ export const FAKE_ALERTS: FeedRow[] = [
     show: 'alert',
     ruleId: 'rule-door',
     ruleName: 'Front door people',
-    priority: 'urgent',
+    urgency: 'critical',
     trigger: 'enters',
     pushed: true,
     reviewed: false,
@@ -56,7 +56,7 @@ export const FAKE_ALERTS: FeedRow[] = [
     label: 'vehicle',
     ruleId: 'rule-gate',
     ruleName: 'Gate vehicles',
-    priority: 'normal',
+    urgency: 'normal',
     trigger: 'enters',
     pushed: false,
     reviewed: false,
@@ -118,7 +118,7 @@ export const FAKE_WHY: AlertWhy = {
   ruleName: 'Front door people',
   ruleExists: true,
   conditions: 'People entering Door',
-  priority: 'urgent',
+  urgency: 'critical',
   matched: {
     zones: [{ id: 'z-door', name: 'Door' }],
     label: 'person',
@@ -208,7 +208,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
               ),
               // The door rule's filter keeps its urgent lane (E2 review): an older urgent event.
               ...(saved === 'rule-door'
-                ? [{ ...row('e-urgent', 40, { show: 'event' }), priority: 'urgent' as const }]
+                ? [{ ...row('e-urgent', 40, { show: 'event' }), urgency: 'critical' as const }]
                 : []),
             ]
           : show === 'alerts'

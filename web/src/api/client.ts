@@ -652,7 +652,7 @@ export interface ApiClient {
   muteAlertRule(ruleId: string, minutes: number): Promise<{ mutedUntil: string }>;
   /** Ends this user's mute of the rule. */
   unmuteAlertRule(ruleId: string): Promise<void>;
-  /** A page of the feed: alerts (urgent first), detections or every event, under the one filter. */
+  /** A page of the feed: alerts (critical first), detections or every event, under the one filter. */
   getFeed(show: FeedShow, filter?: FeedFilter, page?: FeedPageQuery): Promise<FeedPage>;
   /** The user's unreviewed alerts ("12 new alerts"). */
   getUnreviewedCount(): Promise<UnreviewedCount>;
@@ -1083,7 +1083,7 @@ export function feedFilterQuery(filter: FeedFilter): URLSearchParams {
   const zone = (pick: RuleZonePick) => pick.id ?? `name:${pick.name ?? ''}`;
   for (const pick of filter.zones?.include ?? []) query.append('zone', zone(pick));
   for (const pick of filter.zones?.leaveOut ?? []) query.append('notZone', zone(pick));
-  if (filter.priority) query.set('priority', filter.priority);
+  if (filter.urgency) query.set('urgency', filter.urgency);
   if (filter.saved !== undefined) query.set('filter', filter.saved);
   return query;
 }

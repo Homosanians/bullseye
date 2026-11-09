@@ -553,12 +553,12 @@ public sealed class AlertFlowTests
     public async Task An_urgent_rule_pushes_before_a_normal_one_matched_at_the_same_step()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();
-        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
+        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Urgency = NoticeLevel.Critical });
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone, AlertWalk.PorchZone]));
 
         FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
-        Assert.Equal((walk.RuleTrigger(AlertWalk.PorchZone), "Urgent: Person at the Porch"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.Equal((walk.RuleTrigger(AlertWalk.PorchZone), "Critical: Person at the Porch"), (call.Notice.Trigger, call.Notice.Title));
     }
 
     [Fact]

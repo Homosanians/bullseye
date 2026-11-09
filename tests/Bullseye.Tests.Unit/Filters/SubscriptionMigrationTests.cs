@@ -44,11 +44,11 @@ public sealed class SubscriptionMigrationTests : IDisposable
     private static IReadOnlyList<Rule> Rules =>
     [
         new("r-door", "Front door", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z-porch")) },
-            RuleTrigger.Enters, null, null, Priority.Urgent, true, TimeSpan.FromMinutes(5), true, false, "z-porch", ["server_analytics.person"], 0),
+            RuleTrigger.Enters, null, null, NoticeLevel.Critical, true, TimeSpan.FromMinutes(5), true, false, "z-porch", ["server_analytics.person"], 0),
         new("r-quiet", "Quiet one", true, null, RuleConditions.Any with { Labels = Pick.Only("car") },
-            RuleTrigger.Enters, null, null, Priority.Normal, false, null, false, false, null, [], 1),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, false, null, false, false, null, [], 1),
         new("r-events", "Camera events", true, BuiltinRules.CameraEvents, RuleConditions.Any,
-            RuleTrigger.Enters, null, null, Priority.Normal, true, null, true, false, null, [], 2),
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, null, true, false, null, [], 2),
     ];
 
     [Fact]

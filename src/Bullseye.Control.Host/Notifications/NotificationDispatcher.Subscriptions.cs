@@ -131,19 +131,19 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// The event with its priority read from the rules' verdict once events' priority comes from the rules on filters (F5b; the notice's
-    /// "Urgent:"): an alert's words say urgent when the verdict holds its rule's filter and that filter's priority rule is urgent, as today
-    /// its match's priority did. Unchanged on today's path, and for an event with no alert words.
+    /// The event with its urgency read from the rules' verdict once events' urgency comes from the rules on filters (F5b; the notice's
+    /// "Critical:"): an alert's words say critical when the verdict holds its rule's filter and that filter's urgency rule is critical, as
+    /// before its match's urgency did. Unchanged on today's path, and for an event with no alert words.
     /// </summary>
     private BoxEvent WithVerdict(BoxEvent e)
     {
-        if (_eventRules is not { Path: Alerts.RulePath.FilterRules } rules || !e.Data.ContainsKey(AlertData.Priority) || e.Data.GetValueOrDefault(AlertData.Rule) is not { } rule)
+        if (_eventRules is not { Path: Alerts.RulePath.FilterRules } rules || !AlertData.HasUrgency(e.Data) || e.Data.GetValueOrDefault(AlertData.Rule) is not { } rule)
         {
             return e;
         }
 
-        string priority = Alerts.EventRules.UrgentBy(rules.NoteFull(e), rule) ? "urgent" : "normal";
-        return e.Data[AlertData.Priority] == priority ? e : e with { Data = new Dictionary<string, string>(e.Data, StringComparer.Ordinal) { [AlertData.Priority] = priority } };
+        string urgency = Alerts.EventRules.CriticalBy(rules.NoteFull(e), rule) ? "critical" : "normal";
+        return e.Data.GetValueOrDefault(AlertData.Urgency) == urgency ? e : e with { Data = new Dictionary<string, string>(e.Data, StringComparer.Ordinal) { [AlertData.Urgency] = urgency } };
     }
 
     /// <summary>
@@ -542,7 +542,7 @@ public sealed partial class NotificationDispatcher
         {
             [AlertData.Rule] = match.RuleId,
             [AlertData.RuleName] = match.RuleName,
-            [AlertData.Priority] = verdict.Value is { } kept ? (Alerts.EventRules.UrgentBy(kept, match.RuleId) ? "urgent" : "normal") : match.Priority,
+            [AlertData.Urgency] = verdict.Value is { } kept ? (Alerts.EventRules.CriticalBy(kept, match.RuleId) ? "critical" : "normal") : match.Urgency,
             [AlertData.Match] = match.Id,
             [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(id => zones.FirstOrDefault(zone => zone.Id == id)?.Name).OfType<string>()),
             [AlertData.RuleTrigger] = match.Trigger,

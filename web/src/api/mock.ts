@@ -726,7 +726,7 @@ export function createMockControlPlane(
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
     cameraEvents: () => phase1c.events(),
     savedFilter: (filterId, event) => filters.passes(filterId, event),
-    savedUrgent: (filterId) => filters.urgent(filterId),
+    savedCritical: (filterId) => filters.critical(filterId),
     countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
   });
 

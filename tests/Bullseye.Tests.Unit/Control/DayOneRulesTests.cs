@@ -40,7 +40,7 @@ public class DayOneRulesTests
         DayOneResult day = Make([Camera("gate", zones: [gate, Hedge])]);
 
         Rule rule = day.Rules[0];
-        Assert.Equal(("Gate", true, true, Priority.Normal, RuleTriggerKind.Enters, "z-gate"), (rule.Name, rule.Enabled, rule.Push, rule.Priority, rule.Trigger.Kind, rule.FromZoneId));
+        Assert.Equal(("Gate", true, true, NoticeLevel.Normal, RuleTriggerKind.Enters, "z-gate"), (rule.Name, rule.Enabled, rule.Push, rule.Urgency, rule.Trigger.Kind, rule.FromZoneId));
         Assert.Equal(["gate"], rule.Conditions.Cameras.Include);
         Assert.Equal([ZonePick.ById("z-gate")], rule.Conditions.Zones.Include);
         Assert.Equal(["person", "vehicle"], rule.Conditions.Labels.Include);

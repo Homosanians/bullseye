@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 27;
+    public const int SchemaVersion = 28;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -818,6 +818,19 @@ public sealed class ControlDatabase : IDisposable
         """
         ALTER TABLE reindex_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE reindex_runs ADD COLUMN unchanged INTEGER NOT NULL DEFAULT 0;
+        """,
+
+        // 28: One urgency scale, its words in the store: an alert rule's priority is its urgency, and urgent is critical. A new
+        // column, not a rebuild: the old one's CHECK knows only normal and urgent, and dropping the table would cascade to its rows elsewhere.
+        // The notes F5b wrote on views that had an urgency list say Critical too: users read them.
+        """
+        ALTER TABLE alert_rules ADD COLUMN urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('normal', 'critical'));
+        UPDATE alert_rules SET urgency = CASE priority WHEN 'urgent' THEN 'critical' ELSE 'normal' END;
+        ALTER TABLE alert_rules DROP COLUMN priority;
+        UPDATE filters SET note = replace(replace(note,
+                'Urgent limit removed: urgent events have their own lane.', 'Critical limit removed: critical events have their own lane.'),
+                'Normal limit removed: urgent events have their own lane,', 'Normal limit removed: critical events have their own lane,')
+            WHERE note LIKE '%limit removed: urgent events have their own lane%';
         """,
     ];
 

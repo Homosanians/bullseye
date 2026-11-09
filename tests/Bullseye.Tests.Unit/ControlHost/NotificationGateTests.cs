@@ -108,7 +108,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         }
 
         Assert.Contains(before, line => line.StartsWith("anna push alert_rule.Lingering", StringComparison.Ordinal) && !line.Contains("Urgent", StringComparison.Ordinal));
-        Assert.Contains(before, line => line.StartsWith("admin push alert_rule.the Porch", StringComparison.Ordinal) && line.Contains("| Urgent: ", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("admin push alert_rule.the Porch", StringComparison.Ordinal) && line.Contains("| Critical: ", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("vera push alert_rule.Anyone at the gate", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("admin push alert_rule.", StringComparison.Ordinal));
         Assert.DoesNotContain(before, line => line.StartsWith("admin push alert_rule.the Gate", StringComparison.Ordinal));
@@ -221,10 +221,10 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
 
         // F5b: the Porch's rule is urgent. Its notices say "Urgent:"; a notice of another rule about the same event (the Stays rule on the
         // Porch) does not, as today a match's priority is its own rule's, not the event's.
-        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
+        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Urgency = NoticeLevel.Critical });
         AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
         var night = new Rule("r-night", "Night gate", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.GateZone)), Labels = Pick.Only("person") },
-            RuleTrigger.Enters, null, null, Priority.Normal, true, TimeSpan.Zero, true, false, null, [], 50);
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, TimeSpan.Zero, true, false, null, [], 50);
         walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             rules.Insert(connection, transaction, night);
@@ -275,9 +275,9 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
     {
         AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
         var lingering = new Rule("r-lingering", "Lingering", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)), Labels = Pick.Only("person") },
-            new RuleTrigger(RuleTriggerKind.Stays, 30), null, null, Priority.Normal, true, TimeSpan.Zero, false, false, null, [], 51);
+            new RuleTrigger(RuleTriggerKind.Stays, 30), null, null, NoticeLevel.Normal, true, TimeSpan.Zero, false, false, null, [], 51);
         var anyone = new Rule("r-anyone", "Anyone at the gate", true, null, RuleConditions.Any with { Cameras = Pick.Only("gate"), Labels = Pick.Only("person") },
-            RuleTrigger.Enters, null, null, Priority.Normal, true, TimeSpan.Zero, false, false, null, [], 52);
+            RuleTrigger.Enters, null, null, NoticeLevel.Normal, true, TimeSpan.Zero, false, false, null, [], 52);
         walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             rules.Insert(connection, transaction, lingering);

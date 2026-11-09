@@ -60,7 +60,7 @@ const explain = (notices: ExplainNotice[]): EventExplain => ({
     { index: 4, kind: 'kind', state: 'not_matched' },
   ],
   notices,
-  urgent: false,
+  urgency: 'normal',
   keepsFootage: true,
 });
 
@@ -165,7 +165,7 @@ test('opened, a tick, a cross or a clock per condition, its name and what the ev
   ]);
   expect(rowsOf('What happened').map(said)).toEqual([
     'Notice: Push to youSent',
-    'Footage: Footage kept',
+    'Footage: FootageKept as event footage',
   ]);
   for (const row of [...rowsOf('Conditions'), ...rowsOf('What happened')])
     expect(row.textContent).not.toMatch(/·/);
@@ -187,7 +187,7 @@ test("an admin sees other users' notices by name, each in plain words, a bell of
     'No notice: Push to vicNot sent: held back',
     'No notice: E-mail to annNot sent: it did not get through and will not be tried again',
     'No notice: Push to boNot sent yet: it did not get through, it will be tried again',
-    'Footage: Footage kept',
+    'Footage: FootageKept as event footage',
   ]);
   expect(screen.queryByText(/skipped|failed|pending/)).toBeNull();
 });

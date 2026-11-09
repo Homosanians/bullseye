@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { isEventExplain } from '../api/shapes';
 import type { EventExplain, SavedFilter } from '../api/types';
 import {
   explainPanel,
@@ -72,7 +73,7 @@ const explain: EventExplain = {
       delivery: 'sent',
     },
   ],
-  urgent: true,
+  urgency: 'critical',
   keepsFootage: false,
 };
 
@@ -94,7 +95,7 @@ test('each condition is a row: a tick, a cross or a clock, its name and what the
   ]);
   expect(panel.happened).toEqual([
     { mark: 'notified', label: 'Push to you', value: 'Sent' },
-    { mark: 'urgent', label: 'Urgency', value: 'Critical' },
+    { mark: 'critical', label: 'Urgency', value: 'Critical' },
   ]);
 });
 
@@ -107,13 +108,17 @@ test('a zone row names the zones the object entered; footage kept is a row of it
         conditions: { version: 1, all: [{ kind: 'zone', include: [{ id: 'z1' }], leaveOut: [] }] },
       },
       conditions: [{ index: 0, kind: 'zone', state: 'matched', zonesEntered: ['Dune'] }],
-      urgent: false,
+      urgency: 'normal',
       keepsFootage: true,
     },
     names,
   );
   expect(panel.conditions).toEqual([{ mark: 'matched', label: 'In its zone', value: 'Dune' }]);
-  expect(panel.happened.at(-1)).toEqual({ mark: 'footage', label: 'Footage kept', value: '' });
+  expect(panel.happened.at(-1)).toEqual({
+    mark: 'footage',
+    label: 'Footage',
+    value: 'Kept as event footage',
+  });
 });
 
 test('a filter changed since says so under the link; a camera I may not see is counted, never named', () => {
@@ -128,7 +133,7 @@ test('a filter changed since says so under the link; a camera I may not see is c
       },
       conditions: [{ index: 0, kind: 'camera', state: 'not_matched' }],
       notices: [],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
@@ -184,7 +189,7 @@ test('a notice that went rings a bell, one that did not a bell off; another user
         },
         { ...sent, mine: false, userName: 'ann', result: 'sending' },
       ],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
@@ -228,6 +233,8 @@ test('a held-back notice says what held it, with the numbers the box used then',
   // An old row, or a reason a newer box added: held back, never its code.
   expect(held(undefined)).toBe('Not sent: held back');
   expect(held({ code: 'something_new' })).toBe('Not sent: held back');
+  // A delivery a newer box added: not sent, never its code.
+  expect(noticeReason({ ...sent, delivery: 'snoozed_by_module' })).toBe('Not sent');
   // Quiet hours and pause say themselves first.
   expect(noticeReason({ ...sent, result: 'skipped', delivery: 'held' })).toBe(
     'Not sent: quiet hours',
@@ -257,7 +264,7 @@ test('a notice that reached no one names its person and why, never "No_channel"'
         },
         { ...unreached, mine: false, userName: 'old' },
       ],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
@@ -288,12 +295,21 @@ test('a channel this release does not know is a notice, and a missing condition 
       ...explain,
       conditions: [{ index: 9, kind: 'zone_enters', state: 'matched' }],
       notices: [{ ...sent, channel: 'some_module.sms' }],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );
   expect(panel.happened[0]?.label).toBe('Notice to you');
   expect(panel.conditions[0]?.label).toBe('A condition');
+});
+
+test('an explain answer with a delivery or reason a newer box added is still read', () => {
+  const newer = {
+    ...explain,
+    notices: [{ ...sent, delivery: 'snoozed_by_module', reason: { code: 'something_new' } }],
+  };
+  expect(isEventExplain(newer)).toBe(true);
+  expect(explainPanel(newer, names).happened[0]?.value).toBe('Not sent');
 });
 
 test('a filter this release cannot read says it lets nothing through', () => {
@@ -303,7 +319,7 @@ test('a filter this release cannot read says it lets nothing through', () => {
       filter: { ...filter, conditions: null },
       conditions: [],
       notices: [],
-      urgent: false,
+      urgency: 'normal',
     },
     names,
   );

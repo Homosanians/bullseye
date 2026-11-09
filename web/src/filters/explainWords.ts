@@ -1,4 +1,10 @@
-import type { EventExplain, ExplainNotice, FilterCondition, NoticeLevel } from '../api/types';
+import {
+  NOTICE_DELIVERIES,
+  type EventExplain,
+  type ExplainNotice,
+  type FilterCondition,
+  type NoticeLevel,
+} from '../api/types';
 import { filterSummary, orWords, type SummaryNames } from './conditionWords';
 
 const HOURS = 24;
@@ -29,10 +35,10 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 /**
  * What a row's icon says: a condition matched (a tick, success), not matched (a cross, danger) or
  * counted at the time (a clock, muted); a notice that went (a bell) or did not (a bell off); the
- * footage kept (a save); urgent in this filter.
+ * footage kept (a save); critical in this filter.
  */
 export type ExplainMark =
-  'matched' | 'not_matched' | 'counted' | 'notified' | 'not_notified' | 'footage' | 'urgent';
+  'matched' | 'not_matched' | 'counted' | 'notified' | 'not_notified' | 'footage' | 'critical';
 
 /** One row of the panel: its icon, the name on the left, the value on the right. */
 export interface ExplainRow {
@@ -117,13 +123,19 @@ export function heldWords(notice: ExplainedNotice): string | null {
 }
 
 /** Whether the notice reached the person, or is on its way: a bell, else a bell off. */
+/** A delivery this release knows; one a newer box added is "Not sent", never its code. */
+const knownDelivery = (notice: ExplainedNotice) =>
+  (NOTICE_DELIVERIES as readonly string[]).includes(notice.delivery);
+
 const went = (notice: ExplainedNotice) =>
+  knownDelivery(notice) &&
   notice.delivery !== 'held' &&
   notice.delivery !== 'paused' &&
   (notice.result === 'sent' || notice.result === 'sending');
 
 /** How a notice went, in plain words: what the delivery settings did first, then its result. */
 export function noticeReason(notice: ExplainedNotice): string {
+  if (!knownDelivery(notice)) return 'Not sent';
   if (notice.delivery === 'paused') return 'Not sent: paused';
   if (notice.delivery === 'held') return 'Not sent: quiet hours';
   if (notice.delivery === 'silent' && notice.result === 'sent') return 'Sent silently: quiet hours';
@@ -251,9 +263,11 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
     ...(notices.length === 0
       ? [{ mark: 'not_notified' as const, label: 'Notices', value: 'None sent' }]
       : notices.map((notice) => noticeRow(notice, explain.filter.id))),
-    ...(explain.urgent ? [{ mark: 'urgent' as const, label: 'Urgency', value: 'Critical' }] : []),
+    ...(explain.urgency === 'critical'
+      ? [{ mark: 'critical' as const, label: 'Urgency', value: 'Critical' }]
+      : []),
     ...(explain.keepsFootage
-      ? [{ mark: 'footage' as const, label: 'Footage kept', value: '' }]
+      ? [{ mark: 'footage' as const, label: 'Footage', value: 'Kept as event footage' }]
       : []),
   ];
   return {

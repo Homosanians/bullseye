@@ -65,15 +65,15 @@ interface Day {
 }
 
 /**
- * The results in runs of one day, newest day first. Urgent alerts (Search's Alerts, which the
- * feed lists urgent first) head them under "Critical", as in the feed; each day is listed once.
+ * The results in runs of one day, newest day first. Critical alerts (Search's Alerts, which the
+ * feed lists critical first) head them under "Critical", as in the feed; each day is listed once.
  */
 export function daysOf(hits: readonly EventHit[], now: number, zone: string): Day[] {
-  const urgent: Day = { key: 'urgent', heading: 'Critical', hits: [] };
+  const critical: Day = { key: 'critical', heading: 'Critical', hits: [] };
   const days = new Map<string, Day>();
   for (const hit of hits) {
-    if (hit.urgent === true) {
-      urgent.hits.push(hit);
+    if (hit.urgency === 'critical') {
+      critical.hits.push(hit);
       continue;
     }
     const start = Date.parse(hit.event.start);
@@ -83,7 +83,7 @@ export function daysOf(hits: readonly EventHit[], now: number, zone: string): Da
     else days.set(key, { key, heading: dayHeading(start, now, zone), hits: [hit] });
   }
   const byDay = [...days.values()].sort((a, b) => b.key.localeCompare(a.key));
-  return urgent.hits.length > 0 ? [urgent, ...byDay] : byDay;
+  return critical.hits.length > 0 ? [critical, ...byDay] : byDay;
 }
 
 export function countWords(count: number, more: boolean): string {

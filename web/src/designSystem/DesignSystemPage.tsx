@@ -2290,7 +2290,7 @@ function FeedPattern() {
         <Block
           id="feed"
           title="Feed"
-          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted (a rule named as its camera is said once, with how long it lasted); every line the list's small type, only the kind bold, in the accent on Alerts; a rule's name takes two lines before its ellipsis; an alert's ⋯ is a MenuButton row action, drawn small, a finger's target on touch. In the narrow docked panel the pictures and day labels start at the date's edge and the scrollbar keeps its own gutter (ui/layout issues). The feed shows the saved filter chosen and nothing more (one Filter); it has no filter sheet of its own (a temporary filter nobody understood). Empty, it is an EmptyState naming the filter or the camera, with Show all events."
+          rule="The Feed's list (FeedList): critical alerts first under Critical, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Critical in words) or the source, the camera on the grid and how long it lasted (a rule named as its camera is said once, with how long it lasted); every line the list's small type, only the kind bold, in the accent on Alerts; a rule's name takes two lines before its ellipsis; an alert's ⋯ is a MenuButton row action, drawn small, a finger's target on touch. In the narrow docked panel the pictures and day labels start at the date's edge and the scrollbar keeps its own gutter (ui/layout issues). The feed shows the saved filter chosen and nothing more (one Filter); it has no filter sheet of its own (a temporary filter nobody understood). Empty, it is an EmptyState naming the filter or the camera, with Show all events."
         >
           <div className={styles.stack}>
             <div className={styles.feedDemo}>
@@ -3015,7 +3015,13 @@ function FiltersDoDontPattern() {
                 label="Push to you"
                 value="Not sent: paused"
               />
-              <FactRow icon={Save} tone="neutral" mark="Footage" label="Footage kept" value="" />
+              <FactRow
+                icon={Save}
+                tone="neutral"
+                mark="Footage"
+                label="Footage"
+                value="Kept as event footage"
+              />
             </FactList>
           </div>
         }
@@ -3027,7 +3033,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="What happened says why"
-        why="'No_channel to inna', 'FootageKept' and 'Not sent: held back' with no reason: a code on screen, and a hold that does not say what held it. The numbers are the ones the box stored with the notice."
+        why="'No_channel to inna', 'FootageKept' (a value that says nothing) and 'Not sent: held back' with no reason: a code on screen, and a hold that does not say what held it. The numbers are the ones the box stored with the notice."
         good={
           <div className={styles.doDontSpecimen}>
             <FactList label="What happened, a specimen">

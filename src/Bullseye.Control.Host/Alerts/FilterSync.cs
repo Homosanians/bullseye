@@ -14,10 +14,10 @@ namespace Bullseye.Control.Host.Alerts;
 /// transaction:
 /// <list type="bullet">
 /// <item>a new or changed rule becomes its public filter (same id, <see cref="FilterMigrationMap.WithFacts"/>, the revision raised only when the
-/// conditions' text changes, a name taken by another public filter given " (2)"), with its priority rule and, but for the built-in rule, its
+/// conditions' text changes, a name taken by another public filter given " (2)"), with its urgency rule and, but for the built-in rule, its
 /// keep-footage rule, both on or off with the rule; a deleted rule takes its filter with it;</item>
 /// <item>a new or changed view becomes its owner's private filter (same id, <see cref="FilterMigrationMap.FromView"/>); a view with a rule or
-/// priority list has no filter form and stays pending, as F1 left it; a deleted view takes its filter;</item>
+/// urgency list has no filter form and stays pending, as F1 left it; a deleted view takes its filter;</item>
 /// <item>a mute pauses only the muting user's own subscription to the rule's filter, admins' too: a mute is notifications only (owner,
 /// 2026-11-06), never the filter's rules.</item>
 /// </list>
@@ -29,10 +29,10 @@ public static class FilterSync
 {
     /// <summary>
     /// A new or changed rule: its public filter and its rules. Once switched (F5b, review finding 1) the new tables are the truth: a change of
-    /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the priority, on or off),
+    /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the urgency, on or off),
     /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied.
     /// </summary>
-    /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and priority follow.</param>
+    /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and urgency follow.</param>
     public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now, AlertRule? before = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -54,7 +54,7 @@ public static class FilterSync
         bool delta = switched && stored is not null && before is not null;
         bool named = !delta || before!.Name != rule.Name;
         bool conditioned = !delta || FilterMigrationMap.WithFacts(before!).ToJson() != conditions.ToJson();
-        bool prioritised = !delta || before!.Priority != rule.Priority;
+        bool prioritised = !delta || before!.Urgency != rule.Urgency;
         bool turned = !delta || before!.Enabled != rule.Enabled;
         string name = named ? FreeName(connection, transaction, rule.Name, rule.Id, null) : stored!.Name;
         if (stored is null)
@@ -72,8 +72,8 @@ public static class FilterSync
             return;
         }
 
-        // The rule's priority is its filter's urgency (urgent is critical).
-        var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, UrgencyParams.FromPriority(rule.Priority)) };
+        // The rule's urgency is its filter's.
+        var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, new UrgencyParams(rule.Urgency)) };
         if (rule.Builtin is null)
         {
             rules.Add((FilterRuleKinds.KeepFootage, new KeepFootageParams()));
@@ -90,7 +90,7 @@ public static class FilterSync
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             // A priority rule UrgencyMigration has not rewritten yet is the same rule: it becomes the urgency rule here, never a second one.
-            // A priority rule's params are rewritten with its kind (a priority's text is not an urgency's); an urgency rule's only when the priority changed.
+            // A priority rule's params are rewritten with its kind (a priority's text is not an urgency's); an urgency rule's only when the urgency changed.
             command.CommandText = $"UPDATE filter_rules SET {(carries ? "params = $params, " : "params = CASE WHEN kind <> $kind THEN $params ELSE params END, ")}kind = $kind, {(turned ? "enabled = $enabled, " : string.Empty)}updated_ms = $now WHERE filter_id = $filter AND kind IN ($kind, $legacy);";
             command.Parameters.AddWithValue("$filter", rule.Id);
             command.Parameters.AddWithValue("$kind", kind);
@@ -105,13 +105,13 @@ public static class FilterSync
         }
 
         // F5b (R9): once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
-        // priority as the starting level) is the subscriptions' too, written in the same step.
+        // urgency as the starting level) is the subscriptions' too, written in the same step.
         // Only when what decides the notices changed (review finding 2): a rename never touches anyone's subscription.
-        if (switched && (before is null || before.Push != rule.Push || before.Cooldown != rule.Cooldown || before.Priority != rule.Priority
+        if (switched && (before is null || before.Push != rule.Push || before.Cooldown != rule.Cooldown || before.Urgency != rule.Urgency
             || !before.MatrixFrom.SequenceEqual(rule.MatrixFrom, StringComparer.Ordinal)))
         {
             SubscriptionSync.Everyone(connection, transaction, at, rule.Id,
-                before: before is null ? null : new RuleBefore(before.Id, before.Cooldown, before.Priority));
+                before: before is null ? null : new RuleBefore(before.Id, before.Cooldown, before.Urgency));
         }
     }
 
@@ -126,7 +126,7 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// A new or changed view: its owner's private filter, placed at the end of their list. A view with a rule or priority list stays pending
+    /// A new or changed view: its owner's private filter, placed at the end of their list. A view with a rule or urgency list stays pending
     /// (<see cref="FilterMigration.PendingKey"/>). Past the 100 private filters the database refuses it, and the caller's write with it.
     /// </summary>
     public static void View(SqliteConnection connection, SqliteTransaction transaction, string viewId, string userId, string viewName, FeedFilter view, DateTimeOffset now)
@@ -145,11 +145,11 @@ public static class FilterSync
         }
 
         string? note = null;
-        if (!view.Rules.IsAny || view.Priority is not null)
+        if (!view.Rules.IsAny || view.Urgency is not null)
         {
             if (!SubscriptionSync.Switched(connection, transaction))
             {
-                // No filter condition says "matched by that rule" or "of that priority": until the switch the view stays as it is, and pending.
+                // No filter condition says "matched by that rule" or "of that urgency": until the switch the view stays as it is, and pending.
                 Pending(connection, transaction, viewId, add: true);
                 return;
             }
@@ -179,8 +179,8 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// F5b (owner's ruling: "we have a better replacement": each rule is its own filter, and urgent has its own lane): every pending view with a
-    /// rule or priority list becomes its owner's private filter with its other conditions, the lists dropped, and a note that says so. A view
+    /// F5b (owner's ruling: "we have a better replacement": each rule is its own filter, and critical has its own lane): every pending view with a
+    /// rule or urgency list becomes its owner's private filter with its other conditions, the lists dropped, and a note that says so. A view
     /// whose owner already has 100 private filters stays pending (logged by the caller's count). Inside the re-run's transaction.
     /// </summary>
     /// <returns>How many views were made filters.</returns>
@@ -232,7 +232,7 @@ public static class FilterSync
         return made;
     }
 
-    /// <summary>The view without its rule and priority lists, and the note that says what was dropped and where to look instead.</summary>
+    /// <summary>The view without its rule and urgency lists, and the note that says what was dropped and where to look instead.</summary>
     private static (FeedFilter View, string? Note) Dropped(SqliteConnection connection, SqliteTransaction transaction, FeedFilter view)
     {
         var notes = new List<string>();
@@ -244,11 +244,11 @@ public static class FilterSync
                 : $"Rule limit removed: it left out {Names(view.Rules.LeaveOut)}.");
         }
 
-        if (view.Priority is { } priority)
+        if (view.Urgency is { } urgency)
         {
-            notes.Add(priority == Priority.Urgent
-                ? "Urgent limit removed: urgent events have their own lane."
-                : "Normal limit removed: urgent events have their own lane, the rest follow it.");
+            notes.Add(urgency == NoticeLevel.Critical
+                ? "Critical limit removed: critical events have their own lane."
+                : "Normal limit removed: critical events have their own lane, the rest follow it.");
         }
 
         string? note = notes.Count == 0 ? null : string.Join(' ', notes);
@@ -257,7 +257,7 @@ public static class FilterSync
             note = note[..(MaxNote - 1)].TrimEnd() + "…";
         }
 
-        return (view with { Rules = Pick.Any<string>(), Priority = null }, note);
+        return (view with { Rules = Pick.Any<string>(), Urgency = null }, note);
     }
 
     /// <summary>The longest note kept.</summary>

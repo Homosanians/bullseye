@@ -63,6 +63,6 @@ public sealed class AlertMatchStoreTests : IDisposable
         _matches.End(e.Id, LogsHarness.Start.AddMinutes(2));
 
         AlertMatchRow row = Assert.Single(_matches.ForEvent(e.Id));
-        Assert.Equal(("Front door people", "normal", true, LogsHarness.Start.AddMinutes(2)), (row.RuleName, row.Priority, row.Pushed, row.End));
+        Assert.Equal(("Front door people", "normal", true, LogsHarness.Start.AddMinutes(2)), (row.RuleName, row.Urgency, row.Pushed, row.End));
     }
 }

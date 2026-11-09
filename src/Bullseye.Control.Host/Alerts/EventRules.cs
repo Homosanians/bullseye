@@ -7,10 +7,10 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Alerts;
 
-/// <summary>Where an event's priority and its footage keeping come from (F4).</summary>
+/// <summary>Where an event's urgency and its footage keeping come from (F4).</summary>
 public enum RulePath
 {
-    /// <summary>Today's: the alert rules' matches (<c>alert_matches.priority</c>) and the review items they made alerts.</summary>
+    /// <summary>Today's: the alert rules' matches (<c>alert_matches.urgency</c>) and the review items they made alerts.</summary>
     AlertRules,
 
     /// <summary>The rules on filters (R5), read by <see cref="EventRules"/>: the path the box switches to in F5b; today's goes in F8.</summary>
@@ -18,7 +18,7 @@ public enum RulePath
 }
 
 /// <summary>
-/// The one place the box chooses where its events' priority and footage keeping come from (F4): the rules on filters since F5b. The box takes
+/// The one place the box chooses where its events' urgency and footage keeping come from (F4): the rules on filters since F5b. The box takes
 /// it only once F5b's re-run has written <see cref="FilterRuleMigration.ResyncKey"/> (<see cref="FilterPaths"/>; <c>RulePathFlipTests</c>):
 /// until then, and while the re-run fails, it stays on the alert rules. F5b built F4's preconditions:
 /// <list type="bullet">
@@ -27,7 +27,7 @@ public enum RulePath
 /// <item>each event's verdict kept in the log database (<see cref="VerdictStore"/>), written as it arrives, purged with the event log; no
 /// verdicts in memory;</item>
 /// <item><see cref="EventRules.Keeping"/> reads the kept verdicts once, never a find and a filter check per row;</item>
-/// <item>the priority read from the verdict wherever <c>alert_matches.priority</c> was read (the feed's urgent lane, the notice's "Urgent:",
+/// <item>the urgency read from the verdict wherever <c>alert_matches.urgency</c> was read (the feed's critical lane, the notice's "Critical:",
 /// the starting level of subscriptions);</item>
 /// <item>the review item's spread decided (controller): only matched events keep alert footage;</item>
 /// <item>the rules and their filters cached by revision (<see cref="FilterCache"/>);</item>
@@ -43,10 +43,10 @@ public static class RulePaths
 public sealed record RulePathChoice(RulePath Path);
 
 /// <summary>
-/// The reader of the rules on filters for the host (F4, F5b): each event's priority and whether it keeps footage, from
+/// The reader of the rules on filters for the host (F4, F5b): each event's urgency and whether it keeps footage, from
 /// <c>filter_rules</c> and the filters' in-memory predicates (<see cref="FilterRuleReader"/>; R7: only the filters that carry a rule that acts),
 /// read through <see cref="FilterCache"/> (again only when a filter or rule changed). On <see cref="RulePath.FilterRules"/> it checks each event
-/// as it starts or is updated (an end brings no new match) and keeps the verdict in <see cref="VerdictStore"/>: once urgent or keeping, an
+/// as it starts or is updated (an end brings no new match) and keeps the verdict in <see cref="VerdictStore"/>: once critical or keeping, an
 /// event stays so, as a review item never goes back from alert. An event from before the switch has no verdict and is read as today's path
 /// left it. On <see cref="RulePath.AlertRules"/> it changes nothing. May be used from several threads at once.
 /// </summary>
@@ -132,13 +132,13 @@ public sealed class EventRules : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Whether a notice through <paramref name="filterId"/> says "Urgent:" (F5b): the event passed that filter while its urgent priority rule
-    /// acted (the kept verdict holds it), as today a match's priority was its own rule's, not the event's.
+    /// Whether a notice through <paramref name="filterId"/> says "Critical:" (F5b): the event passed that filter while its critical urgency
+    /// rule acted (the kept verdict holds it), as before a match's urgency was its own rule's, not the event's.
     /// </summary>
-    public static bool UrgentBy(StoredVerdict verdict, string filterId)
+    public static bool CriticalBy(StoredVerdict verdict, string filterId)
     {
         ArgumentNullException.ThrowIfNull(verdict);
-        return verdict.Urgent.Contains(filterId, StringComparer.Ordinal);
+        return verdict.Critical.Contains(filterId, StringComparer.Ordinal);
     }
 
     /// <summary>Whether the event has a kept verdict (a rule acted on it as it arrived).</summary>
@@ -181,7 +181,7 @@ public sealed class EventRules : IHostedService, IDisposable
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
         var passed = new List<string>();
         RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
-        string[] urgent = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is UrgencyParams { Urgent: true }))];
-        return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. urgent.Order(StringComparer.Ordinal)]);
+        string[] critical = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is UrgencyParams { Critical: true }))];
+        return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. critical.Order(StringComparer.Ordinal)]);
     }
 }

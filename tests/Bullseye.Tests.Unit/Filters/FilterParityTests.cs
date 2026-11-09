@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
@@ -191,7 +192,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     public void The_guard_lets_through_only_the_shapes_the_parity_test_holds()
     {
         Rule enters = new("r", "r", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z")) }, RuleTrigger.Enters, null, null,
-            Priority.Normal, true, null, false, false, null, [], 0);
+            NoticeLevel.Normal, true, null, false, false, null, [], 0);
 
         Assert.True(FilterParity.MayAttachPush(enters));
         Assert.True(FilterParity.MayAttachPush(enters with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) }));
@@ -432,7 +433,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
             bool ptzAwayWholeFrame = false)
         {
             string id = $"f2{++_added:000000000000000000000000000000}";
-            var rule = new Rule(id, name, enabled, null, conditions, trigger, schedule, minScore, Priority.Normal, false, null, false, ptzAwayWholeFrame, null, [], 100 + _added);
+            var rule = new Rule(id, name, enabled, null, conditions, trigger, schedule, minScore, NoticeLevel.Normal, false, null, false, ptzAwayWholeFrame, null, [], 100 + _added);
             Walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
             {
                 Walk.Host.Services.GetRequiredService<AlertRuleStore>().Insert(connection, transaction, rule);

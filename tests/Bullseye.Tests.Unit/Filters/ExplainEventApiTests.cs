@@ -108,7 +108,7 @@ public sealed class ExplainEventApiTests
         log.Begin(new NoticeLogRow(at, vicId, "s1", filter, 1, e, "start", "enters", "push", NoticeLevel.Important, "sent"));
         log.Begin(new NoticeLogRow(at, adminId, "s2", filter, 1, e, "start", "enters", "email", NoticeLevel.Normal, "failed"));
         log.Begin(new NoticeLogRow(at, vicId, "s1", filter, 1, "another-event", "start", "enters", "push", NoticeLevel.Normal, "sent"));
-        host.Services.GetRequiredService<VerdictStore>().Note(e, new StoredVerdict(new RuleVerdict(Priority.Urgent, true), [filter], [filter]));
+        host.Services.GetRequiredService<VerdictStore>().Note(e, new StoredVerdict(new RuleVerdict(NoticeLevel.Critical, true), [filter], [filter]));
 
         JsonElement mine = await FiltersApiTests.JsonOf(await vic.GetAsync(Explain(e, filter)));
         JsonElement all = await FiltersApiTests.JsonOf(await host.Client.GetAsync(Explain(e, filter)));
@@ -119,7 +119,7 @@ public sealed class ExplainEventApiTests
         Assert.Equal(
             [(ControlHostFixture.AdminUser, true), ("vic", false)],
             all.GetProperty("notices").EnumerateArray().Select(row => (row.GetProperty("userName").GetString(), row.GetProperty("mine").GetBoolean())).Order());
-        Assert.True(mine.GetProperty("urgent").GetBoolean());
+        Assert.Equal("critical", mine.GetProperty("urgency").GetString());
         Assert.True(mine.GetProperty("keepsFootage").GetBoolean());
     }
 
