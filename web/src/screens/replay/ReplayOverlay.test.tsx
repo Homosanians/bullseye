@@ -69,8 +69,9 @@ test("kept boxes draw in their label's line and dropped boxes dashed and muted",
   expect(person.querySelector('[data-mark="confirmed"]')).not.toBeNull();
   expect(person.querySelector('[data-mark="reported"]')).not.toBeNull();
 
+  // The parked vehicle, the animal, the package, and the weak person as the camera's tracker saw it.
   const dropped = [...document.querySelectorAll('[data-box="dropped"]')];
-  expect(dropped).toHaveLength(3);
+  expect(dropped).toHaveLength(4);
   for (const box of dropped) {
     expect(box).toHaveAttribute('data-line', 'dashed');
     // Muted: no label written on it; its reason is its tip, on hover or a tap.
@@ -84,9 +85,8 @@ test("kept boxes draw in their label's line and dropped boxes dashed and muted",
 test("a dropped box's reason shows on hover and on tap", async () => {
   const user = userEvent.setup();
   render(<ReplayOverlay frame={frameAtFive()} layers={DEFAULT_REPLAY_LAYERS} zones={ZONES} />);
-  const parcel = screen.getByRole('button', {
-    name: 'Package 0.71: A label this camera does not look for',
-  });
+  // The name says the box, the description its reason: read once each.
+  const parcel = screen.getByRole('button', { name: 'Package 0.71' });
   expect(parcel).toHaveAccessibleDescription('A label this camera does not look for');
 
   await user.hover(parcel);
@@ -97,7 +97,7 @@ test("a dropped box's reason shows on hover and on tap", async () => {
     'data-open',
   );
 
-  const small = screen.getByRole('button', { name: 'Animal 0.66: Smaller than Smallest object' });
+  const small = screen.getByRole('button', { name: 'Animal 0.66' });
   await user.pointer({ keys: '[TouchA]', target: small });
   expect(screen.getByText('Smaller than Smallest object')).toHaveAttribute('data-open');
 });
@@ -110,6 +110,10 @@ test('weak boxes are hidden until their layer is on', () => {
   );
   expect(DEFAULT_REPLAY_LAYERS.weak).toBe(false);
   expect(document.querySelector('[data-box="weak"]')).toBeNull();
+  // Off, the camera tracker's verdict on it stays: dashed, under Least score.
+  expect(screen.getByRole('button', { name: 'Person 0.30' })).toHaveAccessibleDescription(
+    'Under Least score, so it can only extend a track: none was there',
+  );
 
   rerender(
     <ReplayOverlay frame={frame} layers={{ ...DEFAULT_REPLAY_LAYERS, weak: true }} zones={ZONES} />,
@@ -117,9 +121,10 @@ test('weak boxes are hidden until their layer is on', () => {
   const weak = document.querySelector('[data-box="weak"]');
   expect(weak).not.toBeNull();
   expect(weak).toHaveAttribute('data-line', 'dotted');
-  expect(
-    screen.getByRole('button', { name: 'Person 0.30: Started a new track' }),
-  ).toBeInTheDocument();
+  // On, the weak tracker's verdict replaces its twin: one box, not two.
+  const person = screen.getAllByRole('button', { name: 'Person 0.30' });
+  expect(person).toHaveLength(1);
+  expect(person[0]).toHaveAccessibleDescription('Started a new track');
 
   // Each other layer goes with its toggle too.
   rerender(

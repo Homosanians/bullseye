@@ -7,6 +7,7 @@ import { ReplayStrip } from '../screens/replay/ReplayStrip';
 import { DEFAULT_REPLAY_LAYERS, type ReplayLayers } from '../screens/replay/replayLayers';
 import { ReplayTrace } from '../screens/replay/replayTrace';
 import overlay from '../screens/replay/replayOverlay.module.css';
+import { InfoTip } from '../components/InfoTip';
 import { DoDont } from './DoDont';
 import styles from './replaySpecimen.module.css';
 
@@ -59,6 +60,43 @@ const ZONES: ReplayZone[] = [
   },
 ];
 
+/** `InfoTip` `area`: the thing explained is the button (a dropped box on a replay's picture). */
+export function InfoTipAreaSpecimen() {
+  const place = { left: '30%', top: '30%', width: '25%', height: '40%' };
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div className={styles.small}>
+            <div className={overlay.overlay}>
+              <div className={overlay.dropped} style={place}>
+                <InfoTip area about="Package" buttonLabel="Package 0.71">
+                  A label this camera does not look for
+                </InfoTip>
+              </div>
+            </div>
+          </div>
+        ),
+        why: 'the box is the button: hover, a tap or Tab on it opens its reason; its name is the box, its reason the description.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.small}>
+            <div className={overlay.overlay}>
+              <div className={overlay.dropped} style={place}>
+                <span className={styles.cornerMark}>
+                  <InfoTip about="Package 0.71">A label this camera does not look for</InfoTip>
+                </span>
+              </div>
+            </div>
+          </div>
+        ),
+        why: 'an (i) on the picture: one more mark over the video, a target smaller than the box it explains.',
+      }}
+    />
+  );
+}
+
 /**
  * The analysis replay's overlay and strip on the mock camera's trace, 5 s in, every layer on
  * (weak detections too, which start off): a tap on the strip moves the frame shown.
@@ -98,7 +136,7 @@ export function ReplaySpecimen() {
               />
             </div>
           ),
-          why: 'a kept box in its line with its label and score; dropped boxes dashed and muted, each reason on hover or a tap.',
+          why: 'a kept box in a solid line with its label and score; dropped boxes dashed and muted, each reason on hover or a tap.',
         }}
         bad={{
           example: (

@@ -54,11 +54,46 @@ export interface OverlayBox {
 const sameBox = (a: TraceBox, b: TraceBox) =>
   a.x1 === b.x1 && a.y1 === b.y1 && a.x2 === b.x2 && a.y2 === b.y2 && a.label === b.label;
 
-/** Each box of the frame once, by its verdict; the detector's boxes with none are kept as seen. */
-export function frameBoxes(frame: FrameTrace): OverlayBox[] {
+/**
+ * A box's key from what it is, not where it falls in the list: its track (and which tracker), or
+ * its label and place. The same object keeps its node from frame to frame.
+ */
+function keyOf(kind: BoxKind, box: TraceBox, track: number): string {
+  if (track !== 0) return `${kind === 'weak' ? 'weak' : 'track'}-${String(track)}`;
+  return `${kind}-${box.label}-${String(box.x1)}-${String(box.y1)}-${String(box.x2)}-${String(box.y2)}`;
+}
+
+/**
+ * Each box of the frame once, by its verdict; the detector's boxes with none are kept as seen.
+ * A detection under Least score is judged twice: by the camera's tracker (dashed, "under Least
+ * score…") and, when the camera keeps weak ones, by the weak tracker. With the weak layer on, the
+ * weak tracker's verdict replaces its twin; with it off, the camera tracker's dashed box stays.
+ */
+export function frameBoxes(
+  frame: FrameTrace,
+  { weak = false }: { weak?: boolean } = {},
+): OverlayBox[] {
+  const weakBoxes: OverlayBox[] = [];
+  if (weak) {
+    for (const record of frame.weakTracker) {
+      for (const box of record.boxes ?? []) {
+        const track = box.track || (record.track ?? 0);
+        weakBoxes.push({
+          key: keyOf('weak', box, track),
+          kind: 'weak',
+          box,
+          stage: record.stage,
+          code: record.code,
+          track,
+        });
+      }
+    }
+  }
   const out: OverlayBox[] = [];
   const add = (kind: BoxKind, box: TraceBox, stage: string, code: string, track: number) => {
-    out.push({ key: String(out.length), kind, box, stage, code, track });
+    if (weakBoxes.some((twin) => sameBox(twin.box, box))) return;
+    if (out.some((drawn) => sameBox(drawn.box, box))) return;
+    out.push({ key: keyOf(kind, box, track), kind, box, stage, code, track });
   };
   for (const record of frame.dropped) {
     for (const box of record.boxes ?? []) add('dropped', box, record.stage, record.code, 0);
@@ -75,16 +110,14 @@ export function frameBoxes(frame: FrameTrace): OverlayBox[] {
       );
     }
   }
-  for (const record of frame.weakTracker) {
-    for (const box of record.boxes ?? []) {
-      add('weak', box, record.stage, record.code, box.track || (record.track ?? 0));
-    }
-  }
+  // The weak tracker's boxes with no twin (the layer is off: none).
+  const weakOnly = frame.weakTracker.flatMap((record) => record.boxes ?? []);
   for (const box of frame.detector?.boxes ?? []) {
-    if (out.some((drawn) => sameBox(drawn.box, box))) continue;
+    if (weakBoxes.some((twin) => sameBox(twin.box, box))) continue;
+    if (weakOnly.some((one) => sameBox(one, box))) continue;
     add('kept', box, 'detector', 'detected', box.track);
   }
-  return out;
+  return [...out, ...weakBoxes];
 }
 
 /** Where a track stands at a moment: confirmed, reported, both or neither (times in the same clock). */

@@ -191,5 +191,35 @@ test('the strip shows no pre-roll', () => {
   // Track 1 began in the pre-roll: its bar starts at the span's start.
   expect(leftOf(document.querySelector('[data-track]') as Element)).toBe(0);
   const layout = layoutStrip(mockTrace().series(), span);
-  expect(Math.min(...layout.motion.map((point) => point.x))).toBeGreaterThanOrEqual(0);
+  expect(Math.min(...layout.motion.flat().map((point) => point.x))).toBeGreaterThanOrEqual(0);
+});
+
+test('the best score and motion break where there is no footage, the score also where the detector slept', () => {
+  const layout = layoutStrip(mockTrace().series(), SPAN);
+  const gap = layout.gaps[0];
+  expect(gap).toBeDefined();
+  const crosses = (pieces: { x: number }[][], from: number, to: number) =>
+    pieces.some((piece) =>
+      piece.some((point, index) => {
+        const next = piece[index + 1];
+        return next !== undefined && point.x < to && next.x > from;
+      }),
+    );
+  // No piece of either line runs across the gap (9.9 to 12 s).
+  expect(crosses(layout.motion, gap?.from ?? 0, gap?.to ?? 0)).toBe(false);
+  expect(crosses(layout.score, gap?.from ?? 0, gap?.to ?? 0)).toBe(false);
+  expect(layout.motion.length).toBeGreaterThan(1);
+  // Asleep from 24 s: the score does not run on into it.
+  const asleepFrom = 24 / 30;
+  expect(crosses(layout.score, asleepFrom + 0.001, 1)).toBe(false);
+  // Drawn as pieces.
+  render(
+    <ReplayStrip
+      series={mockTrace().series()}
+      span={SPAN}
+      playheadMs={T0}
+      onSeek={() => undefined}
+    />,
+  );
+  expect(document.querySelectorAll('[data-line="score"]').length).toBe(layout.score.length);
 });

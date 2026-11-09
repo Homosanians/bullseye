@@ -38,16 +38,19 @@ export interface TrackBar extends StripStretch {
 }
 
 export interface StripLayout {
-  /** The changed share, 0 at the lane's foot and 1 at its head, and the wake line on the same scale. */
-  motion: StripPoint[];
-  wake: StripPoint[];
+  /**
+   * The changed share, 0 at the lane's foot and 1 at its head, and the wake line on the same
+   * scale; each in pieces, broken where there is no footage or no sample.
+   */
+  motion: StripPoint[][];
+  wake: StripPoint[][];
   /** The woken runs; a frame skipped for the rate inside one belongs to it. */
   gate: GateBand[];
   /** A tick for each frame that went to the detector. */
   ticks: number[];
-  /** The best score of each frame (0 to 1), and Least score. */
-  score: StripPoint[];
-  least: StripPoint[];
+  /** The best score of each frame (0 to 1), and Least score; in pieces, broken where there is no footage or the detector slept. */
+  score: StripPoint[][];
+  least: StripPoint[][];
   tracks: TrackBar[];
   /** How many rows the track bars take: tracks that never overlap share one. */
   trackRows: number;
@@ -156,21 +159,87 @@ export function layoutStrip(
     ];
   });
 
+  // Lines break where there is no footage; motion also where it was not sampled (nothing decoded),
+  // the score also where the detector slept.
+  const gaps = series.gaps.flatMap((gap) => clip(gap.fromMs, gap.toMs) ?? []);
+  const motionLine = motionSamples.map((sample) => ({
+    x: along(sample.atMs),
+    y: sample.share / head,
+  }));
+  const motionBreaks = [...gaps, ...unsampled(motionLine)];
+  const scoreBreaks = [...gaps, ...asleep(gate)];
+
   return {
-    motion: motionSamples.map((sample) => ({ x: along(sample.atMs), y: sample.share / head })),
-    wake: motionSamples.map((sample) => ({ x: along(sample.atMs), y: sample.wake / head })),
+    motion: split(motionLine, motionBreaks),
+    wake: split(
+      motionSamples.map((sample) => ({ x: along(sample.atMs), y: sample.wake / head })),
+      motionBreaks,
+    ),
     gate,
     ticks: detector.map((frame) => along(frame.atMs)),
-    score: detector
-      .filter((frame) => frame.best !== null)
-      .map((frame) => ({ x: along(frame.atMs), y: frame.best ?? 0 })),
-    least: detector
-      .filter((frame) => frame.least !== null)
-      .map((frame) => ({ x: along(frame.atMs), y: frame.least ?? 0 })),
+    score: split(
+      detector
+        .filter((frame) => frame.best !== null)
+        .map((frame) => ({ x: along(frame.atMs), y: frame.best ?? 0 })),
+      scoreBreaks,
+    ),
+    least: split(
+      detector
+        .filter((frame) => frame.least !== null)
+        .map((frame) => ({ x: along(frame.atMs), y: frame.least ?? 0 })),
+      scoreBreaks,
+    ),
     tracks,
     trackRows: rows,
-    gaps: series.gaps.flatMap((gap) => clip(gap.fromMs, gap.toMs) ?? []),
+    gaps,
   };
+}
+
+/** A line cut into pieces wherever a break lies between two of its points. */
+export function split(
+  points: readonly StripPoint[],
+  breaks: readonly StripStretch[],
+): StripPoint[][] {
+  const pieces: StripPoint[][] = [];
+  let piece: StripPoint[] = [];
+  let last: StripPoint | null = null;
+  for (const point of points) {
+    const from = last?.x;
+    if (from !== undefined && breaks.some((cut) => cut.from < point.x && cut.to > from)) {
+      pieces.push(piece);
+      piece = [];
+    }
+    piece.push(point);
+    last = point;
+  }
+  if (piece.length > 0) pieces.push(piece);
+  return pieces;
+}
+
+/** Where the detector slept within the span: between the woken runs, and before and after them. */
+function asleep(gate: readonly GateBand[]): StripStretch[] {
+  const out: StripStretch[] = [];
+  let at = 0;
+  for (const band of [...gate].sort((a, b) => a.from - b.from)) {
+    if (band.from > at) out.push({ from: at, to: band.from });
+    at = Math.max(at, band.to);
+  }
+  if (at < 1) out.push({ from: at, to: 1 });
+  return out;
+}
+
+/** Stretches where motion was not sampled: steps between samples over three times the usual one. */
+function unsampled(points: readonly StripPoint[]): StripStretch[] {
+  if (points.length < 3) return [];
+  const steps = points.slice(1).map((point, index) => point.x - (points[index]?.x ?? 0));
+  const usual = [...steps].sort((a, b) => a - b)[steps.length >> 1] ?? 0;
+  const out: StripStretch[] = [];
+  steps.forEach((step, index) => {
+    if (usual > 0 && step > usual * 3) {
+      out.push({ from: points[index]?.x ?? 0, to: points[index + 1]?.x ?? 0 });
+    }
+  });
+  return out;
 }
 
 /** The moment at `fraction` along the span, kept inside it. */

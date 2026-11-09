@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 export interface ReplayLayers {
   /** Server motion: a light heat area over the changed cells. */
   motion: boolean;
-  /** The detector's kept boxes, each in its label's line. */
+  /** The detector's kept boxes, each in a solid line with its label and score. */
   detector: boolean;
   /** Boxes dropped before or by the tracker, dashed and muted, each with its reason. */
   dropped: boolean;

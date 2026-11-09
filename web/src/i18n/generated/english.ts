@@ -418,13 +418,12 @@ export const english = {
       overlay: {
         name: 'Analysis over the picture',
         box: '{label} {score}',
-        boxAbout: '{label} {score}: {reason}',
         trackNumber: 'Track {number}',
         weakTrackNumber: 'Weak track {number}',
       },
       strip: {
         name: 'Analysis replay, along the span',
-        at: '{seconds, number} seconds in',
+        at: '{seconds, plural, one {# second in} other {# seconds in}}',
         lane: {
           motion: 'Motion',
           gate: 'Woken',

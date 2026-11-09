@@ -4,10 +4,10 @@
  * dark backing. Only a box with a reason takes the pointer; the picture's own gestures pass
  * through the rest.
  */
+/* No clip: a box's words stay inside the picture by their own placing (the edge flips below), and a focused box's ring is never cut. */
 .overlay {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   pointer-events: none;
 }
 
@@ -113,8 +113,41 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* At the picture's edges the words go inside the box: its top line at the top, its track at the bottom, both ending at its right edge on the right. */
+[data-top] > .tag {
+  top: 0;
+  bottom: auto;
+}
+
+[data-bottom] > .trackTag {
+  top: auto;
+  bottom: 0;
+}
+
+[data-right] > .tag,
+[data-right] > .trackTag {
+  right: calc(var(--border-width) * -2);
+  left: auto;
+}
+
+/* A focused box's ring inside its line, so the picture's edge never cuts it. */
+.dropped :focus-visible,
+.weak :focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
 .mark {
   display: inline-flex;
+  align-items: center;
+}
+
+/* Reported: a dot, as on the strip. */
+.reportDot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-text-on-overlay);
 }
 
 /* The layers' chips (ReplayLayerChips): a wrap in the page's colours (they are not over the video). */

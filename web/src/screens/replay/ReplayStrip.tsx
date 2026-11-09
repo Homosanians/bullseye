@@ -1,9 +1,23 @@
 import type { TFunction } from 'i18next';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { InfoTip } from '../../components/InfoTip';
 import type { StripSeries } from './replayTrace';
-import { layoutStrip, timeAlong, type StripPoint, type StripSpan } from './stripLayout';
+import {
+  layoutStrip,
+  timeAlong,
+  type StripLayout,
+  type StripPoint,
+  type StripSpan,
+} from './stripLayout';
 import styles from './replayStrip.module.css';
 
 export interface ReplayStripProps {
@@ -116,52 +130,17 @@ function GateBand({
   );
 }
 
-/**
- * An analysis replay along its span, under the timeline (Analysis replay, 9a): motion against the
- * wake line, when the detector was woken and by what, a tick for each frame it looked at, the best
- * score against Least score, each track's bar with its confirmed and reported marks, and the
- * stretches with no footage. Only the span asked for is drawn, never the pre-roll. It fills in as
- * the replay's batches arrive: that is its progress, with no words about it. A tap, or the keys,
- * move the player.
- */
-export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: ReplayStripProps) {
+/** The lanes, drawn again only when the layout changes (a batch, the span, the weak layer), never as the playhead moves. */
+const StripLanes = memo(function StripLanes({ layout }: { layout: StripLayout }) {
   const { t } = useTranslation('core');
-  const layout = layoutStrip(series, span, { weak });
-  const length = Math.max(1, span.toMs - span.fromMs);
-  const playhead = Math.min(1, Math.max(0, (playheadMs - span.fromMs) / length));
-  const seconds = Math.round(
-    (Math.min(Math.max(playheadMs, span.fromMs), span.toMs) - span.fromMs) / 1000,
-  );
-
   const lane = (row: number, name: string, about: string) => (
     <span className={styles.name} style={{ gridRow: row }}>
       <span className={styles.nameWords}>{name}</span>
       <InfoTip about={name}>{about}</InfoTip>
     </span>
   );
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const at = Math.min(Math.max(playheadMs, span.fromMs), span.toMs);
-    const to =
-      event.key === 'ArrowRight' || event.key === 'ArrowUp'
-        ? at + KEY_STEP_MS
-        : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
-          ? at - KEY_STEP_MS
-          : event.key === 'Home'
-            ? span.fromMs
-            : event.key === 'End'
-              ? span.toMs
-              : null;
-    if (to === null) return;
-    event.preventDefault();
-    onSeek(Math.min(Math.max(to, span.fromMs), span.toMs));
-  };
-
   return (
-    <div
-      className={styles.strip}
-      style={{ '--replay-track-rows': Math.max(1, layout.trackRows) } as CSSProperties}
-    >
+    <>
       {lane(1, t('analysisReplay.strip.lane.motion'), t('analysisReplay.strip.about.motion'))}
       <div className={styles.plot} data-lane="motion" style={{ gridRow: 1 }}>
         <svg
@@ -170,17 +149,23 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <polygon
-            className={styles.motionArea}
-            data-line="motion"
-            points={areaOf(layout.motion)}
-          />
-          <polyline
-            className={styles.dashed}
-            data-line="wake"
-            points={pointsOf(layout.wake)}
-            vectorEffect="non-scaling-stroke"
-          />
+          {layout.motion.map((piece) => (
+            <polygon
+              key={piece[0]?.x}
+              className={styles.motionArea}
+              data-line="motion"
+              points={areaOf(piece)}
+            />
+          ))}
+          {layout.wake.map((piece) => (
+            <polyline
+              key={piece[0]?.x}
+              className={styles.dashed}
+              data-line="wake"
+              points={pointsOf(piece)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
         </svg>
       </div>
 
@@ -212,18 +197,24 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <polyline
-            className={styles.dashed}
-            data-line="least"
-            points={pointsOf(layout.least)}
-            vectorEffect="non-scaling-stroke"
-          />
-          <polyline
-            className={styles.scoreLine}
-            data-line="score"
-            points={pointsOf(layout.score)}
-            vectorEffect="non-scaling-stroke"
-          />
+          {layout.least.map((piece) => (
+            <polyline
+              key={piece[0]?.x}
+              className={styles.dashed}
+              data-line="least"
+              points={pointsOf(piece)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {layout.score.map((piece) => (
+            <polyline
+              key={piece[0]?.x}
+              className={styles.scoreLine}
+              data-line="score"
+              points={pointsOf(piece)}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
         </svg>
       </div>
 
@@ -268,6 +259,83 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
           );
         })}
       </div>
+    </>
+  );
+});
+
+/** The stretches with no footage, across every lane, with their words. */
+const StripGaps = memo(function StripGaps({ gaps }: { gaps: StripLayout['gaps'] }) {
+  const { t } = useTranslation('core');
+  return (
+    <>
+      {gaps.map((gap) => (
+        <span key={gap.from} data-gap="" className={styles.gap} style={stretch(gap.from, gap.to)} />
+      ))}
+      {/* Its words whole, on their own pill centred on the gap, wider than it if need be, kept inside the strip. */}
+      {gaps.map((gap) => (
+        <span
+          key={gap.from}
+          data-gap-words=""
+          className={styles.gapWords}
+          style={{
+            left: `clamp(${GAP_WORDS_HALF}, ${percent((gap.from + gap.to) / 2)}, calc(100% - ${GAP_WORDS_HALF}))`,
+          }}
+        >
+          {t('analysisReplay.gap.noFootage')}
+        </span>
+      ))}
+    </>
+  );
+});
+
+/** The player's moment: the one part that moves as the picture plays. */
+function Playhead({ at }: { at: number }) {
+  return <span className={styles.playhead} style={{ left: percent(at) }} />;
+}
+
+/**
+ * An analysis replay along its span, under the timeline (Analysis replay, 9a): motion against the
+ * wake line, when the detector was woken and by what, a tick for each frame it looked at, the best
+ * score against Least score, each track's bar with its confirmed and reported marks, and the
+ * stretches with no footage. Only the span asked for is drawn, never the pre-roll. It fills in as
+ * the replay's batches arrive: that is its progress, with no words about it. A tap, or the keys,
+ * move the player.
+ */
+export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: ReplayStripProps) {
+  const { t } = useTranslation('core');
+  const layout = useMemo(
+    () => layoutStrip(series, { fromMs: span.fromMs, toMs: span.toMs }, { weak }),
+    [series, span.fromMs, span.toMs, weak],
+  );
+  const length = Math.max(1, span.toMs - span.fromMs);
+  const playhead = Math.min(1, Math.max(0, (playheadMs - span.fromMs) / length));
+  const seconds = Math.round(
+    (Math.min(Math.max(playheadMs, span.fromMs), span.toMs) - span.fromMs) / 1000,
+  );
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const at = Math.min(Math.max(playheadMs, span.fromMs), span.toMs);
+    const to =
+      event.key === 'ArrowRight' || event.key === 'ArrowUp'
+        ? at + KEY_STEP_MS
+        : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+          ? at - KEY_STEP_MS
+          : event.key === 'Home'
+            ? span.fromMs
+            : event.key === 'End'
+              ? span.toMs
+              : null;
+    if (to === null) return;
+    event.preventDefault();
+    onSeek(Math.min(Math.max(to, span.fromMs), span.toMs));
+  };
+
+  return (
+    <div
+      className={styles.strip}
+      style={{ '--replay-track-rows': Math.max(1, layout.trackRows) } as CSSProperties}
+    >
+      <StripLanes layout={layout} />
 
       {/* Across every lane: the stretches with no footage, the playhead, and the press that seeks. */}
       <div
@@ -286,28 +354,8 @@ export function ReplayStrip({ series, span, playheadMs, onSeek, weak = false }: 
         }}
         onKeyDown={onKeyDown}
       >
-        {layout.gaps.map((gap) => (
-          <span
-            key={gap.from}
-            data-gap=""
-            className={styles.gap}
-            style={stretch(gap.from, gap.to)}
-          />
-        ))}
-        {/* Its words whole, on their own pill centred on the gap, wider than it if need be, kept inside the strip. */}
-        {layout.gaps.map((gap) => (
-          <span
-            key={gap.from}
-            data-gap-words=""
-            className={styles.gapWords}
-            style={{
-              left: `clamp(${GAP_WORDS_HALF}, ${percent((gap.from + gap.to) / 2)}, calc(100% - ${GAP_WORDS_HALF}))`,
-            }}
-          >
-            {t('analysisReplay.gap.noFootage')}
-          </span>
-        ))}
-        <span className={styles.playhead} style={{ left: percent(playhead) }} />
+        <StripGaps gaps={layout.gaps} />
+        <Playhead at={playhead} />
       </div>
     </div>
   );

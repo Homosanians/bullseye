@@ -1,5 +1,5 @@
-import { BellRing, Check } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { Check } from 'lucide-react';
+import { useMemo, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Zone } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -30,6 +30,11 @@ export interface ReplayOverlayProps {
 
 const percent = (fraction: number) => `${String(Math.round(fraction * 10_000) / 100)}%`;
 
+/** Near an edge of the picture, a box's words go inside it instead of past the edge. */
+const EDGE = 0.08;
+/** A box starting this far right has its words end at its right edge. */
+const RIGHT_EDGE = 0.7;
+
 const placeOf = (box: OverlayBox['box']): CSSProperties => ({
   left: percent(box.x1),
   top: percent(box.y1),
@@ -37,22 +42,57 @@ const placeOf = (box: OverlayBox['box']): CSSProperties => ({
   height: percent(Math.max(0, box.y2 - box.y1)),
 });
 
+/** Where a box's words go when it lies at an edge of the picture. */
+const edgesOf = (box: OverlayBox['box']) => ({
+  'data-top': box.y1 < EDGE ? '' : undefined,
+  'data-bottom': box.y2 > 1 - EDGE ? '' : undefined,
+  'data-right': box.x1 > RIGHT_EDGE ? '' : undefined,
+});
+
+/** The zones' outlines and the places of their names, worked out once per set of zones. */
+function useZoneShapes(zones: readonly ReplayZone[]) {
+  return useMemo(
+    () =>
+      zones.map((zone) => ({
+        id: zone.id,
+        name: zone.name,
+        kind: zone.kind,
+        points: zone.points.map((point) => `${String(point.x)},${String(point.y)}`).join(' '),
+        at: labelPoint(zone.points),
+      })),
+    [zones],
+  );
+}
+
 /**
  * What the pipeline did with one frame, over the player's picture (Analysis replay, 9a): motion
- * as a light heat area on its 16 by 9 cells, each kept box in its label's line with the label and
+ * as a light heat area on its 16 by 9 cells, each kept box in a solid line with the label and
  * score on it, each dropped box dashed and muted with its reason in words on hover or a tap, weak
- * detections dotted (their own layer, off by default), track numbers with their confirmed and
- * reported marks, and the zones as outlines with their names. Each layer has its toggle.
+ * detections dotted (their own layer, off by default; on, each replaces the camera tracker's
+ * dashed twin), track numbers with their confirmed and reported marks, and the zones as outlines
+ * with their names. Each layer has its toggle.
  *
  * It fills the box it is given: the host puts it in the picture's drawn frame (the video's box
  * after letterboxing and zoom), so a box's fractions land on the frame. Only the boxes with a
- * reason take the pointer; the picture's zoom, pan and double-click pass through the rest.
+ * reason take the pointer; the picture's zoom, pan and double-click pass through the rest. Each of
+ * those boxes is a button reached by Tab, its name the label and score, its reason its
+ * description, so a paused frame reads out by keyboard and screen reader.
  */
 export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverlayProps) {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
+  const shapes = useZoneShapes(zones);
   const cells = layers.motion ? decodeCells(frame?.motion?.cells) : [];
-  const boxes = frame === null ? [] : frameBoxes(frame);
-  const score = (value: number) => value.toFixed(2);
+  const boxes = frame === null ? [] : frameBoxes(frame, { weak: layers.weak });
+  const scores = useMemo(
+    () =>
+      new Intl.NumberFormat(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    [i18n.language],
+  );
+  const boxWords = (drawn: OverlayBox) =>
+    t('analysisReplay.overlay.box', {
+      label: kindLabel(drawn.box.label),
+      score: scores.format(drawn.box.score),
+    });
 
   const trackTag = (drawn: OverlayBox, weak: boolean) => {
     if (!layers.tracks || drawn.track === 0 || frame === null) return null;
@@ -70,8 +110,9 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
           </span>
         )}
         {state.reported && (
+          // The strip's report mark: a dot.
           <span data-mark="reported" className={styles.mark}>
-            <Icon icon={BellRing} size="xs" />
+            <span className={styles.reportDot} />
             <span className="sr-only">{t('analysisReplay.track.reported')}</span>
           </span>
         )}
@@ -93,7 +134,7 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
           ))}
         </div>
       )}
-      {layers.zones && zones.length > 0 && (
+      {layers.zones && shapes.length > 0 && (
         <>
           <svg
             className={styles.zones}
@@ -101,40 +142,39 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            {zones.map((zone) => (
+            {shapes.map((zone) => (
               <g key={zone.id} data-zone="" data-kind={zone.kind}>
                 <polygon
                   className={styles.zoneLine}
-                  points={zone.points
-                    .map((point) => `${String(point.x)},${String(point.y)}`)
-                    .join(' ')}
+                  points={zone.points}
                   vectorEffect="non-scaling-stroke"
                 />
               </g>
             ))}
           </svg>
-          {zones.map((zone) => {
-            const at = labelPoint(zone.points);
-            return (
-              <span
-                key={zone.id}
-                className={styles.zoneName}
-                style={{ left: percent(at.x), top: percent(at.y) }}
-              >
-                {zone.name}
-              </span>
-            );
-          })}
+          {shapes.map((zone) => (
+            <span
+              key={zone.id}
+              className={styles.zoneName}
+              style={{ left: percent(zone.at.x), top: percent(zone.at.y) }}
+            >
+              {zone.name}
+            </span>
+          ))}
         </>
       )}
       {boxes.map((drawn) => {
-        const label = kindLabel(drawn.box.label);
         if (drawn.kind === 'kept') {
           if (!layers.detector) {
             // The tracks layer alone: the number where the track is, with no box.
             const tag = trackTag(drawn, false);
             return tag === null ? null : (
-              <span key={drawn.key} className={styles.trackOnly} style={placeOf(drawn.box)}>
+              <span
+                key={drawn.key}
+                className={styles.trackOnly}
+                style={placeOf(drawn.box)}
+                {...edgesOf(drawn.box)}
+              >
                 {tag}
               </span>
             );
@@ -146,15 +186,14 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
               data-line="solid"
               className={styles.box}
               style={placeOf(drawn.box)}
+              {...edgesOf(drawn.box)}
             >
-              <span className={styles.tag}>
-                {t('analysisReplay.overlay.box', { label, score: score(drawn.box.score) })}
-              </span>
+              <span className={styles.tag}>{boxWords(drawn)}</span>
               {trackTag(drawn, false)}
             </div>
           );
         }
-        if (drawn.kind === 'dropped' ? !layers.dropped : !layers.weak) return null;
+        if (drawn.kind === 'dropped' && !layers.dropped) return null;
         const reason = codeWords(t, drawn.stage, drawn.code);
         return (
           <div
@@ -163,16 +202,10 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
             data-line={drawn.kind === 'dropped' ? 'dashed' : 'dotted'}
             className={drawn.kind === 'dropped' ? styles.dropped : styles.weak}
             style={placeOf(drawn.box)}
+            {...edgesOf(drawn.box)}
           >
-            <InfoTip
-              area
-              about={label}
-              buttonLabel={t('analysisReplay.overlay.boxAbout', {
-                label,
-                score: score(drawn.box.score),
-                reason,
-              })}
-            >
+            {/* The name says the box; the reason is said once, as its description. */}
+            <InfoTip area about={kindLabel(drawn.box.label)} buttonLabel={boxWords(drawn)}>
               {reason}
             </InfoTip>
             {drawn.kind === 'weak' && trackTag(drawn, true)}

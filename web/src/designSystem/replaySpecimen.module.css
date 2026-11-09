@@ -26,6 +26,14 @@
   width: 100%;
 }
 
+/* The Don't: an (i) set in a box's corner on the picture. */
+.cornerMark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: auto;
+}
+
 .progress {
   margin: 0;
   color: var(--color-text-tertiary);

@@ -12,7 +12,7 @@
  *   until it has moved, reported, enters and leaves the zone "Dune", and ends. A parked
  *   vehicle is dropped as stationary, a small animal as too small, a package as a label not
  *   looked for. A second person under the new-track score never starts a track; boxes under
- *   the least score extend track 1 or stay unmatched. A weak person (weak track 1001) ends merged
+ *   the least score extend track 1 or stay unmatched. A weak person (weak track 1) ends merged
  *   into track 1.
  * - 10 to 12 s: no footage (its record at the last frame before, 9.9 s, 2.1 s long).
  * - 12 to 20 s: a camera event wakes it (trigger), the PTZ camera moves (ptz) and a vehicle
@@ -166,22 +166,29 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
       detected.push(floorBox);
       add({ stage: 'tracker', code: 'below_floor', boxes: [floorBox] });
     }
-    // A weak person beside track 1: weak track 1001, ended merged into it.
+    // A weak person beside track 1: weak track 1 (the weak tracker counts from 1 too), ended
+    // merged into it. As in the pipeline, the camera's tracker judges the box first (under the
+    // least score, nothing to extend), then the weak tracker keeps it.
     if (second >= 5 && second < 6) {
       const weakIndex = index - 50;
-      const weak = box(x + 0.01, 0.31, 0.08, 0.3, 0.3, 'person', '', weakIndex >= 4 ? 1001 : 0);
+      const weak = box(x + 0.01, 0.31, 0.08, 0.3, 0.3, 'person', '', weakIndex >= 4 ? 1 : 0);
       detected.push(weak);
+      add({
+        stage: 'tracker',
+        code: 'unmatched_low',
+        boxes: [{ ...weak, code: 'unmatched_low', track: 0 }],
+      });
       add({
         stage: 'weak_tracker',
         code: weakIndex === 0 ? 'started' : 'matched_high',
         weak: true,
-        track: weakIndex >= 4 ? 1001 : 0,
+        track: weakIndex >= 4 ? 1 : 0,
         boxes: [{ ...weak, code: weakIndex === 0 ? 'started' : 'matched_high' }],
       });
       if (weakIndex === 4)
-        add({ stage: 'track', code: 'confirmed', track: 1001, weak: true, hold: 'none' });
+        add({ stage: 'track', code: 'confirmed', track: 1, weak: true, hold: 'none' });
       if (weakIndex === 8)
-        add({ stage: 'track', code: 'ended', track: 1001, weak: true, hold: 'merged_into_live' });
+        add({ stage: 'track', code: 'ended', track: 1, weak: true, hold: 'merged_into_live' });
     }
   }
   if (floor && index === 90) add({ stage: 'track', code: 'ended', track: 1, hold: 'none' });
