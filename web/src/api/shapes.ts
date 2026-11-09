@@ -4,6 +4,10 @@
  */
 import {
   ACCESS_LEVELS,
+  MODEL_STATES,
+  type ModelCard,
+  type ModelLibrary,
+  type ModelTest,
   CLOCK_STATES,
   DEVICE_KINDS,
   EVENT_CLASSES,
@@ -645,6 +649,7 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.setting)) problem.setting = body.setting;
   if (typeof body.turnOn === 'boolean') problem.turnOn = body.turnOn;
   if (typeof body.moving === 'boolean') problem.moving = body.moving;
+  if (isString(body.reason)) problem.reason = body.reason;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
@@ -1779,6 +1784,59 @@ export const isRuleMute = (value: unknown): value is { mutedUntil: string } =>
 
 const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;
+
+export function isModelCard(value: unknown): value is ModelCard {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isString(value.version) &&
+    isString(value.task) &&
+    isNullable(isString)(value.module) &&
+    isString(value.family) &&
+    isNumber(value.size) &&
+    isString(value.licence) &&
+    isNullable(isString)(value.licenceUrl) &&
+    isString(value.trainingData) &&
+    isOneOf(MODEL_STATES, value.state) &&
+    isBoolean(value.custom) &&
+    isBoolean(value.downloadable) &&
+    isBoolean(value.offered) &&
+    isBoolean(value.inUse) &&
+    isNullable(isNumber)(value.done) &&
+    isNullable(isNumber)(value.inferenceMs) &&
+    isBoolean(value.notTakenByAiHost)
+  );
+}
+
+export function isModelLibrary(value: unknown): value is ModelLibrary {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.models) &&
+    value.models.every(isModelCard) &&
+    Array.isArray(value.customFamilies) &&
+    value.customFamilies.every(isString)
+  );
+}
+
+export function isModelTest(value: unknown): value is ModelTest {
+  return (
+    isRecord(value) &&
+    isNumber(value.inferenceMs) &&
+    isString(value.device) &&
+    Array.isArray(value.detections) &&
+    value.detections.every(
+      (found: unknown) =>
+        isRecord(found) &&
+        isString(found.label) &&
+        isNullable(isString)(found.subLabel) &&
+        isNumber(found.score) &&
+        isNumber(found.x) &&
+        isNumber(found.y) &&
+        isNumber(found.width) &&
+        isNumber(found.height),
+    )
+  );
+}
 
 export function isIntelligenceStatus(value: unknown): value is IntelligenceStatus {
   return (

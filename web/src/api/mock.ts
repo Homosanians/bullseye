@@ -728,6 +728,10 @@ export function createMockControlPlane(
     savedFilter: (filterId, event) => filters.passes(filterId, event),
     savedCritical: (filterId) => filters.critical(filterId),
     countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
+    detectionModel: () => {
+      const model = settingsStore.globalValue('detection.model');
+      return typeof model === 'string' ? model : 'yolo26n';
+    },
   });
 
   /** The filters routes (F5a): the built-ins, the 1d mock's rules and views as filters, and its own. */
@@ -2102,7 +2106,13 @@ export function createMockControlPlane(
     },
     fetch: (input, init) => {
       const target = /(?:^|\/)api\/v1\/(.*)$/.exec(input)?.[1] ?? '';
-      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      // A file (a model's upload, a test picture) comes as it is; every other body is JSON.
+      const body: unknown =
+        typeof init?.body === 'string'
+          ? JSON.parse(init.body)
+          : init?.body instanceof Blob
+            ? init.body
+            : undefined;
       // Answer on a later task, as a network would, so loading states are real.
       const sharing = new Headers(init?.headers).get('X-Bullseye-Share');
       const clip = /^devices\/([^/?]+)\/clip\?/.exec(target);

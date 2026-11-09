@@ -15,6 +15,8 @@ export interface ConfirmDialogProps {
   destructive?: boolean;
   /** The confirmed action is running: its button busy until it is done (the caller closes the dialog). */
   busy?: boolean;
+  /** The box refused the confirmed action: the dialog stays, the reason on its confirm button (README rule 23). */
+  saveFailure?: SaveFailure | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,6 +32,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   busy = false,
+  saveFailure = null,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -44,6 +47,7 @@ export function ConfirmDialog({
           variant={destructive ? 'destructive' : 'primary'}
           block
           busy={busy}
+          saveFailure={saveFailure}
           onClick={onConfirm}
         >
           {confirmLabel}

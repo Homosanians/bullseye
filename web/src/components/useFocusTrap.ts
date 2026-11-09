@@ -3,11 +3,50 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 export const FOCUSABLE =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-/** The elements Tab stops at: focusable and not taken out of the order with tabindex -1. */
+/**
+ * The elements Tab stops at: focusable, drawn, and not taken out of the order with tabindex -1. An
+ * element that is not drawn (`hidden`, inside a `hidden` one, or with no box, such as a hidden file
+ * picker) is never a stop: the focus would go nowhere the eye can follow.
+ */
 function stops(element: HTMLElement): HTMLElement[] {
   return Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (target) => target.getAttribute('tabindex') !== '-1' && !skippedByTab(target, element),
+    (target) =>
+      target.getAttribute('tabindex') !== '-1' && isDrawn(target) && !skippedByTab(target, element),
   );
+}
+
+/**
+ * Whether an element is drawn: not `hidden` itself or under a `hidden` ancestor, and with a box. The
+ * browser's own `checkVisibility` says so where it exists; where it does not (a test's DOM, which
+ * lays nothing out and gives no element a box), the `hidden` attribute alone decides.
+ */
+export function isDrawn(target: HTMLElement): boolean {
+  if (target.hidden || target.closest('[hidden]') !== null) return false;
+  if (typeof target.checkVisibility === 'function') {
+    return target.checkVisibility() && target.getClientRects().length > 0;
+  }
+  return true;
+}
+
+/** The text field types: the first of them in a layer takes the focus before its buttons and (i) tips. */
+const TEXT_FIELDS = new Set(['text', 'search', 'email', 'number', 'password', 'url', 'tel', '']);
+
+function isTextField(target: HTMLElement): boolean {
+  return (
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement && TEXT_FIELDS.has(target.getAttribute('type') ?? ''))
+  );
+}
+
+/**
+ * Where the focus starts in a layer: its first visible text field, so typing goes where the person
+ * expects and never into an (i) tip; else its first stop that is not a close button.
+ */
+export function firstFocus(element: HTMLElement): HTMLElement | undefined {
+  const candidates = stops(element).filter(
+    (target) => !target.hasAttribute('data-trap-skip') && !target.hasAttribute('data-modal-close'),
+  );
+  return candidates.find(isTextField) ?? candidates[0];
 }
 
 /**
@@ -31,8 +70,10 @@ export interface FocusTrapOptions {
   /** Called on Escape. */
   onEscape: () => void;
   /**
-   * Where the focus goes when the trap starts. `content` (default): the first focusable element
-   * that is not marked `data-trap-skip` (a close button); `container`: the container itself.
+   * Where the focus goes when the trap starts. `content` (default): the first visible text field,
+   * else the first focusable element that is not marked `data-trap-skip` (a close button);
+   * `container`: the container itself. When the layer's content changes (a dialog's next step) and
+   * the focused element went with it (the focus fell to `<body>`), the focus moves in again the same way.
    */
   initialFocus?: 'content' | 'container';
 }
@@ -75,12 +116,23 @@ export function useFocusTrap(
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const targets = stops(element);
-    const first = targets.find(
-      (target) =>
-        !target.hasAttribute('data-trap-skip') && !target.hasAttribute('data-modal-close'),
-    );
-    (startOn.current === 'container' ? element : (first ?? element)).focus();
+    const focusIn = () => {
+      (startOn.current === 'container' ? element : (firstFocus(element) ?? element)).focus();
+    };
+    focusIn();
+
+    // A step that replaces the focused control (a dialog's next page) drops the focus to <body>: it
+    // comes back in, never left behind the dialog.
+    const watch =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            if (open[open.length - 1] !== self) return;
+            // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
+            const active = document.activeElement;
+            if (active === null || active === document.body) focusIn();
+          })
+        : null;
+    watch?.observe(element, { childList: true, subtree: true });
 
     function onKeyDown(event: KeyboardEvent) {
       if (!element || open[open.length - 1] !== self) return;
@@ -121,6 +173,7 @@ export function useFocusTrap(
     return () => {
       document.removeEventListener('keydown', onKeyDownFirst, true);
       document.removeEventListener('keydown', onKeyDown);
+      watch?.disconnect();
       open.splice(open.indexOf(self), 1);
       for (const sibling of behind) sibling.removeAttribute('inert');
       document.body.style.overflow = overflow;

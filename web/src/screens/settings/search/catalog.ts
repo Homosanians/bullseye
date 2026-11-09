@@ -211,7 +211,7 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
   'intelligence.model': {
     id: 'intelligence.model',
     page: ['Intelligence'],
-    title: 'Model',
+    title: 'Models',
     href: `${settings}/intelligence`,
   },
   'intelligence.detection': {

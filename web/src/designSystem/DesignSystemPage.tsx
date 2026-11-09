@@ -88,6 +88,7 @@ import { cx } from '../components/cx';
 import { MenuButton } from '../components/MenuButton';
 import { ConfirmAction } from '../components/ConfirmDialog';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
+import { KeyValueList } from '../components/SidePanel';
 import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
 import { useWake } from '../screens/settings/DetectionSettings';
 import { RankedList } from '../components/RankedList';
@@ -1722,6 +1723,60 @@ function CheckboxListsPattern() {
   );
 }
 
+/**
+ * The model library (1d Task 18b): a card per model with what it does, its size and licence before it is
+ * installed, its state as a badge and its action as a button that holds its own progress. The Don't is
+ * the radio list the owner saw (2026-11-04): file names, "refused", and nothing to install with.
+ */
+function ModelCards() {
+  const facts = (size: string, licence: string) => (
+    <>
+      <KeyValueList items={[{ key: 'size', label: 'Size', value: size }]} />
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <span style={{ color: 'var(--color-text-secondary)' }}>Licence</span>
+        <span>{licence}</span>
+      </div>
+    </>
+  );
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))',
+        gap: 'var(--space-4)',
+      }}
+    >
+      <Card title="yolo26n" status={<Badge tone="accent">In use</Badge>}>
+        <p style={{ margin: 0 }}>Finds people, vehicles and animals</p>
+        {facts('9.94 MB', 'Ultralytics licence')}
+      </Card>
+      <Card
+        title="dfine-n"
+        status={
+          <Badge variant="subtle" tone="neutral">
+            Not installed
+          </Badge>
+        }
+      >
+        <p style={{ margin: 0 }}>Finds people, vehicles and animals</p>
+        {facts('15.5 MB', 'Apache-2.0')}
+        <div>
+          <Button>Upload the file to install</Button>
+        </div>
+      </Card>
+      <Card title="oim-v9t-384" status={<Badge variant="subtle">Installing</Badge>}>
+        <p style={{ margin: 0 }}>Finds licence plates</p>
+        {facts('7.77 MB', 'Code MIT; weights licence not stated')}
+        <div>
+          <Button disabled aria-busy>
+            Installing, 45%
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 /** A radio list with a refused choice: its why in its (i), or (the Don't) a note line under the row. */
 function ModelChoice({ explained }: { explained: boolean }) {
   const [model, setModel] = useState('yolo11n');
@@ -1903,12 +1958,12 @@ function SettingsPattern() {
       </SettingGroup>
       <DoDont
         good={{
-          example: <ModelChoice explained />,
-          why: 'a refused choice says so on its line; why is in its own (i), and a choice that is fine has none.',
+          example: <ModelCards />,
+          why: 'models are a library of cards: what each does, its size and licence before it is installed, its state as a Badge, its licence under the facts, and Install or Upload on a Button, disabled while it installs with the progress as its label; a model with no download says "Upload the file to install", never "refused".',
         }}
         bad={{
           example: <ModelChoice explained={false} />,
-          why: "a separate note line restating what a choice's own mark and (i) already say, at the card's edge, away from the radios.",
+          why: '"model selection ui and features too poor": a radio list of file names, "refused" and a note line, with no way to add a model.',
         }}
       />
       <DoDont
