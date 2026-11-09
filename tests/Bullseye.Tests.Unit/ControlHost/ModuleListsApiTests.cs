@@ -175,17 +175,98 @@ public sealed class ModuleListsApiTests
         Assert.Equal(HttpStatusCode.OK, seen.StatusCode);
         Assert.Equal("image/jpeg", seen.Content.Headers.ContentType?.MediaType);
 
-        // A viewer reads the lists, never writes them.
-        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync(Lists)).StatusCode);
+        // A camera-scoped viewer never writes a list, nor sees the lists' members or the vehicles (their plates are every camera's): only the
+        // reads of their cameras, each with the names of the lists it matched.
+        string banned = await NewList(host, "Banned");
+        string vehicle = (await Json(await host.Client.PostAsJsonAsync($"{Lists}/{banned}/members", new { readId = gate }), HttpStatusCode.Created))
+            .GetProperty("identityId").GetString()!;
+        await Json(await host.Client.PostAsJsonAsync($"{Lists}/{banned}/members", new { readId = yard }), HttpStatusCode.Created);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(Lists, new { name = "Mine" })).StatusCode);
+        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(Vehicles)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"{Lists}/{banned}/members")).StatusCode);
+        JsonElement own = Assert.Single((await viewer.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+        Assert.Equal(["Banned"], own.GetProperty("lists").EnumerateArray().Select(list => list.GetProperty("name").GetString()));
+        Assert.Equal(vehicle, own.GetProperty("vehicle").GetProperty("id").GetString());
+        string body = await viewer.GetStringAsync(Reads);
+        Assert.DoesNotContain("WW1234", body, StringComparison.Ordinal);
+        Assert.Equal(2, (await host.Client.GetFromJsonAsync<JsonElement>(Vehicles)).GetProperty("items").GetArrayLength());
 
         // A live-only user sees no reads, lists or vehicles at all.
-        await NewList(host, "Banned");
         HttpClient live = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
         await ScopedUser.LiveOnly("lena", "gate").SignInAsync(host, live);
-        Assert.Single((await viewer.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
         Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
         Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync($"{Reads}/{gate}/crop")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_typed_cyrillic_entry_matches_the_latin_read_through_the_api()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        string read = Read(host, "gate", "AB123C", 0.9, 30);
+        Read(host, "gate", "XY987Z", 0.9, 20);
+
+        // A, B and C typed in Cyrillic (U+0410, U+0412, U+0421): stored as their Latin twins and matched on the folded form.
+        JsonElement member = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { text = "АВ123С" }), HttpStatusCode.Created);
+
+        Assert.Equal(["AB123C"], member.GetProperty("texts").EnumerateArray().Select(text => text.GetString()));
+        JsonElement only = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?list={list}")).GetProperty("items").EnumerateArray());
+        Assert.Equal(read, only.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task A_text_query_over_a_long_history_answers_quickly()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        const int Tracks = 20_000;
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddDays(-20);
+        host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $tracks - 1)
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, updated_ms)
+                SELECT printf('obj%08d', i), CASE i % 2 WHEN 0 THEN 'gate' ELSE 'yard' END, 'server_analytics', 'vehicle', $start + i * 60000, $start + i * 60000 + 5000, $start
+                FROM n;
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $tracks * 3 - 1)
+                INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
+                SELECT printf('enr%08d', i), printf('obj%08d', i / 3), 'plates', 'plate', 'recorded', 'ocr', 'v1',
+                       json_object('text', printf('ZZ%05d', i / 3), 'low', json('false')), 0.5 + (i % 3) * 0.1, printf('ZZ%05d', i / 3),
+                       $start + (i / 3) * 60000 + 1000, $start
+                FROM n;
+                """;
+            command.Parameters.AddWithValue("$tracks", Tracks);
+            command.Parameters.AddWithValue("$start", start.ToUnixTimeMilliseconds());
+            command.ExecuteNonQuery();
+
+            // The search keys as the ingest writes them: folded.
+            using Microsoft.Data.Sqlite.SqliteCommand fold = connection.CreateCommand();
+            fold.Transaction = transaction;
+            fold.CommandText = "UPDATE enrichments SET search_key = $key WHERE kind = 'plate' AND search_key = $text;";
+            Microsoft.Data.Sqlite.SqliteParameter key = fold.Parameters.Add("$key", Microsoft.Data.Sqlite.SqliteType.Text);
+            Microsoft.Data.Sqlite.SqliteParameter text = fold.Parameters.Add("$text", Microsoft.Data.Sqlite.SqliteType.Text);
+            for (int i = 0; i < Tracks; i++)
+            {
+                text.Value = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"ZZ{i:00000}");
+                key.Value = EnrichmentText.Fold((string)text.Value);
+                fold.ExecuteNonQuery();
+            }
+
+            return Tracks;
+        });
+        _ = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=ZZ00042");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        JsonElement exact = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=ZZ12345");
+        JsonElement page = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?camera=gate");
+
+        clock.Stop();
+        Assert.Contains("ZZ12345", Names(exact, "text"));
+        Assert.Equal(ModuleListsApi.PageSize, page.GetProperty("items").GetArrayLength());
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"two queries over {Tracks} tracks took {clock.Elapsed}");
     }
 
     [Fact]

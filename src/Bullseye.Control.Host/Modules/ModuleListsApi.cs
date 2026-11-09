@@ -84,7 +84,7 @@ public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, strin
 /// <item>With tier-2 text, <c>reads</c>: its tracks' best reads on the cameras whose recordings the user may see, and each read's
 /// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera.</item>
 /// </list>
-/// Lists and identities are read by admins and by users who may see some camera's recordings; anyone else gets none. A read's text, and an identity's, never reaches a log line or
+/// Lists and identities (every member's text) are read by admins and by users who may see every camera's recordings; a camera-scoped user gets none, only their cameras' reads with the names of the lists they matched. A read's text, and an identity's, never reaches a log line or
 /// an audit row unredacted (<see cref="EnrichmentText.Redact"/>). A list entry may carry <c>?</c> for a character no camera reads (Q4); a read
 /// is on a list when one of its identity's texts matches it on the folded forms.
 /// </summary>
@@ -228,13 +228,14 @@ public static class ModuleListsApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     /// <summary>
-    /// Whether the user may read the module's lists and identities: an admin, or a user who may see the recordings of some camera. Anyone
-    /// else sees none (the routes state UseApp, so this narrows what they answer, never refuses: a live-only user gets empty lists).
+    /// Whether the user may read the module's lists and identities, every member's text among them: an admin, or a user who may see the
+    /// recordings of every camera. A camera-scoped user sees none (the routes state UseApp, so this narrows what they answer, never
+    /// refuses): only the reads of their own cameras, with the names of the lists those reads matched.
     /// </summary>
     private static bool Readable(HttpContext context) =>
         context.Principal() is { } principal
         && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || context.RequestServices.GetRequiredService<CameraStore>().List().Any(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
+            || context.RequestServices.GetRequiredService<CameraStore>().List().All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
@@ -536,7 +537,7 @@ public static class ModuleListsApi
                 : null)
             .OfType<Known>()];
 
-        // The SQL narrows by the folded key (LIKE patterns, a length window); the pure matcher decides each row.
+        // The SQL narrows by the folded key (keys and GLOB patterns, a length window); the pure matcher decides each row.
         List<string>? patterns = null;
         (int, int)? length = null;
         if (query.List is { } listId)
@@ -546,15 +547,9 @@ public static class ModuleListsApi
 
         if (text is not null)
         {
+            // The query's own matches: its pattern, or without a wildcard every key one edit away (D9), so the SQL finds them all at once.
             string folded = EnrichmentText.FoldPattern(text);
-            if (EnrichmentText.HasWildcard(folded))
-            {
-                patterns = patterns is null ? [Like(folded)] : patterns;
-            }
-            else
-            {
-                length = (folded.Length - 1, folded.Length + 1);
-            }
+            patterns ??= EnrichmentText.HasWildcard(folded) ? [folded] : OneEdit(folded);
         }
 
         var items = new List<ModuleReadModel>();
@@ -608,9 +603,31 @@ public static class ModuleListsApi
             cropKept, contextKept);
     }
 
-    /// <summary>A folded entry or pattern as a <c>LIKE</c> pattern over the search key: <c>?</c> one character, <c>*</c> any run.</summary>
-    private static string Like(string entry) =>
-        EnrichmentText.FoldPattern(entry).Replace(EnrichmentText.One, '_').Replace(EnrichmentText.Any, '%');
+    /// <summary>
+    /// The keys and <c>GLOB</c> patterns of every folded text within one edit of <paramref name="folded"/> (<see cref="EnrichmentText.Distance"/>):
+    /// itself, each character changed (<c>?</c> in its place), each one left out, and one more anywhere.
+    /// </summary>
+    private static List<string> OneEdit(string folded)
+    {
+        var patterns = new HashSet<string>(StringComparer.Ordinal) { folded };
+        for (int i = 0; i <= folded.Length; i++)
+        {
+            patterns.Add(folded.Insert(i, "?"));
+            if (i < folded.Length)
+            {
+                patterns.Add(string.Concat(folded.AsSpan(0, i), "?", folded.AsSpan(i + 1)));
+                if (folded.Length > 1)
+                {
+                    patterns.Add(folded.Remove(i, 1));
+                }
+            }
+        }
+
+        return [.. patterns];
+    }
+
+    /// <summary>A folded entry or pattern as a <c>GLOB</c> pattern over the search key: <c>?</c> one character, <c>*</c> any run.</summary>
+    private static string Like(string entry) => EnrichmentText.FoldPattern(entry);
 
     private static DateTimeOffset? Moment(string? value, string path, List<FieldError> errors)
     {
