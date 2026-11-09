@@ -13,6 +13,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1f } from './mockPhase1f';
+import { createMockReplay } from './mockReplay';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
 import { createMockFilters } from './mockFilters';
@@ -1150,10 +1151,22 @@ export function createMockControlPlane(
     ...(options.modules ? { extraModules: options.modules } : {}),
   });
 
+  /** The analysis replay: its canned trace plays on the replay's socket (src/video/mockLive.ts). */
+  const replay = createMockReplay({
+    now,
+    cameraIds: () => devices.map((device) => device.id),
+    mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    isAdmin: () => phase1b.me().isAdmin,
+    userName: () => phase1b.me().name,
+    globalValue: (path) => settingsStore.globalValue(path),
+    cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
+  });
+
   const handlers: MockHandlers = {
     ...phase1b.handlers,
     ...phase1j.handlers,
     ...phase1f.handlers,
+    ...replay.handlers,
     ...phase1c.handlers,
     ...phase1d.handlers,
     ...phase1e.handlers,

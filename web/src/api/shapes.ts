@@ -236,6 +236,13 @@ import {
   type SavedFilterList,
   type SubscriptionActivity,
   type SubscriptionTest,
+  type ReplayEndInfo,
+  type ReplayStarted,
+  type ReplayStartInfo,
+  type ReplayTraceMessage,
+  type ReplayValues,
+  type TraceBox,
+  type TraceRecord,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -650,6 +657,8 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.turnOn === 'boolean') problem.turnOn = body.turnOn;
   if (typeof body.moving === 'boolean') problem.moving = body.moving;
   if (isString(body.reason)) problem.reason = body.reason;
+  if (isNumber(body.maxSeconds)) problem.maxSeconds = body.maxSeconds;
+  if (isString(body.replayingUser)) problem.replayingUser = body.replayingUser;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
@@ -2667,3 +2676,78 @@ export const isSubscriptionTest = (value: unknown): value is SubscriptionTest =>
   isNumber(value.sent) &&
   isNumber(value.failed) &&
   isNullable(isString)(value.problem);
+
+const isReplayValues = (value: unknown): value is ReplayValues =>
+  isRecord(value) &&
+  isNumber(value.minScore) &&
+  isNumber(value.minBoxHeight) &&
+  isNumber(value.motionSensitivity) &&
+  isNumber(value.rateFps) &&
+  Array.isArray(value.labels) &&
+  value.labels.every(isString) &&
+  typeof value.keepWeak === 'boolean';
+
+/** The stream and the notes are codes kept as strings: a newer box's pass, and are worded as "Other". */
+export const isReplayStarted = (value: unknown): value is ReplayStarted =>
+  isRecord(value) &&
+  isString(value.replayId) &&
+  isString(value.stream) &&
+  isNullable(isNumber)(value.offsetMs) &&
+  Array.isArray(value.notes) &&
+  value.notes.every(isString) &&
+  isReplayValues(value.settings);
+
+const isAbsentOr =
+  <Value>(isValue: Guard<Value>) =>
+  (value: unknown): value is Value | undefined =>
+    value === undefined || isValue(value);
+
+const isTraceBox = (value: unknown): value is TraceBox =>
+  isRecord(value) &&
+  isNumber(value.x1) &&
+  isNumber(value.y1) &&
+  isNumber(value.x2) &&
+  isNumber(value.y2) &&
+  isNumber(value.score) &&
+  isString(value.label) &&
+  isString(value.code) &&
+  isNumber(value.track);
+
+const isTraceRecord = (value: unknown): value is TraceRecord =>
+  isRecord(value) &&
+  isNumber(value.atMs) &&
+  isString(value.stage) &&
+  isString(value.code) &&
+  isAbsentOr(isNumber)(value.value) &&
+  isAbsentOr(isNumber)(value.line) &&
+  (value.boxes === undefined || (Array.isArray(value.boxes) && value.boxes.every(isTraceBox))) &&
+  isAbsentOr(isNumber)(value.track) &&
+  isAbsentOr(isString)(value.zoneId) &&
+  isAbsentOr(isString)(value.cells) &&
+  (value.weak === undefined || typeof value.weak === 'boolean') &&
+  isAbsentOr(isString)(value.hold);
+
+const isReplayStartInfo = (value: unknown): value is ReplayStartInfo =>
+  isRecord(value) &&
+  isString(value.stream) &&
+  isNumber(value.width) &&
+  isNumber(value.height) &&
+  isString(value.model) &&
+  isString(value.modelVersion);
+
+const isReplayEndInfo = (value: unknown): value is ReplayEndInfo =>
+  isRecord(value) &&
+  isString(value.state) &&
+  isString(value.reason) &&
+  isNumber(value.fragmentsSkipped);
+
+/** A message of a replay's socket (`events/stream?replay=`). Anything else on it is not one, and is ignored. */
+export const isReplayTraceMessage = (value: unknown): value is ReplayTraceMessage =>
+  isRecord(value) &&
+  value.type === 'replayTrace' &&
+  isString(value.replayId) &&
+  isAbsentOr(isReplayStartInfo)(value.start) &&
+  (value.records === undefined ||
+    (Array.isArray(value.records) && value.records.every(isTraceRecord))) &&
+  isAbsentOr(isNumber)(value.reachedMs) &&
+  isAbsentOr(isReplayEndInfo)(value.end);
