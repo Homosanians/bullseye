@@ -26,6 +26,8 @@ public sealed partial class NotificationDispatcher
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(subscription);
         ArgumentNullException.ThrowIfNull(filter);
+        // At the level a real notice of it goes at: the filter's urgency with its nudge.
+        subscription = EffectiveOne(subscription);
         DateTimeOffset now = _time.GetUtcNow();
         if (subscription.Paused(now))
         {

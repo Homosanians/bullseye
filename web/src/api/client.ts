@@ -279,6 +279,7 @@ import type {
   FilterRuleChange,
   FilterRuleDraft,
   FilterSubscription,
+  MyFilterSubscription,
   SubscriptionActivity,
   SubscriptionTest,
   FilterSubscriptionDraft,
@@ -739,6 +740,8 @@ export interface ApiClient {
   putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
   /** Null when I have none. */
   getMyFilterSubscription(filterId: string): Promise<FilterSubscription | null>;
+  /** Mine (null when I have none) and the filter's urgency, which a new one follows. */
+  readMyFilterSubscription(filterId: string): Promise<MyFilterSubscription>;
   putMyFilterSubscription(
     filterId: string,
     draft: FilterSubscriptionDraft,
@@ -1987,6 +1990,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async getMyFilterSubscription(filterId) {
       return (await call('GET filters/{id}/subscription', filterId, undefined)).subscription;
+    },
+    readMyFilterSubscription(filterId) {
+      return call('GET filters/{id}/subscription', filterId, undefined);
     },
     putMyFilterSubscription(filterId, draft) {
       return call('PUT filters/{id}/subscription', filterId, draft);

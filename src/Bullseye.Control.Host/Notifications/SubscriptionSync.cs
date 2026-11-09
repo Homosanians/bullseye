@@ -192,13 +192,15 @@ public static class SubscriptionSync
                     channels = [.. hadChannels];
                 }
 
-                if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Break == pause)
+                // The level this route writes is the level it goes at: its nudge is the one that keeps it under the filter's urgency.
+                int nudge = Urgencies.NudgeFor(level, FilterRuleReader.UrgencyOf(filterRules, filterId));
+                if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && (had.Nudge is null || had.Nudge == nudge) && had.Break == pause)
                 {
                     continue;
                 }
 
-                Execute(connection, transaction, "UPDATE subscriptions SET channels = CASE follows_level WHEN 1 THEN '[]' ELSE $channels END, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
-                    ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)),
+                Execute(connection, transaction, "UPDATE subscriptions SET channels = CASE follows_level WHEN 1 THEN '[]' ELSE $channels END, level = $level, nudge = CASE WHEN nudge IS NULL THEN NULL ELSE $nudge END, nudge_kept = CASE WHEN nudge IS NULL THEN 0 ELSE 1 END, break_ms = $break, updated_ms = $now WHERE id = $id;",
+                    ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)), ("$nudge", nudge),
                     ("$break", pause is { } span ? (long)span.TotalMilliseconds : DBNull.Value), ("$now", now.ToUnixTimeMilliseconds()));
                 changed++;
             }
@@ -239,8 +241,10 @@ public static class SubscriptionSync
             """,
             ("$user", userId), ("$trigger", trigger), ("$push", Sends(own, "push") ? 1 : 0), ("$email", Sends(own, "email") ? 1 : 0));
 
+        // At the level it goes at: the filter's urgency with its nudge; a rule off for a while still sets it.
         bool Sends(Subscription? subscription, string channel) =>
-            subscription?.Resolved(DeliverySettingsStore.Of(connection, transaction, userId)).Contains(channel, StringComparer.Ordinal) == true;
+            subscription is not null && Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), filterId))
+                .Resolved(DeliverySettingsStore.Of(connection, transaction, userId)).Contains(channel, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -250,7 +254,9 @@ public static class SubscriptionSync
     public static NoticeLevel LevelOf(IEnumerable<FilterRule> rules, string filterId, Priority fallback)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        Priority priority = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<PriorityParams>().Select(p => (Priority?)p.Level).FirstOrDefault() ?? fallback;
+        // The stored level of a subscription from before a project decision (one with a nudge goes by the filter's urgency instead).
+        Priority priority = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<UrgencyParams>()
+            .Select(p => (Priority?)(p.Urgent ? Priority.Urgent : Priority.Normal)).FirstOrDefault() ?? fallback;
         return NoticeLevels.ForPriority(priority);
     }
 

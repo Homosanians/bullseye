@@ -177,7 +177,7 @@ public sealed class SwitchoverTests
         // F4's first build turned the door's rules off for an admin's mute, and the quiet one's priority for a mute since extended (its end no
         // longer in rule_mutes).
         copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {mute} WHERE filter_id = 'r-door';");
-        copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'priority';");
+        copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'urgency';");
         Change(copiedEarly, mute);
         SwitchoverCopy? copy = copiedEarly.Switchover().Run();
 
@@ -185,7 +185,7 @@ public sealed class SwitchoverTests
         using var copiedNow = new SwitchoverBox();
         Change(copiedNow, mute);
         copiedNow.CopyAsF3AndF4();
-        copiedNow.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'priority';");
+        copiedNow.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'urgency';");
         copiedNow.Switchover().Run();
 
         Assert.NotNull(copy);
@@ -203,7 +203,7 @@ public sealed class SwitchoverTests
         Assert.Contains(subscriptions, line => line.StartsWith("anna r-late [push] Important 00:02:00 self", StringComparison.Ordinal));
         Assert.Contains(subscriptions, line => line.StartsWith("ada r-door", StringComparison.Ordinal) && line.EndsWith(DateTimeOffset.FromUnixTimeMilliseconds(mute).ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal));
         string[] rules = copiedEarly.FilterRules();
-        Assert.Contains(rules, line => line.Contains(" r-late priority ", StringComparison.Ordinal));
+        Assert.Contains(rules, line => line.Contains(" r-late urgency ", StringComparison.Ordinal));
         Assert.All(rules.Where(line => line.Contains(" r-door ", StringComparison.Ordinal)), line => Assert.EndsWith("off-until ", line, StringComparison.Ordinal));
         Assert.All(rules, line => Assert.EndsWith("off-until ", line, StringComparison.Ordinal));
 

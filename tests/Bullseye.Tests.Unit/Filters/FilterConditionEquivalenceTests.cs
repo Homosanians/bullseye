@@ -39,6 +39,11 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
 
     private static readonly List<FilterEvent> Events = MakeEvents();
 
+    /// <summary>The fixture's 42 events and its zones, for other tables over the same events (the editor's places).</summary>
+    internal static IReadOnlyList<FilterEvent> FixtureEvents => Events;
+
+    internal static FilterContext FixtureContext => Context;
+
     private readonly TempDirectory _directory = new();
     private readonly LogDatabase _database;
 

@@ -504,3 +504,41 @@
   border-radius: var(--radius-control);
   background: var(--color-surface-inverse);
 }
+
+/*
+ * A select's open list, drawn still for its Do and Don't (2026-11-09): the raised surface of the
+ * list, each option one line with the check at its end; the Don't squeezed to its select's width.
+ */
+.menuDemo {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  margin: 0;
+  padding: var(--space-1) 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  list-style: none;
+}
+
+.menuDemoRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--size-list-row);
+  padding: 0 var(--space-2);
+}
+
+.menuDemoSqueezed {
+  width: calc(var(--space-4) * 5);
+}
+
+.menuDemoSqueezed .menuDemoRow {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

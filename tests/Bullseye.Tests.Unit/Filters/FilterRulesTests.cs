@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Filters;
 
@@ -21,12 +22,68 @@ public sealed class FilterRulesTests
     private static FilterEvent On(string camera) => new("e1", camera, "server_analytics", "person", Now, [], new Dictionary<string, string>());
 
     [Theory]
-    [InlineData(Priority.Normal, """{"version":1,"level":"normal"}""")]
-    [InlineData(Priority.Urgent, """{"version":1,"level":"urgent"}""")]
-    public void A_priority_rule_keeps_its_level_as_typed_json_with_a_version(Priority level, string json)
+    [InlineData(NoticeLevel.Normal, """{"version":1,"level":"normal"}""")]
+    [InlineData(NoticeLevel.Important, """{"version":1,"level":"important"}""")]
+    [InlineData(NoticeLevel.Critical, """{"version":1,"level":"critical"}""")]
+    public void An_urgency_rule_keeps_its_level_as_typed_json_with_a_version(NoticeLevel level, string json)
     {
-        Assert.Equal(json, FilterRuleParams.ToJson(new PriorityParams(level)));
-        Assert.Equal(new PriorityParams(level), FilterRuleParams.FromJson(FilterRuleKinds.Priority, json));
+        Assert.Equal(json, FilterRuleParams.ToJson(new UrgencyParams(level)));
+        Assert.Equal(new UrgencyParams(level), FilterRuleParams.FromJson(FilterRuleKinds.Urgency, json));
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"level":"urgent"}""", NoticeLevel.Critical)]
+    [InlineData("""{"version":1,"level":"normal"}""", NoticeLevel.Normal)]
+    [InlineData("""{"version":1,"level":"important"}""", NoticeLevel.Important)]
+    public void A_priority_rule_from_before_decision_79_reads_as_the_filters_urgency_urgent_being_critical(string json, NoticeLevel level)
+    {
+        Assert.Equal(new UrgencyParams(level), FilterRuleParams.FromJson(FilterRuleKinds.LegacyPriority, json));
+    }
+
+    [Theory]
+    [InlineData(NoticeLevel.Normal, 1, NoticeLevel.Important)]
+    [InlineData(NoticeLevel.Critical, 1, NoticeLevel.Critical)]
+    [InlineData(NoticeLevel.Important, -1, NoticeLevel.Normal)]
+    [InlineData(NoticeLevel.Normal, -1, NoticeLevel.Normal)]
+    [InlineData(NoticeLevel.Normal, 2, NoticeLevel.Critical)]
+    [InlineData(NoticeLevel.Critical, -2, NoticeLevel.Normal)]
+    public void A_nudge_moves_the_filters_urgency_within_normal_and_critical(NoticeLevel urgency, int nudge, NoticeLevel level)
+    {
+        Assert.Equal(level, Urgencies.Nudged(urgency, nudge));
+    }
+
+    [Fact]
+    public void A_users_own_quieter_nudge_on_a_critical_filter_lowers_the_channels_but_keeps_the_guarantee_and_a_kept_one_goes_as_before()
+    {
+        var mine = new Subscription("s", "u", "f", [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { Nudge = -1 };
+        Subscription own = Urgencies.Effective(mine, NoticeLevel.Critical);
+        Assert.Equal((NoticeLevel.Important, true, NoticeLevel.Critical), (own.Level, own.Guaranteed, Urgencies.TimingLevel(own, own.Level)));
+        Subscription kept = Urgencies.Effective(mine with { NudgeKept = true }, NoticeLevel.Critical);
+        Assert.Equal((NoticeLevel.Important, false, NoticeLevel.Important), (kept.Level, kept.Guaranteed, Urgencies.TimingLevel(kept, kept.Level)));
+        Assert.False(Urgencies.Effective(mine, NoticeLevel.Important).Guaranteed);
+    }
+
+    [Fact]
+    public void A_subscription_from_before_with_no_nudge_goes_at_its_own_level()
+    {
+        var old = new Subscription("s", "u", "f", [], NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null);
+        Assert.Equal(NoticeLevel.Important, Urgencies.LevelOf(old, NoticeLevel.Critical));
+        Assert.Equal(NoticeLevel.Critical, Urgencies.LevelOf(old with { Nudge = 0 }, NoticeLevel.Critical));
+    }
+
+    [Fact]
+    public void An_urgency_never_reads_the_old_word_urgent_under_its_own_kind()
+    {
+        Assert.Null(FilterRuleParams.FromJson(FilterRuleKinds.Urgency, """{"version":1,"level":"urgent"}"""));
+    }
+
+    [Fact]
+    public void A_filters_urgency_is_its_rules_level_normal_without_one_and_the_rules_off_for_a_while_do_not_move_it()
+    {
+        FilterRule critical = Rule("gate", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical));
+        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.UrgencyOf([critical], "gate"));
+        Assert.Equal(NoticeLevel.Normal, FilterRuleReader.UrgencyOf([critical], "yard"));
+        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.UrgencyOf([critical with { On = false, OffUntil = Now.AddHours(1) }], "gate"));
     }
 
     [Fact]
@@ -54,8 +111,8 @@ public sealed class FilterRulesTests
         var filters = new Dictionary<string, Filter> { ["gate"] = Filter("gate", "gate"), ["yard"] = Filter("yard", "yard") };
         FilterRule[] rules =
         [
-            Rule("gate", FilterRuleKinds.Priority, new PriorityParams(Priority.Urgent)),
-            Rule("yard", FilterRuleKinds.Priority, new PriorityParams(Priority.Normal)),
+            Rule("gate", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical)),
+            Rule("yard", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Normal)),
             Rule("yard", FilterRuleKinds.KeepFootage, new KeepFootageParams()),
         ];
 
@@ -68,7 +125,7 @@ public sealed class FilterRulesTests
     public void A_rule_that_is_off_or_off_until_later_does_nothing_and_comes_back_on_its_own()
     {
         var filters = new Dictionary<string, Filter> { ["gate"] = Filter("gate", "gate") };
-        FilterRule urgent = Rule("gate", FilterRuleKinds.Priority, new PriorityParams(Priority.Urgent));
+        FilterRule urgent = Rule("gate", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical));
 
         Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([urgent with { On = false }], filters, On("gate"), Context, Now));
         FilterRule muted = urgent with { OffUntil = Now.AddHours(1) };

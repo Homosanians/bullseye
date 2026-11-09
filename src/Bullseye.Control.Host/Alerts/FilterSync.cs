@@ -72,7 +72,8 @@ public static class FilterSync
             return;
         }
 
-        var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Priority, new PriorityParams(rule.Priority)) };
+        // The rule's priority is its filter's urgency (urgent is critical).
+        var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Urgency, UrgencyParams.FromPriority(rule.Priority)) };
         if (rule.Builtin is null)
         {
             rules.Add((FilterRuleKinds.KeepFootage, new KeepFootageParams()));
@@ -80,7 +81,7 @@ public static class FilterSync
 
         foreach ((string kind, FilterRuleParams @params) in rules)
         {
-            bool carries = kind == FilterRuleKinds.Priority ? prioritised : !delta;
+            bool carries = kind == FilterRuleKinds.Urgency ? prioritised : !delta;
             if (!carries && !turned)
             {
                 continue;
@@ -88,9 +89,12 @@ public static class FilterSync
 
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"UPDATE filter_rules SET {(carries ? "params = $params, " : string.Empty)}{(turned ? "enabled = $enabled, " : string.Empty)}updated_ms = $now WHERE filter_id = $filter AND kind = $kind;";
+            // A priority rule UrgencyMigration has not rewritten yet is the same rule: it becomes the urgency rule here, never a second one.
+            // A priority rule's params are rewritten with its kind (a priority's text is not an urgency's); an urgency rule's only when the priority changed.
+            command.CommandText = $"UPDATE filter_rules SET {(carries ? "params = $params, " : "params = CASE WHEN kind <> $kind THEN $params ELSE params END, ")}kind = $kind, {(turned ? "enabled = $enabled, " : string.Empty)}updated_ms = $now WHERE filter_id = $filter AND kind IN ($kind, $legacy);";
             command.Parameters.AddWithValue("$filter", rule.Id);
             command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$legacy", kind == FilterRuleKinds.Urgency ? FilterRuleKinds.LegacyPriority : kind);
             command.Parameters.AddWithValue("$params", FilterRuleParams.ToJson(@params));
             command.Parameters.AddWithValue("$enabled", rule.Enabled ? 1 : 0);
             command.Parameters.AddWithValue("$now", at.ToUnixTimeMilliseconds());

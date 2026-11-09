@@ -184,7 +184,7 @@ public sealed class SwitchedBoxTests
         };
 
         string id = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync("api/v1/alert-rules", Rule("At the gate"))).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
-        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id;
+        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Id;
         string keep = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.KeepFootage).Id;
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{priority}", new { @params = new { level = "urgent" }, on = true })).EnsureSuccessStatusCode();
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{keep}", new { on = false })).EnsureSuccessStatusCode();
@@ -195,7 +195,7 @@ public sealed class SwitchedBoxTests
 
         Assert.Equal("Gate people", filters.Find(id)!.Name);
         Assert.Equal(conditions, filters.Find(id)!.Conditions!.ToJson());
-        Assert.Equal(new PriorityParams(Priority.Urgent), rules.Of(id).Single(rule => rule.Id == priority).Params);
+        Assert.Equal(new UrgencyParams(NoticeLevel.Critical), rules.Of(id).Single(rule => rule.Id == priority).Params);
         Assert.False(rules.Of(id).Single(rule => rule.Id == keep).On);
         Assert.True(rules.Of(id).Single(rule => rule.Id == priority).On);
     }

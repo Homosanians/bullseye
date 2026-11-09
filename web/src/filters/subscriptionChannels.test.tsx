@@ -27,6 +27,8 @@ const MINE: FilterSubscription = {
   pausedUntil: null,
   mayLeave: true,
   followsLevel: false,
+  nudge: 0,
+  urgency: 'normal',
 };
 
 function show(
@@ -72,7 +74,7 @@ test('an override is shown as custom with its ticks, and in its words', () => {
 });
 
 test('a critical override keeps its last channel: that tick cannot be cleared and says why', async () => {
-  show({ ...MINE, level: 'critical' });
+  show({ ...MINE, level: 'critical', urgency: 'critical' });
 
   const email = screen.getByRole('checkbox', { name: 'E-mail' });
   expect(email).toBeDisabled();

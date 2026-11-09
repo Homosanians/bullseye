@@ -6,7 +6,14 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>A public filter's audience "everyone": the channels and level a user is given it at, and the admin who set it.</summary>
-public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Channels, NoticeLevel Level, string? SetByUserId);
+public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Channels, NoticeLevel Level, string? SetByUserId)
+{
+    /// <summary>
+    /// The admin's nudge of the filter's urgency that people added later get; null for an audience from before, whose
+    /// <see cref="Level"/> they get instead, as before.
+    /// </summary>
+    public int? Nudge { get; init; }
+}
 
 /// <summary>
 /// The subscriptions (R4) in the control database: one user's "notify me about this filter". One per user and filter (R10). Read
@@ -14,7 +21,7 @@ public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Chann
 /// </summary>
 public sealed class SubscriptionStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms, follows_level";
+    private const string Columns = "id, user_id, filter_id, channels, level, break_ms, quiet_hours, set_by, set_by_user_id, policy, paused_until_ms, follows_level, nudge, nudge_kept";
 
     /// <summary>Every subscription, in the order they were made.</summary>
     public IReadOnlyList<Subscription> All()
@@ -67,8 +74,22 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO subscriptions ({Columns}, created_ms, updated_ms)
-            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $follows, $now, $now);
+            VALUES ($id, $user, $filter, $channels, $level, $break, $quiet, $setBy, $setByUser, $policy, $paused, $follows, $nudge, $kept, $now, $now);
             """;
+        // One written with a level and no nudge (the old rules' routes, the migrations that copy them, an audience from before) keeps that
+        // level. Until UrgencyMigration has run, the old rules' own migrations may not have written the filter's urgency yet: it is stored
+        // without a nudge and goes at its level, and the migration gives it one later. After, its nudge is the one that keeps the level,
+        // marked kept (it goes as that level went, guarantee included).
+        int? nudge = subscription.Nudge;
+        bool kept = subscription.NudgeKept;
+        if (nudge is null && Notifications.UrgencyMigration.Done(connection, transaction))
+        {
+            nudge = Urgencies.NudgeFor(subscription.Level, Domain.Filters.FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), subscription.FilterId));
+            kept = true;
+        }
+
+        command.Parameters.AddWithValue("$nudge", nudge is { } given ? given : DBNull.Value);
+        command.Parameters.AddWithValue("$kept", kept ? 1 : 0);
         command.Parameters.AddWithValue("$id", subscription.Id);
         command.Parameters.AddWithValue("$user", subscription.UserId);
         command.Parameters.AddWithValue("$filter", subscription.FilterId);
@@ -157,12 +178,13 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         ArgumentNullException.ThrowIfNull(filterId);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT channels, level, set_by_user_id FROM filter_audiences WHERE filter_id = $filter;";
+        command.CommandText = "SELECT channels, level, set_by_user_id, nudge FROM filter_audiences WHERE filter_id = $filter;";
         command.Parameters.AddWithValue("$filter", filterId);
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read()
             ? new FilterAudience(filterId, JsonSerializer.Deserialize<string[]>(reader.GetString(0)) ?? [], NoticeLevels.Parse(reader.GetString(1)) ?? NoticeLevel.Normal,
                 reader.IsDBNull(2) ? null : reader.GetString(2))
+            { Nudge = reader.IsDBNull(3) ? null : (int)reader.GetInt64(3) }
             : null;
     }
 
@@ -188,9 +210,11 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
             }
 
             command.CommandText = """
-                INSERT INTO filter_audiences (filter_id, audience, channels, level, set_by_user_id, updated_ms) VALUES ($filter, 'everyone', $channels, $level, $by, $now)
-                ON CONFLICT (filter_id) DO UPDATE SET channels = excluded.channels, level = excluded.level, set_by_user_id = excluded.set_by_user_id, updated_ms = excluded.updated_ms;
+                INSERT INTO filter_audiences (filter_id, audience, channels, level, set_by_user_id, updated_ms, nudge) VALUES ($filter, 'everyone', $channels, $level, $by, $now, $nudge)
+                ON CONFLICT (filter_id) DO UPDATE SET channels = excluded.channels, level = excluded.level, set_by_user_id = excluded.set_by_user_id, updated_ms = excluded.updated_ms,
+                    nudge = excluded.nudge;
                 """;
+            command.Parameters.AddWithValue("$nudge", everyone.Nudge is { } nudge ? nudge : DBNull.Value);
             command.Parameters.AddWithValue("$filter", filterId);
             command.Parameters.AddWithValue("$channels", JsonSerializer.Serialize(everyone.Channels));
             command.Parameters.AddWithValue("$level", NoticeLevels.Name(everyone.Level));
@@ -219,14 +243,15 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             command.Transaction = transaction;
             command.CommandText = """
-                SELECT a.filter_id, a.channels, a.level, a.set_by_user_id FROM filter_audiences a JOIN filters f ON f.id = a.filter_id
+                SELECT a.filter_id, a.channels, a.level, a.set_by_user_id, a.nudge FROM filter_audiences a JOIN filters f ON f.id = a.filter_id
                 WHERE a.audience = 'everyone' AND f.visibility = 'public';
                 """;
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {
                 audiences.Add(new FilterAudience(reader.GetString(0), JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [],
-                    NoticeLevels.Parse(reader.GetString(2)) ?? NoticeLevel.Normal, reader.IsDBNull(3) ? null : reader.GetString(3)));
+                    NoticeLevels.Parse(reader.GetString(2)) ?? NoticeLevel.Normal, reader.IsDBNull(3) ? null : reader.GetString(3))
+                { Nudge = reader.IsDBNull(4) ? null : (int)reader.GetInt64(4) });
             }
         }
 
@@ -256,6 +281,9 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             // An audience with no channels of its own gives subscriptions that follow each user's channels for the level.
             FollowsLevel = audience.Channels.Count == 0,
+            // The admin's nudge of the filter's urgency; an audience from before gives its level, as it did.
+            Nudge = audience.Nudge,
+
         }, now);
     }
 
@@ -316,9 +344,12 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 command.Transaction = transaction;
                 command.CommandText = """
                     UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, quiet_hours = $quiet, set_by = $setBy,
-                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, follows_level = $follows, updated_ms = $now
+                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, follows_level = $follows, nudge = COALESCE($nudge, nudge), nudge_kept = CASE WHEN $nudge IS NULL THEN nudge_kept ELSE $kept END, updated_ms = $now
                     WHERE user_id = $user AND filter_id = $filter;
                     """;
+                // A write with no nudge keeps the one it has (a subscription from before keeps going at its level until it is given one).
+                command.Parameters.AddWithValue("$nudge", subscription.Nudge is { } nudge ? nudge : DBNull.Value);
+                command.Parameters.AddWithValue("$kept", subscription.NudgeKept ? 1 : 0);
                 command.Parameters.AddWithValue("$user", subscription.UserId);
                 command.Parameters.AddWithValue("$filter", subscription.FilterId);
                 command.Parameters.AddWithValue("$channels", JsonSerializer.Serialize(subscription.Channels));
@@ -496,6 +527,8 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)))
             {
                 FollowsLevel = reader.GetInt64(11) == 1,
+                NudgeKept = reader.GetInt64(13) == 1,
+                Nudge = reader.IsDBNull(12) ? null : (int)reader.GetInt64(12),
             };
     }
 }

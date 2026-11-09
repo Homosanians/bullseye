@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiContext } from '../api/context';
 import {
-  NOTICE_LEVELS,
   SUBSCRIPTION_BREAK_MAX_S,
   type DeliverySettings,
   type FilterSubscription,
@@ -12,10 +12,10 @@ import {
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { DurationField } from '../components/DurationField';
-import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { Switch } from '../components/Switch';
 import { errorsByPath, fieldErrorsOf, refusalWords } from './problems';
+import { levelLine, nudged, nudgeOptions } from './urgencyWords';
 import styles from './filters.module.css';
 
 export const LEVEL_WORDS: Record<NoticeLevel, string> = {
@@ -116,13 +116,18 @@ export function SubscriptionForm({
   newLabel = 'Notify me',
   onCancel,
 }: SubscriptionFormProps) {
+  const { t } = useTranslation('core');
   const delivery = useMyDelivery(whose === 'mine');
   const available = delivery?.available ?? ['push', 'email'];
   const [custom, setCustom] = useState(value !== null && !value.followsLevel);
   const [channels, setChannels] = useState<string[]>(
     value !== null && !value.followsLevel ? value.channels : ['push'],
   );
-  const [level, setLevel] = useState<NoticeLevel>(value?.level ?? 'normal');
+  // The filter carries the urgency; this subscription only nudges it.
+  const urgency: NoticeLevel = value?.urgency ?? 'normal';
+  const [nudge, setNudge] = useState(value?.nudge ?? 0);
+  const level = nudged(urgency, nudge);
+  const line = whose === 'mine' ? levelLine(t, level, delivery) : null;
   const [breakSeconds, setBreakSeconds] = useState<number | null>(value?.breakSeconds ?? null);
   const [pauseChoice, setPauseChoice] = useState('keep');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -146,7 +151,7 @@ export function SubscriptionForm({
   const save = () => {
     const draft: FilterSubscriptionDraft = {
       channels: custom ? (channels as SubscriptionChannel[]) : null,
-      level,
+      nudge,
       breakSeconds,
       ...(pause
         ? {
@@ -179,18 +184,20 @@ export function SubscriptionForm({
     <div className={styles.filtersForm}>
       {note !== undefined && <p className={styles.filtersNote}>{note}</p>}
       <div className={styles.filtersField}>
-        <SegmentedControl
-          label="Level"
-          fill
-          options={NOTICE_LEVELS.map((one) => ({ value: one, label: LEVEL_WORDS[one] }))}
-          value={level}
-          invalid={errors.level !== undefined}
-          onChange={setLevel}
+        <Select
+          label={t('urgency.forMe')}
+          options={nudgeOptions(t, nudge, value?.policy !== 'mandatory')}
+          value={String(nudge)}
+          invalid={(errors.nudge ?? errors.level) !== undefined}
+          onChange={(event) => {
+            setNudge(Number(event.target.value));
+          }}
         />
+        {line !== null && <p className={styles.filtersNote}>{line}</p>}
         {level === 'critical' && <p className={styles.filtersNote}>{CRITICAL_NOTE}</p>}
-        {errors.level !== undefined && (
+        {(errors.nudge ?? errors.level) !== undefined && (
           <p role="alert" className={styles.filtersError}>
-            {errors.level}
+            {errors.nudge ?? errors.level}
           </p>
         )}
       </div>

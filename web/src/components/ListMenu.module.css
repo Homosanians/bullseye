@@ -37,8 +37,11 @@
   right: 0;
 }
 
+/* A list around the menu (a `CheckboxTree`'s `li` rule) never reaches its rows: see Select's list. */
+.menu .option,
 .option {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);

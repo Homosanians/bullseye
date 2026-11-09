@@ -10,7 +10,7 @@ import {
   type WeekSchedule,
 } from '../api/types';
 import type { EventSearchState } from '../screens/search/searchAddress';
-import { isPlacesGroup } from './places';
+import { isPlacesGroup, isPlacesSwitch } from './places';
 
 /*
  * A filter's conditions as the editor edits them (R2). The editor works on the stored
@@ -23,8 +23,15 @@ export type PickKind = 'camera' | 'zone' | 'label' | 'source' | 'kind';
 export type FactKind = 'dwell' | 'moving' | 'first_step' | 'count' | 'line';
 export type FactCondition = Extract<FilterCondition, { kind: FactKind }>;
 
-/** The stateful kinds the editor adds, in the order "Add condition" offers them. */
+/** The stateful kinds. */
 export const FACT_KINDS: readonly FactKind[] = ['dwell', 'moving', 'first_step', 'count', 'line'];
+
+/**
+ * The stateful kinds "Add condition" offers, in its order. Not moving: it is the
+ * switch "Only moving objects" over the zones picked in Where (`places.ts`), never a condition
+ * with zones of its own.
+ */
+export const ADDABLE_FACTS: readonly FactKind[] = ['dwell', 'first_step', 'count', 'line'];
 
 export const NO_CONDITIONS: FilterConditions = { version: FILTER_CONDITIONS_VERSION, all: [] };
 
@@ -201,16 +208,25 @@ export function newFact(kind: FactKind): FactCondition {
   }
 }
 
-/** The conditions the editor shows only as kept: an OR group, the built-in rule's `counted`, and a second condition of a kind the fields show once. */
+/**
+ * The conditions the editor shows only as kept: an OR group, the built-in rule's `counted`, a
+ * second condition of a kind the fields show once, and what an older filter holds that could not
+ * be moved into the cameras without changing its events (a zone condition, "moving" over zones or
+ * beside the cameras' own group: `convertLegacy`).
+ */
 export function keptAsIs(all: readonly FilterCondition[]): number[] {
   const seen = new Set<string>();
   const kept: number[] = [];
   all.forEach((condition, index) => {
     // The cameras' own OR group is the Cameras section's; any other is kept as it is.
     if (isPlacesGroup(condition)) return;
-    // A separate zone condition (an older filter's) is shown apart, with its way to convert.
-    if (condition.kind === 'zone') return;
-    if (condition.kind === 'any_of' || condition.kind === 'counted') {
+    // The switch "Only moving objects" on the whole picture is the Objects card's.
+    if (condition.kind === 'moving') {
+      if (isPlacesSwitch(all, condition) && !seen.has('moving')) seen.add('moving');
+      else kept.push(index);
+      return;
+    }
+    if (condition.kind === 'zone' || condition.kind === 'any_of' || condition.kind === 'counted') {
       kept.push(index);
       return;
     }

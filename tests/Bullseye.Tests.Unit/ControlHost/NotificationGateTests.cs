@@ -51,6 +51,11 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
         // as an override; once, after the re-run, as the box's start runs it. Not one notice changes.
         DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
+        // A project decision at the end of the chain (F3/F4 copies, the re-run, the channels): the urgency moves to the filters and every
+        // subscription gets the nudge that keeps its level. Still not one notice changes.
+        UrgencyMove urgency = new UrgencyMigration(subscribed.Host.Services.GetRequiredService<ControlDatabase>(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            afterCameraAlarms: false).Run()!;
+        Assert.True(urgency.Subscriptions > 0);
         Assert.Contains(moved.Users, user => user.Overrides > 0);
         Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.FollowsLevel);
         foreach (DeliveryChannelsUser user in moved.Users)
@@ -252,7 +257,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
             command.CommandText = $"""
                 DELETE FROM subscriptions; DELETE FROM filter_rules;
                 DELETE FROM meta WHERE key IN ('{SubscriptionMigration.DoneKey}', '{SubscriptionMigration.ArmedOnlyKey}', '{SubscriptionMigration.ResyncKey}',
-                    '{SubscriptionMigration.PendingKey}', '{FilterRuleMigration.DoneKey}', '{FilterRuleMigration.ResyncKey}', '{FilterPaths.ArmedOnlyToldKey}');
+                    '{SubscriptionMigration.PendingKey}', '{FilterRuleMigration.DoneKey}', '{FilterRuleMigration.ResyncKey}', '{FilterPaths.ArmedOnlyToldKey}', '{UrgencyMigration.DoneKey}');
                 """;
             return command.ExecuteNonQuery();
         });

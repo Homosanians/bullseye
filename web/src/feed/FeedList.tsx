@@ -64,8 +64,8 @@ type Group =
 
 /**
  * The rows of the feed, newest first under a label for each day; on Alerts the
- * urgent ones come first under "Urgent". Each row is its picture (with its time), its kind's glyph
- * and name, an alert's rule (and "Urgent" in words), its camera on the grid, and how long it
+ * urgent ones come first under "Critical". Each row is its picture (with its time), its kind's glyph
+ * and name, an alert's rule (and "Critical" in words), its camera on the grid, and how long it
  * lasted. A press plays it from its start less the pre-roll. An alert's "⋯" says why it is here,
  * mutes its rule for an hour and, for an administrator, opens the rule in the editor. The end of the list in view reads the next page.
  */
@@ -100,7 +100,8 @@ export function FeedList({
   const groups = useMemo(() => {
     const out: Group[] = [];
     const urgent = rows.filter((row) => row.priority === 'urgent');
-    if (urgent.length > 0) out.push({ kind: 'rows', key: 'urgent', label: 'Urgent', rows: urgent });
+    if (urgent.length > 0)
+      out.push({ kind: 'rows', key: 'urgent', label: 'Critical', rows: urgent });
     // Each day once, newest first, wherever its rows are in the list (as Search's `daysOf`).
     const byDay = new Map<string, { kind: 'rows'; key: string; label: string; rows: FeedRow[] }>();
     for (const row of rows) {
@@ -321,7 +322,7 @@ function Row({
           </span>
           {alert ? (
             <span className={cx(styles.feedMeta, styles.feedRule)} data-testid="feed-rule">
-              {urgent && <span className={styles.feedUrgent}>Urgent</span>}
+              {urgent && <span className={styles.feedUrgent}>Critical</span>}
               {urgent && ', '}
               {row.ruleName}
               {ruleSaysCamera && lasted !== null && `, ${lasted}`}

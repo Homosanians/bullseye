@@ -355,6 +355,26 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
+    public void After_the_urgency_migration_each_copy_goes_at_the_level_its_rows_went_at_under_Camera_alarms_own_urgency()
+    {
+        using SwitchoverBox box = Box();
+        var subscriptions = new SubscriptionStore(box.Database, box.Time);
+        // A project decision ran first: Anna's tamper row (a system filter, normal) went at important, a nudge of +1; the built-in is critical.
+        Assert.NotNull(new Bullseye.Control.Host.Notifications.UrgencyMigration(box.Database, NullLogger.Instance, afterCameraAlarms: false).Run());
+        string tamper = subscriptions.Of("anna", SystemFilters.IdOf("onvif_profile_t.tamper"))!.Id;
+        box.Execute($"UPDATE subscriptions SET nudge = 1, nudge_kept = 1 WHERE id = '{tamper}';");
+        box.Execute($$"""UPDATE filter_rules SET params = '{"version":1,"level":"critical"}' WHERE filter_id = '{{Builtin}}' AND kind = 'urgency';""");
+
+        Conversion(box).Run();
+
+        // Her Camera alarms subscription goes at important still: its nudge is worked out again against Camera alarms (critical), kept, so a
+        // quieter one does not gain the guarantee either.
+        IReadOnlyList<FilterRule> rules = new FilterRuleStore(box.Database, box.Time).All();
+        Subscription anna = Urgencies.Effective(subscriptions.Of("anna", Builtin)!, FilterRuleReader.UrgencyOf(rules, Builtin));
+        Assert.Equal((NoticeLevel.Important, -1, true, false), (anna.Level, anna.Nudge, anna.NudgeKept, anna.Guaranteed));
+    }
+
+    [Fact]
     public void A_pause_on_a_row_carries_over_to_Camera_alarms()
     {
         using SwitchoverBox box = Box();

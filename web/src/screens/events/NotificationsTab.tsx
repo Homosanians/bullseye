@@ -138,7 +138,7 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
     const was = row.subscription;
     const id = row.filter.id;
     const done = on
-      ? api.putMyFilterSubscription(id, { channels: null, level: 'normal' }).then((made) => {
+      ? api.putMyFilterSubscription(id, { channels: null, nudge: 0 }).then((made) => {
           put(id, made);
         })
       : api.leaveMyFilterSubscription(id).then(() => {
@@ -432,7 +432,7 @@ export function OthersSubscriptionsCard() {
                     userId: chosen,
                     filterId: subscription.filterId,
                     channels: draft.channels,
-                    ...(draft.level === undefined ? {} : { level: draft.level }),
+                    ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
                     breakSeconds: draft.breakSeconds ?? null,
                     quietHours: draft.quietHours ?? null,
                   });
@@ -475,7 +475,7 @@ export function OthersSubscriptionsCard() {
               userId: chosen,
               filterId: adding,
               channels: draft.channels,
-              ...(draft.level === undefined ? {} : { level: draft.level }),
+              ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
               breakSeconds: draft.breakSeconds ?? null,
               quietHours: draft.quietHours ?? null,
             });

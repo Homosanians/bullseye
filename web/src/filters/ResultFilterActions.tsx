@@ -27,7 +27,7 @@ export const MARK_LOOK: Readonly<
   notified: { icon: Bell, tone: 'neutral', name: 'Notice' },
   not_notified: { icon: BellOff, tone: 'muted', name: 'No notice' },
   footage: { icon: Save, tone: 'neutral', name: 'Footage' },
-  urgent: { icon: TriangleAlert, tone: 'warning', name: 'Priority' },
+  urgent: { icon: TriangleAlert, tone: 'warning', name: 'Urgency' },
 };
 
 /** One bordered group of rows under its title ("Conditions", "What happened"). */
@@ -124,7 +124,7 @@ export function ResultFilterActions({
       .putMyFilterSubscription(filter.id, {
         // A pause keeps how it goes: following its level, or its own channels.
         channels: held.followsLevel ? null : held.channels,
-        level: held.level,
+        nudge: held.nudge,
         breakSeconds: held.breakSeconds,
         quietHours: held.quietHours,
         pausedUntil: new Date(Date.now() + HOUR_MS).toISOString(),

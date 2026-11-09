@@ -88,9 +88,9 @@ test('each stateful kind starts with its own fields and says it counts from when
 });
 
 test('an OR group, counted and a second condition of a kind are kept as they are', () => {
-  expect(keptAsIs(DOOR)).toEqual([4, 5]);
+  expect(keptAsIs(DOOR)).toEqual([2, 4, 5]);
   expect(keptAsIs([...DOOR, { kind: 'camera', include: ['yard'], leaveOut: [] }])).toEqual([
-    4, 5, 6,
+    2, 4, 5, 6,
   ]);
 });
 
