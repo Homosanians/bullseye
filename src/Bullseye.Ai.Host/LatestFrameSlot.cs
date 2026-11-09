@@ -47,14 +47,14 @@ public sealed class LatestFrameSlot
     /// <summary>Pooled buffers made so far; steady, it stops growing.</summary>
     public int Buffers => Volatile.Read(ref _buffers);
 
-    /// <summary>The next frame's priority and order, for the worker's choice (the oldest lookback frame first); null when the slot is empty.</summary>
+    /// <summary>The next frame's priority and order, for the worker's choice (the older of the oldest lookback frame and the waiting one); null when the slot is empty.</summary>
     public (DetectionPriority Priority, long Order)? Waiting
     {
         get
         {
             lock (_gate)
             {
-                SlotFrame? next = _lane.Count > 0 ? _lane.Peek() : _waiting;
+                SlotFrame? next = Next();
                 return next is null ? null : (next.Priority, next.Order);
             }
         }
@@ -128,20 +128,35 @@ public sealed class LatestFrameSlot
         return replaced is not null;
     }
 
-    /// <summary>The worker takes the oldest lookback frame, or else the waiting frame; null when there is none.</summary>
+    /// <summary>
+    /// The worker takes the older of the oldest lookback frame and the waiting frame, by order: a frame waiting from before a
+    /// wake (the 1 fps floor's) goes before the lookback frames, which go before the wake's own. Null when there is none.
+    /// </summary>
     public SlotFrame? Take()
     {
         lock (_gate)
         {
-            if (_lane.TryDequeue(out SlotFrame? lent))
+            if (_lane.Count > 0 && Next() == _lane.Peek())
             {
-                return lent;
+                return _lane.Dequeue();
             }
 
             SlotFrame? taken = _waiting;
             _waiting = null;
             return taken;
         }
+    }
+
+    // Under the lock: the frame the worker takes next, the older by order.
+    private SlotFrame? Next()
+    {
+        if (_lane.Count == 0)
+        {
+            return _waiting;
+        }
+
+        SlotFrame lent = _lane.Peek();
+        return _waiting is { } waiting && waiting.Order < lent.Order ? waiting : lent;
     }
 
     /// <summary>The camera's thread gives a buffer back once it has used it (or the worker, for a frame it could not infer).</summary>

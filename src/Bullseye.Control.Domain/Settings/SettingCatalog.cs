@@ -382,7 +382,7 @@ public static class SettingCatalog
         SettingPaths.DetectionMinBoxHeight, GlobalAndCamera, "percent", "Objects shorter than this share of the picture's height are ignored, 0 to 30 percent; insects at the infrared lights at night are the usual reason to raise it.");
 
     public static SettingInfo MotionLookbackSeconds { get; } = new(
-        SettingPaths.MotionLookbackSeconds, GlobalAndCamera, "seconds", "When the box's own motion wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off.");
+        SettingPaths.MotionLookbackSeconds, GlobalAndCamera, "seconds", "When motion the server finds itself wakes the detector, it also looks at the frames of this many seconds before, so a fast object half across the picture before motion built up is still found. 0 to 3; 0 is off.");
 
     public static SettingInfo PtzAwayAlerts { get; } = new(
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");

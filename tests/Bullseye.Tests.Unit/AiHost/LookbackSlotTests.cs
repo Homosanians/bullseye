@@ -34,6 +34,21 @@ public class LookbackSlotTests
     }
 
     [Fact]
+    public void A_frame_waiting_from_before_the_wake_goes_before_the_lookback_frames()
+    {
+        // The 1 fps floor's frame is still waiting when motion wakes the camera, and the wake frame is too soon for the rate.
+        var slot = new LatestFrameSlot("cam");
+        var scene = new SceneRenderer();
+        slot.Offer(scene.Frame(PipelineRig.At(1)), DetectionPriority.ConfirmedTrack, order: 1);
+        slot.OfferLookback(Copy(scene.Frame(PipelineRig.At(1.2))), DetectionPriority.ConfirmedTrack, order: 2);
+        slot.OfferLookback(Copy(scene.Frame(PipelineRig.At(1.4))), DetectionPriority.ConfirmedTrack, order: 3);
+
+        Assert.Equal((DetectionPriority.ConfirmedTrack, 1L), slot.Waiting);
+        Assert.Equal([1L, 2L, 3L], [slot.Take()!.Order, slot.Take()!.Order, slot.Take()!.Order]);
+        Assert.Null(slot.Take());
+    }
+
+    [Fact]
     public void Lent_frames_given_back_are_counted_once_for_the_ring_and_their_holders_reused()
     {
         var slot = new LatestFrameSlot("cam");
