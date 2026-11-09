@@ -18,6 +18,16 @@ public sealed class AnalysisWireTests
     }
 
     [Fact]
+    public void The_motion_lookback_reaches_the_ai_host_in_seconds()
+    {
+        CameraAnalysisPlan camera = new("gate", true, [DetectorWake.Motion], true, 80, 30, 5, ["person"], 0.5, 3, false, false, [], MotionLookbackSeconds: 1.5);
+
+        Wire.CameraAnalysis wire = Assert.Single(AnalysisWire.ToWire(new AnalysisPlan("site-1", "yolo11n", "auto", [camera]), 1).Cameras);
+
+        Assert.Equal(1.5, wire.MotionLookbackSeconds);
+    }
+
+    [Fact]
     public void The_wake_setting_goes_in_its_own_fields_and_still_in_the_motion_source_for_an_older_ai_host()
     {
         Wire.CameraAnalysis sound = Send([DetectorWake.Motion, DetectorWake.Sound]);
