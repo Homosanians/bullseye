@@ -244,3 +244,41 @@ export function eventCostText(cost: EventCost): string {
     .join(', ');
   return `Regular footage: ${regular}. Event footage: ${events}`;
 }
+
+/** One card of the cost under the mode: a name, one line per stream class, and an optional hint. */
+export interface EventCostCard {
+  key: 'regular' | 'events';
+  name: string;
+  lines: { name: string; days: number }[];
+  /** Regular footage: how long it would be kept with the mode off, when that differs. */
+  off: { name: string; days: number }[] | null;
+}
+
+/**
+ * The cost as two cards, regular footage and event footage, each with its high and low quality
+ * history (the sentence was not as clear as the cards above it). Null while
+ * the mode is off: then there is nothing to compare.
+ */
+export function eventCostCards(cost: EventCost): EventCostCard[] | null {
+  if (cost.mode === 'off') return null;
+  const named: [string, StreamCost][] = [];
+  if (cost.main) named.push(['High quality', cost.main]);
+  if (cost.sub) named.push(['Low quality', cost.sub]);
+  const changed = named.some(
+    ([, stream]) => oneDecimal(stream.regular) !== oneDecimal(stream.regularOff),
+  );
+  return [
+    {
+      key: 'regular',
+      name: 'Regular footage',
+      lines: named.map(([name, stream]) => ({ name, days: stream.regular })),
+      off: changed ? named.map(([name, stream]) => ({ name, days: stream.regularOff })) : null,
+    },
+    {
+      key: 'events',
+      name: 'Event footage',
+      lines: named.map(([name, stream]) => ({ name, days: stream.events })),
+      off: null,
+    },
+  ];
+}
