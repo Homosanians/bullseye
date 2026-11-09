@@ -40,7 +40,7 @@ export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; f
           {
             key: 'rule',
             label: 'Rule',
-            value: `${alert.priority === 'urgent' ? 'Critical, ' : ''}${alert.ruleName ?? ''}`,
+            value: `${alert.urgency === 'critical' ? 'Critical, ' : ''}${alert.ruleName ?? ''}`,
           },
         ]),
     ...(details.objectClass === null

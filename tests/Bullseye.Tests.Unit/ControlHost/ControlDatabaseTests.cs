@@ -686,6 +686,46 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_database_of_version_27_names_its_rules_urgency_keeps_every_value_and_every_mute()
+    {
+        // Priority becomes urgency, urgent becomes critical. Not a rebuild of alert_rules: a dropped table would take its mutes.
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(27)]))
+        {
+            Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 7);");
+            Run(old, """
+                INSERT INTO alert_rules (id, name, conditions, trigger, priority, push, cooldown_ms, position, updated_ms)
+                VALUES ('r-door', 'Door', '{}', 'enters', 'urgent', 1, 60000, 0, 5), ('r-yard', 'Yard', '{}', 'stays', 'normal', 0, NULL, 1, 6);
+                """);
+            Run(old, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('u1', 'r-door', 99);");
+            Run(old, """
+                INSERT INTO filters (id, name, owner_user_id, visibility, conditions, created_ms, updated_ms, note) VALUES
+                ('v1', 'Mine', 'u1', 'private', '{}', 1, 1, 'Rule limit removed: open the Door filter instead. Urgent limit removed: urgent events have their own lane.'),
+                ('v2', 'Calm', 'u1', 'private', '{}', 1, 1, 'Normal limit removed: urgent events have their own lane, the rest follow it.'),
+                ('v3', 'Plain', 'u1', 'private', '{}', 1, 1, 'Rule limit removed: it left out Urgent door.');
+                """);
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal("28", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("r-door|Door|critical|1|60000|0,r-yard|Yard|normal|0||1", Scalar(database, """
+            SELECT group_concat(id || '|' || name || '|' || urgency || '|' || push || '|' || IFNULL(cooldown_ms, '') || '|' || position, ',')
+            FROM (SELECT * FROM alert_rules ORDER BY id);
+            """));
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM pragma_table_info('alert_rules') WHERE name = 'priority';"));
+        Assert.Equal("u1|r-door|99", Scalar(database, "SELECT user_id || '|' || rule_id || '|' || until_ms FROM rule_mutes;"));
+        Assert.Throws<SqliteException>(() => Run(database, "UPDATE alert_rules SET urgency = 'urgent' WHERE id = 'r-yard';"));
+        Run(database, "DELETE FROM alert_rules WHERE id = 'r-door';");
+        Assert.Equal("0", Scalar(database, "SELECT COUNT(*) FROM rule_mutes;"));
+
+        // The notes users read say Critical; a rule's own name is left as it is.
+        Assert.Equal(
+            "Rule limit removed: open the Door filter instead. Critical limit removed: critical events have their own lane.|"
+            + "Normal limit removed: critical events have their own lane, the rest follow it.|Rule limit removed: it left out Urgent door.",
+            Scalar(database, "SELECT group_concat(note, '|') FROM (SELECT note FROM filters WHERE id IN ('v1', 'v2', 'v3') ORDER BY id);"));
+    }
+
+    [Fact]
     public void A_database_of_version_7_gains_the_camera_audio_table_whose_rows_go_with_their_camera()
     {
         using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(7)]))

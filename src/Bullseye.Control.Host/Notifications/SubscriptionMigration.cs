@@ -171,7 +171,7 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
                         user,
                         filterId,
                         [.. new[] { row.Push ? "push" : null, row.Email ? "email" : null }.OfType<string>()],
-                        own ? NoticeLevels.ForPriority(rule!.Priority) : NoticeLevel.Normal,
+                        own ? NoticeLevels.ForRule(rule!.Urgency) : NoticeLevel.Normal,
                         own ? rule!.Cooldown : null,
                         null,
                         SubscriptionSetBy.Self,

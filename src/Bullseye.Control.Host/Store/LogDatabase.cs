@@ -362,6 +362,22 @@ public sealed class LogDatabase : IDisposable
         -- A gallery sample's crop is its own file; before deleting one, FaceSampleStore checks no sighting names it.
         CREATE INDEX IF NOT EXISTS enrichments_by_crop ON enrichments (crop_ref) WHERE crop_ref IS NOT NULL;
         """,
+
+        // One urgency scale, its words in the store: a match's and a verdict's priority is its urgency, urgent is critical, and
+        // a verdict's urgent filters are its critical ones. The urgent matches are found through their index before it is renamed. The
+        // verdicts' urgency is a new column, not a rebuild: the old one's CHECK knows only normal and urgent.
+        """
+        ALTER TABLE alert_matches RENAME COLUMN priority TO urgency;
+        UPDATE alert_matches SET urgency = 'critical' WHERE urgency = 'urgent';
+        DROP INDEX alert_matches_by_priority;
+        CREATE INDEX alert_matches_by_urgency ON alert_matches (urgency, id);  -- the feed: critical first, then newest
+        DROP INDEX event_verdicts_urgent;
+        ALTER TABLE event_verdicts RENAME COLUMN urgent TO critical;
+        ALTER TABLE event_verdicts ADD COLUMN urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('normal', 'critical'));
+        UPDATE event_verdicts SET urgency = 'critical' WHERE priority = 'urgent';
+        ALTER TABLE event_verdicts DROP COLUMN priority;
+        CREATE INDEX event_verdicts_critical ON event_verdicts (event_id) WHERE critical <> '[]';
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

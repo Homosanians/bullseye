@@ -14,7 +14,7 @@ namespace Bullseye.Control.Host.Alerts;
 /// <param name="Gone">Rule filters removed because their alert rule is gone.</param>
 /// <param name="MuteOffs">Rules on filters whose <c>off_until</c> came from a mute, cleared (a mute is notifications only).</param>
 /// <param name="Subscriptions">Subscriptions made, changed or removed to match the matrix in effect.</param>
-/// <param name="Views">Pending views with a rule or priority list made their owners' filters, the lists dropped with a note (owner's ruling).</param>
+/// <param name="Views">Pending views with a rule or urgency list made their owners' filters, the lists dropped with a note (owner's ruling).</param>
 public sealed record SwitchoverCopy(int Rules, int Gone, int MuteOffs, int Subscriptions, int Views = 0);
 
 /// <summary>
@@ -53,13 +53,13 @@ public sealed class FilterPaths
     public NotificationPath Notifications =>
         _notificationsPinned || _notifications == NotificationPath.Matrix ? _notifications : SwitchedAt is null ? NotificationPath.Matrix : _notifications;
 
-    /// <summary>The path events' priority and footage keeping come from now.</summary>
+    /// <summary>The path events' urgency and footage keeping come from now.</summary>
     public RulePath Rules =>
         _rulesPinned || _rules == RulePath.AlertRules ? _rules : SwitchedAt is null ? RulePath.AlertRules : _rules;
 
     /// <summary>
     /// When the re-run ran (both keys written); null before. An event that started before it has no kept verdict, and is read as today's path
-    /// left it (its matches' priority, its review item's alert); a test's pinned path with no re-run counts every event as after.
+    /// left it (its matches' urgency, its review item's alert); a test's pinned path with no re-run counts every event as after.
     /// </summary>
     public DateTimeOffset? SwitchedAt
     {

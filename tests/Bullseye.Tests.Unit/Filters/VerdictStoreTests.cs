@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
@@ -16,8 +17,8 @@ namespace Bullseye.Tests.Unit.Filters;
 /// </summary>
 public sealed class VerdictStoreTests
 {
-    private static readonly StoredVerdict Urgent = new(new RuleVerdict(Priority.Urgent, false), ["f-door"], ["f-door"]);
-    private static readonly StoredVerdict Keeps = new(new RuleVerdict(Priority.Normal, true), ["f-yard"], []);
+    private static readonly StoredVerdict Urgent = new(new RuleVerdict(NoticeLevel.Critical, false), ["f-door"], ["f-door"]);
+    private static readonly StoredVerdict Keeps = new(new RuleVerdict(NoticeLevel.Normal, true), ["f-yard"], []);
 
     [Fact]
     public void A_verdict_is_sticky_kept_across_a_restart_and_purged_with_its_event()
@@ -33,9 +34,9 @@ public sealed class VerdictStoreTests
         StoredVerdict both = store.Note("e-1", Keeps);
         StoredVerdict after = store.Note("e-1", StoredVerdict.None);
 
-        Assert.Equal((Priority.Urgent, true), (both.Verdict.Priority, both.Verdict.KeepsFootage));
+        Assert.Equal((NoticeLevel.Critical, true), (both.Verdict.Urgency, both.Verdict.KeepsFootage));
         Assert.Equal(["f-door", "f-yard"], both.Filters);
-        Assert.Equal(["f-door"], both.Urgent);
+        Assert.Equal(["f-door"], both.Critical);
         Assert.Equal(both.Verdict, after.Verdict);
 
         // A restart: a new store over the same file reads what was kept.

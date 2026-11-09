@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 using Xunit.Abstractions;
@@ -31,11 +32,11 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
         var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50);
 
-        string plan = feed.LanePlan(query, Priority.Urgent);
+        string plan = feed.LanePlan(query, NoticeLevel.Critical);
         output.WriteLine(plan);
 
         Assert.DoesNotContain(plan.Split('\n'), line => line.StartsWith("SCAN m", StringComparison.Ordinal));
-        Assert.Contains("event_verdicts_urgent", plan, StringComparison.Ordinal);
+        Assert.Contains("event_verdicts_critical", plan, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -46,11 +47,11 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
         var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50) { SavedId = "r0" };
 
-        string plan = feed.EventLanePlan(query, Priority.Urgent);
+        string plan = feed.EventLanePlan(query, NoticeLevel.Critical);
         output.WriteLine(plan);
 
         Assert.DoesNotContain(plan.Split('\n'), line => line.StartsWith("SCAN events", StringComparison.Ordinal));
-        Assert.Contains("event_verdicts_urgent", plan, StringComparison.Ordinal);
+        Assert.Contains("event_verdicts_critical", plan, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -88,15 +89,15 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         _harness.Database.Write((connection, transaction) =>
         {
             Run(connection, transaction, $"""
-                INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms)
-                SELECT id, 'urgent', 1, '[]', '["r0"]', 1 FROM events WHERE start_ms >= {switchedAt.ToUnixTimeMilliseconds()} AND (start_ms / 1000) % 1000 = 0;
+                INSERT INTO event_verdicts (event_id, urgency, keeps, filters, critical, updated_ms)
+                SELECT id, 'critical', 1, '[]', '["r0"]', 1 FROM events WHERE start_ms >= {switchedAt.ToUnixTimeMilliseconds()} AND (start_ms / 1000) % 1000 = 0;
                 """);
             return 0;
         });
         var street = new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z-street-3")]) }, Pick.Any<string>(), null);
         string[] someCameras = [.. Enumerable.Range(0, Cameras / 2).Select(n => $"cam{n}")];
         FeedQuery Query(FeedFilter filter, bool unreviewed = false, IReadOnlyList<string>? cameras = null) =>
-            new("ann", cameras, filter.Resolve([]), filter.Rules, filter.Priority, unreviewed, null, null, null, 50);
+            new("ann", cameras, filter.Resolve([]), filter.Rules, filter.Urgency, unreviewed, null, null, null, 50);
 
         (string Name, Action Run)[] reads =
         [
@@ -110,7 +111,7 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
             ("detections, leave out a zone", () => feed.Page(FeedShow.Detections, Query(street))),
             ("unreviewed count", () => feed.Unreviewed("ann", someCameras)),
             ("switched: alerts, first page", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any))),
-            ("switched: alerts, urgent only", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any with { Priority = Priority.Urgent }))),
+            ("switched: alerts, urgent only", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any with { Urgency = NoticeLevel.Critical }))),
             ("switched: alerts, half the cameras", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any, cameras: someCameras))),
             ("switched: a saved filter's events, urgent first", () => switched.Page(FeedShow.All, Query(FeedFilter.Any) with { SavedId = "r0" })),
             ("the list's summary: 40 filters' counts in 24 h", () => SummaryCounts(40)),
@@ -170,8 +171,8 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
                 """);
             Run(connection, transaction, $"""
                 WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < {Alerts - 1})
-                INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
-                SELECT printf('%012x%020x', 1700000000000 + i * 20000, i), 'r' || (i % 8), 'Rule ' || (i % 8), CASE WHEN i % 50 = 0 THEN 'urgent' ELSE 'normal' END,
+                INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
+                SELECT printf('%012x%020x', 1700000000000 + i * 20000, i), 'r' || (i % 8), 'Rule ' || (i % 8), CASE WHEN i % 50 = 0 THEN 'critical' ELSE 'normal' END,
                        'cam' || ((i * 20) % {Cameras}), printf('%012x%016x', 1700000000000 + i * 20000, i * 20), printf('%012x%020x', 1700000000000 + i * 20000, i * 20),
                        'item' || (i * 5), 1700000000000 + i * 20000, 1700000000000 + i * 20000 + 5000, 'enters', '[]', 1 FROM n;
                 """);

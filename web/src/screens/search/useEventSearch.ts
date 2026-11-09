@@ -52,7 +52,7 @@ export function hitOfRow(row: FeedRow, mayPlay = true): EventHit {
       timeSource: null,
     },
     footage: mayPlay ? 'available' : 'not-allowed',
-    ...(row.priority === 'urgent' ? { urgent: true } : {}),
+    ...(row.urgency === 'critical' ? { urgency: 'critical' as const } : {}),
     // The camera's own rolls, as a search result has them; an older box sends none (the built-in ones).
     ...(row.preRollMs === undefined ? {} : { preRollMs: row.preRollMs }),
     ...(row.postRollMs === undefined ? {} : { postRollMs: row.postRollMs }),

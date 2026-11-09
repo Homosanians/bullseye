@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Control;
 
@@ -86,17 +87,34 @@ public sealed class FeedFilterTests
             "notCamera" => many,
             "zone" => ["name:"],
             "label" => [" person"],
-            "priority" => ["loud"],
+            "urgency" => ["loud"],
             _ => [],
         });
 
-        Assert.Equal(["label", "notCamera", "priority", "zone"], problems.Select(problem => problem.Path).Distinct().Order());
+        Assert.Equal(["label", "notCamera", "urgency", "zone"], problems.Select(problem => problem.Path).Distinct().Order());
+    }
+
+    [Fact]
+    public void The_urgency_s_old_name_and_value_are_still_read_for_one_release()
+    {
+        // A cached app still sends priority=urgent; a view kept before says "priority":"urgent". Both read as critical, the
+        // new name wins when both come, and only the new name is written.
+        Assert.Equal(NoticeLevel.Critical, Parse(("priority", "urgent")).Urgency);
+        Assert.Equal(NoticeLevel.Normal, Parse(("priority", "normal")).Urgency);
+        Assert.Equal(NoticeLevel.Normal, Parse(("urgency", "normal"), ("priority", "urgent")).Urgency);
+        Assert.Equal(["priority"], FeedFilter.FromQuery(name => name == "priority" ? ["loud"] : []).Problems.Select(problem => problem.Path));
+
+        FeedFilter? kept = FeedFilter.FromJson("""{"rules":{"include":["r1"]},"priority":"urgent"}""");
+        Assert.NotNull(kept);
+        Assert.Equal(NoticeLevel.Critical, kept.Urgency);
+        Assert.Contains("\"urgency\":\"critical\"", kept.ToJson(), StringComparison.Ordinal);
+        Assert.DoesNotContain("priority", kept.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_view_s_filter_reads_back_as_it_was_saved()
     {
-        FeedFilter filter = Parse(("camera", "gate"), ("notZone", "name:Street"), ("zone", "z-gate-drive"), ("label", "person"), ("rule", "r1"), ("priority", "urgent"));
+        FeedFilter filter = Parse(("camera", "gate"), ("notZone", "name:Street"), ("zone", "z-gate-drive"), ("label", "person"), ("rule", "r1"), ("urgency", "critical"));
 
         FeedFilter? read = FeedFilter.FromJson(filter.ToJson());
 
@@ -105,7 +123,7 @@ public sealed class FeedFilterTests
         Assert.Equal([ZonePick.ById("z-gate-drive")], read.Conditions.Zones.Include);
         Assert.Equal([ZonePick.ByName("Street")], read.Conditions.Zones.LeaveOut);
         Assert.Equal(["r1"], read.Rules.Include);
-        Assert.Equal(Priority.Urgent, read.Priority);
+        Assert.Equal(NoticeLevel.Critical, read.Urgency);
         Assert.Null(FeedFilter.FromJson("not json"));
     }
 }

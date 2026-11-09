@@ -47,7 +47,7 @@ public sealed record RuleMatch(AlertRule Rule, string Trigger, IReadOnlyList<Zon
 public static class AlertRules
 {
     /// <summary>
-    /// The rules this object matches now, in the order to push (urgent first, then position). An object matches a rule when: the rule is
+    /// The rules this object matches now, in the order to push (the louder first, then position). An object matches a rule when: the rule is
     /// enabled; its camera, zones (entered now; by id or by name on this camera), label, source and kind pass the include and leave-out
     /// lists; its score reaches min_score; the schedule is on at the moment of the match in the box zone; and, for a rule with zones, the
     /// zones are entered at home, or a PTZ camera is away with <see cref="AlertRule.PtzAwayWholeFrame"/> on. A rule with no zone condition
@@ -78,7 +78,7 @@ public static class AlertRules
             }
         }
 
-        return [.. matches.OrderBy(match => match.Rule.Priority == Priority.Urgent ? 0 : 1).ThenBy(match => match.Rule.Position)];
+        return [.. matches.OrderByDescending(match => match.Rule.Urgency).ThenBy(match => match.Rule.Position)];
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ public static class AlertRules
             }
         }
 
-        return [.. matches.OrderBy(match => match.Match.Rule.Priority == Priority.Urgent ? 0 : 1).ThenBy(match => match.Match.Rule.Position)];
+        return [.. matches.OrderByDescending(match => match.Match.Rule.Urgency).ThenBy(match => match.Match.Rule.Position)];
     }
 
     /// <summary>

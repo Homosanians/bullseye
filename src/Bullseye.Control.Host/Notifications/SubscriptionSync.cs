@@ -17,10 +17,10 @@ namespace Bullseye.Control.Host.Notifications;
 /// filter, or a rule's public filter):
 /// <list type="bullet">
 /// <item><b>It sends</b> (push or e-mail; a rule's only while the rule pushes): the user's own subscription has the row's channels. A new
-/// one starts at the rule's cooldown as its break (other rows: the camera's), at the level the filter's priority rule starts it at (urgent:
+/// one starts at the rule's cooldown as its break (other rows: the camera's), at the level the filter's urgency rule starts it at (critical:
 /// important), and paused while the user's mute of the rule lasts. An existing one keeps its level, break, pause and quiet hours, which the user
 /// may have set through <c>filters/{id}/subscription</c>; only a change of the rule itself through the old route (<see cref="RuleBefore"/>)
-/// carries its new cooldown and priority to the subscriptions still at the old ones. F5b's one-time re-run sets them all, as F3's copy did.</item>
+/// carries its new cooldown and urgency to the subscriptions still at the old ones. F5b's one-time re-run sets them all, as F3's copy did.</item>
 /// <item><b>It does not send:</b> the user's own subscription to that filter goes.</item>
 /// <item><b>A subscription an admin set</b> is never touched: the matrix never knew it.</item>
 /// </list>
@@ -45,7 +45,7 @@ public static class SubscriptionSync
     /// <summary>Every user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
     /// <param name="rerun">True for F5b's re-run: every subscription's level and break are set from the rule, as F3's copy set them.</param>
-    /// <param name="before">The rule as it was before an old route changed it: subscriptions still at its cooldown and priority follow the new ones.</param>
+    /// <param name="before">The rule as it was before an old route changed it: subscriptions still at its cooldown and urgency follow the new ones.</param>
     public static int Everyone(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now, string? onlyFilter = null, bool rerun = false,
         RuleBefore? before = null)
     {
@@ -166,7 +166,7 @@ public static class SubscriptionSync
 
             bool own = rule is { Builtin: null };
             string[] channels = [.. new[] { row.Push ? "push" : null, row.Email ? "email" : null }.OfType<string>()];
-            NoticeLevel level = own ? LevelOf(filterRules, filterId, rule!.Priority) : NoticeLevel.Normal;
+            NoticeLevel level = own ? LevelOf(filterRules, filterId, rule!.Urgency) : NoticeLevel.Normal;
             TimeSpan? pause = own ? rule!.Cooldown : null;
             if (had is null)
             {
@@ -181,7 +181,7 @@ public static class SubscriptionSync
                 if (!rerun)
                 {
                     bool follows = before is not null && own && before.RuleId == filterId;
-                    level = follows && had.Level == NoticeLevels.ForPriority(before!.Priority) ? level : had.Level;
+                    level = follows && had.Level == NoticeLevels.ForRule(before!.Urgency) ? level : had.Level;
                     pause = follows && had.Break == before!.Cooldown ? pause : had.Break;
                 }
 
@@ -248,16 +248,16 @@ public static class SubscriptionSync
     }
 
     /// <summary>
-    /// The level a subscription to a rule's filter starts at, from the verdict the filter's rules give (owner: an urgent rule's notices say
-    /// "Urgent:"): its priority rule's level, or the alert rule's when the filter has none yet.
+    /// The level a subscription to a rule's filter starts at, from the verdict the filter's rules give (owner: a critical rule's notices say
+    /// so): its urgency rule's level, or the alert rule's when the filter has none yet.
     /// </summary>
-    public static NoticeLevel LevelOf(IEnumerable<FilterRule> rules, string filterId, Priority fallback)
+    public static NoticeLevel LevelOf(IEnumerable<FilterRule> rules, string filterId, NoticeLevel fallback)
     {
         ArgumentNullException.ThrowIfNull(rules);
         // The stored level of a subscription from before a project decision (one with a nudge goes by the filter's urgency instead).
-        Priority priority = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<UrgencyParams>()
-            .Select(p => (Priority?)(p.Urgent ? Priority.Urgent : Priority.Normal)).FirstOrDefault() ?? fallback;
-        return NoticeLevels.ForPriority(priority);
+        NoticeLevel urgency = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<UrgencyParams>()
+            .Select(p => (NoticeLevel?)(p.Critical ? NoticeLevel.Critical : NoticeLevel.Normal)).FirstOrDefault() ?? fallback;
+        return NoticeLevels.ForRule(urgency);
     }
 
     private static long UpdatedMs(SqliteConnection connection, SqliteTransaction transaction, string id)
@@ -318,5 +318,5 @@ public static class SubscriptionSync
     }
 }
 
-/// <summary>An alert rule's cooldown and priority before an old route changed it (F5b's live sync: what the subscriptions may still be at).</summary>
-public sealed record RuleBefore(string RuleId, TimeSpan? Cooldown, Priority Priority);
+/// <summary>An alert rule's cooldown and urgency before an old route changed it (F5b's live sync: what the subscriptions may still be at).</summary>
+public sealed record RuleBefore(string RuleId, TimeSpan? Cooldown, NoticeLevel Urgency);

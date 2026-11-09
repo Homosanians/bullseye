@@ -116,8 +116,8 @@ public sealed class FilterRulesTests
             Rule("yard", FilterRuleKinds.KeepFootage, new KeepFootageParams()),
         ];
 
-        Assert.Equal(new RuleVerdict(Priority.Urgent, false), FilterRuleReader.Of(rules, filters, On("gate"), Context, Now));
-        Assert.Equal(new RuleVerdict(Priority.Normal, true), FilterRuleReader.Of(rules, filters, On("yard"), Context, Now));
+        Assert.Equal(new RuleVerdict(NoticeLevel.Critical, false), FilterRuleReader.Of(rules, filters, On("gate"), Context, Now));
+        Assert.Equal(new RuleVerdict(NoticeLevel.Normal, true), FilterRuleReader.Of(rules, filters, On("yard"), Context, Now));
         Assert.Equal(RuleVerdict.None, FilterRuleReader.Of(rules, filters, On("drive"), Context, Now));
     }
 
@@ -130,7 +130,7 @@ public sealed class FilterRulesTests
         Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([urgent with { On = false }], filters, On("gate"), Context, Now));
         FilterRule muted = urgent with { OffUntil = Now.AddHours(1) };
         Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([muted], filters, On("gate"), Context, Now));
-        Assert.Equal(Priority.Urgent, FilterRuleReader.Of([muted], filters, On("gate"), Context, Now.AddHours(1)).Priority);
+        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.Of([muted], filters, On("gate"), Context, Now.AddHours(1)).Urgency);
     }
 
     [Fact]

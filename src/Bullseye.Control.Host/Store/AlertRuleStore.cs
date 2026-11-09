@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Notifications;
 using Microsoft.Data.Sqlite;
 using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
@@ -15,7 +16,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class AlertRuleStore(ControlDatabase database, TimeProvider time)
 {
     private const string Columns =
-        "id, name, enabled, builtin, conditions, trigger, stays_s, schedule, min_score, priority, push, cooldown_ms, armed_only, ptz_away_whole_frame, from_zone_id, matrix_from, position";
+        "id, name, enabled, builtin, conditions, trigger, stays_s, schedule, min_score, urgency, push, cooldown_ms, armed_only, ptz_away_whole_frame, from_zone_id, matrix_from, position";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -89,11 +90,11 @@ public sealed class AlertRuleStore(ControlDatabase database, TimeProvider time)
         command.CommandText = insert
             ? $"""
                 INSERT INTO alert_rules ({Columns}, updated_ms)
-                VALUES ($id, $name, $enabled, $builtin, $conditions, $trigger, $stays, $schedule, $min, $priority, $push, $cooldown, $armed, $ptz, $zone, $matrix, $position, $updated);
+                VALUES ($id, $name, $enabled, $builtin, $conditions, $trigger, $stays, $schedule, $min, $urgency, $push, $cooldown, $armed, $ptz, $zone, $matrix, $position, $updated);
                 """
             : """
                 UPDATE alert_rules SET name = $name, enabled = $enabled, builtin = $builtin, conditions = $conditions, trigger = $trigger, stays_s = $stays,
-                    schedule = $schedule, min_score = $min, priority = $priority, push = $push, cooldown_ms = $cooldown, armed_only = $armed,
+                    schedule = $schedule, min_score = $min, urgency = $urgency, push = $push, cooldown_ms = $cooldown, armed_only = $armed,
                     ptz_away_whole_frame = $ptz, from_zone_id = $zone, matrix_from = $matrix, position = $position, updated_ms = $updated
                 WHERE id = $id;
                 """;
@@ -106,7 +107,7 @@ public sealed class AlertRuleStore(ControlDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$stays", rule.Trigger.StaysSeconds is { } stays ? stays : DBNull.Value);
         command.Parameters.AddWithValue("$schedule", rule.Schedule is { } schedule ? JsonSerializer.Serialize(schedule.Days) : DBNull.Value);
         command.Parameters.AddWithValue("$min", rule.MinScore is { } min ? min : DBNull.Value);
-        command.Parameters.AddWithValue("$priority", PriorityName(rule.Priority));
+        command.Parameters.AddWithValue("$urgency", UrgencyName(rule.Urgency));
         command.Parameters.AddWithValue("$push", rule.Push ? 1 : 0);
         command.Parameters.AddWithValue("$cooldown", rule.Cooldown is { } cooldown ? (long)cooldown.TotalMilliseconds : DBNull.Value);
         command.Parameters.AddWithValue("$armed", rule.ArmedOnly ? 1 : 0);
@@ -118,8 +119,8 @@ public sealed class AlertRuleStore(ControlDatabase database, TimeProvider time)
         command.ExecuteNonQuery();
     }
 
-    /// <summary>The priority as the column and the alert's data keep it: <c>normal</c> or <c>urgent</c>.</summary>
-    public static string PriorityName(Priority priority) => priority == Priority.Urgent ? "urgent" : "normal";
+    /// <summary>The urgency as the column and the alert's data keep it: <c>normal</c> or <c>critical</c>, the old urgent.</summary>
+    public static string UrgencyName(NoticeLevel urgency) => urgency == NoticeLevel.Critical ? "critical" : "normal";
 
     private static Rule? Read(SqliteDataReader reader)
     {
@@ -148,7 +149,7 @@ public sealed class AlertRuleStore(ControlDatabase database, TimeProvider time)
                 trigger,
                 schedule,
                 reader.IsDBNull(8) ? null : reader.GetDouble(8),
-                reader.GetString(9) == "urgent" ? Priority.Urgent : Priority.Normal,
+                reader.GetString(9) == "critical" ? NoticeLevel.Critical : NoticeLevel.Normal,
                 reader.GetInt64(10) != 0,
                 reader.IsDBNull(11) ? null : TimeSpan.FromMilliseconds(reader.GetInt64(11)),
                 reader.GetInt64(12) != 0,

@@ -29,10 +29,10 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 /**
  * What a row's icon says: a condition matched (a tick, success), not matched (a cross, danger) or
  * counted at the time (a clock, muted); a notice that went (a bell) or did not (a bell off); the
- * footage kept (a save); urgent in this filter.
+ * footage kept (a save); critical in this filter.
  */
 export type ExplainMark =
-  'matched' | 'not_matched' | 'counted' | 'notified' | 'not_notified' | 'footage' | 'urgent';
+  'matched' | 'not_matched' | 'counted' | 'notified' | 'not_notified' | 'footage' | 'critical';
 
 /** One row of the panel: its icon, the name on the left, the value on the right. */
 export interface ExplainRow {
@@ -173,7 +173,9 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
     ...(notices.length === 0
       ? [{ mark: 'not_notified' as const, label: 'Notices', value: 'None sent' }]
       : notices.map((notice) => noticeRow(notice, explain.filter.id))),
-    ...(explain.urgent ? [{ mark: 'urgent' as const, label: 'Urgency', value: 'Critical' }] : []),
+    ...(explain.urgency === 'critical'
+      ? [{ mark: 'critical' as const, label: 'Urgency', value: 'Critical' }]
+      : []),
     ...(explain.keepsFootage
       ? [{ mark: 'footage' as const, label: 'Footage', value: 'Kept' }]
       : []),

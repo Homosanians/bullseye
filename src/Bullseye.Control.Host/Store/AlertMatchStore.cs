@@ -13,7 +13,7 @@ public sealed record AlertMatchRow(
     string Id,
     string RuleId,
     string RuleName,
-    string Priority,
+    string Urgency,
     string CameraId,
     string EventId,
     string? ObjectId,
@@ -27,20 +27,20 @@ public sealed record AlertMatchRow(
 
 /// <summary>
 /// The matches of the alert rules, in the log database (<c>alert_matches</c>): one row per tracked object and rule (one per visit for
-/// Stays, one per camera event and rule), kept with the rule's name and priority as they were. The rows go with their events in the
+/// Stays, one per camera event and rule), kept with the rule's name and urgency as they were. The rows go with their events in the
 /// events purge (<see cref="EventStore.Purge"/>). May be used from several threads at once.
 /// </summary>
 public sealed class AlertMatchStore(LogDatabase database, TimeProvider time)
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    private const string Columns = "id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, visit_ms, pushed";
+    private const string Columns = "id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, visit_ms, pushed";
 
     /// <summary>
     /// Keeps a new match. A match already kept for the rule, event and visit is kept as it is.
     /// </summary>
     /// <returns>The new row's id; null when the rule had matched this already.</returns>
-    public string? Add(string ruleId, string ruleName, string priority, string cameraId, string eventId, string? objectId, string? reviewItemId,
+    public string? Add(string ruleId, string ruleName, string urgency, string cameraId, string eventId, string? objectId, string? reviewItemId,
         DateTimeOffset start, string trigger, IReadOnlyList<string> zones, long visitMs = 0)
     {
         ArgumentNullException.ThrowIfNull(zones);
@@ -50,14 +50,14 @@ public sealed class AlertMatchStore(LogDatabase database, TimeProvider time)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, trigger, zones, visit_ms, updated_ms)
-                VALUES ($id, $rule, $name, $priority, $camera, $event, $object, $item, $start, $trigger, $zones, $visit, $now)
+                INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, trigger, zones, visit_ms, updated_ms)
+                VALUES ($id, $rule, $name, $urgency, $camera, $event, $object, $item, $start, $trigger, $zones, $visit, $now)
                 ON CONFLICT (rule_id, event_id, visit_ms) DO NOTHING;
                 """;
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$rule", ruleId);
             command.Parameters.AddWithValue("$name", ruleName);
-            command.Parameters.AddWithValue("$priority", priority);
+            command.Parameters.AddWithValue("$urgency", urgency);
             command.Parameters.AddWithValue("$camera", cameraId);
             command.Parameters.AddWithValue("$event", eventId);
             command.Parameters.AddWithValue("$object", (object?)objectId ?? DBNull.Value);

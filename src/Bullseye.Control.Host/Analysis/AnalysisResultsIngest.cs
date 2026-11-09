@@ -648,8 +648,8 @@ public sealed class AnalysisResultsIngest : IDisposable
     private bool Record(ObjectRow row, string trackId, string item, ref BoxEvent e, RuleMatch match, long visitMs)
     {
         Rule rule = match.Rule;
-        string priority = AlertRuleStore.PriorityName(rule.Priority);
-        if (_matches!.Add(rule.Id, rule.Name, priority, row.CameraId, e.Id, row.Id, item, match.At, match.Trigger, [.. match.Zones.Select(zone => zone.Id)], visitMs)
+        string urgency = AlertRuleStore.UrgencyName(rule.Urgency);
+        if (_matches!.Add(rule.Id, rule.Name, urgency, row.CameraId, e.Id, row.Id, item, match.At, match.Trigger, [.. match.Zones.Select(zone => zone.Id)], visitMs)
             is not { } matchId)
         {
             // Matched already: Enters is once per object and rule, so a zone entered again or a replay adds nothing; Stays once per visit.
@@ -669,7 +669,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         {
             [AlertData.Rule] = rule.Id,
             [AlertData.RuleName] = rule.Name,
-            [AlertData.Priority] = priority,
+            [AlertData.Urgency] = urgency,
             [AlertData.Match] = matchId,
             [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(zone => zone.Name)),
             [AlertData.RuleTrigger] = match.Trigger,

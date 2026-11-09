@@ -36,7 +36,7 @@ const NOUN: Record<FeedShow, { many: string; none: string }> = {
 
 export interface FeedListProps {
   show: FeedShow;
-  /** The rows read so far, in the server's order (urgent alerts first, then the newest). */
+  /** The rows read so far, in the server's order (critical alerts first, then the newest). */
   rows: readonly FeedRow[];
   /** The one camera's name, or on the grid each row's own: each row then says its camera. */
   cameraName: CameraNaming;
@@ -64,7 +64,7 @@ type Group =
 
 /**
  * The rows of the feed, newest first under a label for each day; on Alerts the
- * urgent ones come first under "Critical". Each row is its picture (with its time), its kind's glyph
+ * critical ones come first under "Critical". Each row is its picture (with its time), its kind's glyph
  * and name, an alert's rule (and "Critical" in words), its camera on the grid, and how long it
  * lasted. A press plays it from its start less the pre-roll. An alert's "⋯" says why it is here,
  * mutes its rule for an hour and, for an administrator, opens the rule in the editor. The end of the list in view reads the next page.
@@ -99,13 +99,13 @@ export function FeedList({
 
   const groups = useMemo(() => {
     const out: Group[] = [];
-    const urgent = rows.filter((row) => row.priority === 'urgent');
-    if (urgent.length > 0)
-      out.push({ kind: 'rows', key: 'urgent', label: 'Critical', rows: urgent });
+    const critical = rows.filter((row) => row.urgency === 'critical');
+    if (critical.length > 0)
+      out.push({ kind: 'rows', key: 'critical', label: 'Critical', rows: critical });
     // Each day once, newest first, wherever its rows are in the list (as Search's `daysOf`).
     const byDay = new Map<string, { kind: 'rows'; key: string; label: string; rows: FeedRow[] }>();
     for (const row of rows) {
-      if (row.priority === 'urgent') continue;
+      if (row.urgency === 'critical') continue;
       const start = Date.parse(row.start);
       const key = clock.dateValue(start);
       const group = byDay.get(key);
@@ -115,7 +115,7 @@ export function FeedList({
     out.push(...[...byDay.values()].sort((a, b) => b.key.localeCompare(a.key)));
     if (day !== null && pickedKey !== null && reached && count > 0) {
       if (!out.some((group) => group.key === pickedKey)) {
-        const at = out.findIndex((group) => group.key !== 'urgent' && group.key < pickedKey);
+        const at = out.findIndex((group) => group.key !== 'critical' && group.key < pickedKey);
         const label = dayHeading(day.fromMs, now, zone);
         const words =
           label === 'Today' || label === 'Yesterday'
@@ -281,12 +281,12 @@ function Row({
   // A rule named as its camera says the camera already: the name once, with how long it lasted.
   const ruleSaysCamera = alert && sameWords(row.ruleName, camera);
   const each = namesEach(cameraName) && !ruleSaysCamera;
-  const urgent = row.priority === 'urgent';
+  const critical = row.urgency === 'critical';
   const lasted = durationWords(row);
   const spoken = [
     look.label,
     alert ? row.ruleName : look.sourceLabel,
-    urgent ? 'urgent' : null,
+    critical ? 'critical' : null,
     each ? camera : null,
     `at ${time}`,
     lasted === null ? null : `for ${lasted}`,
@@ -299,7 +299,7 @@ function Row({
         type="button"
         className={cx(styles.feedRow, hoverGrowth.hoverGrowHost)}
         aria-label={`${spoken}. Play`}
-        data-urgent={urgent ? '' : undefined}
+        data-critical={critical ? '' : undefined}
         onClick={() => {
           onPlay(row);
         }}
@@ -322,8 +322,8 @@ function Row({
           </span>
           {alert ? (
             <span className={cx(styles.feedMeta, styles.feedRule)} data-testid="feed-rule">
-              {urgent && <span className={styles.feedUrgent}>Critical</span>}
-              {urgent && ', '}
+              {critical && <span className={styles.feedCritical}>Critical</span>}
+              {critical && ', '}
               {row.ruleName}
               {ruleSaysCamera && lasted !== null && `, ${lasted}`}
             </span>

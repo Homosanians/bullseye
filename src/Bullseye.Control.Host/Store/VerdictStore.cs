@@ -1,16 +1,17 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// An event's kept verdict: the rules' verdict, the filters carrying a rule that it passed, and of those the ones whose urgent priority rule
-/// acted (ordinal order). A notice or a feed row through a filter is urgent when that filter is in <see cref="Urgent"/>, as today a match's
-/// priority was its own rule's, not the event's.
+/// An event's kept verdict: the rules' verdict, the filters carrying a rule that it passed, and of those the ones whose critical urgency rule
+/// acted (ordinal order). A notice or a feed row through a filter is critical when that filter is in <see cref="Critical"/>, as before a
+/// match's urgency was its own rule's, not the event's.
 /// </summary>
-public sealed record StoredVerdict(RuleVerdict Verdict, IReadOnlyList<string> Filters, IReadOnlyList<string> Urgent)
+public sealed record StoredVerdict(RuleVerdict Verdict, IReadOnlyList<string> Filters, IReadOnlyList<string> Critical)
 {
     /// <summary>No rule acted on the event.</summary>
     public static StoredVerdict None { get; } = new(RuleVerdict.None, [], []);
@@ -18,16 +19,16 @@ public sealed record StoredVerdict(RuleVerdict Verdict, IReadOnlyList<string> Fi
     /// <summary>Whether a rule acted on the event: only then is it kept.</summary>
     public bool Acted => Verdict != RuleVerdict.None || Filters.Count > 0;
 
-    /// <summary>The verdict of either, sticky: urgent when one is, keeping when one keeps, the filters of both.</summary>
+    /// <summary>The verdict of either, sticky: critical when one is, keeping when one keeps, the filters of both.</summary>
     public StoredVerdict With(StoredVerdict other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        return new StoredVerdict(Verdict.With(other.Verdict), Union(Filters, other.Filters), Union(Urgent, other.Urgent));
+        return new StoredVerdict(Verdict.With(other.Verdict), Union(Filters, other.Filters), Union(Critical, other.Critical));
     }
 
     /// <summary>Whether this verdict says the same as <paramref name="other"/>.</summary>
     public bool Same(StoredVerdict other) =>
-        other is not null && Verdict == other.Verdict && Filters.SequenceEqual(other.Filters, StringComparer.Ordinal) && Urgent.SequenceEqual(other.Urgent, StringComparer.Ordinal);
+        other is not null && Verdict == other.Verdict && Filters.SequenceEqual(other.Filters, StringComparer.Ordinal) && Critical.SequenceEqual(other.Critical, StringComparer.Ordinal);
 
     private static string[] Union(IEnumerable<string> one, IEnumerable<string> two) => [.. one.Union(two, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 }
@@ -39,7 +40,7 @@ public sealed record StoredVerdict(RuleVerdict Verdict, IReadOnlyList<string> Fi
 /// </summary>
 public sealed class VerdictStore(LogDatabase database, TimeProvider time)
 {
-    /// <summary>Keeps the verdict with what the event had: urgent and keeping never go back, the filters only grow. Nothing written for no verdict.</summary>
+    /// <summary>Keeps the verdict with what the event had: critical and keeping never go back, the filters only grow. Nothing written for no verdict.</summary>
     /// <returns>The verdict as kept now.</returns>
     public StoredVerdict Note(string eventId, StoredVerdict verdict)
     {
@@ -63,15 +64,15 @@ public sealed class VerdictStore(LogDatabase database, TimeProvider time)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms) VALUES ($event, $priority, $keeps, $filters, $urgent, $now)
-                ON CONFLICT (event_id) DO UPDATE SET priority = excluded.priority, keeps = excluded.keeps, filters = excluded.filters, urgent = excluded.urgent,
+                INSERT INTO event_verdicts (event_id, urgency, keeps, filters, critical, updated_ms) VALUES ($event, $urgency, $keeps, $filters, $critical, $now)
+                ON CONFLICT (event_id) DO UPDATE SET urgency = excluded.urgency, keeps = excluded.keeps, filters = excluded.filters, critical = excluded.critical,
                     updated_ms = excluded.updated_ms;
                 """;
             command.Parameters.AddWithValue("$event", eventId);
-            command.Parameters.AddWithValue("$priority", after.Verdict.Priority == Priority.Urgent ? "urgent" : "normal");
+            command.Parameters.AddWithValue("$urgency", NoticeLevels.Name(after.Verdict.Urgency));
             command.Parameters.AddWithValue("$keeps", after.Verdict.KeepsFootage ? 1 : 0);
             command.Parameters.AddWithValue("$filters", JsonSerializer.Serialize(after.Filters));
-            command.Parameters.AddWithValue("$urgent", JsonSerializer.Serialize(after.Urgent));
+            command.Parameters.AddWithValue("$critical", JsonSerializer.Serialize(after.Critical));
             command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
             command.ExecuteNonQuery();
             return after;
@@ -115,7 +116,7 @@ public sealed class VerdictStore(LogDatabase database, TimeProvider time)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT priority, keeps, filters, urgent FROM event_verdicts WHERE event_id = $event;";
+        command.CommandText = "SELECT urgency, keeps, filters, critical FROM event_verdicts WHERE event_id = $event;";
         command.Parameters.AddWithValue("$event", eventId);
         using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read())
@@ -124,7 +125,7 @@ public sealed class VerdictStore(LogDatabase database, TimeProvider time)
         }
 
         return new StoredVerdict(
-            new RuleVerdict(reader.GetString(0) == "urgent" ? Priority.Urgent : Priority.Normal, reader.GetInt64(1) != 0),
+            new RuleVerdict(reader.GetString(0) == "critical" ? NoticeLevel.Critical : NoticeLevel.Normal, reader.GetInt64(1) != 0),
             JsonSerializer.Deserialize<string[]>(reader.GetString(2)) ?? [],
             JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? []);
     }
