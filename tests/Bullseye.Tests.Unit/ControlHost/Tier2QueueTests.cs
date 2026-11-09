@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Analysis;
@@ -227,6 +228,31 @@ public sealed class Tier2QueueTests : IDisposable
         await dispatcher.IdleAsync();
         Assert.Empty(_jobs.Backlog());
         Assert.Equal(1, Assert.Single(_jobs.Usage(Start)).Skipped[Tier2JobStore.ModuleOff]);
+    }
+
+    [Fact]
+    public void A_job_carries_its_module_s_own_settings_for_its_camera()
+    {
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            ModuleSettings = (camera, module) => new Dictionary<string, string> { ["plates.min_height"] = camera + "/" + module },
+        };
+
+        Tier2Job wire = dispatcher.ToWire(Enqueue(Tier2Classes.Detection));
+
+        Assert.Equal(new Dictionary<string, string> { ["plates.min_height"] = wire.CameraId + "/" + wire.Module }, wire.Settings);
+    }
+
+    [Fact]
+    public void The_module_s_settings_go_as_invariant_text_and_only_its_own()
+    {
+        ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+
+        IReadOnlyDictionary<string, string> values = ModuleSettingValues.For(plates, BuiltInDefaults.Settings);
+
+        Assert.Equal(plates.Settings.Order(StringComparer.Ordinal), values.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("24", values[SettingPaths.PlateMinHeight]);
+        Assert.Equal("0.9", values[SettingPaths.PlateMinConfidence]);
     }
 
     [Fact]

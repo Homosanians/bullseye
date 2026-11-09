@@ -39,6 +39,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly HashSet<string> _withoutModels = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Held> _held = new(StringComparer.Ordinal);
     private readonly Channel<(ObjectRow Row, string Phase)> _pending = Channel.CreateUnbounded<(ObjectRow, string)>(new UnboundedChannelOptions { SingleReader = true });
 
@@ -61,6 +62,12 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     /// switch alone.
     /// </summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
+
+    /// <summary>
+    /// Whether the model library has every model a module's manifest names (its <c>models</c> tasks) present, by manifest. A module without
+    /// them queues nothing, said once in the log until they come, so its jobs do not fail on the AI host one by one. Without it, always.
+    /// </summary>
+    public Func<ModuleManifest, bool>? ModelsPresent { get; init; }
 
     /// <summary>Whether an active rule could fire on a module's read on a camera (Q3: a list match, Task 14), by camera and module id; none without it.</summary>
     public Func<string, string, bool>? RulesOn { get; init; }
@@ -157,7 +164,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
             foreach (ModuleManifest module in wanting)
             {
                 settings ??= _settings.Resolve(stored.CameraId).Settings;
-                if (!On(stored.CameraId, module, settings))
+                if (!On(stored.CameraId, module, settings) || !HasModels(module))
                 {
                     continue;
                 }
@@ -185,6 +192,31 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         ArgumentNullException.ThrowIfNull(tier2);
         ArgumentNullException.ThrowIfNull(settings);
         return SettingsCodec.IsSetting(tier2.MinConfidence) && SettingsCodec.ValueOf(settings, tier2.MinConfidence) is double least ? least : 0;
+    }
+
+    /// <summary>Whether the module's models are present; the first miss of a run of misses is logged, and a return clears it.</summary>
+    private bool HasModels(ModuleManifest module)
+    {
+        bool present = ModelsPresent?.Invoke(module) ?? true;
+        bool first = false;
+        lock (_gate)
+        {
+            if (present)
+            {
+                _withoutModels.Remove(module.Id);
+            }
+            else
+            {
+                first = _withoutModels.Add(module.Id);
+            }
+        }
+
+        if (first)
+        {
+            ControlLog.Tier2ModelsMissing(_logger, module.Id, string.Join(", ", module.Models));
+        }
+
+        return present;
     }
 
     /// <summary>The ended pass: the best moments, unless a read of the track is good enough already.</summary>

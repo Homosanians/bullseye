@@ -1,0 +1,77 @@
+using System.Security.Cryptography;
+using System.Text;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Inference;
+using Bullseye.Ai.Inference.Plates;
+
+namespace Bullseye.Tests.Unit.Ai;
+
+/// <summary>1f Task 11: the plate models come from the AI host's cache of the models the control host sent, checked by their hash.</summary>
+public sealed class PlateModelFilesTests : IDisposable
+{
+    private readonly string _cache = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "bullseye-plates-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    public void Dispose() => Directory.Delete(_cache, recursive: true);
+
+    [Fact]
+    public void The_reader_entry_brings_its_alphabet_slots_and_pad_and_the_last_sent_is_taken()
+    {
+        string older = File("older reader"), newer = File("newer reader"), finder = File("finder");
+        List(Entry("old-ocr", "plate_ocr", "plate-ocr-slots", older), Entry("finder", "plate_detect", "plate-yolo-e2e", finder), Entry("new-ocr", "plate_ocr", "plate-ocr-slots", newer));
+
+        (ModelEntry reader, string path) = PlateModelFiles.Pick(PlateModelFiles.Entries(_cache), _cache, "plate_ocr", PlateOcrFamily.Name);
+
+        Assert.Equal("new-ocr", reader.Name);
+        Assert.Equal(Path.Combine(_cache, newer + ".onnx"), path);
+        Assert.Equal(("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", 9, "_"), (reader.Alphabet, reader.Slots, reader.Pad));
+    }
+
+    [Fact]
+    public void A_missing_or_altered_plate_model_fails_its_load_with_the_reason()
+    {
+        string finder = File("finder");
+        List(Entry("finder", "plate_detect", "plate-yolo-e2e", finder));
+        System.IO.File.WriteAllText(Path.Combine(_cache, finder + ".onnx"), "changed on disk");
+
+        DetectorLoadException altered = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Pick(PlateModelFiles.Entries(_cache), _cache, "plate_detect", PlateDetectorFamily.Name));
+        DetectorLoadException missing = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
+
+        Assert.Contains("SHA-256", altered.Message, StringComparison.Ordinal);
+        Assert.Contains("plate_detect", missing.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_empty_cache_names_the_model_to_install()
+    {
+        DetectorLoadException none = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
+
+        Assert.Contains("install it in the model library", none.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_list_that_cannot_be_read_fails_the_load_in_plain_words()
+    {
+        System.IO.File.WriteAllText(Path.Combine(_cache, "models.json"), "{ \"models\": [ { \"name\": ");
+
+        DetectorLoadException broken = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
+
+        Assert.Contains("Send the models again from the model library", broken.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A model file named by its hash, as the AI host's cache keeps it; returns the hash.</summary>
+    private string File(string content)
+    {
+        string sha = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        System.IO.File.WriteAllText(Path.Combine(_cache, sha + ".onnx"), content);
+        return sha;
+    }
+
+    private void List(params string[] entries) =>
+        System.IO.File.WriteAllText(Path.Combine(_cache, "models.json"), "{ \"models\": [" + string.Join(",", entries) + "] }");
+
+    private static string Entry(string name, string task, string family, string sha) => $$"""
+        { "name": "{{name}}", "version": "1", "task": "{{task}}", "family": "{{family}}", "file": "{{sha}}.onnx", "sha256": "{{sha}}",
+          "inputWidth": 128, "inputHeight": 64, "resize": "stretch", "channelOrder": "rgb", "scale": 1, "classes": [],
+          "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", "slots": 9, "pad": "_", "licence": "MIT" }
+        """;
+}

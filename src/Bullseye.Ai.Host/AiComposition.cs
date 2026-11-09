@@ -254,7 +254,7 @@ public static class AiComposition
     }
 
     /// <summary>
-    /// The tier-2 executor (1f Task 7): the families (none in a release build until a module's family lands; a fake in e2e builds), the
+    /// The tier-2 executor (1f Task 7): the families (the plates' in a release build; its fake, with no model, in e2e builds), the
     /// model pool, the recorded reads on the feed's channel (none when the feed is off), full-resolution decoders and the pictures'
     /// encoder. The applied configuration is read from the service at every job.
     /// </summary>
@@ -264,7 +264,11 @@ public static class AiComposition
         {
             var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
 #if BULLSEYE_E2E
-            families.Add(new Bullseye.Ai.Testing.FakeTier2Family());
+            families.Add(new Bullseye.Ai.Testing.FakePlateFamily());
+#else
+            // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
+            DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
+            families.Add(new Bullseye.Ai.Domain.Plates.PlateTier2Family(cancellation => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(options.SentModels, devices, cancellation)));
 #endif
             return families;
         });

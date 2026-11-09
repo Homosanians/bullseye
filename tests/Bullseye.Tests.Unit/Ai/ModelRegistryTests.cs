@@ -153,6 +153,20 @@ public sealed class ModelRegistryTests : IDisposable
     }
 
     [Fact]
+    public void An_entry_without_task_is_a_detector()
+    {
+        string hash = ModelFile(_user, "d.onnx", "a sent detector");
+        Registry(_builtIn, Entry("own", "colorblob", null, null));
+        Registry(_user, Entry("untasked", "yolo", "d.onnx", hash));
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, _user, Families, NullLogger.Instance);
+
+        Assert.True(registry.TryGet("untasked", out RegisteredModel model));
+        Assert.Null(model.Entry.Task);
+        Assert.Contains("untasked", registry.UserNames);
+    }
+
+    [Fact]
     public void A_sent_model_s_name_is_known_as_sent_even_when_refused()
     {
         Registry(_builtIn, Entry("own", "colorblob", null, null));
