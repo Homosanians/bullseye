@@ -110,7 +110,9 @@ public static class AiComposition
             services.GetRequiredService<AnalysisRuntime>(),
             services.GetRequiredService<GpuFigures>(),
             Worker(options, services.GetRequiredService<Tier2.Tier2ModelPool>()),
-            services.GetRequiredService<Tier2.Tier2Executor>()));
+            services.GetRequiredService<Tier2.Tier2Executor>(),
+            services.GetRequiredService<SentModels>(),
+            services.GetRequiredService<IDetectorFactory>()));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -175,9 +177,21 @@ public static class AiComposition
         {
             ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Inference");
             IReadOnlyList<IDetectorFamily> families = services.GetRequiredService<IReadOnlyList<IDetectorFamily>>();
-            ModelRegistry registry = ModelRegistry.Load(options.BuiltInModels, options.UserModels, families, logger);
+            ModelRegistry registry = ModelRegistry.Load(options.BuiltInModels, options.SentModels, families, logger);
             return new DetectorFactory(registry, families, services.GetRequiredService<DetectorMetrics>(), services.GetRequiredService<TimeProvider>(), logger);
         });
+
+        // The models the control host sends from its library (1d Task 18b): each change reads the registry again.
+        services.AddSingleton(services => new SentModels(options.SentModels, () =>
+        {
+            ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Inference");
+            IReadOnlyList<IDetectorFamily> families = services.GetRequiredService<IReadOnlyList<IDetectorFamily>>();
+            if (services.GetRequiredService<IDetectorFactory>() is DetectorFactory factory)
+            {
+                factory.Reload(ModelRegistry.Load(options.BuiltInModels, options.SentModels, families, logger));
+            }
+        },
+        () => services.GetRequiredService<AiHostService>().Configuration?.Model));
         if (options.FeedOff)
         {
             services.AddSingleton<IFeedSource, NoFeed>();

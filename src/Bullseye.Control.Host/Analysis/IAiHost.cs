@@ -34,6 +34,24 @@ public interface IAiHost
 
     /// <summary>Whether a PTZ camera is at its home preset and whether it moves (D26; the callers are Task 12c's).</summary>
     Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation);
+
+    /// <summary>
+    /// Sends one model of the library (1d Task 18b): <paramref name="first"/> carries its entry and size, <paramref name="file"/> its bytes
+    /// (null for an entry without a file). The AI host keeps it only when the hash is the entry's.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host is not dialled now, cannot be reached, or did not answer in time.</exception>
+    Task<PutModelReply> PutModelAsync(ModelPart first, Stream? file, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link sends no models.");
+
+    /// <summary>Takes a model the library sent out of the AI host's cache; false when it had none of that name.</summary>
+    /// <exception cref="AiHostUnavailableException">As for <see cref="PutModelAsync"/>.</exception>
+    Task<bool> RemoveModelAsync(string name, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link sends no models.");
+
+    /// <summary>Runs one model once on one picture (a custom model's test).</summary>
+    /// <exception cref="AiHostUnavailableException">As for <see cref="PutModelAsync"/>.</exception>
+    Task<TestModelReply> TestModelAsync(TestModelRequest request, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link tests no models.");
 }
 
 /// <summary>The AI host could not be asked: it is not dialled now, did not answer, or is not the AI host. The message names no address.</summary>

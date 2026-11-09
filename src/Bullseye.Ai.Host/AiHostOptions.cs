@@ -69,8 +69,11 @@ public sealed record AiHostOptions
 
     public string BuiltInModels => ModelsDirectory ?? Path.Combine(AppContext.BaseDirectory, "models");
 
-    /// <summary>The user's own model entries and files (D2), <c>&lt;data&gt;/models</c>.</summary>
-    public string UserModels => Path.Combine(DataDirectory, "models");
+    /// <summary>
+    /// The models the control host sent from its library (1d Task 18b), <c>&lt;data&gt;/ai/models</c>: this host's own folder. The
+    /// control host holds the library in its <c>&lt;data&gt;/models</c>, which this host never reads, so it may run elsewhere.
+    /// </summary>
+    public string SentModels => Path.Combine(DataDirectory, "ai", "models");
 
     /// <exception cref="AiHostOptionsException">A variable is set to something that cannot be used.</exception>
     public static AiHostOptions FromEnvironment(Func<string, string?> environment)

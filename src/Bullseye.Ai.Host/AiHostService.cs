@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Frames;
+using Bullseye.Ai.Inference;
 using Bullseye.Contracts.Ai;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
@@ -8,6 +13,8 @@ namespace Bullseye.Ai.Host;
 /// The AI host's control link, as the control host calls it. <c>Apply</c> stores the configuration and hands it to the analysis
 /// runtime, <c>GetStatus</c> answers what runs, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and <c>SetPtzState</c>
 /// go to the camera; <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
+/// <c>PutModel</c> and <c>RemoveModel</c> go to the cache of the models the control host sent (1d Task 18b), <c>TestModel</c> to the
+/// detector factory.
 /// </summary>
 public sealed class AiHostService : AiHostControl.AiHostControlBase
 {
@@ -19,7 +26,10 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly GpuFigures? _gpu;
     private readonly WorkerInfo? _worker;
     private readonly Tier2.Tier2Executor? _tier2;
+    private readonly SentModels? _sent;
+    private readonly IDetectorFactory? _detectors;
     private readonly Lock _gate = new();
+    private int _testing;
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
 
@@ -29,9 +39,13 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     /// <param name="gpu">The GPU's figures for a status without a runtime (the runtime reads its own); null to report them unavailable.</param>
     /// <param name="worker">What this worker has (1f D17), given in every status; null to leave it unset, as an older AI host does.</param>
     /// <param name="tier2">The tier-2 executor (1f Task 7); null to refuse every job "unavailable" and report no module.</param>
+    /// <param name="sent">The cache of the models the control host sends; null to refuse every model sent.</param>
+    /// <param name="detectors">The detector factory a test of a model loads it from; null to refuse every test.</param>
     public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null,
-        WorkerInfo? worker = null, Tier2.Tier2Executor? tier2 = null)
+        WorkerInfo? worker = null, Tier2.Tier2Executor? tier2 = null, SentModels? sent = null, IDetectorFactory? detectors = null)
     {
+        _sent = sent;
+        _detectors = detectors;
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(results);
         ArgumentException.ThrowIfNullOrEmpty(startId);
@@ -133,6 +147,11 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             reply.Modules.AddRange(_tier2.Pool.Status());
         }
 
+        if (_sent is not null)
+        {
+            reply.SentModels.AddRange(_sent.List().Select(model => new SentModel { Name = model.Name, Sha256 = model.Sha256 }));
+        }
+
         return reply;
     }
 
@@ -205,5 +224,98 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         ArgumentNullException.ThrowIfNull(request);
         _runtime?.SetPtzState(request);
         return Task.FromResult(new PtzStateReply());
+    }
+
+    public override Task<PutModelReply> PutModel(IAsyncStreamReader<ModelPart> requestStream, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(requestStream);
+        CancellationToken cancellation = context?.CancellationToken ?? default;
+        return _sent is null
+            ? Task.FromResult(new PutModelReply { Refused = "This AI host keeps no models sent to it." })
+            : _sent.PutAsync(requestStream.ReadAllAsync(cancellation), cancellation);
+    }
+
+    public override async Task<RemoveModelReply> RemoveModel(RemoveModelRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return new RemoveModelReply { Removed = _sent is not null && await _sent.RemoveAsync(request.Name, context?.CancellationToken ?? default).ConfigureAwait(false) };
+    }
+
+    /// <summary>One model once on one picture: loaded on its own, never the cameras' detector, and let go after.</summary>
+    public override Task<TestModelReply> TestModel(TestModelRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (_detectors is null)
+        {
+            return Task.FromResult(new TestModelReply { Refused = "This AI host runs no models." });
+        }
+
+        if (request.Width <= 0 || request.Height <= 0 || Math.Max(request.Width, request.Height) > ModelLimits.MaxTestSide
+            || (long)request.Width * request.Height > ModelLimits.MaxTestPixels || request.Bgr.Length != (long)request.Width * request.Height * 3)
+        {
+            return Task.FromResult(new TestModelReply { Refused = "The picture is not one this host takes." });
+        }
+
+        // One test at a time: each loads a second session beside the cameras' detector, and two at once could cost the box its memory.
+        if (Interlocked.CompareExchange(ref _testing, 1, 0) != 0)
+        {
+            return Task.FromResult(new TestModelReply { Refused = TestBusy });
+        }
+
+        CancellationToken cancellation = context?.CancellationToken ?? default;
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    return Test(_detectors, request, cancellation);
+                }
+                finally
+                {
+                    Volatile.Write(ref _testing, 0);
+                }
+            },
+            CancellationToken.None);
+    }
+
+    /// <summary>What a test answers while another runs.</summary>
+    public const string TestBusy = "busy";
+
+    private static TestModelReply Test(IDetectorFactory detectors, TestModelRequest request, CancellationToken cancellation)
+    {
+        IDetector detector;
+        try
+        {
+            // Never Load: that one is the cameras' and sets their refused devices and the loaded gauge.
+            detector = detectors is DetectorFactory factory ? factory.Open(request.Name, cancellation) : detectors.Load(request.Name, cancellation);
+        }
+        catch (DetectorLoadException error)
+        {
+            return new TestModelReply { Refused = error.Message };
+        }
+
+        using (detector)
+        {
+            var frame = new DecodedFrame(DateTimeOffset.UnixEpoch, request.Width, request.Height, request.Bgr.Memory, new GreyPlane(1, 1, new byte[1]));
+            float floor = request.MinScore is > 0 and < 1 ? (float)request.MinScore : 0.25f;
+            long started = Stopwatch.GetTimestamp();
+            IReadOnlyList<Detection> found = detector.Detect(frame, floor);
+            var reply = new TestModelReply { InferenceMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds, Device = detector.Device };
+            foreach (Detection detection in found)
+            {
+                reply.Detections.Add(new TestDetection
+                {
+                    Label = detection.Label,
+                    SubLabel = detection.SubLabel ?? string.Empty,
+                    Score = detection.Score,
+                    X = detection.Box.X1,
+                    Y = detection.Box.Y1,
+                    Width = detection.Box.Width,
+                    Height = detection.Box.Height,
+                });
+            }
+
+            return reply;
+        }
     }
 }

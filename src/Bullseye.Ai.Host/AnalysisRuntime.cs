@@ -214,7 +214,16 @@ public sealed class AnalysisRuntime : IDisposable
             string refused = _factory is DetectorFactory known && known.Registry.RefusalOf(entry.Name) is { } refusal
                 ? refusal.Reason
                 : entry.Name == worker.Refused ? worker.RefusedReason : string.Empty;
-            reply.Models.Add(new ModelInfo { Name = entry.Name, Version = entry.Version, Family = entry.Family, Licence = entry.Licence, TrainingData = entry.TrainingData, Refused = refused });
+            reply.Models.Add(new ModelInfo
+            {
+                Name = entry.Name,
+                Version = entry.Version,
+                Family = entry.Family,
+                Licence = entry.Licence,
+                TrainingData = entry.TrainingData,
+                Refused = refused,
+                Sha256 = entry.Sha256?.ToLowerInvariant() ?? string.Empty,
+            });
         }
 
         var running = new List<CameraAnalysisStatus>();

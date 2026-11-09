@@ -76,6 +76,12 @@ public static class AuditActions
     /// <summary>An admin cancelled a re-index run (1f Task 15): what it had done stays, the rest of its work leaves the queue.</summary>
     public const string ReindexCancelled = "reindex_cancelled";
 
+    /// <summary>
+    /// An admin changed the model library (1d Task 18b): a download started or ended, an upload, a custom model added or
+    /// confirmed, a model removed, a test on a picture. A file refused for its hash is audited too.
+    /// </summary>
+    public const string ModelChanged = "model_changed";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -83,6 +89,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled,
+        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged,
     ];
 }

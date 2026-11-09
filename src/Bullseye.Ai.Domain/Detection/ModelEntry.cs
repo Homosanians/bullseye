@@ -27,6 +27,10 @@ namespace Bullseye.Ai.Domain.Detection;
 /// <c>orig_target_sizes</c> of the DETR deploy exports, so their boxes come back in input pixels. Null for none; any other
 /// extra input refuses the model at load.
 /// </param>
+/// <param name="Task">
+/// What the model does: <c>detect</c> for the detector <c>detection.model</c> names, or a module's task such as a plate
+/// reader's. Null reads as <c>detect</c>. The detector's registry takes only <c>detect</c> entries.
+/// </param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -36,8 +40,12 @@ public sealed record ModelEntry(
     IReadOnlyList<ClassMapping> Classes,
     string Licence, string? LicenceUrl, string TrainingData,
     IReadOnlyList<string> Runtimes,
-    string? SizeInput = null)
+    string? SizeInput = null,
+    string? Task = null)
 {
+    /// <summary>The task of the detector, and of an entry that names none.</summary>
+    public const string DetectTask = "detect";
+
     public const string LetterboxResize = "letterbox";
     public const string StretchResize = "stretch";
     public const string Rgb = "rgb";

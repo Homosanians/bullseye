@@ -21,6 +21,8 @@
     <!-- The module manifest schema (a contract, kept with the others) and the manifests of the first-party modules. -->
     <EmbeddedResource Include="..\Bullseye.Contracts\module.schema.json" LogicalName="module.schema.json" />
     <EmbeddedResource Include="..\Bullseye.Contracts\settings-targets.json" LogicalName="settings-targets.json" />
+    <!-- The model library's catalogue, the same models.json the AI host's registry reads. -->
+    <EmbeddedResource Include="..\Bullseye.Ai.Inference\models.json" LogicalName="model-catalogue.json" />
     <Content Remove="Modules\manifests\*.json" />
     <EmbeddedResource Include="Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
     <!-- The UI text catalogs, locales/<lang>/<ns>.json at the repository's root, the same files the web app is typed from. -->

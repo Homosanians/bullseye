@@ -264,6 +264,16 @@ public static class Problems
     /// </summary>
     public const string ModuleDataDependents = "urn:bullseye:problem:module-data-dependents";
 
+    /// <summary>
+    /// 409, 413 or 422 (1d Task 18b): the model library did not do what was asked. The <c>reason</c> extension says why, as a code the page
+    /// says in its own words: <c>BuiltIn</c>, <c>NoSource</c>, <c>Present</c>, <c>HashDiffers</c>, <c>TooLarge</c>, <c>BadName</c>,
+    /// <c>BadFamily</c>, <c>Taken</c>, <c>InUse</c>, <c>NotPending</c>, <c>NotFound</c> (not installed) or <c>NotRun</c>.
+    /// </summary>
+    public const string ModelLibrary = "urn:bullseye:problem:model-library";
+
+    /// <summary>503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now.</summary>
+    public const string AiUnavailable = "urn:bullseye:problem:ai-unavailable";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

@@ -61,6 +61,12 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _ai.Connected += Reconnected;
     }
 
+    /// <summary>
+    /// Sends the configuration again, as after the AI host came back: the model library's sync (1d Task 18b) calls it after it sent a model,
+    /// so a model the AI host refused for want of its file loads now.
+    /// </summary>
+    public void Resend() => Reconnected();
+
     /// <summary>What the AI host said to the last configuration it took: the model and the cameras it refused. Null before the first.</summary>
     public ApplyOutcome? Last => Volatile.Read(ref _last);
 

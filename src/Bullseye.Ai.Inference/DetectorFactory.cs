@@ -11,7 +11,7 @@ namespace Bullseye.Ai.Inference;
 /// </summary>
 public sealed class DetectorFactory : IDetectorFactory
 {
-    private readonly ModelRegistry _registry;
+    private ModelRegistry _registry;
     private readonly Dictionary<string, IDetectorFamily> _families;
     private readonly DetectorMetrics? _metrics;
     private readonly TimeProvider _time;
@@ -44,19 +44,51 @@ public sealed class DetectorFactory : IDetectorFactory
 
     public IReadOnlyList<string> RefusedDevices => _refused;
 
-    public IReadOnlyList<ModelEntry> Known => _registry.Known;
+    public IReadOnlyList<ModelEntry> Known => Registry.Known;
 
-    public string? DefaultModel => _registry.Default;
+    public string? DefaultModel => Registry.Default;
 
     /// <summary>The registry, with its refusals, for the Intelligence page.</summary>
-    public ModelRegistry Registry => _registry;
+    public ModelRegistry Registry => Volatile.Read(ref _registry);
+
+    /// <summary>
+    /// Takes a registry read again after the control host sent or took away a model (1d Task 18b). A detector already loaded keeps
+    /// running; the next load reads the new one.
+    /// </summary>
+    public void Reload(ModelRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        Volatile.Write(ref _registry, registry);
+    }
+
+    /// <summary>
+    /// A detector of the entry for a one-off use (a model's test on a picture, 1d Task 18b): made by its family like
+    /// <see cref="Load"/>, but it leaves the cameras' state alone: no refused devices, no load metrics, no loaded gauge.
+    /// </summary>
+    /// <exception cref="DetectorLoadException">No usable entry of that name, no family for it, or the family could not load it.</exception>
+    public IDetector Open(string modelName, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(modelName);
+        ModelRegistry registry = Registry;
+        if (!registry.TryGet(modelName, out RegisteredModel model))
+        {
+            throw new DetectorLoadException(registry.RefusalOf(modelName) is { } refusal
+                ? $"The model {modelName} is refused: {refusal.Reason}"
+                : $"No model entry is named {modelName}.");
+        }
+
+        return _families.TryGetValue(model.Entry.Family, out IDetectorFamily? family)
+            ? family.Create(model.Entry, model.Directory, cancellation)
+            : throw new DetectorLoadException($"No detector family '{model.Entry.Family}' is registered.");
+    }
 
     public IDetector Load(string modelName, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(modelName);
-        if (!_registry.TryGet(modelName, out RegisteredModel model))
+        ModelRegistry registry = Registry;
+        if (!registry.TryGet(modelName, out RegisteredModel model))
         {
-            string reason = _registry.RefusalOf(modelName) is { } refusal
+            string reason = registry.RefusalOf(modelName) is { } refusal
                 ? $"The model {modelName} is refused: {refusal.Reason}"
                 : $"No model entry is named {modelName}.";
             InferenceLog.LoadFailed(_logger, modelName, reason);

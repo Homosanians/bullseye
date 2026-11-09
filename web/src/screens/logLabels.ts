@@ -44,6 +44,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   filter_rule_changed: "Changed a filter's rule",
   module_data_deleted: "Deleted a module's data",
   read_grant_issued: 'Allowed reading recordings for a re-index',
+  model_changed: 'Changed the model library',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

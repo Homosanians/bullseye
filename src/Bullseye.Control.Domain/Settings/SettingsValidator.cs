@@ -861,8 +861,8 @@ public static class SettingsValidator
         }
 
         /// <summary>
-        /// <c>detection.model</c>: the shape of a registry entry's name only. Which entries exist is the AI host's to say (its own
-        /// registry and the user's <c>&lt;data&gt;/models/models.json</c>); it refuses a name it does not have.
+        /// <c>detection.model</c>: the shape of a model's name only. Which models may be named is the model library's to say (1d Task 18b):
+        /// the settings API refuses a name the library does not offer, and the AI host still refuses one it cannot load.
         /// </summary>
         public void ModelName(string? name)
         {

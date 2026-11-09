@@ -137,6 +137,34 @@ public sealed class ModelRegistryTests : IDisposable
     }
 
     [Fact]
+    public void A_module_s_model_is_not_a_detector_and_an_entry_without_task_is_one()
+    {
+        string hash = ModelFile(_builtIn, "d.onnx", "a detector");
+        Registry(
+            _builtIn,
+            Entry("plain", "yolo", "d.onnx", hash),
+            "{ \"name\": \"reader\", \"task\": \"plate_ocr\", \"family\": \"plate-ocr-slots\", \"file\": \"r.onnx\", \"sha256\": \"" + new string('a', 64) + "\" }");
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, null, Families, NullLogger.Instance);
+
+        Assert.True(registry.TryGet("plain", out _));
+        Assert.DoesNotContain(registry.Known, entry => entry.Name == "reader");
+        Assert.Empty(registry.Refused);
+    }
+
+    [Fact]
+    public void A_sent_model_s_name_is_known_as_sent_even_when_refused()
+    {
+        Registry(_builtIn, Entry("own", "colorblob", null, null));
+        Registry(_user, Entry("sent", "yolo", "missing.onnx", new string('a', 64)));
+
+        ModelRegistry registry = ModelRegistry.Load(_builtIn, _user, Families, NullLogger.Instance);
+
+        Assert.Equal(["sent"], registry.UserNames);
+        Assert.Equal("sent", Assert.Single(registry.Refused).Name);
+    }
+
+    [Fact]
     public void The_shipped_registry_names_its_default_and_the_default_is_an_entry()
     {
         ModelRegistry registry = ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, Families, NullLogger.Instance);

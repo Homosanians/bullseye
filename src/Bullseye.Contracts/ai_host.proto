@@ -17,6 +17,16 @@ service AiHostControl {
   // 1f Task 7: one tier-2 job over the recorded main stream (D5). The control host's queue keeps one job in flight per module and
   // worker; a second call for a module that runs one is refused "busy" at once, never queued here.
   rpc RunTier2(Tier2Job) returns (Tier2Reply);
+  // 1d Task 18b, the model library: the control host owns the library and sends a model it holds to the AI host over
+  // this link, so an AI host in another container or on another machine needs no shared folder and never downloads.
+  // The first part carries the entry and the file's size; the rest carry the file in order. The AI host keeps the file in its own
+  // cache only when its SHA-256 is the entry's, and replaces an entry of the same name.
+  rpc PutModel(stream ModelPart) returns (PutModelReply);
+  // Takes a model the control host sent out of the AI host's cache. The image's own models are never removed.
+  rpc RemoveModel(RemoveModelRequest) returns (RemoveModelReply);
+  // Runs one model once on one picture the admin gave ("Add a custom model": a test on a sample picture). It never touches the
+  // model the cameras use.
+  rpc TestModel(TestModelRequest) returns (TestModelReply);
 }
 
 message AnalysisConfiguration {
@@ -119,6 +129,7 @@ message AiStatusReply {
   optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
   WorkerInfo worker = 50;            // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
   repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
+  repeated SentModel sent_models = 52; // 1d Task 18b: the models of the library this AI host keeps; empty from an older one
 }
 // The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
 message WorkerInfo {
@@ -206,7 +217,29 @@ message Enrichment {
 
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
 message CodecSupport { string codec = 1; bool hardware = 2; }
-message ModelInfo { string name = 1; string version = 2; string family = 3; string licence = 4; string training_data = 5; string refused = 6; }
+message ModelInfo {
+  string name = 1; string version = 2; string family = 3; string licence = 4; string training_data = 5; string refused = 6;
+  string sha256 = 7;                 // the file's pinned SHA-256; empty for an entry without a file
+}
+// A model the control host sent (PutModel) that the AI host keeps, whatever its task: the control host sends only what is missing.
+message SentModel { string name = 1; string sha256 = 2; }
+
+// PutModel: the first part has entry_json (one models.json entry, its "file" a plain name) and size (the file's bytes; 0 for an
+// entry without a file); every later part has only chunk.
+message ModelPart { string entry_json = 1; int64 size = 2; bytes chunk = 3; }
+message PutModelReply { bool accepted = 1; string refused = 2; }
+message RemoveModelRequest { string name = 1; }
+message RemoveModelReply { bool removed = 1; }
+// The picture as packed BGR24 rows, at most 1280 on its long side.
+message TestModelRequest { string name = 1; int32 width = 2; int32 height = 3; bytes bgr = 4; double min_score = 5; }
+message TestModelReply {
+  string refused = 1;                // why it did not run; empty when it ran
+  repeated TestDetection detections = 2;
+  double inference_ms = 3;
+  string device = 4;
+}
+// A box as shares of the picture: x and y of its top-left corner, its width and height, each 0-1.
+message TestDetection { string label = 1; string sub_label = 2; float score = 3; float x = 4; float y = 5; float width = 6; float height = 7; }
 message CameraAnalysisStatus {
   string camera_id = 1;
   double decode_ms_per_frame = 2;
