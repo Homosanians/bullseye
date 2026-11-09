@@ -242,6 +242,19 @@ public sealed class NotificationRulesTests
         Assert.Null(NotificationRules.TriggerOf(new EventChange(Outage(), EventPhase.Updated)));
     }
 
+    [Theory]
+    [InlineData("stopped", false)]
+    [InlineData("updated", false)]
+    [InlineData("lost_power", true)]
+    [InlineData("stopped_unexpectedly", true)]
+    [InlineData("a_reason_from_a_newer_release", true)]
+    public void Only_an_outage_nobody_planned_notifies(string reason, bool notifies)
+    {
+        BoxEvent outage = Outage(new Dictionary<string, string> { ["reason"] = reason });
+
+        Assert.Equal(notifies ? "bullseye_offline" : null, NotificationRules.TriggerOf(new EventChange(outage, EventPhase.Ended)));
+    }
+
     [Fact]
     public void A_quiet_outage_does_not_notify()
     {

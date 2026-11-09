@@ -204,6 +204,10 @@ public static class NotificationRules
     /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
     /// <see cref="CameraEventGate"/>'s, asked by the dispatcher, which knows the camera's settings.
     /// </summary>
+    /// <summary>True for an outage someone chose: a clean stop or an update. A reason this release does not know is not planned.</summary>
+    private static bool IsPlanned(BoxEvent outage) =>
+        outage.Data.GetValueOrDefault(OutageData.Reason) is OutageData.Stopped or OutageData.Updated;
+
     public static string? TriggerOf(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
@@ -241,7 +245,8 @@ public static class NotificationRules
             (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null => NotificationTriggers.CameraOnline,
             (SystemEventKinds.RecorderUnreachable, EventPhase.Started) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
-            (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.BullseyeOffline,
+            // Only an outage nobody planned is told: a stop or an update is recorded in Events, never pushed.
+            (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" && !IsPlanned(e) => NotificationTriggers.BullseyeOffline,
             _ => null,
         };
     }
