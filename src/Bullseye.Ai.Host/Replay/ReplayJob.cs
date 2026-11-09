@@ -216,7 +216,8 @@ public sealed class ReplayJob : IDisposable
     }
 
     // The decoding thread, before each unit: the seconds no seek back can reach any more go out, then the wakes the footage has
-    // reached, then the driver's gate.
+    // reached, then the driver's gate. A server-motion wake's lookback reaches back too (detection.motion_lookback_seconds): its
+    // frames' verdicts are said at the wake, so a second goes out only once the lookback is past it as well.
     private DateTimeOffset? DecodeFrom(EncodedUnit unit)
     {
         CancellationToken stop = _stop!.Token;
@@ -227,7 +228,8 @@ public sealed class ReplayJob : IDisposable
 
         try
         {
-            foreach (ReplayBatch batch in _feed!.Settled is { } settled ? _recorder!.TakeFinal(settled) : [])
+            DateTimeOffset lookback = unit.At - TimeSpan.FromSeconds(_settings.MotionLookbackSeconds);
+            foreach (ReplayBatch batch in _feed!.Settled is { } settled ? _recorder!.TakeFinal(settled < lookback ? settled : lookback) : [])
             {
                 _batches!.Writer.WriteAsync(Stamp(batch), stop).AsTask().GetAwaiter().GetResult();
             }
@@ -265,6 +267,18 @@ public sealed class ReplayJob : IDisposable
             _frameSize ??= (frame.Width, frame.Height);
             _recorder!.Redecoded(frame.At);
             FrameVerdict verdict = _driver!.OnFrame(frame);
+
+            // Server motion woke the detector at this frame: the frames before it first, oldest first, as live sends them.
+            IReadOnlyList<DecodedFrame> lookback = _driver.Lookback;
+            for (int i = 0; i < lookback.Count; i++)
+            {
+                DecodedFrame older = lookback[i];
+                (IReadOnlyList<Detection> olderFound, DetectorIdentity olderModel) = _slot!.DetectAsync(older, stop).GetAwaiter().GetResult();
+                _model ??= olderModel;
+                _driver.OnDetections(older, olderFound, olderModel);
+                _driver.ReturnLookback(1);
+            }
+
             if (verdict.Due)
             {
                 (IReadOnlyList<Detection> found, DetectorIdentity model) = _slot!.DetectAsync(frame, stop).GetAwaiter().GetResult();

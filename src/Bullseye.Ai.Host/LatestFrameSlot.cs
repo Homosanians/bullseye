@@ -10,16 +10,22 @@ namespace Bullseye.Ai.Host;
 /// it in the slot; a newer frame replaces one the worker has not taken yet, and the replaced one counts as shed (D11). The worker
 /// takes the buffer, and the camera's thread gives it back once it has used the detections on it, so the detections, the best
 /// frame's sharpness and its JPEG all come from the same picture. A few buffers per camera: the one being filled, the one
-/// waiting, the one being inferred and the one being used.
+/// waiting, the one being inferred and the one being used. Ahead of the waiting frame, a lane of frames from before a
+/// server-motion wake (<c>detection.motion_lookback_seconds</c>): lent by the camera's lookback ring, not copied, taken oldest
+/// first before the waiting frame (the tracker sees frames in time order) and never shed.
 /// </summary>
 public sealed class LatestFrameSlot
 {
     private readonly Lock _gate = new();
     private readonly Stack<SlotFrame> _spare = new();
+    private readonly Queue<SlotFrame> _lane = new();
+    private readonly Stack<SlotFrame> _lentSpare = new();
     private SlotFrame? _waiting;
     private long _shed;
     private long _copies;
+    private long _lookbacks;
     private int _buffers;
+    private int _lentReturns;
 
     public LatestFrameSlot(string cameraId)
     {
@@ -35,18 +41,54 @@ public sealed class LatestFrameSlot
     /// <summary>Frames copied into the slot.</summary>
     public long Copies => Interlocked.Read(ref _copies);
 
+    /// <summary>Lookback frames queued (lent, not copied).</summary>
+    public long Lookbacks => Interlocked.Read(ref _lookbacks);
+
     /// <summary>Pooled buffers made so far; steady, it stops growing.</summary>
     public int Buffers => Volatile.Read(ref _buffers);
 
-    /// <summary>The waiting frame's priority and order, for the worker's choice; null when the slot is empty.</summary>
+    /// <summary>The next frame's priority and order, for the worker's choice (the oldest lookback frame first); null when the slot is empty.</summary>
     public (DetectionPriority Priority, long Order)? Waiting
     {
         get
         {
             lock (_gate)
             {
-                return _waiting is null ? null : (_waiting.Priority, _waiting.Order);
+                SlotFrame? next = _lane.Count > 0 ? _lane.Peek() : _waiting;
+                return next is null ? null : (next.Priority, next.Order);
             }
+        }
+    }
+
+    /// <summary>
+    /// A frame from before a server-motion wake, lent by the camera's lookback ring: queued as it is, without a copy, ahead of the
+    /// waiting frame, behind the lookback frames already queued. The camera's thread offers them oldest first, before the frame
+    /// that woke the detector. It is the ring's until it comes back (<see cref="TakeLentReturns"/>).
+    /// </summary>
+    public void OfferLookback(DecodedFrame frame, DetectionPriority priority, long order)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        lock (_gate)
+        {
+            if (!_lentSpare.TryPop(out SlotFrame? holder))
+            {
+                holder = new SlotFrame();
+            }
+
+            holder.Lend(frame, priority, order);
+            _lane.Enqueue(holder);
+            _lookbacks++;
+        }
+    }
+
+    /// <summary>Lookback frames given back since the last call, on whichever thread: the camera's thread hands the count to its ring.</summary>
+    public int TakeLentReturns()
+    {
+        lock (_gate)
+        {
+            int returns = _lentReturns;
+            _lentReturns = 0;
+            return returns;
         }
     }
 
@@ -86,11 +128,16 @@ public sealed class LatestFrameSlot
         return replaced is not null;
     }
 
-    /// <summary>The worker takes the waiting frame; null when there is none.</summary>
+    /// <summary>The worker takes the oldest lookback frame, or else the waiting frame; null when there is none.</summary>
     public SlotFrame? Take()
     {
         lock (_gate)
         {
+            if (_lane.TryDequeue(out SlotFrame? lent))
+            {
+                return lent;
+            }
+
             SlotFrame? taken = _waiting;
             _waiting = null;
             return taken;
@@ -103,7 +150,15 @@ public sealed class LatestFrameSlot
         ArgumentNullException.ThrowIfNull(frame);
         lock (_gate)
         {
-            _spare.Push(frame);
+            if (frame.Lent)
+            {
+                _lentSpare.Push(frame);
+                _lentReturns++;
+            }
+            else
+            {
+                _spare.Push(frame);
+            }
         }
     }
 }
@@ -127,6 +182,17 @@ public sealed class SlotFrame
     public DetectorIdentity Model { get; private set; }
 
     public TimeSpan Elapsed { get; private set; }
+
+    /// <summary>A lookback frame: the ring's own picture, lent and not copied; its holder has no buffers.</summary>
+    public bool Lent { get; private set; }
+
+    internal void Lend(DecodedFrame frame, DetectionPriority priority, long order)
+    {
+        Frame = frame;
+        Priority = priority;
+        Order = order;
+        Lent = true;
+    }
 
     internal void Detected(IReadOnlyList<Detection> detections, DetectorIdentity model, TimeSpan elapsed)
     {

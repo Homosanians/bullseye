@@ -161,6 +161,94 @@ public class CameraPipelineDriverTests
         Assert.All(trace.Decodes, d => Assert.Equal(d.At < PipelineRig.At(1), d.Decoded));
     }
 
+    [Fact]
+    public void A_fast_car_seen_before_the_motion_wake_is_confirmed_with_lookback_and_not_without()
+    {
+        var without = new Sink();
+        Drive(Driver(PipelineRig.Settings() with { MotionLookbackSeconds = 0 }, without), FastCar);
+        var with = new Sink();
+        Drive(Driver(PipelineRig.Settings() with { MotionLookbackSeconds = 1 }, with), FastCar);
+
+        Assert.DoesNotContain(without.Tracks, t => t.Phase == TrackReportPhase.Confirmed);
+        Assert.Contains(with.Tracks, t => t.Phase == TrackReportPhase.Confirmed);
+    }
+
+    [Fact]
+    public void The_lookback_is_the_frames_before_the_wake_oldest_first_at_the_rate_and_said_in_the_trace()
+    {
+        var trace = new RecordingTrace();
+        var driver = Driver(PipelineRig.Settings(rateFps: 5) with { MotionLookbackSeconds = 1 }, trace: trace);
+        List<DateTimeOffset> lent = [];
+        DateTimeOffset? wake = null;
+        Drive(driver, FastCar, fps: 10, onLookback: (frames, at) =>
+        {
+            lent.AddRange(frames.Select(f => f.At));
+            wake ??= at;
+        });
+
+        Assert.NotNull(wake);
+        Assert.NotEmpty(lent);
+        Assert.True(lent.Count <= 5);
+        Assert.Equal(lent.Order(), lent);
+        Assert.All(lent, at => Assert.InRange(at, wake.Value.AddSeconds(-1), wake.Value.AddTicks(-1)));
+        Assert.All(lent.Zip(lent.Skip(1)), pair => Assert.True(pair.Second - pair.First >= TimeSpan.FromMilliseconds(180)));
+        Assert.Equal(lent, trace.Gates.Where(g => g.Cause == GateCause.MotionLookback).Select(g => g.At));
+        Assert.All(trace.Gates.Where(g => g.Cause == GateCause.MotionLookback), g => Assert.True(g.Due));
+    }
+
+    [Fact]
+    public void No_lookback_for_a_camera_already_awake_or_with_lookback_off()
+    {
+        static int Lent(CameraSettings settings)
+        {
+            int lent = 0;
+            Drive(Driver(settings), FastCar, onLookback: (frames, _) => lent += frames.Count);
+            return lent;
+        }
+
+        Assert.Equal(0, Lent(PipelineRig.Settings() with { MotionLookbackSeconds = 0 }));
+        Assert.Equal(0, Lent(PipelineRig.Settings(always: true) with { MotionLookbackSeconds = 1 }));
+        Assert.Equal(0, Lent(PipelineRig.Settings(source: MotionSource.Camera) with { MotionLookbackSeconds = 1 }));
+        Assert.True(Lent(PipelineRig.Settings(source: MotionSource.Both) with { MotionLookbackSeconds = 1 }) > 0);
+    }
+
+    // Quiet, then a car 0.25 wide crossing fast, gone 0.8 s after it came (4 frames at 5 a second): motion wakes the detector at its second, too late for the tracker to confirm and see it move.
+    private static Box[] FastCar(double s) => s is >= 2 and < 2.7 ? [new Box((float)(0.1 + ((s - 2) * 0.4)), 0.4f, (float)(0.35 + ((s - 2) * 0.4)), 0.8f)] : [];
+
+    // As a runner drives it: the lookback frames' detections first, oldest first, then the frame's own.
+    private static void Drive(CameraPipelineDriver driver, Func<double, Box[]> scene, double fps = 5, Action<IReadOnlyList<DecodedFrame>, DateTimeOffset>? onLookback = null)
+    {
+        var renderer = new SceneRenderer();
+        for (int i = 0; i < (int)(6 * fps); i++)
+        {
+            double s = i / fps;
+            DateTimeOffset at = PipelineRig.At(s);
+            if (driver.DecodeFrom(at) is null)
+            {
+                continue;
+            }
+
+            DecodedFrame frame = renderer.Frame(at, scene(s));
+            FrameVerdict verdict = driver.OnFrame(frame);
+            IReadOnlyList<DecodedFrame> lookback = driver.Lookback;
+            if (lookback.Count > 0)
+            {
+                onLookback?.Invoke(lookback, at);
+                foreach (DecodedFrame old in lookback)
+                {
+                    driver.OnDetections(old, Detect(old, CameraPipeline.DetectorFloor), PipelineRig.Model);
+                }
+
+                driver.ReturnLookback(lookback.Count);
+            }
+
+            if (verdict.Due)
+            {
+                driver.OnDetections(frame, Detect(frame, CameraPipeline.DetectorFloor), PipelineRig.Model);
+            }
+        }
+    }
+
     private static CameraPipelineDriver Driver(CameraSettings settings, Sink? sink = null, IPipelineTrace? trace = null)
     {
         long numbers = 0;

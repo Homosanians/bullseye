@@ -94,6 +94,16 @@ public sealed class CameraPipelineDriver
     /// <summary>A decoded frame through the pipeline: whether it is due for detection, and at what priority.</summary>
     public FrameVerdict OnFrame(DecodedFrame frame) => Pipeline.OnDecoded(frame);
 
+    /// <summary>
+    /// The frames from before a server-motion wake (<c>detection.motion_lookback_seconds</c>), lent at the frame that woke the
+    /// detector (<see cref="CameraPipeline.Lookback"/>): they go to the detector before that frame, oldest first, at its verdict's
+    /// priority, and each comes back through <see cref="ReturnLookback"/> once its detections are used. Empty at other frames.
+    /// </summary>
+    public IReadOnlyList<DecodedFrame> Lookback => Pipeline.Lookback;
+
+    /// <summary>The detector is done with <paramref name="count"/> lookback frames (their detections used, or dropped).</summary>
+    public void ReturnLookback(int count) => Pipeline.ReturnLookback(count);
+
     /// <summary>A frame's detections, as <see cref="DriverCommand.Detections"/> without the command.</summary>
     public void OnDetections(DecodedFrame frame, IReadOnlyList<Detection.Detection> found, DetectorIdentity model) =>
         Pipeline.OnDetections(frame, found, model);

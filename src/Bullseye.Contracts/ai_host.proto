@@ -65,6 +65,9 @@ message CameraAnalysis {
   // 1f: the modules switched on for this camera, by manifest id. RunTier2 refuses a job for a module not listed ("module_off").
   // Empty from a control host before it: every tier-2 job for the camera is refused.
   repeated string modules = 19;
+  // detection.motion_lookback_seconds, 0-3: when server motion wakes the detector, it also sees the frames of this many seconds
+  // before the wake, oldest first. 0 = off (a control host from before it).
+  double motion_lookback_seconds = 20;
 }
 message Zone {
   string id = 1;
