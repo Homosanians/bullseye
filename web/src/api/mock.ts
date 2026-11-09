@@ -607,8 +607,13 @@ export interface MockOptions {
    * box then shows times the way the browser does until the Time page changes them.
    */
   timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
-  /** Modules beyond the built-in ones (plates, faces), answered by `GET modules` as given. */
+  /** Modules beyond the built-in ones (plates, faces, detection), answered by `GET modules` as given. */
   modules?: readonly ModuleInfo[];
+  /**
+   * Whether the demo box detects on its last camera (true unless asked): false is a box where
+   * detection is off on every camera, so its screens are not drawn (1f Task 4, Q8).
+   */
+  detection?: boolean;
   /**
    * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
    * recording camera's does, instead of the moment the box was made.
@@ -1120,6 +1125,14 @@ export function createMockControlPlane(
     me: () => phase1b.me(),
     userName: (userId) => phase1b.userName(userId),
   });
+
+  // The demo box detects on its last camera (1f Task 4), so detection's screens are drawn; a test
+  // asks for a box where it is off on every camera. Seeded once the event log exists, which a
+  // settings answer reads.
+  const detector = devices.at(-1);
+  if (options.detection !== false && detector) {
+    settingsStore.updateCamera(detector.id, { values: { 'detection.enabled': true } });
+  }
 
   /** The Phase 1f routes: the modules, the tier-2 backlog, plates and re-index. */
   const phase1f = createMockPhase1f({

@@ -59,6 +59,18 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The partial file {File} could not be recovered: its final name is taken or the file system refused. It is left as it is")]
     public static partial void PartialFileLeft(ILogger logger, string file);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Looked for partial files across the volume, beside the recording, in {Seconds} s")]
+    public static partial void VolumeLookedOver(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Partial files could not be looked for across the volume; they are left for the next start, and the recording goes on")]
+    public static partial void VolumeRecoveryFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Start: {Phase} in {Milliseconds} ms")]
+    public static partial void StartPhase(ILogger logger, string phase, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Start: listening and recording {Milliseconds} ms after the process began, {RuntimeMilliseconds} ms of them before the program's first line")]
+    public static partial void StartDone(ILogger logger, long milliseconds, long runtimeMilliseconds);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The writing thread did not finish within {Seconds} s; open segments may be left without their last frames")]
     public static partial void WriterStuck(ILogger logger, double seconds);
 

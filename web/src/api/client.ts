@@ -63,6 +63,7 @@ import {
   isLiveOrder,
   isLiveView,
   isLiveViewsResponse,
+  isModuleData,
   isModuleList,
   isPlateList,
   isPlateListMember,
@@ -163,6 +164,7 @@ import type {
   LiveViewsResponse,
   SaveLiveViewRequest,
   AddPlateListMemberRequest,
+  ModuleDataInfo,
   ModuleInfo,
   PlateList,
   PlateListMember,
@@ -677,7 +679,10 @@ export interface ApiClient {
   /** Every module and whether it is on. A module's switch is its setting: save it with `updateSettings`. */
   listModules(): Promise<ModuleInfo[]>;
   /** Admin: deletes everything a module made; answers while the module is off. */
-  deleteModuleData(moduleId: string): Promise<void>;
+  /** What deleting a module's data would take with it: other modules' rows, by module (1f Task 4 review). */
+  getModuleData(moduleId: string): Promise<ModuleDataInfo>;
+  /** `dependents` is the total of `getModuleData`'s dependents the confirmation named; needed when there are any. */
+  deleteModuleData(moduleId: string, dependents?: number): Promise<void>;
   getTier2Backlog(): Promise<Tier2Backlog>;
   listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
   listPlateLists(): Promise<PlateList[]>;
@@ -935,6 +940,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE live-views/{viewId}': null,
   'PUT live-views/order': isLiveOrder,
   'GET modules': isModuleList,
+  'GET modules/{id}/data': isModuleData,
   'DELETE modules/{id}/data': null,
   'GET tier2/backlog': isTier2Backlog,
   'GET plates/reads': isPlateReadsPage,
@@ -1814,8 +1820,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     listModules() {
       return call('GET modules', null, undefined);
     },
-    deleteModuleData(moduleId) {
-      return call('DELETE modules/{id}/data', moduleId, undefined, { confirm: moduleId });
+    getModuleData(moduleId) {
+      return call('GET modules/{id}/data', moduleId, undefined);
+    },
+    deleteModuleData(moduleId, dependents) {
+      return call('DELETE modules/{id}/data', moduleId, undefined, {
+        confirm: moduleId,
+        ...(dependents === undefined ? {} : { dependents: String(dependents) }),
+      });
     },
     getTier2Backlog() {
       return call('GET tier2/backlog', null, undefined);

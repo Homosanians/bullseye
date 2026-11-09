@@ -12,6 +12,7 @@
  * The seed (all made up, in no real format: no real plate is ever in git): two reads on `gate`,
  * "ZZ 1001" (on the list "Staff", the vehicle "Grey van") and "QA 2002"; one list, "Staff".
  */
+import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
 import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
 import platesManifest from '../modules/plates/manifest.json';
@@ -19,11 +20,13 @@ import {
   PHASE_1F_ROUTES,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
+  PROBLEM_MODULE_DATA_DEPENDENTS,
   PROBLEM_MODULE_ON,
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   type ApiRoutes,
   type FieldError,
+  type ModuleDataDependent,
   type ModuleInfo,
   type PlateList,
   type PlateListMember,
@@ -150,6 +153,20 @@ export const PLATES_MODULE = moduleFromManifest(platesManifest);
 /** The face recognition module (1h) as `GET modules` lists it, from its manifest's copy in its folder. */
 export const FACES_MODULE = moduleFromManifest(facesManifest);
 
+/**
+ * Object detection (1d) as a module (1f Task 4), from its manifest's copy in its folder. Its data is
+ * our source's rows in the core's tables, which the box lists beside the manifest's own (none).
+ */
+export const DETECTION_MODULE = {
+  ...moduleFromManifest(detectionManifest),
+  tables: [
+    { database: 'logs', table: 'events', shared: true },
+    { database: 'logs', table: 'objects', shared: true },
+    { database: 'logs', table: 'object_links', shared: true },
+    { database: 'logs', table: 'wrong_detections', shared: false },
+  ],
+};
+
 const NAME_MAX = 64;
 const TEXT_MAX = 16;
 
@@ -210,9 +227,22 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const modules = () => [
     moduleOf(PLATES_MODULE),
     moduleOf(FACES_MODULE),
+    moduleOf(DETECTION_MODULE),
     ...(env.extraModules ?? []),
   ];
   const platesOn = () => moduleOf(PLATES_MODULE).on;
+  /** The mock's plate reads are of detector objects: deleting detection's data takes them with it, as on the box. */
+  const dependentsOf = (id: string): ModuleDataDependent[] =>
+    id === DETECTION_MODULE.id && reads.length > 0
+      ? [
+          {
+            module: PLATES_MODULE.id,
+            moduleName: PLATES_MODULE.name,
+            what: 'enrichments',
+            count: reads.length,
+          },
+        ]
+      : [];
 
   const faces = createFacesMock({
     now: env.now,
@@ -308,6 +338,13 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     ...faces.handlers,
     'GET modules': () => ok(200, modules()),
 
+    'GET modules/{id}/data': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!modules().some((module) => module.id === id))
+        return notFound('The module was not found');
+      return ok(200, { dependents: dependentsOf(id) });
+    },
+
     'DELETE modules/{id}/data': (_request, id, query) => {
       if (!env.isAdmin()) return forbidden();
       if (!modules().some((module) => module.id === id))
@@ -323,6 +360,15 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           detail: `Switch ${deleting.name} off on every camera first.`,
         });
       }
+      const hanging = dependentsOf(id);
+      const total = hanging.reduce((sum, one) => sum + one.count, 0);
+      if (total > 0 && query.get('dependents') !== String(total)) {
+        return problem(409, "Other modules' data goes with it", {
+          type: PROBLEM_MODULE_DATA_DEPENDENTS,
+          dependents: hanging,
+        });
+      }
+      if (id === DETECTION_MODULE.id) reads.length = 0;
       if (id === 'plates') {
         reads.length = 0;
         vehicles.clear();

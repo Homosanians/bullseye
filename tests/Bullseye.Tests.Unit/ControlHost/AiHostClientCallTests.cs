@@ -25,6 +25,20 @@ public sealed class AiHostClientCallTests
     }
 
     [Fact]
+    public void A_tier2_call_and_its_read_grant_outlast_the_ai_hosts_longest_job()
+    {
+        TimeSpan longest = new Bullseye.Ai.Host.Tier2.Tier2Limits().JobBound;
+        Assert.True(AiHostClient.Tier2Timeout > longest);
+        Assert.True(Bullseye.Control.Host.Tier2.ReadGrants.JobLifetime > AiHostClient.Tier2Timeout);
+    }
+
+    [Fact]
+    public void The_offset_reads_the_grant_covers_are_the_ones_the_ai_host_makes()
+    {
+        Assert.Equal(Bullseye.Ai.Domain.Tier2.StreamOffset.MaxLag, Bullseye.Control.Domain.Tier2.StreamOffsets.MaxLag);
+    }
+
+    [Fact]
     public async Task An_apply_that_waits_on_a_slow_model_switch_brings_back_the_refused_model()
     {
         var held = new HeldApply();

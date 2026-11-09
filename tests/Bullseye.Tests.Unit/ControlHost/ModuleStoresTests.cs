@@ -198,9 +198,19 @@ public sealed class ModuleStoresTests : IDisposable
         Assert.DoesNotMatch("^[a-z][a-z0-9_]{0,31}$", Bullseye.Control.Domain.Modules.ModuleTableRules.Core);
     }
 
-    [Fact(Skip = "Task 9 owns tier2_usage: it sweeps the hours older than the budget and the Intelligence page read, and turns this on.")]
+    [Fact]
     public void Tier2_usage_hours_past_what_is_shown_are_swept()
     {
+        // Task 9: the dispatcher sweeps hourly; what the budget and the backlog read (Tier2JobStore.UsageKept) stays.
+        var jobs = new Bullseye.Control.Host.Tier2.Tier2JobStore(_logs.Database, _logs.Time);
+        jobs.RecordUsage("gate", "plates", 1, 2);
+        _logs.Time.Advance(Bullseye.Control.Host.Tier2.Tier2JobStore.UsageKept);
+        jobs.RecordUsage("gate", "plates", 1, 2);
+
+        Assert.Equal(0, jobs.SweepUsage());
+        _logs.Time.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(1, jobs.SweepUsage());
+        Assert.Single(jobs.Usage(LogsHarness.Start));
     }
 
     [Fact(Skip = "Task 15 owns reindex_runs: it sweeps finished and cancelled runs, and turns this on.")]

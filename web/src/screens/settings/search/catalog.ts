@@ -1,4 +1,5 @@
 import { areaHref } from '../../areas';
+import { DETECTION, modulesDrawn } from '../../../modules/detection/detection';
 import { TALK_INFO } from '../../../audio/talk/talkWords';
 import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
@@ -966,6 +967,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: MODEL_PATH,
     card: 'intelligence.model',
+    module: DETECTION,
     label: MODEL_LABEL,
     optionsFromBox: true,
     keywords: [
@@ -981,6 +983,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.enabled',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.enabled'],
     keywords: [
       'ai',
@@ -996,6 +999,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.labels',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.labels'],
     help: DETECTOR_LABELS_INFO,
     options: DETECTOR_LABEL_CHOICES.map((choice) => choice.label),
@@ -1004,6 +1008,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.wake',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.wake'],
     // The index is English (bundled), so it reads the catalog's English words directly.
     help: english.core.detectionWake.info,
@@ -1031,12 +1036,14 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.motion_sensitivity',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.motion_sensitivity'],
     keywords: ['motion', 'sensitive', 'threshold', 'small changes', 'wake'],
   },
   {
     key: 'detection.rate_fps',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.rate_fps'],
     help: RATE_INFO,
     keywords: ['fps', 'frame rate', 'rate cap', 'detection rate', 'load'],
@@ -1044,18 +1051,21 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.min_score',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.min_score'],
     keywords: ['confidence', 'threshold', 'false positives', 'sure'],
   },
   {
     key: 'detection.min_box_height',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.min_box_height'],
     keywords: ['minimum size', 'insects', 'bugs', 'spiders', 'small objects', 'box height'],
   },
   {
     key: 'detection.ptz_away_alerts',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
@@ -1063,6 +1073,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.keep_weak',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: english.core.detectionWeak.keep,
     help: english.core.detectionWeak.keepInfo,
     keywords: ['weak', 'low confidence', 'threshold', 'filters', 'least confidence', 'database'],
@@ -1070,6 +1081,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.weak_floor',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: english.core.detectionWeak.floor,
     help: english.core.detectionWeak.floorInfo,
     keywords: ['weak', 'floor', 'low confidence', 'threshold'],
@@ -1077,6 +1089,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'detection.weak_days',
     card: 'intelligence.detection',
+    module: DETECTION,
     label: english.core.detectionWeak.days,
     help: english.core.detectionWeak.daysInfo,
     keywords: ['weak', 'keep', 'days', 'retention', 'purge'],
@@ -1458,8 +1471,10 @@ function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInput
  */
 export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<SearchCardId>[] {
   const modules = inputs.modules ?? [];
+  // Detection (1f Task 4) is found until the box says it is off everywhere, as its rows are drawn.
+  const drawn = modulesDrawn(inputs.modulesOn ?? new Set(), modules);
   return [...CATALOG, ...moduleEntries(modules)].flatMap((entry): IndexedRow<SearchCardId>[] => {
-    if (entry.module !== undefined && !inputs.modulesOn?.has(entry.module)) return [];
+    if (entry.module !== undefined && !drawn.has(entry.module)) return [];
     if (entry.family) {
       // A row per listed path of the family, found by its kind's words and the family's own.
       const card = searchCardOf(entry.card, modules);

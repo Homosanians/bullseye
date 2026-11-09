@@ -979,4 +979,16 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of the recording state of {Camera} failed; the others were told")]
     public static partial void RecordingListenerFailed(ILogger logger, string camera, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} tier-2 jobs that were running when the control host stopped are queued again")]
+    public static partial void Tier2Requeued(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tier-2 queue could not be read or written ({ErrorType}); the next pass tries again")]
+    public static partial void Tier2PassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The read-grant key was not rotated at the start ({ErrorType}); the key in use is kept")]
+    public static partial void ReadGrantKeyNotRotated(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The read-grant key could not be read or made ({ErrorType}); tier-2 jobs are refused their recorded reads until the key directory is fixed and the server restarted")]
+    public static partial void ReadGrantKeyUnreadable(ILogger logger, string errorType);
 }

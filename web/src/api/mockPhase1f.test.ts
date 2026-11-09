@@ -56,6 +56,7 @@ test('a test can add a module of its own, after the built-in ones', async () => 
   expect((await api.listModules()).map((module) => [module.id, module.on])).toEqual([
     ['plates', false],
     ['faces', false],
+    ['detection', true],
     ['demo', true],
   ]);
 });

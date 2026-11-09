@@ -169,6 +169,7 @@ import {
   MODULE_STATES,
   REINDEX_STATES,
   TIER2_CLASSES,
+  type ModuleDataInfo,
   type ModuleInfo,
   type PlateList,
   type PlateListMember,
@@ -2080,6 +2081,21 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
     ) &&
     isTexts(value.problems) &&
     isTexts(value.unmet)
+  );
+}
+
+export function isModuleData(value: unknown): value is ModuleDataInfo {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.dependents) &&
+    value.dependents.every(
+      (one) =>
+        isRecord(one) &&
+        typeof one.module === 'string' &&
+        typeof one.moduleName === 'string' &&
+        typeof one.what === 'string' &&
+        typeof one.count === 'number',
+    )
   );
 }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Bullseye.Diagnostics;
 using Bullseye.Media.Host;
@@ -108,6 +109,10 @@ return core.StoppedCleanly == true ? 0 : 1;
 // Serve mode: the same core, configured by the control plane over gRPC (ServeHost), and its exit codes.
 static async Task<int> ServeAsync()
 {
+    // Each step of the start is said with its time, so a start that keeps the recording waiting shows where (the 2026-11
+    // box waited 108 s in silence for a listing of the whole volume). The runtime's own start is told apart from the program's.
+    long began = Stopwatch.GetTimestamp();
+    long runtimeMilliseconds = RuntimeStart();
     ServeOptions options;
     try
     {
@@ -135,9 +140,13 @@ static async Task<int> ServeAsync()
         return 2;
     }
 
+    ILogger startLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
+    long took = Milliseconds(began);
+    HostLog.StartPhase(startLog, "the host built (identity, endpoints, keys)", took);
     await using (app.ConfigureAwait(false))
     {
         // The index first, on its own, as in file mode: only what opening it throws means "the index cannot be used".
+        long step = Stopwatch.GetTimestamp();
         try
         {
             _ = app.Services.GetRequiredService<SegmentIndex>();
@@ -147,6 +156,10 @@ static async Task<int> ServeAsync()
             Console.Error.WriteLine($"The segment index of {options.RecordingsRoot} cannot be used: {error.Message}");
             return 3;
         }
+
+        took = Milliseconds(step);
+        HostLog.StartPhase(startLog, "the segment index opened", took);
+        step = Stopwatch.GetTimestamp();
 
         MediaCore served;
         try
@@ -160,6 +173,13 @@ static async Task<int> ServeAsync()
             return 2;
         }
 
+        took = Milliseconds(step);
+        HostLog.StartPhase(startLog, "the media core made from the saved configuration", took);
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            long total = runtimeMilliseconds + Milliseconds(began);
+            HostLog.StartDone(startLog, total, runtimeMilliseconds);
+        });
         try
         {
             await app.RunAsync().ConfigureAwait(false);
@@ -180,3 +200,19 @@ static async Task<int> ServeAsync()
         return served.StoppedCleanly == true ? 0 : 1;
     }
 }
+
+// How long the process ran before the program's first line: the runtime's start and the first compilation. Zero when it cannot be read.
+static long RuntimeStart()
+{
+    try
+    {
+        using var self = Process.GetCurrentProcess();
+        return Math.Max(0, (long)(DateTime.Now - self.StartTime).TotalMilliseconds);
+    }
+    catch (Exception error) when (error is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+    {
+        return 0;
+    }
+}
+
+static long Milliseconds(long since) => (long)Stopwatch.GetElapsedTime(since).TotalMilliseconds;

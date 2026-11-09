@@ -13,8 +13,15 @@ public sealed record AnalysisCameraInput(string CameraId, EffectiveSettings Sett
 /// </summary>
 public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDecode, IReadOnlyList<CameraAnalysisPlan> Cameras)
 {
-    /// <summary>True when any camera uses the detector: then, and only then, the AI host runs and is dialled.</summary>
+    /// <summary>True when any camera uses the detector.</summary>
     public bool AnyDetector => Cameras.Any(camera => camera.Detector);
+
+    /// <summary>
+    /// True while any module has work for the AI host (1f D18): a camera on the detector, or a camera with a module switched on, such as
+    /// plates, whose tier-2 jobs the AI host runs with detection off everywhere. Then, and only then, the AI host runs and is dialled
+    ///. The tier-2 queue's jobs and a running re-index join this with the queue (1f Task 9).
+    /// </summary>
+    public bool NeedsAiHost => Cameras.Any(camera => camera.Detector || camera.ModulesOn.Count > 0);
 }
 
 /// <summary>

@@ -46,7 +46,7 @@ public sealed class RecordedReader(Wire.MediaCoreControl.MediaCoreControlClient 
     /// The metadata a grant travels in until Task 9 fixes its wire form; sent only with a grant, and a media core before grants
     /// ignores it.
     /// </summary>
-    public const string GrantHeader = "bullseye-read-grant";
+    public const string GrantHeader = Bullseye.Security.ReadGrant.Header;
 
     public async IAsyncEnumerable<RecordedPart> ReadAsync(RecordedWindow window, [EnumeratorCancellation] CancellationToken cancellation)
     {

@@ -7,7 +7,7 @@ import { CheckboxTree } from '../components/CheckboxTree';
 import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import { SettingGroup, SettingRow } from '../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { ToggleChip } from '../components/ToggleChip';
 import { KIND_ICONS, KindGlyphSlot } from '../events/EventGlyph';
@@ -23,6 +23,19 @@ export const SOURCES: readonly string[] = [
   'onvif_profile_t',
   'server_motion',
 ];
+
+/**
+ * The sources a Sources list offers: our detector's only while detection is on for some camera
+ * (1f Task 4, Q8), or when the filter already picks it, so a saved rule is never hidden.
+ */
+export const sourcesOffered = (detecting: boolean, pick: RulePick): readonly string[] =>
+  SOURCES.filter(
+    (source) =>
+      detecting ||
+      source !== DETECTOR_SOURCE ||
+      pick.include.includes(source) ||
+      pick.leaveOut.includes(source),
+  );
 
 export const sourceName = (t: TFunction, source: string) =>
   source.startsWith('onvif_')
@@ -254,6 +267,7 @@ export function PickGroup({
   onChange,
   onRemove,
   error,
+  note,
 }: {
   title: string;
   /** The "All" row's words: "All sources". */
@@ -263,6 +277,8 @@ export function PickGroup({
   onChange: (pick: RulePick) => void;
   onRemove?: () => void;
   error?: ReactNode;
+  /** One line under the list about what it picks: our detector's source while detection is off (1f Task 4). */
+  note?: string;
 }) {
   const { t } = useTranslation('core');
   const [mode, setMode] = useState<Mode>(() => modeOf(pick));
@@ -321,6 +337,7 @@ export function PickGroup({
           );
         }}
       />
+      {note !== undefined && <SettingNote>{note}</SettingNote>}
       {error}
     </SettingGroup>
   );

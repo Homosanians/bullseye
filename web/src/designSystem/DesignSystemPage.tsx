@@ -1128,7 +1128,7 @@ function Molecules() {
         </div>
         <Collapsible title="Storage per camera (closed by default, remembered)">
           <p className={styles.empty}>
-            A sortable table of every camera, as in Settings › Retention.
+            A sortable table of every camera, as on the Retention settings page.
           </p>
         </Collapsible>
         <Collapsible title="Advanced">
@@ -2007,7 +2007,7 @@ function ModulesPattern() {
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is on Settings › Modules, in its panel. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is in its panel on the Modules settings page. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
     >
       <DoDont
         good={{
@@ -2031,6 +2031,33 @@ function ModulesPattern() {
             </SettingGroup>
           ),
           why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <EmptyState action={{ label: 'Open Modules', onClick: () => undefined }}>
+              Object detection is off on every camera
+            </EmptyState>
+          ),
+          why: 'detection off on every camera: Intelligence draws none of its cards, says so, and leads to its switch on the Modules settings page (1f Task 4).',
+        }}
+        bad={{
+          example: (
+            <SettingGroup title="Detection">
+              <SettingRow label="Object detection">
+                <Switch
+                  label="Object detection"
+                  hideLabel
+                  checked={false}
+                  disabled
+                  onChange={() => undefined}
+                />
+              </SettingRow>
+              <SettingNote>Detection is off.</SettingNote>
+            </SettingGroup>
+          ),
+          why: 'detection\'s card kept with its rows disabled and an "off" note: a setting with no working feature behind it is not shown.',
         }}
       />
     </Block>
@@ -2411,7 +2438,7 @@ function TalkPattern() {
     <Block
       id="talk"
       title="Talk settings"
-      rule="This browser's microphone and voice shaping, with a test that meters the voice and plays it back as the camera would get it. An options panel in the live view's popover or a phone's sheet; setting rows in Settings › General."
+      rule="This browser's microphone and voice shaping, with a test that meters the voice and plays it back as the camera would get it. An options panel in the live view's popover or a phone's sheet; setting rows on the General settings page."
     >
       <div className={styles.stack}>
         <TalkSettingsPanel />
@@ -2564,7 +2591,7 @@ function NotificationsTabPattern() {
 }
 
 /**
- * Settings › Notifications: HOW notices reach me, beside the
+ * The Notifications settings page: HOW notices reach me, beside the
  * Events page's WHAT; the level by channel grid, quiet hours and pause; why push cannot work, in a
  * short line and a callout; a device row with commas and a warning badge.
  */
@@ -2588,7 +2615,7 @@ function NotificationsDeliveryPattern() {
     <Block
       id="notifications-delivery"
       title="Notifications: how notices reach me"
-      rule="Settings › Notifications is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+      rule="The Notifications settings page is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
     >
       <h3 className={styles.sub}>Channels for each level</h3>
       <DoDont
@@ -2643,7 +2670,7 @@ function NotificationsDeliveryPattern() {
             <span key="a">
               This browser does not trust the server&apos;s address, so it cannot receive push. Open
               Bullseye by an address with a trusted certificate: on a phone, install the
-              server&apos;s certificate from Settings › Network first (see the docs: Push
+              server&apos;s certificate from the Network settings page first (see the docs: Push
               notifications). A private or incognito window cannot receive push either.
             </span>,
           ]),

@@ -347,6 +347,63 @@ public sealed class ServeHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_large_archive_does_not_hold_up_the_start_the_core_listens_and_records_while_the_volume_is_still_looked_over()
+    {
+        // 108 s of silence on a box with weeks of footage (2026-11-08): the start listed the whole volume for partial files
+        // before anything listened or recorded. A synthetic archive of 14 streams by half a day of one-minute segments, and a
+        // recovery held at its start: the core must listen, take a configuration and record all the same, at once.
+        string recordings = Options.RecordingsRoot;
+        var hour = new DateTimeOffset(2026, 10, 13, 0, 0, 0, TimeSpan.Zero);
+        for (int camera = 0; camera < 7; camera++)
+        {
+            foreach (StreamRole stream in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+            {
+                for (int minute = 0; minute < 12 * 60; minute++)
+                {
+                    string file = Path.Combine(recordings, SegmentPath.For(new SegmentId($"old{camera}", stream, hour.AddMinutes(minute))));
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllBytes(file, []);
+                }
+            }
+        }
+
+        string partial = Path.Combine(recordings, SegmentPath.For(new SegmentId("old0", StreamRole.Main, hour.AddHours(12)))) + FileSegmentStore.PartialSuffix;
+        Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+        File.WriteAllBytes(partial, [0, 0, 0, 8, (byte)'f', (byte)'t', (byte)'y', (byte)'p']);
+
+        using var recoveryBegan = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await using WebApplication app = await StartAsync(
+            also: builder => builder.Services.AddSingleton(_ => new FileSegmentStore(recordings)
+            {
+                RecoveryBegins = () =>
+                {
+                    recoveryBegan.Set();
+                    release.Wait(Soon);
+                },
+            }),
+            waitForIndex: false);
+        TimeSpan started = watch.Elapsed;
+        try
+        {
+            Assert.True(started < TimeSpan.FromSeconds(10), $"the start took {started.TotalSeconds:F1} s");
+            using GrpcMediaCore media = Client(app);
+            await media.ApplyAsync(Desired(9), CancellationToken.None);
+            Assert.True(await UntilAsync(() => _cameras.Began("gate/main") == 1));
+            Assert.True(recoveryBegan.IsSet);
+            Assert.True(File.Exists(partial));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.True(await UntilAsync(() => !File.Exists(partial)), "the partial file was never put right");
+        await app.StopAsync();
+    }
+
+    [Fact]
     public async Task A_damaged_saved_configuration_starts_the_core_empty_and_says_so_instead_of_failing_every_start()
     {
         Directory.CreateDirectory(Options.DataDirectory);

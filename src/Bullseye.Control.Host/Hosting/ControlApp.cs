@@ -663,7 +663,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
-        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));
+        // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
+        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>()));
+        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
+            services.GetServices<IModuleDataOwner>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         // 1f Task 10: the modules' enrichments, identities and lists (Q2), one schema for plates and faces.
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
@@ -675,6 +678,42 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>()));
+
+        // 1f Task 9: the persistent tier-2 queue, its dispatcher and budget, and the read grants it sends with each job (key rotated at start).
+        builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services =>
+        {
+            var grants = new Tier2.ReadGrants(
+                options.Keys, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IAuditLog>(), services.GetRequiredService<Meter>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory));
+            grants.TryRotate();
+            return grants;
+        });
+        builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<IAiHost>() as ITier2Runner ?? new Tier2.NoTier2Runner(),
+            services.GetRequiredService<Tier2.ReadGrants>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<Tier2.Tier2Dispatcher>>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<Tier2.StreamOffsetRecorder>(),
+            services.GetRequiredService<AnalysisSupervisorMarker>())
+        {
+            ModuleOn = (camera, module) =>
+            {
+                if (module == Bullseye.Control.Domain.Modules.ModuleTableRules.Core)
+                {
+                    return true;
+                }
+
+                ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+                return registry.Find(module) is { } manifest && !registry.IsFailed(manifest)
+                    && Bullseye.Control.Domain.Modules.ModuleState.IsOnIn(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings);
+            },
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
@@ -1074,6 +1113,7 @@ public static class ControlApp
         ClipApi.Map(api);
         TimeApi.Map(api);
         ModulesApi.Map(api);
+        Tier2.Tier2Api.Map(api);
         I18nApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;

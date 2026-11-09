@@ -61,6 +61,12 @@ public static class AuditActions
     /// <summary>An admin deleted a module's data from Settings › Modules: its rows in the shared tables and its own tables (its settings are kept).</summary>
     public const string ModuleDataDeleted = "module_data_deleted";
 
+    /// <summary>
+    /// A wide read grant issued (spec "Recorded reads by the AI host"): a <c>range</c> grant over one camera's hours or an <c>all</c> grant
+    /// over every tier-2 camera, for a re-index. Who, what and when; the narrow <c>job</c> grants are counted, not logged.
+    /// </summary>
+    public const string ReadGrantIssued = "read_grant_issued";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -68,6 +74,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted,
+        ModuleDataDeleted, ReadGrantIssued,
     ];
 }
