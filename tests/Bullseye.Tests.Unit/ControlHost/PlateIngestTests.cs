@@ -331,7 +331,7 @@ public sealed class PlateIngestTests : IDisposable
     public void A_better_second_pass_updates_the_one_plate_event()
     {
         Tier2QueuedJob first = ConfirmedCar();
-        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.6)));
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.55)));
         _jobs.Complete(first.Id);
         Apply(Car("ended", end: B.AddSeconds(8)));
         Tier2QueuedJob second = Assert.Single(Jobs());
@@ -369,7 +369,7 @@ public sealed class PlateIngestTests : IDisposable
     {
         (string banned, _) = Listed(Plate);
         Tier2QueuedJob first = ConfirmedCar();
-        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.6)));
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.55)));
         Assert.Empty(ListMatchCondition.Matched(Assert.Single(PlateEvents()).Data));
         _jobs.Complete(first.Id);
         Apply(Car("ended", end: B.AddSeconds(8)));
@@ -411,7 +411,7 @@ public sealed class PlateIngestTests : IDisposable
     {
         Tier2QueuedJob job = ConfirmedCar();
 
-        _plates.Accept(job, Reply(job, (Plate, 0.89)));
+        _plates.Accept(job, Reply(job, (Plate, 0.55)));
 
         StoredEnrichment read = Assert.Single(_enrichments.ForObject(job.ObjectId!, "plates"));
         Assert.True(JsonDocument.Parse(read.Value).RootElement.GetProperty("low").GetBoolean());
