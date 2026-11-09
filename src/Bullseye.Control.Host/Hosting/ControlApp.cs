@@ -750,6 +750,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>())
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            UserName = user => services.GetRequiredService<AccountStore>().FindUser(user)?.Name,
         });
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),

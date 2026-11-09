@@ -12,9 +12,11 @@ namespace Bullseye.Control.Host.Tier2;
 /// One re-index run: a module's current model over our tracks of one camera (or every camera with the module on,
 /// <see cref="ReadGrant.AnyCamera"/>) that started in [<paramref name="From"/>, <paramref name="To"/>). <paramref name="State"/> is one
 /// of <see cref="ReindexJobs.Queued"/>, <see cref="ReindexJobs.Running"/>, <see cref="ReindexJobs.Done"/> or
-/// <see cref="ReindexJobs.Cancelled"/>; of its <paramref name="Total"/> objects, <paramref name="Done"/> were read again and
-/// <paramref name="Gone"/> had no footage left (they keep their old rows); the rest failed or were dropped. <paramref name="ModelVersion"/>
+/// <see cref="ReindexJobs.Cancelled"/>. Of its <paramref name="Total"/> objects, <paramref name="Done"/> were read again,
+/// <paramref name="Gone"/> had no footage left and <paramref name="Unchanged"/> were read with nothing found (both keep their old rows), and
+/// <paramref name="Failed"/> failed, were dropped (module off, invalid) or went with their tracks in the events purge. <paramref name="ModelVersion"/>
 /// is the version its answers carried, or the newest the module had stored when it was asked for (empty when none).
+/// <paramref name="RequestedBy"/> is the admin's user id (<see cref="ReindexJobs.System"/> when none).
 /// </summary>
 public sealed record ReindexRun(
     string Id,
@@ -27,6 +29,8 @@ public sealed record ReindexRun(
     int Total,
     int Done,
     int Gone,
+    int Failed,
+    int Unchanged,
     string RequestedBy,
     DateTimeOffset Requested);
 
@@ -60,7 +64,13 @@ public sealed class ReindexJobs
 {
     public const string Queued = "queued", Running = "running", Done = "done", Cancelled = "cancelled";
 
-    private const string Columns = "id, camera_id, module, from_ms, to_ms, model_version, state, total, done, gone, requested_by, requested_ms";
+    /// <summary>The outcome of a job whose answer read nothing: the object keeps its rows (the owner decides later whether it should).</summary>
+    public const string Unchanged = "unchanged";
+
+    /// <summary><c>requested_by</c> of a run nobody signed in asked for.</summary>
+    public const string System = "system";
+
+    private const string Columns = "id, camera_id, module, from_ms, to_ms, model_version, state, total, done, gone, failed, unchanged, requested_by, requested_ms";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -93,6 +103,16 @@ public sealed class ReindexJobs
     /// <summary>Whether a module is on for a camera, by camera and module id. Without it, on everywhere.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
+    /// <summary>A user's name by their id, for what is shown and audited; null for one that is gone. Without it, the id.</summary>
+    public Func<string, string?>? UserName { get; init; }
+
+    /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
+    public string RequesterName(ReindexRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return run.RequestedBy == System ? "The system" : UserName?.Invoke(run.RequestedBy) ?? run.RequestedBy;
+    }
+
     /// <summary>The module of that id that can be re-indexed (it declares tier-2 work); null otherwise.</summary>
     public ModuleManifest? ModuleOf(string id) => _modules.FirstOrDefault(module => string.Equals(module.Id, id, StringComparison.Ordinal));
 
@@ -122,16 +142,19 @@ public sealed class ReindexJobs
             .Where(target => ModuleOn?.Invoke(target.Camera, module) ?? true)
             .Select(target => new Tier2NewJob(target.Object, target.Camera, module, Tier2Classes.Reindex, target.Moments[^1], target.Moments[0].AddMilliseconds(1), target.Moments, id))];
         (_, string? version) = Newest(module, tier2.Kind);
-        var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0,
-            requester.UserName ?? requester.UserId ?? "system", now);
+        var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0, 0, 0,
+            requester.UserId ?? System, now);
 
-        // The grant first: the admin's action is audited whether or not there is anything to read.
-        Issue(run, requester);
+        // The grant first: the admin's action is audited whether or not there is anything to read. Then the jobs, then the run: a run
+        // row is never there without its jobs, so nobody reading it in between finds it done with nothing left. A job settled before
+        // the row is written counts on nothing; the run's total still says it was there.
+        Issue(run, requester, reissue: false);
+        _queue.EnqueueAll(jobs);
         _control.Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"INSERT INTO reindex_runs ({Columns}) VALUES ($id, $camera, $module, $from, $to, $version, $state, $total, 0, 0, $by, $at);";
+            command.CommandText = $"INSERT INTO reindex_runs ({Columns}) VALUES ($id, $camera, $module, $from, $to, $version, $state, $total, 0, 0, 0, 0, $by, $at);";
             command.Parameters.AddWithValue("$id", run.Id);
             command.Parameters.AddWithValue("$camera", run.CameraId);
             command.Parameters.AddWithValue("$module", run.Module);
@@ -144,7 +167,6 @@ public sealed class ReindexJobs
             command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery();
         });
-        _queue.EnqueueAll(jobs);
         return run;
     }
 
@@ -207,12 +229,13 @@ public sealed class ReindexJobs
         }
 
         ReindexRun? run = Read("WHERE id = $id", ("$id", id)).FirstOrDefault();
-        return run is { State: Queued or Running } ? Issue(run, new GrantRequester(null, null, null)) : null;
+        return run is { State: Queued or Running } ? Issue(run, new GrantRequester(null, null, null), reissue: true) : null;
     }
 
     /// <summary>
     /// Counts a job of a run that left the queue: <see cref="Done"/> (read again, <paramref name="modelVersion"/> the version its reads
-    /// carried), <see cref="Tier2JobStore.FootageGone"/>, or another reason it was dropped. The run is finished when none of its jobs is left.
+    /// carried), <see cref="Unchanged"/> (read, nothing found), <see cref="Tier2JobStore.FootageGone"/>, or any other reason it was dropped
+    /// (counted failed). The run is finished when none of its jobs is left.
     /// </summary>
     public void Settled(Tier2QueuedJob job, string outcome, string? modelVersion)
     {
@@ -228,12 +251,16 @@ public sealed class ReindexJobs
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE reindex_runs SET state = 'running', done = done + $done, gone = gone + $gone, model_version = coalesce($version, model_version)
+                UPDATE reindex_runs SET state = 'running', done = done + $done, gone = gone + $gone, unchanged = unchanged + $unchanged,
+                    failed = failed + $failed, model_version = coalesce($version, model_version)
                 WHERE id = $id AND state IN ('queued', 'running');
                 """;
+            bool done = outcome == Done, gone = outcome == Tier2JobStore.FootageGone, unchanged = outcome == Unchanged;
             command.Parameters.AddWithValue("$id", id);
-            command.Parameters.AddWithValue("$done", outcome == Done ? 1 : 0);
-            command.Parameters.AddWithValue("$gone", outcome == Tier2JobStore.FootageGone ? 1 : 0);
+            command.Parameters.AddWithValue("$done", done ? 1 : 0);
+            command.Parameters.AddWithValue("$gone", gone ? 1 : 0);
+            command.Parameters.AddWithValue("$unchanged", unchanged ? 1 : 0);
+            command.Parameters.AddWithValue("$failed", done || gone || unchanged ? 0 : 1);
             command.Parameters.AddWithValue("$version", (object?)modelVersion ?? DBNull.Value);
             return command.ExecuteNonQuery();
         });
@@ -295,13 +322,18 @@ public sealed class ReindexJobs
         return command.ExecuteNonQuery();
     });
 
-    private string Issue(ReindexRun run, GrantRequester requester)
+    /// <summary>
+    /// Issues the run's grant. The admin's own is audited as theirs; one the system issues again (near its end, or after a restart) is
+    /// audited as the system's, naming the run and the admin who started it.
+    /// </summary>
+    private string Issue(ReindexRun run, GrantRequester requester, bool reissue)
     {
         DateTimeOffset from = run.From - GrantPadding;
         DateTimeOffset to = run.To + GrantPadding;
+        string purpose = reissue ? $"re-index run {run.Id}, started by {RequesterName(run)}" : ReadGrants.ReindexPurpose;
         string token = run.CameraId == ReadGrant.AnyCamera
-            ? _grants.ForAll(from, to, requester)
-            : _grants.ForRange(run.CameraId, from, to, requester);
+            ? _grants.ForAll(from, to, requester, purpose)
+            : _grants.ForRange(run.CameraId, from, to, requester, purpose);
         lock (_gate)
         {
             _issued[run.Id] = (token, _time.GetUtcNow());
@@ -310,9 +342,13 @@ public sealed class ReindexJobs
         return token;
     }
 
-    private ReindexRun Refresh(ReindexRun run) => run.State is Queued or Running && Finish(run.Id) ? run with { State = Done } : run;
+    private ReindexRun Refresh(ReindexRun run) =>
+        run.State is Queued or Running && Finish(run.Id) ? Read("WHERE id = $id", ("$id", run.Id)).FirstOrDefault() ?? run : run;
 
-    /// <summary>Marks a running run done when none of its jobs is left; true when it did.</summary>
+    /// <summary>
+    /// Marks a running run done when none of its jobs is left; true when it did. Jobs that left without being counted (their tracks
+    /// went in the events purge, which takes their jobs with them) are counted failed, so the counts add up to the total.
+    /// </summary>
     private bool Finish(string id)
     {
         if (_queue.CountOfRun(id) > 0)
@@ -324,7 +360,10 @@ public sealed class ReindexJobs
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "UPDATE reindex_runs SET state = 'done' WHERE id = $id AND state IN ('queued', 'running');";
+            command.CommandText = """
+                UPDATE reindex_runs SET state = 'done', failed = failed + max(0, total - done - gone - unchanged - failed)
+                WHERE id = $id AND state IN ('queued', 'running');
+                """;
             command.Parameters.AddWithValue("$id", id);
             return command.ExecuteNonQuery();
         });
@@ -438,8 +477,10 @@ public sealed class ReindexJobs
                 reader.GetInt32(7),
                 reader.GetInt32(8),
                 reader.GetInt32(9),
-                reader.GetString(10),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11))));
+                reader.GetInt32(10),
+                reader.GetInt32(11),
+                reader.GetString(12),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(13))));
         }
 
         return runs;

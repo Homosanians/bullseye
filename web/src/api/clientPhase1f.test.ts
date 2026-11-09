@@ -167,6 +167,8 @@ test('a re-index job is started with its range and module', async () => {
     objectsDone: 0,
     objectsTotal: 0,
     footageGone: 0,
+    objectsFailed: 0,
+    objectsUnchanged: 0,
     modelVersion: '',
     requestedBy: 'Ann',
     requestedAt: WHEN,

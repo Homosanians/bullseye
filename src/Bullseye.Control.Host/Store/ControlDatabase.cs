@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 26;
+    public const int SchemaVersion = 27;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -811,6 +811,13 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE subscriptions ADD COLUMN nudge_kept INTEGER NOT NULL DEFAULT 0 CHECK (nudge_kept IN (0, 1));
         -- An audience "everyone" gives people added later the admin's nudge of the filter's urgency; null: one from before, at its level.
         ALTER TABLE filter_audiences ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
+        """,
+
+        // 27: Phase 1f Task 15 review: a re-index run's jobs that failed or were dropped (module off, invalid, purged with their tracks),
+        // and those read with nothing found (they keep their rows), so done, gone, failed and unchanged add up to the total.
+        """
+        ALTER TABLE reindex_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE reindex_runs ADD COLUMN unchanged INTEGER NOT NULL DEFAULT 0;
         """,
     ];
 

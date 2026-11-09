@@ -2218,6 +2218,8 @@ export function isReindexJob(value: unknown): value is ReindexJob {
     isNumber(value.objectsDone) &&
     isNumber(value.objectsTotal) &&
     isNumber(value.footageGone) &&
+    isNumber(value.objectsFailed) &&
+    isNumber(value.objectsUnchanged) &&
     isString(value.modelVersion) &&
     isString(value.requestedBy) &&
     isIso(value.requestedAt)

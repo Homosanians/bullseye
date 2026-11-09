@@ -126,19 +126,25 @@ public sealed class ReadGrants
         return token;
     }
 
+    /// <summary>What a wide grant is for, in its audit line, when nothing more is said.</summary>
+    public const string ReindexPurpose = "a re-index";
+
     /// <summary>A <c>range</c> grant: both streams of one camera over [<paramref name="from"/>, <paramref name="to"/>), audited.</summary>
-    public string ForRange(string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester)
+    /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
+    public string ForRange(string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
-        return Wide(ReadGrant.Range, cameraId, from, to, requester, $"recordings of this camera from {Stamp(from)} to {Stamp(to)}");
+        return Wide(ReadGrant.Range, cameraId, from, to, requester, $"recordings of this camera from {Stamp(from)} to {Stamp(to)}", purpose);
     }
 
     /// <summary>An <c>all</c> grant: every camera marked for tier 2, both streams, over [<paramref name="from"/>, <paramref name="to"/>); an explicit admin action, audited.</summary>
-    public string ForAll(DateTimeOffset from, DateTimeOffset to, GrantRequester requester) =>
-        Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}");
+    /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
+    public string ForAll(DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose) =>
+        Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}", purpose);
 
-    private string Wide(string kind, string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string what)
+    private string Wide(string kind, string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string what, string purpose)
     {
+        ArgumentException.ThrowIfNullOrEmpty(purpose);
         ArgumentNullException.ThrowIfNull(requester);
         ReadGrantWindow[] windows = [new(ReadGrant.Main, Clamp(from), to), new(ReadGrant.Sub, Clamp(from), to)];
         string token = Sign(kind, cameraId, windows, WideLifetime);
@@ -151,7 +157,7 @@ public sealed class ReadGrants
             requester.UserName,
             kind == ReadGrant.All ? null : cameraId,
             kind,
-            $"{who} let the AI host read {what} for a re-index, for {WideLifetime.TotalHours.ToString(CultureInfo.InvariantCulture)} hours.",
+            $"{who} let the AI host read {what} for {purpose}, for {WideLifetime.TotalHours.ToString(CultureInfo.InvariantCulture)} hours.",
             requester.SourceAddress));
         return token;
     }

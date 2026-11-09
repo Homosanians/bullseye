@@ -73,6 +73,9 @@ public static class AuditActions
     /// <summary>An admin made, named, changed or deleted a module's identity (a known vehicle, 1f Task 13); its texts are never written out.</summary>
     public const string IdentityChanged = "identity_changed";
 
+    /// <summary>An admin cancelled a re-index run (1f Task 15): what it had done stays, the rest of its work leaves the queue.</summary>
+    public const string ReindexCancelled = "reindex_cancelled";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -80,6 +83,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged,
+        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled,
     ];
 }

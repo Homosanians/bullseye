@@ -4082,7 +4082,10 @@ export interface StartReindexRequest {
   module: string;
 }
 
-/** One re-index job: objects done of the total, and those whose footage was gone (kept as they were). */
+/**
+ * One re-index job: of the total, the objects read again, those whose footage was gone, those read
+ * with nothing found (both kept as they were) and those that failed. `requestedBy` is a name.
+ */
 export interface ReindexJob {
   id: string;
   /** Null for a job over every camera. */
@@ -4094,6 +4097,10 @@ export interface ReindexJob {
   objectsDone: number;
   objectsTotal: number;
   footageGone: number;
+  /** Failed or dropped: the module off, an invalid job, or the track gone in the events purge. */
+  objectsFailed: number;
+  /** Read with nothing found: they keep their rows. */
+  objectsUnchanged: number;
   /** The version its reads carry; until one is read, the newest the module had (empty when none). */
   modelVersion: string;
   requestedBy: string;

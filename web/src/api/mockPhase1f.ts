@@ -541,6 +541,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         objectsDone: 0,
         objectsTotal: 0,
         footageGone: 0,
+        objectsFailed: 0,
+        objectsUnchanged: 0,
         modelVersion: '',
         requestedBy: env.userName(),
         requestedAt: new Date(env.now).toISOString(),

@@ -233,6 +233,112 @@ public sealed class ReindexTests : IDisposable
         Assert.Equal((AuditActions.ReadGrantIssued, ReadGrant.All), (entry.Action, entry.Target));
     }
 
+    [Fact]
+    public void A_run_row_is_written_only_after_its_jobs()
+    {
+        // The queue cannot be written: the run fails before its row exists, so no reader ever sees it done with nothing left.
+        Car(Hour.AddMinutes(10), read: "v1");
+        _logs.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DROP TABLE tier2_jobs;";
+            return command.ExecuteNonQuery();
+        });
+
+        Assert.ThrowsAny<Microsoft.Data.Sqlite.SqliteException>(() => _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin));
+
+        Assert.Empty(_reindex.List());
+    }
+
+    [Fact]
+    public void After_a_restart_and_near_its_end_the_grant_is_issued_again_alike_and_audited_as_the_system()
+    {
+        Car(Hour.AddMinutes(10), read: "v1");
+        Car(Hour.AddMinutes(10), camera: "yard");
+        ReindexRun one = _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
+        ReindexRun all = _reindex.Start(null, Module, Hour, Hour.AddHours(1), Admin);
+        var jobs = new List<Tier2QueuedJob>();
+        while (_jobs.Ready() is { Count: > 0 } ready)
+        {
+            jobs.AddRange(ready.Select(each => _jobs.Claim(each.Id)!));
+        }
+
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal) { ["u1"] = "Ann" };
+
+        // Within its life the grant is the one issued; a new process (nothing held) issues it again, as does nearing the end.
+        Tier2QueuedJob gateJob = jobs.First(job => job.ReindexId == one.Id);
+        Tier2QueuedJob allJob = jobs.First(job => job.ReindexId == all.Id);
+        Assert.NotNull(_reindex.GrantFor(gateJob));
+        Assert.Equal(2, _audit.Entries.Count);
+        var restarted = new ReindexJobs(_control, _logs.Database, _jobs, _grants, ModuleRegistry.Builtin().All, _logs.Time) { UserName = id => names.GetValueOrDefault(id) };
+        _logs.Time.Advance(ReadGrants.WideLifetime - ReadGrants.JobLifetime);
+
+        foreach ((Tier2QueuedJob job, ReindexRun run, string kind, string camera) in new[] { (gateJob, one, ReadGrant.Range, Camera), (allJob, all, ReadGrant.All, ReadGrant.AnyCamera) })
+        {
+            Assert.True(verifier.TryRead(restarted.GrantFor(job), out ReadGrant? grant));
+            Assert.Equal((kind, camera), (grant.Kind, grant.CameraId));
+            Assert.Equal(_logs.Time.GetUtcNow() + ReadGrants.WideLifetime, grant.Expires);
+            Assert.True(grant.Covers(Camera, ReadGrant.Main, Hour - ReindexJobs.GrantPadding, Hour.AddHours(1) + ReindexJobs.GrantPadding));
+            Assert.False(grant.Covers(Camera, ReadGrant.Main, Hour - ReindexJobs.GrantPadding - TimeSpan.FromMilliseconds(1), Hour));
+            AuditEntry entry = _audit.Entries.Last();
+            Assert.Equal((AuditActions.ReadGrantIssued, "system", (string?)null), (entry.Action, entry.ActorKind, entry.ActorId));
+            Assert.Contains($"re-index run {run.Id}, started by Ann", entry.Description, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(4, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public void After_a_cancel_a_job_of_the_run_gets_no_run_grant_and_goes_with_a_job_grant()
+    {
+        Car(Hour.AddMinutes(10), read: "v1");
+        ReindexRun run = _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
+        Tier2QueuedJob job = _jobs.Claim(Assert.Single(_jobs.Ready()).Id)!;
+
+        _reindex.Cancel(run.Id);
+
+        Assert.Null(_reindex.GrantFor(job));
+        var verifier = new ReadGrantVerifier(() => ReadGrantKeys.LoadAll(_keys), _logs.Time);
+        Assert.True(verifier.TryRead(_dispatcher.ToWire(job).ReadGrant, out ReadGrant? grant));
+        Assert.Equal(ReadGrant.Job, grant.Kind);
+    }
+
+    [Fact]
+    public async Task Failed_dropped_purged_and_unchanged_jobs_are_counted_apart_from_done()
+    {
+        string read = Car(Hour.AddMinutes(10), read: "v1");
+        string nothing = Car(Hour.AddMinutes(20), read: "v1");
+        string invalid = Car(Hour.AddMinutes(30), read: "v1");
+        string failing = Car(Hour.AddMinutes(40), read: "v1");
+        string purged = Car(Hour.AddMinutes(50), read: "v1");
+        _runner.Reply = job =>
+            job.ObjectId == nothing ? new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 }
+            : job.ObjectId == invalid ? new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "invalid" }
+            : job.ObjectId == failing ? new Tier2Reply { JobId = job.JobId, State = "failed", WallSeconds = 1 }
+            : null;
+        ReindexRun run = _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
+        _logs.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"DELETE FROM tier2_jobs WHERE object_id = '{purged}';";
+            return command.ExecuteNonQuery();
+        });
+
+        for (int i = 0; i < 40 && _jobs.Any(); i++)
+        {
+            await PassAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
+        }
+
+        ReindexRun done = _reindex.Find(run.Id)!;
+        Assert.Equal((ReindexJobs.Done, 5, 1, 0, 1, 3), (done.State, done.Total, done.Done, done.Gone, done.Unchanged, done.Failed));
+        Assert.Equal(["v2"], _enrichments.ForObject(read, Module).Select(row => row.ModelVersion));
+        Assert.All(new[] { nothing, invalid, failing, purged }, car => Assert.Equal(["v1"], _enrichments.ForObject(car, Module).Select(row => row.ModelVersion)));
+    }
+
     private static GrantRequester Admin => new("u1", "Ann", "192.0.2.5");
 
     /// <summary>A stored vehicle track of ours, with a read of <paramref name="read"/>'s version when given; its id.</summary>
@@ -293,6 +399,9 @@ public sealed class ReindexTests : IDisposable
         /// <summary>Whether a track's job of another class reads too: v1, more sure than the re-index's v2.</summary>
         public bool ReadOthers { get; set; }
 
+        /// <summary>The answer to a job, when it gives one; else a read (re-index) or nothing.</summary>
+        public Func<Tier2Job, Tier2Reply?>? Reply { get; set; }
+
         public void Release() => _gate.TrySetResult();
 
         public async Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
@@ -305,6 +414,11 @@ public sealed class ReindexTests : IDisposable
             if (Hold)
             {
                 await _gate.Task.WaitAsync(cancellation);
+            }
+
+            if (Reply?.Invoke(job) is { } given)
+            {
+                return given;
             }
 
             var reply = new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };

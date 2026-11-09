@@ -393,7 +393,8 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 _queue.Complete(job.Id);
-                Reindex?.Settled(job, ReindexJobs.Done, reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
+                Reindex?.Settled(job, reply.Enrichments.Count == 0 ? ReindexJobs.Unchanged : ReindexJobs.Done,
+                    reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
                 break;
             case ("no_footage", "empty"):
                 // Nothing was recorded over the window: for a re-index, the object's footage is not there.
