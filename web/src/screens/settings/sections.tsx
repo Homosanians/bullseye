@@ -1156,7 +1156,7 @@ function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) 
 }
 
 const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'Follow the system' },
+  { value: 'system', label: 'System' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
@@ -1254,9 +1254,8 @@ export function ThemeCard() {
         label="Theme"
         labelFor="group"
         info="Kept in this browser only. The switch at the top right flips between light and dark."
-        wide
       >
-        <RadioGroup
+        <SegmentedControl
           label="Theme"
           options={THEMES}
           value={choice}
