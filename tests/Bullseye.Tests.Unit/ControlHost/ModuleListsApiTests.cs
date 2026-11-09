@@ -178,6 +178,14 @@ public sealed class ModuleListsApiTests
         // A viewer reads the lists, never writes them.
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync(Lists)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(Lists, new { name = "Mine" })).StatusCode);
+
+        // A live-only user sees no reads, lists or vehicles at all.
+        await NewList(host, "Banned");
+        HttpClient live = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
+        await ScopedUser.LiveOnly("lena", "gate").SignInAsync(host, live);
+        Assert.Single((await viewer.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
+        Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
     }
 
     [Fact]

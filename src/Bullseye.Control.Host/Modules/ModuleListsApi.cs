@@ -84,7 +84,7 @@ public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, strin
 /// <item>With tier-2 text, <c>reads</c>: its tracks' best reads on the cameras whose recordings the user may see, and each read's
 /// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera.</item>
 /// </list>
-/// Reading lists and identities needs <see cref="AccessAction.ViewRecordings"/>. A read's text, and an identity's, never reaches a log line or
+/// Lists and identities are read by admins and by users who may see some camera's recordings; anyone else gets none. A read's text, and an identity's, never reaches a log line or
 /// an audit row unredacted (<see cref="EnrichmentText.Redact"/>). A list entry may carry <c>?</c> for a character no camera reads (Q4); a read
 /// is on a list when one of its identity's texts matches it on the folded forms.
 /// </summary>
@@ -121,8 +121,8 @@ public static class ModuleListsApi
         string route = identities.Route;
         string noun = char.ToUpperInvariant(route[0]) + route[1..].Replace("-", string.Empty, StringComparison.Ordinal);
 
-        group.MapGet("lists", (HttpContext context, ListStore lists) => Readable(context) ?? Results.Ok(new ModuleListsResponse(
-                [.. lists.List(module.Id).Select(list => ListModel(lists, list))])))
+        group.MapGet("lists", (HttpContext context, ListStore lists) => Results.Ok(new ModuleListsResponse(
+                Readable(context) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
             .WithName($"Get{name}Lists").RequireAccess(AccessAction.UseApp)
             .Produces<ModuleListsResponse>();
 
@@ -140,12 +140,7 @@ public static class ModuleListsApi
 
         group.MapGet("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore people) =>
             {
-                if (Readable(context) is { } refused)
-                {
-                    return refused;
-                }
-
-                return lists.Get(id) is { } list && list.Module == module.Id
+                return Readable(context) && lists.Get(id) is { } list && list.Module == module.Id
                     ? Results.Ok(new ModuleListMembersResponse([.. lists.Members(id).Select(member => people.Get(member.IdentityId)).OfType<Identity>()
                         .Select(identity => new ModuleListMemberModel(identity.Id, identity.Name, Texts(people, identity.Id)))]))
                     : Problems.Missing("The list");
@@ -171,8 +166,8 @@ public static class ModuleListsApi
             .WithName($"Remove{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet(route, (HttpContext context, IdentityStore people, ListStore lists) => Readable(context) ?? Results.Ok(new ModuleIdentitiesResponse(
-                [.. people.List(module.Id, identities.Kind).Select(identity => IdentityModel(people, lists, identity))])))
+        group.MapGet(route, (HttpContext context, IdentityStore people, ListStore lists) => Results.Ok(new ModuleIdentitiesResponse(
+                Readable(context) ? [.. people.List(module.Id, identities.Kind).Select(identity => IdentityModel(people, lists, identity))] : [])))
             .WithName($"Get{name}{noun}").RequireAccess(AccessAction.UseApp)
             .Produces<ModuleIdentitiesResponse>();
 
@@ -233,20 +228,13 @@ public static class ModuleListsApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     /// <summary>
-    /// Null when the user may read the module's lists and identities: an admin, or a user who may see the recordings of some camera; the 403
-    /// otherwise.
+    /// Whether the user may read the module's lists and identities: an admin, or a user who may see the recordings of some camera. Anyone
+    /// else sees none (the routes state UseApp, so this narrows what they answer, never refuses: a live-only user gets empty lists).
     /// </summary>
-    private static IResult? Readable(HttpContext context)
-    {
-        if (context.Principal() is not { } principal)
-        {
-            return Problems.NoSession();
-        }
-
-        bool allowed = AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
-            || context.RequestServices.GetRequiredService<CameraStore>().List().Any(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed);
-        return allowed ? null : Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", nameof(AccessAction.ViewRecordings));
-    }
+    private static bool Readable(HttpContext context) =>
+        context.Principal() is { } principal
+        && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
+            || context.RequestServices.GetRequiredService<CameraStore>().List().Any(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
 
