@@ -11,8 +11,9 @@ namespace Bullseye.Control.Host.Analysis;
 /// messages its socket sends. <see cref="TryReserve"/> takes the box's place, <see cref="StartAsync"/> starts the AI host's call and
 /// waits for its first batch (so a request the AI host refuses is refused before the 201), and <see cref="Bind"/> gives the queue to
 /// the one socket the starting session opens for it. The replay ends when the AI host ends it, when it is cancelled
-/// (<see cref="Cancel"/>: the DELETE, or the bound socket closing), or when no socket binds within <see cref="BindWithin"/>. Nothing
-/// of it is stored. May be used from several threads at once.
+/// (<see cref="Cancel"/>: the DELETE, the bound socket closing or stalling), when no socket binds within <see cref="BindWithin"/>,
+/// or when its read grant lapses. Each replay ends once: the first end wins. Nothing of it is stored. May be used from several
+/// threads at once.
 /// </summary>
 public sealed class ReplaySessions : IDisposable
 {
@@ -26,8 +27,8 @@ public sealed class ReplaySessions : IDisposable
     public static readonly TimeSpan PreviousWithin = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How many messages wait for the socket. A full queue waits, never closes the socket (D11): the wait backs up the AI host's
-    /// stream, which slows the replay.
+    /// How many messages wait for the socket. A full queue waits rather than closing the socket (D11): the wait backs up the AI host's
+    /// stream, which slows the replay. A reader that stops for good is cut off by the socket's own send limit.
     /// </summary>
     public const int QueueLength = 8;
 
@@ -39,8 +40,9 @@ public sealed class ReplaySessions : IDisposable
     private readonly JsonSerializerOptions _json;
     private readonly Lock _gate = new();
     private Replay? _current;
-    private Task _previous = Task.CompletedTask;
     private Replay? _unbound;
+    private Task _previous = Task.CompletedTask;
+    private bool _markerHeld;
 
     public ReplaySessions(IAiHost ai, AnalysisSupervisorMarker marker, TimeProvider time, JsonSerializerOptions json)
     {
@@ -65,36 +67,40 @@ public sealed class ReplaySessions : IDisposable
     /// <summary>
     /// Takes the box's one place for a replay of <paramref name="cameraId"/> by <paramref name="userName"/>, or answers who holds it:
     /// null and <paramref name="replayingUser"/> set when another session's replay runs. The same session asking again ("Replay
-    /// again", whose cancel of the one before may arrive after it) replaces its own replay, which ends <c>cancelled</c>.
+    /// again", whose cancel of the one before may arrive after it) replaces its own replay, which ends <c>cancelled</c>; the AI host
+    /// stays held across the change.
     /// </summary>
     /// <param name="sessionToken">The session that asks: only it may bind the replay's socket. Kept as a hash.</param>
     public Replay? TryReserve(string cameraId, string userId, string userName, string? sessionToken, out string? replayingUser)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         string? key = KeyOf(sessionToken);
-        while (true)
+        Replay fresh = new(Guid.NewGuid().ToString("N"), cameraId, userId, userName, key);
+        Replay? replaced;
+        lock (_gate)
         {
-            Replay? own;
-            lock (_gate)
+            if (_current is { } running && (key is null || running.SessionKey != key || !running.Started))
             {
-                if (_current is not { } running)
-                {
-                    replayingUser = null;
-                    _current = new Replay(Guid.NewGuid().ToString("N"), cameraId, userId, userName, key);
-                    return _current;
-                }
-
-                if (key is null || running.SessionKey != key || !running.Started)
-                {
-                    replayingUser = running.UserName;
-                    return null;
-                }
-
-                own = running;
+                replayingUser = running.UserName;
+                return null;
             }
 
-            Cancel(own.Id, own.CameraId);
+            replaced = _current;
+            if (replaced is not null && replaced.TryEnd())
+            {
+                replaced.Final = Message(replaced, end: new ReplayEnd { State = ReplayEndStates.Cancelled });
+            }
+
+            // The new replay takes the old one's hold on the AI host in the same step, so the marker never drops in between.
+            fresh.HoldsMarker = replaced?.HoldsMarker == true;
+            _current = fresh;
+            _unbound = null;
+            SyncMarker();
         }
+
+        replaced?.Stop(keepBinding: false);
+        replayingUser = null;
+        return fresh;
     }
 
     /// <summary>
@@ -107,8 +113,15 @@ public sealed class ReplaySessions : IDisposable
         ArgumentNullException.ThrowIfNull(replay);
         using var timeout = new CancellationTokenSource(StartWithin, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token, replay.Stopping);
-        replay.HoldsMarker = true;
-        _marker.UpdateReplay(true);
+        lock (_gate)
+        {
+            if (ReferenceEquals(_current, replay))
+            {
+                replay.HoldsMarker = true;
+                SyncMarker();
+            }
+        }
+
         try
         {
             while (true)
@@ -130,12 +143,13 @@ public sealed class ReplaySessions : IDisposable
 
     /// <summary>
     /// Starts the AI host's call and waits for its first batch: a request the AI host refuses throws here, before the 201. The call
-    /// before's end is awaited first (up to <see cref="PreviousWithin"/>), so the AI host's own place is free.
+    /// before's end is awaited first (up to <see cref="PreviousWithin"/>), so the AI host's own place is free. A started replay is
+    /// cancelled when <paramref name="lifetime"/> (its read grant's) runs out.
     /// </summary>
     /// <returns>True when the replay runs; false when the AI host said another replay runs there (the API's 409).</returns>
     /// <exception cref="ReplayRefusedException">The AI host refused the request (the API's 422).</exception>
     /// <exception cref="AiHostUnavailableException">The AI host did not answer, or did not start the replay in time (the API's 503).</exception>
-    public async Task<bool> StartAsync(Replay replay, ReplayRequest request, CancellationToken cancellation)
+    public async Task<bool> StartAsync(Replay replay, ReplayRequest request, TimeSpan lifetime, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(replay);
         ArgumentNullException.ThrowIfNull(request);
@@ -188,7 +202,7 @@ public sealed class ReplaySessions : IDisposable
         }
 
         replay.Started = true;
-        replay.ArmBinding(_time, BindWithin, () => Cancel(replay.Id, replay.CameraId));
+        replay.ArmTimers(_time, BindWithin, lifetime, () => Cancel(replay.Id, replay.CameraId));
         Task pump = PumpAsync(replay, batches, first);
         lock (_gate)
         {
@@ -224,35 +238,49 @@ public sealed class ReplaySessions : IDisposable
 
     /// <summary>
     /// Cancels the replay <paramref name="replayId"/> of <paramref name="cameraId"/>: the AI host's call is cancelled and the socket is
-    /// sent a <c>cancelled</c> end (the AI host sends none). False when no such replay holds the box or waits for its socket.
+    /// sent a <c>cancelled</c> end (the AI host sends none), unless it has its end already. False when no such replay holds the box or
+    /// waits for its socket, or when <paramref name="userId"/> is given and the replay is not that user's.
     /// </summary>
-    public bool Cancel(string replayId, string cameraId)
+    /// <param name="userId">The user who asks (the DELETE): only their own replay; null for the box's own cancels (socket, timers).</param>
+    public bool Cancel(string replayId, string cameraId, string? userId = null)
     {
         Replay replay;
         lock (_gate)
         {
-            if (_unbound is { } ended && ended.Id == replayId && ended.CameraId == cameraId)
+            if (_unbound is { } ended && ended.Id == replayId && ended.CameraId == cameraId && (userId is null || ended.UserId == userId))
             {
                 // Ended before its socket came: what it queued goes nowhere now.
                 _unbound = null;
+                ended.Stop(keepBinding: false);
                 return true;
             }
 
-            if (_current is not { } current || current.Id != replayId || current.CameraId != cameraId)
+            if (_current is not { } current || current.Id != replayId || current.CameraId != cameraId || (userId is not null && current.UserId != userId))
             {
                 return false;
             }
 
             replay = current;
+            if (replay.TryEnd())
+            {
+                replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Cancelled });
+            }
         }
 
-        replay.SetFinal(Message(replay, end: new ReplayEnd { State = ReplayEndStates.Cancelled }));
         Release(replay);
         return true;
     }
 
     /// <summary>Frees the box from <paramref name="replay"/>: its call stops, its queue ends, the marker is let go. Nothing when it holds the box no more.</summary>
     public void Release(Replay replay) => Release(replay, keepForSocket: false);
+
+    public void Dispose()
+    {
+        if (Current is { } replay)
+        {
+            Release(replay);
+        }
+    }
 
     /// <param name="keepForSocket">
     /// The replay ended by itself: the box is free, and one whose socket has not come yet keeps its messages for that socket until
@@ -270,21 +298,24 @@ public sealed class ReplaySessions : IDisposable
 
             _current = null;
             _unbound = keepForSocket && !replay.IsBound ? replay : null;
+            replay.HoldsMarker = false;
+            SyncMarker();
         }
 
         replay.Stop(keepBinding: keepForSocket);
-        if (replay.HoldsMarker)
-        {
-            replay.HoldsMarker = false;
-            _marker.UpdateReplay(false);
-        }
     }
 
-    public void Dispose()
+    /// <summary>
+    /// The marker follows the replay that holds the box, under the gate: a release and a new start never interleave, so a running replay
+    /// never finds the AI host let go.
+    /// </summary>
+    private void SyncMarker()
     {
-        if (Current is { } replay)
+        bool want = _current?.HoldsMarker == true;
+        if (want != _markerHeld)
         {
-            Release(replay);
+            _markerHeld = want;
+            _marker.UpdateReplay(want);
         }
     }
 
@@ -293,26 +324,28 @@ public sealed class ReplaySessions : IDisposable
         try
         {
             bool more = first;
-            bool ended = false;
             while (more)
             {
                 ReplayBatch batch = batches.Current;
                 replay.Reached = Math.Max(replay.Reached, batch.ReachedUnixMs);
-                ended |= batch.End is not null;
-                await replay.Queue.Writer.WriteAsync(Message(replay, batch), replay.Stopping).ConfigureAwait(false);
-                if (ended)
+                bool ends = batch.End is not null;
+                if (ends && !replay.TryEnd())
                 {
-                    break;
+                    // Cancelled meanwhile: that end was the first, and this one is dropped.
+                    return;
+                }
+
+                await replay.Queue.Writer.WriteAsync(Message(replay, batch), replay.Stopping).ConfigureAwait(false);
+                if (ends)
+                {
+                    return;
                 }
 
                 more = await batches.MoveNextAsync().ConfigureAwait(false);
             }
 
-            if (!ended)
-            {
-                // The stream closed without an end: the web is told, never left waiting.
-                replay.SetFinal(Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = ReplayEndReasons.Unavailable }));
-            }
+            // The stream closed without an end: the web is told, never left waiting.
+            EndWith(replay, ReplayEndReasons.Unavailable);
         }
         catch (Exception error) when (error is OperationCanceledException or ChannelClosedException && replay.Stopping.IsCancellationRequested)
         {
@@ -320,12 +353,26 @@ public sealed class ReplaySessions : IDisposable
         }
         catch (Exception error) when (error is AiHostUnavailableException or ReplayRefusedException or OperationCanceledException)
         {
-            replay.SetFinal(Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = ReplayEndReasons.Unavailable }));
+            EndWith(replay, ReplayEndReasons.Unavailable);
+        }
+#pragma warning disable CA1031 // Whatever broke the forwarding, the web gets an end and the box is freed.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            EndWith(replay, ReplayEndReasons.Pipeline);
         }
         finally
         {
             await DisposeQuietlyAsync(batches).ConfigureAwait(false);
             Release(replay, keepForSocket: true);
+        }
+    }
+
+    private void EndWith(Replay replay, string reason)
+    {
+        if (replay.TryEnd())
+        {
+            replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = reason });
         }
     }
 
@@ -357,7 +404,9 @@ public sealed class ReplaySessions : IDisposable
     {
         private readonly CancellationTokenSource _stop = new();
         private int _bound;
+        private int _ended;
         private ITimer? _binding;
+        private ITimer? _lifetime;
         private byte[]? _final;
 
         internal Replay(string id, string cameraId, string userId, string userName, string? sessionKey)
@@ -378,19 +427,11 @@ public sealed class ReplaySessions : IDisposable
 
         public string UserName { get; }
 
-        internal string? SessionKey { get; }
-
-        internal Channel<byte[]> Queue { get; }
-
         /// <summary>True once the AI host's call runs: from then its end, not the request, frees the box.</summary>
         public bool Started { get; internal set; }
 
         /// <summary>True once its socket bound it.</summary>
         public bool IsBound => Volatile.Read(ref _bound) != 0;
-
-        internal bool HoldsMarker { get; set; }
-
-        internal long Reached { get; set; }
 
         /// <summary>Cancelled when the replay is released: its call to the AI host stops.</summary>
         public CancellationToken Stopping => _stop.Token;
@@ -398,8 +439,24 @@ public sealed class ReplaySessions : IDisposable
         /// <summary>The messages for the socket, in order; completed when the replay ends.</summary>
         public ChannelReader<byte[]> Messages => Queue.Reader;
 
-        /// <summary>The message the socket sends after the queue: the end that Task 7 writes itself (cancelled, or a broken call).</summary>
-        public byte[]? Final => Volatile.Read(ref _final);
+        /// <summary>The message the socket sends after the queue: the end the control host wrote itself (cancelled, or a broken call).</summary>
+        public byte[]? Final
+        {
+            get => Volatile.Read(ref _final);
+            internal set => Volatile.Write(ref _final, value);
+        }
+
+        internal string? SessionKey { get; }
+
+        internal Channel<byte[]> Queue { get; }
+
+        /// <summary>Whether it holds the AI host (D14); read and written under the sessions' gate.</summary>
+        internal bool HoldsMarker { get; set; }
+
+        internal long Reached { get; set; }
+
+        /// <summary>Claims the replay's one end: true for the first caller only.</summary>
+        internal bool TryEnd() => Interlocked.Exchange(ref _ended, 1) == 0;
 
         internal bool TryBind()
         {
@@ -412,22 +469,23 @@ public sealed class ReplaySessions : IDisposable
             return true;
         }
 
-        internal void ArmBinding(TimeProvider time, TimeSpan within, Action drop)
+        /// <summary>The bind deadline, and the grant's lifetime after which the replay is cancelled whatever its socket does.</summary>
+        internal void ArmTimers(TimeProvider time, TimeSpan bindWithin, TimeSpan lifetime, Action drop)
         {
-            ITimer timer = time.CreateTimer(_ => drop(), null, within, Timeout.InfiniteTimeSpan);
+            Interlocked.Exchange(ref _lifetime, time.CreateTimer(_ => drop(), null, lifetime, Timeout.InfiniteTimeSpan))?.Dispose();
+            ITimer timer = time.CreateTimer(_ => drop(), null, bindWithin, Timeout.InfiniteTimeSpan);
             if (Volatile.Read(ref _bound) != 0 || Interlocked.CompareExchange(ref _binding, timer, null) is not null)
             {
                 timer.Dispose();
             }
         }
 
-        internal void SetFinal(byte[] message) => Interlocked.CompareExchange(ref _final, message, null);
-
         internal void Stop(bool keepBinding)
         {
             if (!keepBinding)
             {
                 Interlocked.Exchange(ref _binding, null)?.Dispose();
+                Interlocked.Exchange(ref _lifetime, null)?.Dispose();
             }
 
             try
@@ -460,4 +518,7 @@ public static class ReplayEndReasons
 
     /// <summary>The AI host could not run it, or its call broke.</summary>
     public const string Unavailable = "unavailable";
+
+    /// <summary>The replay broke in the forwarding itself (the AI host's word for its own pipeline failing, reused).</summary>
+    public const string Pipeline = "pipeline";
 }

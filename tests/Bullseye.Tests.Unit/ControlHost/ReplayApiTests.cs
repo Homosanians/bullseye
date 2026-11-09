@@ -494,6 +494,198 @@ public sealed class ReplayApiTests
         Assert.Null(Sessions(host).Current);
     }
 
+    [Fact]
+    public async Task A_span_picked_on_main_while_sub_is_read_lands_shifted_by_the_offset()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        new StreamOffsetStore(host.Services.GetRequiredService<ControlDatabase>()).Put(new StreamOffsetRecord("gate", TimeSpan.FromMilliseconds(300), host.Time.GetUtcNow(), null));
+        DateTimeOffset from = host.Time.GetUtcNow().AddHours(-1);
+
+        JsonElement started = await StartedAsync(host, new { from, to = from.AddSeconds(30), playerStream = "main" });
+        Assert.Equal("sub", started.GetProperty("stream").GetString());
+        ReplayRequest sent = Ai(host).Replays[^1];
+        Assert.Equal(from.AddMilliseconds(-300).ToUnixTimeMilliseconds(), sent.FromUnixMs);
+        Assert.Equal(from.AddSeconds(30).AddMilliseconds(-300).ToUnixTimeMilliseconds(), sent.ToUnixMs);
+        Assert.Equal(from.AddMilliseconds(-300).AddSeconds(-5).ToUnixTimeMilliseconds(), sent.PrerollFromUnixMs);
+        await CancelAsync(host, sent.ReplayId);
+
+        // Picked on the stream read: nothing moves.
+        await StartedAsync(host, new { from, to = from.AddSeconds(30), playerStream = "sub" });
+        Assert.Equal(from.ToUnixTimeMilliseconds(), Ai(host).Replays[^1].FromUnixMs);
+        await CancelAsync(host, Ai(host).Replays[^1].ReplayId);
+
+        // A player stream that is neither, and a field the route does not know, are refused.
+        Assert.Equal(Problems.Validation, (await RefusedAsync(host, new { from, to = from.AddSeconds(30), playerStream = "main_full" }, HttpStatusCode.UnprocessableEntity)).GetProperty("type").GetString());
+        Assert.Equal(Problems.Validation, (await RefusedAsync(host, new { from, to = from.AddSeconds(30), speed = 2 }, HttpStatusCode.UnprocessableEntity)).GetProperty("type").GetString());
+        Assert.Equal(Problems.Validation, (await RefusedAsync(host, new { from, to = from.AddSeconds(30), values = new { minScor = 0.5 } }, HttpStatusCode.UnprocessableEntity)).GetProperty("type").GetString());
+        Assert.Equal(2, Ai(host).Replays.Count);
+    }
+
+    [Fact]
+    public async Task A_replay_is_cancelled_when_its_grant_lapses_whatever_its_reader_does()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        DateTimeOffset from = host.Time.GetUtcNow().AddHours(-1);
+        string replayId = (await StartedAsync(host, new { from, to = from.AddSeconds(30) })).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        Assert.True((await NextAsync(socket)).TryGetProperty("start", out _));
+
+        // The socket stays bound and nothing more comes from the AI host: the grant's lifetime ends it and frees the box.
+        TimeSpan lifetime = ReplayPlan.GrantLifetime(from, from.AddSeconds(30), TimeSpan.FromSeconds(5));
+        host.Time.Advance(lifetime - TimeSpan.FromSeconds(1));
+        Assert.NotNull(Sessions(host).Current);
+        host.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("cancelled", (await NextAsync(socket)).GetProperty("end").GetProperty("state").GetString());
+        await UntilAsync(() => Sessions(host).Current is null);
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+    }
+
+    [Fact]
+    public async Task A_reader_that_stops_reading_is_let_go_after_the_send_limit()
+    {
+        var time = new Bullseye.Tests.Unit.Media.ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var stalled = new StalledSocket();
+        using var ended = new CancellationTokenSource();
+        Task sending = Bullseye.Control.Host.Api.EventsApi.SendWithinAsync(stalled, [1, 2, 3], time, CancellationToken.None, ended.Token);
+        await time.UntilAsync(clock => clock.ActiveTimers > 0);
+        time.Advance(Bullseye.Control.Host.Api.EventsApi.ReplaySendWithin - TimeSpan.FromSeconds(1));
+        Assert.False(sending.IsCompleted);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAsync<TimeoutException>(() => sending.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(stalled.Aborted);
+    }
+
+    [Fact]
+    public async Task A_natural_end_then_a_new_start_leaves_the_ai_host_held_for_the_new_replay()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AnalysisSupervisorMarker marker = host.Services.GetRequiredService<AnalysisSupervisorMarker>();
+        Ai(host).RunReplay = (request, _) => Batches(
+            new ReplayBatch { Start = new ReplayStart { Stream = request.Stream }, ReachedUnixMs = request.FromUnixMs },
+            new ReplayBatch { ReachedUnixMs = request.ToUnixMs, End = new ReplayEnd { State = "done" } });
+        (await StartReplayAsync(host, Span(host))).Dispose();
+        await UntilAsync(() => Sessions(host).Current is null);
+        Assert.False(marker.IsReplaying);
+
+        Ai(host).RunReplay = null;
+        HttpClient other = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
+        await ScopedUser.Admin("zoe").SignInAsync(host, other);
+        using HttpResponseMessage started = await other.PostAsJsonAsync("api/v1/devices/gate/replay", Span(host));
+        Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+        Assert.True(marker.IsReplaying);
+        Assert.True(marker.IsWanted);
+    }
+
+    [Fact]
+    public async Task Replacing_its_own_replay_never_lets_the_ai_host_go()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        AnalysisSupervisorMarker marker = host.Services.GetRequiredService<AnalysisSupervisorMarker>();
+        string first = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        marker.ReplayChanged += () => seen.Enqueue(marker.IsReplaying);
+
+        string second = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        await UntilAsync(() => Ai(host).ReplaysCancelled == 1);
+
+        // The first replay's own end comes after the second took the box: it changes nothing.
+        Assert.NotEqual(first, second);
+        Assert.DoesNotContain(false, seen);
+        Assert.True(marker.IsReplaying);
+        Assert.True(marker.IsWanted);
+    }
+
+    [Fact]
+    public async Task Only_the_callers_own_replay_is_cancelled_and_each_replay_ends_once()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var batches = System.Threading.Channels.Channel.CreateUnbounded<ReplayBatch>();
+        Ai(host).RunReplay = (_, cancellation) => batches.Reader.ReadAllAsync(cancellation);
+        batches.Writer.TryWrite(new ReplayBatch { Start = new ReplayStart { Stream = "sub" } });
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+
+        HttpClient other = host.NewBrowser(IPAddress.Parse("192.0.2.74"));
+        await ScopedUser.Admin("zoe").SignInAsync(host, other);
+        using (HttpResponseMessage notTheirs = await other.DeleteAsync($"api/v1/devices/gate/replay/{replayId}"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, notTheirs.StatusCode);
+        }
+
+        Assert.Equal(replayId, Sessions(host).Current?.Id);
+
+        // The AI host's end and the user's cancel meet: whichever came first is the one end the socket carries.
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        batches.Writer.TryWrite(new ReplayBatch { End = new ReplayEnd { State = "done" } });
+        using (HttpResponseMessage cancelled = await host.Client.DeleteAsync($"api/v1/devices/gate/replay/{replayId}"))
+        {
+            Assert.True(cancelled.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotFound);
+        }
+
+        int ends = 0;
+        byte[] buffer = new byte[64 * 1024];
+        while (true)
+        {
+            WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+            if (received.MessageType == WebSocketMessageType.Close)
+            {
+                break;
+            }
+
+            ends += JsonDocument.Parse(Encoding.UTF8.GetString(buffer, 0, received.Count)).RootElement.TryGetProperty("end", out _) ? 1 : 0;
+        }
+
+        Assert.Equal(1, ends);
+    }
+
+    [Fact]
+    public async Task A_forwarding_that_breaks_still_ends_the_replay_failed()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        Ai(host).RunReplay = (request, _) => BreakAfterStart(request);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        using WebSocket socket = await ReplaySocketAsync(host, replayId);
+        Assert.True((await NextAsync(socket)).TryGetProperty("start", out _));
+        JsonElement end = (await NextAsync(socket)).GetProperty("end");
+        Assert.Equal("failed", end.GetProperty("state").GetString());
+        Assert.Equal("pipeline", end.GetProperty("reason").GetString());
+        await UntilAsync(() => Sessions(host).Current is null);
+    }
+
+    [Fact]
+    public async Task The_admin_refusal_is_audited_on_the_camera_and_a_replay_that_did_not_start_says_so()
+    {
+        await using ControlHostFixture host = await StartAsync(services => services.AddHostedService<Bullseye.Control.Host.Events.LogServices>());
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, viewer);
+        using (HttpResponseMessage refused = await viewer.PostAsJsonAsync("api/v1/devices/gate/replay", Span(host)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
+        Ai(host).RunReplay = (_, _) => Throwing(new ReplayRefusedException("No camera."));
+        await RefusedAsync(host, Span(host), HttpStatusCode.UnprocessableEntity);
+
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        StoredAudit refusal = Assert.Single(audit, entry => entry.Action == AuditActions.AccessRefused && entry.ActorName == "vic");
+        Assert.Equal("gate", refusal.CameraId);
+        StoredAudit grant = Assert.Single(audit, entry => entry.Action == AuditActions.ReadGrantIssued);
+        Assert.Contains("did not start", grant.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_admin_whose_stored_view_leaves_a_camera_out_still_replays_it_as_access_decides()
+    {
+        // Admins see every camera (AccessControl: an admin's view scope is all); the stored scope does not narrow it.
+        await using ControlHostFixture host = await StartAsync();
+        HttpClient admin = host.NewBrowser(IPAddress.Parse("192.0.2.76"));
+        var scoped = new ScopedUser("ada", Bullseye.Control.Domain.Access.Role.Admin, Bullseye.Control.Domain.Access.Permissions.All,
+            Bullseye.Control.Domain.Access.CameraScope.NoneExcept("gate"), Bullseye.Control.Domain.Access.CameraScope.NoneExcept("gate"));
+        await scoped.SignInAsync(host, admin);
+        using HttpResponseMessage started = await admin.PostAsJsonAsync("api/v1/devices/yard/replay", Span(host));
+        Assert.Equal(HttpStatusCode.Created, started.StatusCode);
+    }
+
     private static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null)
     {
         ControlHostFixture host = await ControlHostFixture.StartAsync(services);
@@ -621,6 +813,43 @@ public sealed class ReplayApiTests
         batch.Records.Add(new TraceRecord { AtUnixMs = request.FromUnixMs + 900, Stage = "zone", Code = "entered", Track = 1, ZoneId = "z1" });
         yield return batch;
         yield return new ReplayBatch { ReachedUnixMs = request.ToUnixMs, End = new ReplayEnd { State = "done" } };
+    }
+
+    private static async IAsyncEnumerable<ReplayBatch> BreakAfterStart(ReplayRequest request)
+    {
+        await Task.Yield();
+        yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream }, ReachedUnixMs = request.FromUnixMs };
+        throw new InvalidDataException("A batch that cannot be read.");
+    }
+
+    /// <summary>A socket whose browser never takes what is sent.</summary>
+    private sealed class StalledSocket : WebSocket
+    {
+        public bool Aborted { get; private set; }
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override WebSocketState State => Aborted ? WebSocketState.Aborted : WebSocketState.Open;
+
+        public override string? SubProtocol => null;
+
+        public override void Abort() => Aborted = true;
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Dispose()
+        {
+        }
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => new WebSocketReceiveResult(0, WebSocketMessageType.Close, true), TaskScheduler.Default);
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     private static async IAsyncEnumerable<ReplayBatch> Batches(params ReplayBatch[] batches)

@@ -49,6 +49,9 @@ public static class ReplayPlan
     /// <summary>The sub stream, the one live analysis is fed.</summary>
     public const string Sub = "sub";
 
+    /// <summary>The main stream's clock, as a player's stream: the player shows <c>main</c> or <see cref="Sub"/>.</summary>
+    public const string Main = "main";
+
     /// <summary>The main stream decoded at the size live used for the sub stream: the sub stream was not recorded.</summary>
     public const string MainScaled = "main_scaled";
 

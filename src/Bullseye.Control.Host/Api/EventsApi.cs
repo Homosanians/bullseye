@@ -390,6 +390,29 @@ public static class EventsApi
     public const string ReplayQuery = "replay";
 
     /// <summary>
+    /// How long one message of a replay's socket may take to go out. A slow reader is waited for (D11), but a browser that stops
+    /// reading for this long is let go and its replay cancelled, so it cannot hold the box's one replay.
+    /// </summary>
+    public static readonly TimeSpan ReplaySendWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>One send of a replay's socket within <see cref="ReplaySendWithin"/>.</summary>
+    /// <exception cref="TimeoutException">The browser did not take it in time.</exception>
+    internal static async Task SendWithinAsync(WebSocket socket, byte[] message, TimeProvider time, CancellationToken send, CancellationToken ended)
+    {
+        // The send itself is not cancelled by the limit: cancelling a send aborts the socket, which the caller does once it gives up.
+        Task sending = socket.SendAsync(message, WebSocketMessageType.Text, true, send);
+        try
+        {
+            await sending.WaitAsync(ReplaySendWithin, time, ended).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            socket.Abort();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// The socket of one analysis replay (D11): only the session that started it binds it, once. It carries only that replay's
     /// <c>replayTrace</c> messages, from a queue that waits for a slow reader rather than closing it, then the end the control host
     /// wrote itself, if any. The socket closing, whoever closes it, cancels the replay.
@@ -426,18 +449,18 @@ public static class EventsApi
                 {
                     while (replay.Messages.TryRead(out byte[]? message))
                     {
-                        await socket.SendAsync(message, WebSocketMessageType.Text, true, stopListening.Token).WaitAsync(reading.Token).ConfigureAwait(false);
+                        await SendWithinAsync(socket, message, time, stopListening.Token, reading.Token).ConfigureAwait(false);
                     }
                 }
 
                 if (replay.Final is { } last)
                 {
-                    await socket.SendAsync(last, WebSocketMessageType.Text, true, stopListening.Token).WaitAsync(reading.Token).ConfigureAwait(false);
+                    await SendWithinAsync(socket, last, time, stopListening.Token, reading.Token).ConfigureAwait(false);
                 }
             }
-            catch (Exception error) when (error is OperationCanceledException or WebSocketException)
+            catch (Exception error) when (error is OperationCanceledException or WebSocketException or TimeoutException)
             {
-                // The browser, the session or the host ended it.
+                // The browser, the session or the host ended it, or the browser stopped reading: the replay is cancelled below.
                 clear = false;
             }
             finally

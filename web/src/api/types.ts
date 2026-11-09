@@ -4574,6 +4574,8 @@ export interface ReplayRequest {
   to: string;
   stream?: ReplayStreamAsk;
   values?: Partial<ReplayValues>;
+  /** The player's stream the span was picked on; left out, the stream read. The box moves the span by the sub-to-main offset. */
+  playerStream?: 'main' | 'sub';
 }
 
 /** The notes the box adds to a replay, as codes. */

@@ -16898,6 +16898,12 @@
                         ]
                       }
                     }
+                  },
+                  "playerStream": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }

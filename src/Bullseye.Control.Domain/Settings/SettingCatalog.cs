@@ -423,9 +423,9 @@ public static class SettingCatalog
     public static SettingInfo ReplayPrerollSeconds { get; } = new(
         SettingPaths.ReplayPrerollSeconds, GlobalOnly, "seconds", "How many seconds before the chosen span an analysis replay starts, so objects already in the picture are followed from the span's first frame, 0 to 30. Never shown and not counted against the longest span.");
 
-    // A replay paces itself so live analysis loses at most this share of its pace (Task 12 measures it on the box).
+    // The most a replay may slow live analysis. Stored now; the replay paces itself by it once Task 12 lands.
     public static SettingInfo ReplayLiveImpactPercent { get; } = new(
-        SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent", "How much an analysis replay may slow live analysis, 1 to 100 percent of its pace. The replay waits when it would take more.");
+        SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent", "The most an analysis replay may slow live analysis, 1 to 100 percent of its pace. Enforced from a later release.");
 
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).

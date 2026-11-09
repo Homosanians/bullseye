@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
@@ -15,9 +16,10 @@ namespace Bullseye.Control.Host.Analysis;
 /// <summary>
 /// <c>POST devices/{id}/replay</c>: a span of the camera's recording to run through its analysis again. <paramref name="Stream"/> is
 /// <c>auto</c> (or left out) or <c>main_full</c>; <paramref name="Values"/> are the values to try, each left out for the camera's own.
-/// The span is taken on the clock of the stream read.
+/// <paramref name="PlayerStream"/> is the stream the span was picked on (<c>main</c> or <c>sub</c>); left out, the stream read. The span
+/// moves by the camera's sub-to-main offset when the two differ. A field the route does not know is refused (422).
 /// </summary>
-public sealed record ReplayRequestModel(DateTimeOffset? From, DateTimeOffset? To, string? Stream = null, ReplayValuesRequest? Values = null);
+public sealed record ReplayRequestModel(DateTimeOffset? From, DateTimeOffset? To, string? Stream = null, ReplayValuesRequest? Values = null, string? PlayerStream = null);
 
 /// <summary>The values a replay tries, each null for the camera's own (Least score, Smallest object, motion sensitivity, rate, Look for, keep weak).</summary>
 public sealed record ReplayValuesRequest(
@@ -72,23 +74,27 @@ public static class ReplayApi
             .Produces(StatusCodes.Status204NoContent);
     }
 
+    /// <summary>Only the caller's own replay: another user's, even an admin's, answers as one that does not exist.</summary>
     private static IResult Cancel(string id, string replayId, HttpContext context, ReplaySessions sessions) =>
-        Access.Require(context, AccessAction.ChangeSystemSettings)
-        ?? (sessions.Cancel(replayId, id) ? Results.NoContent() : Problems.Missing("The replay"));
+        Access.Require(context, AccessAction.ChangeSystemSettings, id)
+        ?? (sessions.Cancel(replayId, id, context.SignedInUser()!.Id) ? Results.NoContent() : Problems.Missing("The replay"));
 
     private static async Task<IResult> StartAsync(
         string id, HttpContext context, ReplaySessions sessions, SettingsStore settings, ZoneStore zones, PtzStore ptz, ControlDatabase database,
         EventStore events, IMediaCore media, ReadGrants grants, CancellationToken cancellation)
     {
-        if (Access.Require(context, AccessAction.ChangeSystemSettings) is { } refused)
+        if (Access.Require(context, AccessAction.ChangeSystemSettings, id) is { } refused)
         {
             return refused;
         }
 
-        JsonBody.Read<ReplayRequestModel> body = await JsonBody.ReadAsync<ReplayRequestModel>(context, MaxBodyBytes).ConfigureAwait(false);
+        JsonBody.Read<ReplayRequestModel> body = await JsonBody.ReadAsync<ReplayRequestModel>(context, MaxBodyBytes, StrictOptions(context)).ConfigureAwait(false);
         if (body.Problem is not null)
         {
-            return body.Problem;
+            // Not JSON of this shape, an unknown field included: the route's validation problem, as the web reads it.
+            return body.Problem is IStatusCodeHttpResult { StatusCode: StatusCodes.Status400BadRequest }
+                ? Problems.Invalid(new FieldError("body", "Send the span, and only the fields this route takes."))
+                : body.Problem;
         }
 
         ReplayRequestModel ask = body.Value!;
@@ -101,6 +107,11 @@ public static class ReplayApi
         if (!ReplayPlan.IsKnownAsk(asked))
         {
             return Problems.Invalid(new FieldError("stream", "The stream is auto or main_full."));
+        }
+
+        if (ask.PlayerStream is not (null or ReplayPlan.Main or ReplayPlan.Sub))
+        {
+            return Problems.Invalid(new FieldError("playerStream", "The player's stream is main or sub."));
         }
 
         StoredSettings stored = settings.Snapshot();
@@ -130,7 +141,7 @@ public static class ReplayApi
         bool running = false;
         try
         {
-            IResult result = await RunAsync(replay, id, from, to, asked, values, stored, global, context, sessions, zones, ptz, database, events, media, grants, cancellation).ConfigureAwait(false);
+            IResult result = await RunAsync(replay, id, from, to, asked, ask.PlayerStream, values, stored, global, context, sessions, zones, ptz, database, events, media, grants, cancellation).ConfigureAwait(false);
             running = replay.Started;
             return result;
         }
@@ -144,7 +155,7 @@ public static class ReplayApi
     }
 
     private static async Task<IResult> RunAsync(
-        ReplaySessions.Replay replay, string id, DateTimeOffset from, DateTimeOffset to, string asked, ReplayValues values, StoredSettings stored,
+        ReplaySessions.Replay replay, string id, DateTimeOffset from, DateTimeOffset to, string asked, string? playerStream, ReplayValues values, StoredSettings stored,
         EffectiveSettings global, HttpContext context, ReplaySessions sessions, ZoneStore zones, PtzStore ptz, ControlDatabase database, EventStore events,
         IMediaCore media, ReadGrants grants, CancellationToken cancellation)
     {
@@ -173,6 +184,12 @@ public static class ReplayApi
         TimeSpan preroll = global.ReplayPreroll;
         TimeSpan? offset = new StreamOffsetStore(database).Find(id)?.Offset;
 
+        // The span as picked on the player's stream, on the clock of the stream read (D13: main = sub + offset), and on the sub
+        // stream's clock, the one live compared camera events with. Left out, the player's stream is the one read.
+        string player = playerStream ?? (stream == ReplayPlan.Sub ? ReplayPlan.Sub : ReplayPlan.Main);
+        (DateTimeOffset subFrom, DateTimeOffset subTo) = (ReplayPlan.OnClockOf(from, player, ReplayPlan.Sub, offset), ReplayPlan.OnClockOf(to, player, ReplayPlan.Sub, offset));
+        (from, to) = (ReplayPlan.OnClockOf(from, player, stream, offset), ReplayPlan.OnClockOf(to, player, stream, offset));
+
         // The tried values over the stored layers, as copies: nothing here is saved. The detector is on, as the AI host runs it.
         (SettingsLayer triedGlobalLayer, SettingsLayer triedCameraLayer) = ReplayPlan.Apply(stored.Global, stored.Cameras.GetValueOrDefault(id), values);
         EffectiveSettings tried = SettingsResolver.Resolve(BuiltInDefaults.Settings, triedGlobalLayer, triedCameraLayer with { DetectionEnabled = true }).Settings;
@@ -185,7 +202,7 @@ public static class ReplayApi
         // The wakes as live sent them, from the stored camera events (those started up to events.max_duration before the pre-roll too).
         // Live compared them with sub-stream frames: on the main stream they move by the offset.
         IReadOnlyList<(DateTimeOffset At, DateTimeOffset Until)> wakes = ReplayPlan.Wakes(
-            StoredEvents(events, id, ReplayPlan.EventsFrom(from, preroll, camera.MaxEventDuration), to), camera.DetectionWake, camera.MaxEventDuration, from, to, preroll);
+            StoredEvents(events, id, ReplayPlan.EventsFrom(subFrom, preroll, camera.MaxEventDuration), subTo), camera.DetectionWake, camera.MaxEventDuration, subFrom, subTo, preroll);
 
         string? model = await sessions.WaitForAiHostAsync(replay, cancellation).ConfigureAwait(false);
         if (model is null)
@@ -195,8 +212,8 @@ public static class ReplayApi
 
         UserRecord? user = context.SignedInUser();
         (DateTimeOffset grantFrom, DateTimeOffset grantTo) = ReplayPlan.GrantWindow(from, to, preroll);
-        string grant = grants.ForRange(id, grantFrom, grantTo, new GrantRequester(user?.Id, user?.Name, ClientAddress.Of(context)?.ToString()),
-            ReadGrants.ReplayPurpose, ReplayPlan.GrantLifetime(from, to, preroll));
+        TimeSpan lifetime = ReplayPlan.GrantLifetime(from, to, preroll);
+        string grant = grants.ForReplay(id, grantFrom, grantTo, lifetime);
 
         var request = new Ai.ReplayRequest
         {
@@ -216,9 +233,12 @@ public static class ReplayApi
             UntilUnixMs = ReplayPlan.OnClockOf(wake.Until, ReplayPlan.Sub, stream, offset).ToUnixTimeMilliseconds(),
         }));
 
+        // The grant's one audit line is written once the AI host has answered, saying whether the replay started.
+        bool started = false;
         try
         {
-            if (!await sessions.StartAsync(replay, request, cancellation).ConfigureAwait(false))
+            started = await sessions.StartAsync(replay, request, lifetime, cancellation).ConfigureAwait(false);
+            if (!started)
             {
                 return Busy(null);
             }
@@ -230,6 +250,10 @@ public static class ReplayApi
         catch (AiHostUnavailableException)
         {
             return AiDown();
+        }
+        finally
+        {
+            grants.AuditReplay(id, grantFrom, grantTo, new GrantRequester(user?.Id, user?.Name, ClientAddress.Of(context)?.ToString()), lifetime, started);
         }
 
         List<string> notes = [];
@@ -258,13 +282,13 @@ public static class ReplayApi
             notes.Add("values_tried");
         }
 
-        var started = new ReplayStartedModel(
+        var answer = new ReplayStartedModel(
             replay.Id,
             stream,
             offset is { } measured ? (long)measured.TotalMilliseconds : null,
             notes,
             new ReplayValuesModel(tried.DetectionMinScore, tried.DetectionMinBoxHeight, tried.MotionSensitivity, tried.DetectionRateFps, tried.DetectionLabels, tried.DetectionKeepWeak));
-        return Results.Created($"devices/{id}/replay/{replay.Id}", started);
+        return Results.Created($"devices/{id}/replay/{replay.Id}", answer);
     }
 
     private static ReplayValues ValuesOf(ReplayValuesRequest? values) => values is null
@@ -302,6 +326,15 @@ public static class ReplayApi
         Problems.Of(StatusCodes.Status409Conflict, Problems.ReplayBusy, "A replay runs already",
             "The box runs one analysis replay at a time.",
             extensions: replayingUser is null ? null : new Dictionary<string, object?> { ["replayingUser"] = replayingUser });
+
+    private static JsonSerializerOptions? _strict;
+
+    /// <summary>The app's JSON options, refusing a field the model does not have (made once, from the app's).</summary>
+    private static JsonSerializerOptions StrictOptions(HttpContext context) =>
+        Volatile.Read(ref _strict) ?? Interlocked.CompareExchange(ref _strict, new JsonSerializerOptions(JsonBody.AppOptions(context))
+        {
+            UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        }, null) ?? Volatile.Read(ref _strict)!;
 
     private static IResult AiDown() =>
         Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.AiUnavailable, "The analysis service did not start",
