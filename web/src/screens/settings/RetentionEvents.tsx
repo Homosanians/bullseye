@@ -4,7 +4,15 @@ import type { Health, SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { caption, ChoiceSetting, current, NumberSetting, type Layer } from './fields';
-import { covers, eventCost, eventCostText, type EventChoice } from './eventCost';
+import {
+  covers,
+  eventCost,
+  eventCostCards,
+  eventCostText,
+  type EventChoice,
+  type EventCostCard,
+} from './eventCost';
+import { formatHistory } from './retentionPreview';
 import {
   EVENT_FOOTAGE_INFO,
   EVENT_HQ_DAYS_INFO,
@@ -257,7 +265,10 @@ export function EventFootageRows({
   const note = short ? (
     <span className={styles.warning}>{short}</span>
   ) : cost ? (
-    eventCostText(cost)
+    (() => {
+      const cards = eventCostCards(cost);
+      return cards === null ? eventCostText(cost) : <EventCostCards cards={cards} />;
+    })()
   ) : undefined;
   return (
     <>
@@ -329,5 +340,38 @@ export function EventFootageRows({
         />
       )}
     </>
+  );
+}
+
+/**
+ * What the mode costs and buys, as the history cards above it look: one card
+ * per kind of footage and quality, "About 3.9 days", and for regular footage how long it would be
+ * kept with the mode off, when that differs.
+ */
+function EventCostCards({ cards }: { cards: EventCostCard[] }) {
+  const tiles = cards.flatMap((card) =>
+    card.lines.map((line, index) => ({
+      key: `${card.key}-${line.name}`,
+      name: `${card.key === 'regular' ? 'Regular' : 'Events'}, ${line.name.toLowerCase()}`,
+      days: line.days,
+      off: card.off?.[index]?.days ?? null,
+    })),
+  );
+  return (
+    <div className={styles.estimates}>
+      <div className={styles.cards}>
+        {tiles.map((tile) => (
+          <div key={tile.key} className={styles.estimate}>
+            <span className={styles.estimateName}>{tile.name}</span>
+            <span className={styles.estimateValue}>About {formatHistory(tile.days)}</span>
+            {tile.off !== null && (
+              <span className={styles.estimateHint}>
+                {formatHistory(tile.off)} with the mode off
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
