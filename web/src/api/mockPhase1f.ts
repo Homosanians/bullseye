@@ -33,6 +33,7 @@ import {
   type PlateRead,
   type ProblemDetails,
   type ReindexJob,
+  type ReindexStale,
   type Tier2Backlog,
   type Vehicle,
 } from './types';
@@ -516,26 +517,33 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
     'POST reindex': (request) => {
       if (!env.isAdmin()) return forbidden();
-      const errors: FieldError[] = [];
-      if (!env.cameraIds().includes(request.camera)) {
-        errors.push({ path: 'camera', message: 'The camera was not found.' });
-      }
       if (!modules().some((module) => module.id === request.module)) {
-        errors.push({ path: 'module', message: 'The module was not found.' });
+        return notFound('The module was not found');
       }
       if (!(Date.parse(request.from) < Date.parse(request.to))) {
-        errors.push({ path: 'to', message: 'The range must end after it starts.' });
+        return invalid([{ path: 'to', message: 'The range ends after it starts.' }]);
       }
-      if (errors.length > 0) return invalid(errors);
+      if ((request.allCameras === true) === (request.camera !== undefined)) {
+        return invalid([
+          { path: 'camera', message: 'Name one camera, or set allCameras and no camera.' },
+        ]);
+      }
+      if (request.camera !== undefined && !env.cameraIds().includes(request.camera)) {
+        return notFound('The camera was not found');
+      }
       const job: ReindexJob = {
-        ...request,
         id: newId('reindex'),
+        camera: request.camera ?? null,
+        module: request.module,
+        from: request.from,
+        to: request.to,
         state: 'queued',
         objectsDone: 0,
         objectsTotal: 0,
         footageGone: 0,
-        startedAt: null,
-        finishedAt: null,
+        modelVersion: '',
+        requestedBy: env.userName(),
+        requestedAt: new Date(env.now).toISOString(),
       };
       jobs.set(job.id, job);
       return ok(202, job);
@@ -548,6 +556,28 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     },
 
     'GET reindex': () => (env.isAdmin() ? ok(200, { items: [...jobs.values()] }) : forbidden()),
+
+    'POST reindex/{id}/cancel': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const job = jobs.get(id);
+      if (!job) return notFound('The job was not found');
+      if (job.state === 'queued' || job.state === 'running') job.state = 'cancelled';
+      return ok(200, job);
+    },
+
+    'GET reindex/stale': () => {
+      if (!env.isAdmin()) return forbidden();
+      const items: ReindexStale[] = modules()
+        .filter((module) => module.id === platesManifest.id)
+        .map((module) => ({
+          module: module.id,
+          model: null,
+          modelVersion: null,
+          hours: 0,
+          cameras: [],
+        }));
+      return ok(200, { items });
+    },
   };
 
   return { handlers };

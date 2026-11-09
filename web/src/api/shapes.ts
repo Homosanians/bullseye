@@ -180,6 +180,8 @@ import {
   type PlateReadsPage,
   type ReindexJob,
   type ReindexJobsResponse,
+  type ReindexStale,
+  type ReindexStaleResponse,
   type Tier2Backlog,
   type Tier2BacklogRow,
   type Vehicle,
@@ -2208,7 +2210,7 @@ export function isReindexJob(value: unknown): value is ReindexJob {
   return (
     isRecord(value) &&
     isString(value.id) &&
-    isString(value.camera) &&
+    isNullable(isString)(value.camera) &&
     isString(value.module) &&
     isIso(value.from) &&
     isIso(value.to) &&
@@ -2216,13 +2218,36 @@ export function isReindexJob(value: unknown): value is ReindexJob {
     isNumber(value.objectsDone) &&
     isNumber(value.objectsTotal) &&
     isNumber(value.footageGone) &&
-    isNullable(isIso)(value.startedAt) &&
-    isNullable(isIso)(value.finishedAt)
+    isString(value.modelVersion) &&
+    isString(value.requestedBy) &&
+    isIso(value.requestedAt)
   );
 }
 
 export function isReindexJobsResponse(value: unknown): value is ReindexJobsResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexJob);
+}
+
+function isReindexStale(value: unknown): value is ReindexStale {
+  return (
+    isRecord(value) &&
+    isString(value.module) &&
+    isNullable(isString)(value.model) &&
+    isNullable(isString)(value.modelVersion) &&
+    isNumber(value.hours) &&
+    Array.isArray(value.cameras) &&
+    value.cameras.every(
+      (camera) =>
+        isRecord(camera) &&
+        isString(camera.camera) &&
+        isNumber(camera.hours) &&
+        isNumber(camera.objects),
+    )
+  );
+}
+
+export function isReindexStaleResponse(value: unknown): value is ReindexStaleResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexStale);
 }
 
 // ---------- Phase 1h: face recognition ----------

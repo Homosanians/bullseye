@@ -72,6 +72,7 @@ import {
   isPlateReadsPage,
   isReindexJob,
   isReindexJobsResponse,
+  isReindexStaleResponse,
   isTier2Backlog,
   isVehicle,
   isVehiclesResponse,
@@ -171,6 +172,7 @@ import type {
   PlateReadsPage,
   PlateReadsQuery,
   ReindexJob,
+  ReindexStale,
   SavePlateListRequest,
   SaveVehicleRequest,
   StartReindexRequest,
@@ -699,6 +701,8 @@ export interface ApiClient {
   startReindex(request: StartReindexRequest): Promise<ReindexJob>;
   getReindex(jobId: string): Promise<ReindexJob>;
   listReindex(): Promise<ReindexJob[]>;
+  cancelReindex(jobId: string): Promise<ReindexJob>;
+  getReindexStale(): Promise<ReindexStale[]>;
 
   // ---------- Phase 1h: face recognition ----------
 
@@ -958,6 +962,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST reindex': isReindexJob,
   'GET reindex/{id}': isReindexJob,
   'GET reindex': isReindexJobsResponse,
+  'POST reindex/{id}/cancel': isReindexJob,
+  'GET reindex/stale': isReindexStaleResponse,
   'GET faces/sightings': isFaceSightingsPage,
   'GET faces/lists': isFaceListsResponse,
   'POST faces/lists': isFaceList,
@@ -1882,6 +1888,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listReindex() {
       return (await call('GET reindex', null, undefined)).items;
+    },
+    cancelReindex(jobId) {
+      return call('POST reindex/{id}/cancel', jobId, undefined);
+    },
+    async getReindexStale() {
+      return (await call('GET reindex/stale', null, undefined)).items;
     },
     listFaceSightings(query = {}) {
       return call('GET faces/sightings', null, undefined, queryOf(query));

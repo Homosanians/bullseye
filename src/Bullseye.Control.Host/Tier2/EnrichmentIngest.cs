@@ -166,7 +166,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low);
+        Event(row, chosen, reads[best].Text, low, replace: job.Klass == Tier2Classes.Reindex);
     }
 
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
@@ -185,17 +185,17 @@ public sealed class EnrichmentIngest : ITier2Results
 
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
-    /// of two answers at once the better one stays.
+    /// of two answers at once the better one stays. A re-index (<paramref name="replace"/>) always rewrites it: the read it named is gone.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool replace)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low);
+            EventLocked(row, read, text, low, replace);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool replace)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -233,7 +233,7 @@ public sealed class EnrichmentIngest : ITier2Results
 
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-        if ((read.Confidence ?? 0) > heldConfidence)
+        if (replace || (read.Confidence ?? 0) > heldConfidence)
         {
             // The lists Task 14 matched stay until it matches the better text again.
             if (held.Data.TryGetValue(ListsData, out string? lists))

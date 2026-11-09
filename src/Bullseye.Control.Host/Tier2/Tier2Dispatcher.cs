@@ -56,6 +56,12 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     /// <summary>Where each module's answers go when a job is done (1f Task 12: the plate reads); a module with none is only settled.</summary>
     public IReadOnlyList<ITier2Results> Results { get; init; } = [];
+
+    /// <summary>
+    /// The re-index runs (Task 15): a <c>reindex</c> job goes with its run's audited <c>range</c> or <c>all</c> grant instead of a job
+    /// grant, and every job of a run that leaves the queue is counted on its run. None: re-index jobs go with job grants and are not counted.
+    /// </summary>
+    public ReindexJobs? Reindex { get; init; }
     private readonly ILogger _logger;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
@@ -229,6 +235,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 if (_time.GetUtcNow() >= nextSweep)
                 {
                     _queue.SweepUsage();
+                    Reindex?.Sweep(TimeSpan.FromDays(_settings.ResolveGlobal().Settings.LogsEventDays));
                     nextSweep = _time.GetUtcNow() + TimeSpan.FromHours(1);
                 }
 
@@ -281,7 +288,9 @@ public sealed class Tier2Dispatcher : BackgroundService
             wire.WidenMs = (int)window.Widen.TotalMilliseconds;
         }
 
-        wire.ReadGrant = _grants.ForJob(wire);
+        // A re-index job reads within its run's wide grant (spec "Recorded reads by the AI host": range or all, audited when issued);
+        // one whose run is gone (cancelled meanwhile) gets the narrowest, a job grant.
+        wire.ReadGrant = (job.ReindexId is not null ? Reindex?.GrantFor(job) : null) ?? _grants.ForJob(wire);
         return wire;
     }
 
@@ -292,7 +301,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         {
             if (await FootageGoneAsync(job, cancellation).ConfigureAwait(false))
             {
-                _queue.Drop(job, Tier2JobStore.FootageGone);
+                Drop(job, Tier2JobStore.FootageGone);
                 return;
             }
 
@@ -306,7 +315,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 // It went out and no answer came: it may have run, so its time is charged and the attempt counts; a job that hangs
                 // every time is dropped after its retries, never looped on.
                 Charge(job, paidFrom, 0, error.Waited.TotalSeconds);
-                _queue.Retry(job, countAttempt: true, _time.GetUtcNow() + RetryAfter);
+                Retry(job, countAttempt: true, _time.GetUtcNow() + RetryAfter);
                 return;
             }
             catch (Exception error) when (error is AiHostUnavailableException or RpcException)
@@ -371,50 +380,75 @@ public sealed class Tier2Dispatcher : BackgroundService
         switch (reply.State, reply.Reason)
         {
             case ("done", _):
+                if (job.ReindexId is not null && !_queue.Exists(job.Id))
+                {
+                    // Its run was cancelled while it ran: what it read is let go, so the object keeps its rows.
+                    break;
+                }
+
                 if (!Store(job, reply))
                 {
-                    _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                    Retry(job, countAttempt: true, now + RetryAfter);
                     break;
                 }
 
                 _queue.Complete(job.Id);
+                Reindex?.Settled(job, ReindexJobs.Done, reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
                 break;
             case ("no_footage", "empty"):
+                // Nothing was recorded over the window: for a re-index, the object's footage is not there.
                 _queue.Complete(job.Id);
+                Reindex?.Settled(job, Tier2JobStore.FootageGone, null);
                 break;
             case ("no_footage", "gone" or "start_gone"):
-                _queue.Drop(job, Tier2JobStore.FootageGone);
+                Drop(job, Tier2JobStore.FootageGone);
                 break;
             case ("no_footage", _):
-                _queue.Retry(job, countAttempt: true, now + NotWrittenAfter);
+                Retry(job, countAttempt: true, now + NotWrittenAfter);
                 break;
             case ("refused", "module_off" or "unknown_module"):
                 // The AI host's view lags (it restarted, its configuration is not pushed yet): dropped only when ours agrees.
                 if (ModuleOn is { } on && !on(job.CameraId, job.Module))
                 {
-                    _queue.Drop(job, Tier2JobStore.ModuleOff);
+                    Drop(job, Tier2JobStore.ModuleOff);
                 }
                 else
                 {
-                    _queue.Retry(job, countAttempt: false, now + ModuleOffAfter);
+                    Retry(job, countAttempt: false, now + ModuleOffAfter);
                 }
 
                 break;
             case ("refused", "invalid"):
-                _queue.Drop(job, Tier2JobStore.Invalid);
+                Drop(job, Tier2JobStore.Invalid);
                 break;
             case ("refused", "read_not_allowed"):
                 // The first refusal of a job is free: the media core may not have read a key rotated a moment ago (it reads the
                 // files again on the unknown key id); a second one counts.
-                _queue.Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
+                Retry(job, countAttempt: !_notAllowed.TryAdd(job.Id, 0), now + RetryAfter);
                 break;
             case ("refused", _):
                 // busy, read_busy, module_failed (its breaker is open), unavailable: worth asking again, and not the job's fault.
-                _queue.Retry(job, countAttempt: false, now + RetryAfter);
+                Retry(job, countAttempt: false, now + RetryAfter);
                 break;
             default:
-                _queue.Retry(job, countAttempt: true, now + RetryAfter);
+                Retry(job, countAttempt: true, now + RetryAfter);
                 break;
+        }
+    }
+
+    /// <summary>Drops and counts a job, and counts it on its re-index run.</summary>
+    private void Drop(Tier2QueuedJob job, string reason)
+    {
+        _queue.Drop(job, reason);
+        Reindex?.Settled(job, reason, null);
+    }
+
+    /// <summary>Puts a job back; one dropped after its last attempt is counted on its re-index run.</summary>
+    private void Retry(Tier2QueuedJob job, bool countAttempt, DateTimeOffset notBefore)
+    {
+        if (!_queue.Retry(job, countAttempt, notBefore))
+        {
+            Reindex?.Settled(job, Tier2JobStore.Failed, null);
         }
     }
 

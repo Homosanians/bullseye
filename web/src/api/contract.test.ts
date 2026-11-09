@@ -47,10 +47,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/{viewId}',
   'DELETE live-views/{viewId}',
   'PUT live-views/order',
-  // Phase 1f: the re-index job (Task 15).
-  'POST reindex',
-  'GET reindex/{id}',
-  'GET reindex',
   // Phase 1h: face sightings (Task 6), lists, people and samples (Task 7), unknown groups (Task 8)
   // and calibration (Task 9), with the face pictures.
   'GET faces/sightings',

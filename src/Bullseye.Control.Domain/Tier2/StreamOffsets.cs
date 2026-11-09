@@ -17,7 +17,7 @@ public readonly record struct RecordedExtent(string Stream, DateTimeOffset From,
 
 /// <summary>
 /// When the sub-to-main offset is measured, how a new measurement is kept, and how jobs use it (1f Task 8). The
-/// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) at the lowest priority: once per
+/// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) after every class but re-index: once per
 /// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). A
 /// camera not yet measured has its jobs' windows and best moments widened by <see cref="Unmeasured"/> either way. A measurement that
 /// moved more than <see cref="DriftThreshold"/> since the one before warns on the Intelligence page.

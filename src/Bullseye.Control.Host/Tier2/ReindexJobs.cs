@@ -1,0 +1,447 @@
+using System.Security.Cryptography;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>
+/// One re-index run: a module's current model over our tracks of one camera (or every camera with the module on,
+/// <see cref="ReadGrant.AnyCamera"/>) that started in [<paramref name="From"/>, <paramref name="To"/>). <paramref name="State"/> is one
+/// of <see cref="ReindexJobs.Queued"/>, <see cref="ReindexJobs.Running"/>, <see cref="ReindexJobs.Done"/> or
+/// <see cref="ReindexJobs.Cancelled"/>; of its <paramref name="Total"/> objects, <paramref name="Done"/> were read again and
+/// <paramref name="Gone"/> had no footage left (they keep their old rows); the rest failed or were dropped. <paramref name="ModelVersion"/>
+/// is the version its answers carried, or the newest the module had stored when it was asked for (empty when none).
+/// </summary>
+public sealed record ReindexRun(
+    string Id,
+    string CameraId,
+    string Module,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    string ModelVersion,
+    string State,
+    int Total,
+    int Done,
+    int Gone,
+    string RequestedBy,
+    DateTimeOffset Requested);
+
+/// <summary>One camera's hours holding a read of an older model than the module's newest: how many hours, and how many tracks in them.</summary>
+public sealed record ReindexStaleCamera(string Camera, int Hours, int Objects);
+
+/// <summary>
+/// <c>GET reindex/stale</c>, per module with tier-2 work: its newest model and version (the one its latest read carries; null before any
+/// read), and the UTC hours, by the start of their tracks, that hold reads of another, per camera and in all (the Intelligence page's count, D15).
+/// </summary>
+public sealed record ReindexStaleModel(string Module, string? Model, string? ModelVersion, int Hours, IReadOnlyList<ReindexStaleCamera> Cameras);
+
+/// <summary>
+/// The re-index job (1f D15, Task 15; the spec's Re-index job): runs a module's current model again over the recorded footage of a chosen
+/// camera and hours, at the lowest priority (<see cref="Tier2Classes.Reindex"/>, after every other class). A run is one
+/// <c>reindex_runs</c> row in the control database; its work is one <c>reindex</c> job per track of ours (<see cref="AnalysisSources.ServerAnalytics"/>,
+/// a label the module reads, not weak) that started in the range on a camera where the module is on, aimed at the track's moments (its reads'
+/// times and its best frame within the range, at most the module's <see cref="ModuleTier2.Moments"/>), never its whole stay.
+/// <list type="bullet">
+/// <item>Reads go through the read grants (spec "Recorded reads by the AI host"): a run over one camera is issued one <c>range</c> grant,
+/// over every camera one <c>all</c> grant, when the admin asks for it, both audited by <see cref="ReadGrants"/>; each of its jobs goes with
+/// it (<see cref="GrantFor"/>), re-issued by the system before it runs out.</item>
+/// <item>A done job replaces the object's rows of the module's kind (<see cref="EnrichmentStore.Replace"/>, by the module's results);
+/// a job whose footage is gone leaves them and is counted (<see cref="Settled"/>).</item>
+/// <item>Cancelling removes the run's jobs, the one running too: what that one reads is let go, so only finished objects are replaced.</item>
+/// <item>A model change does not start a run by itself; <see cref="Stale"/> counts the hours holding an older version (owner).</item>
+/// </list>
+/// The run and its jobs live in two databases: a run is finished when none of its jobs is left. May be used from several threads.
+/// </summary>
+public sealed class ReindexJobs
+{
+    public const string Queued = "queued", Running = "running", Done = "done", Cancelled = "cancelled";
+
+    private const string Columns = "id, camera_id, module, from_ms, to_ms, model_version, state, total, done, gone, requested_by, requested_ms";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    /// <summary>
+    /// How far the grant reaches past the range either way: a job's window is moved by the camera's offset (at most what the AI host
+    /// searches, <see cref="StreamOffsets.MaxLag"/>) and, while it is unmeasured, widened by <see cref="StreamOffsets.Unmeasured"/>.
+    /// </summary>
+    public static readonly TimeSpan GrantPadding = StreamOffsets.MaxLag + StreamOffsets.Unmeasured;
+
+    private readonly ControlDatabase _control;
+    private readonly LogDatabase _logs;
+    private readonly Tier2JobStore _queue;
+    private readonly ReadGrants _grants;
+    private readonly IReadOnlyList<ModuleManifest> _modules;
+    private readonly TimeProvider _time;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (string Token, DateTimeOffset Issued)> _issued = new(StringComparer.Ordinal);
+
+    /// <param name="modules">The modules: those whose manifests declare tier-2 work can be re-indexed.</param>
+    public ReindexJobs(ControlDatabase control, LogDatabase logs, Tier2JobStore queue, ReadGrants grants, IEnumerable<ModuleManifest> modules, TimeProvider time)
+    {
+        _control = control ?? throw new ArgumentNullException(nameof(control));
+        _logs = logs ?? throw new ArgumentNullException(nameof(logs));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _modules = [.. (modules ?? throw new ArgumentNullException(nameof(modules))).Where(module => module.Tier2 is not null)];
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+    }
+
+    /// <summary>Whether a module is on for a camera, by camera and module id. Without it, on everywhere.</summary>
+    public Func<string, string, bool>? ModuleOn { get; init; }
+
+    /// <summary>The module of that id that can be re-indexed (it declares tier-2 work); null otherwise.</summary>
+    public ModuleManifest? ModuleOf(string id) => _modules.FirstOrDefault(module => string.Equals(module.Id, id, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Starts a run over <paramref name="cameraId"/>'s tracks, or over every camera with the module on when null (the <c>all</c> grant:
+    /// only for an explicit admin action), that started in [<paramref name="from"/>, <paramref name="to"/>). Issues its grant (audited, as
+    /// <paramref name="requester"/>) and queues its jobs. A run with nothing to read is done at once.
+    /// </summary>
+    /// <exception cref="ArgumentException">The module cannot be re-indexed, or the range is empty.</exception>
+    public ReindexRun Start(string? cameraId, string module, DateTimeOffset from, DateTimeOffset to, GrantRequester requester)
+    {
+        ArgumentNullException.ThrowIfNull(requester);
+        ModuleTier2 tier2 = ModuleOf(module)?.Tier2 ?? throw new ArgumentException("The module does no tier-2 work.", nameof(module));
+        if (to <= from)
+        {
+            throw new ArgumentException("The range ends after it starts.", nameof(to));
+        }
+
+        if (cameraId is not null)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(cameraId);
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        string id = GlobalIds.New(now, Random);
+        List<Tier2NewJob> jobs = [.. Targets(cameraId, module, tier2, from, to)
+            .Where(target => ModuleOn?.Invoke(target.Camera, module) ?? true)
+            .Select(target => new Tier2NewJob(target.Object, target.Camera, module, Tier2Classes.Reindex, target.Moments[^1], target.Moments[0].AddMilliseconds(1), target.Moments, id))];
+        (_, string? version) = Newest(module, tier2.Kind);
+        var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0,
+            requester.UserName ?? requester.UserId ?? "system", now);
+
+        // The grant first: the admin's action is audited whether or not there is anything to read.
+        Issue(run, requester);
+        _control.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"INSERT INTO reindex_runs ({Columns}) VALUES ($id, $camera, $module, $from, $to, $version, $state, $total, 0, 0, $by, $at);";
+            command.Parameters.AddWithValue("$id", run.Id);
+            command.Parameters.AddWithValue("$camera", run.CameraId);
+            command.Parameters.AddWithValue("$module", run.Module);
+            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$version", run.ModelVersion);
+            command.Parameters.AddWithValue("$state", run.State);
+            command.Parameters.AddWithValue("$total", run.Total);
+            command.Parameters.AddWithValue("$by", run.RequestedBy);
+            command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery();
+        });
+        _queue.EnqueueAll(jobs);
+        return run;
+    }
+
+    /// <summary>The run, its state brought up to date (finished when none of its jobs is left); null when there is none.</summary>
+    public ReindexRun? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return Read("WHERE id = $id", ("$id", id)).Select(Refresh).FirstOrDefault();
+    }
+
+    /// <summary>Every run kept, newest first.</summary>
+    public IReadOnlyList<ReindexRun> List() => [.. Read("ORDER BY requested_ms DESC, id DESC").Select(Refresh)];
+
+    /// <summary>
+    /// Cancels a run: its jobs leave the queue, the running one too, whose answer is then let go. Objects already read stay replaced, the
+    /// rest keep their rows. A finished run is returned as it is; null when there is none.
+    /// </summary>
+    public ReindexRun? Cancel(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        int changed = _control.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE reindex_runs SET state = 'cancelled' WHERE id = $id AND state IN ('queued', 'running');";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+        if (changed > 0)
+        {
+            _queue.DeleteRun(id);
+            lock (_gate)
+            {
+                _issued.Remove(id);
+            }
+        }
+
+        return Find(id);
+    }
+
+    /// <summary>
+    /// The grant a job of a run is sent with: the run's, issued again by the system when less than a job's grant life
+    /// (<see cref="ReadGrants.JobLifetime"/>) is left of it, so no job starts on a grant about to end. Null when the job's run is not running.
+    /// </summary>
+    public string? GrantFor(Tier2QueuedJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (job.ReindexId is not { } id)
+        {
+            return null;
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_gate)
+        {
+            if (_issued.TryGetValue(id, out (string Token, DateTimeOffset Issued) held) && now < held.Issued + ReadGrants.WideLifetime - ReadGrants.JobLifetime)
+            {
+                return held.Token;
+            }
+        }
+
+        ReindexRun? run = Read("WHERE id = $id", ("$id", id)).FirstOrDefault();
+        return run is { State: Queued or Running } ? Issue(run, new GrantRequester(null, null, null)) : null;
+    }
+
+    /// <summary>
+    /// Counts a job of a run that left the queue: <see cref="Done"/> (read again, <paramref name="modelVersion"/> the version its reads
+    /// carried), <see cref="Tier2JobStore.FootageGone"/>, or another reason it was dropped. The run is finished when none of its jobs is left.
+    /// </summary>
+    public void Settled(Tier2QueuedJob job, string outcome, string? modelVersion)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (job.ReindexId is not { } id)
+        {
+            return;
+        }
+
+        _control.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE reindex_runs SET state = 'running', done = done + $done, gone = gone + $gone, model_version = coalesce($version, model_version)
+                WHERE id = $id AND state IN ('queued', 'running');
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$done", outcome == Done ? 1 : 0);
+            command.Parameters.AddWithValue("$gone", outcome == Tier2JobStore.FootageGone ? 1 : 0);
+            command.Parameters.AddWithValue("$version", (object?)modelVersion ?? DBNull.Value);
+            return command.ExecuteNonQuery();
+        });
+        Finish(id);
+    }
+
+    /// <summary>
+    /// Per module with tier-2 work, the hours holding reads of a model other than its newest (D15: a model change does not re-index by
+    /// itself; the Intelligence page shows this count).
+    /// </summary>
+    public IReadOnlyList<ReindexStaleModel> Stale()
+    {
+        var models = new List<ReindexStaleModel>(_modules.Count);
+        foreach (ModuleManifest module in _modules)
+        {
+            string kind = module.Tier2!.Kind;
+            (string? model, string? version) = Newest(module.Id, kind);
+            if (model is null || version is null)
+            {
+                models.Add(new ReindexStaleModel(module.Id, null, null, 0, []));
+                continue;
+            }
+
+            using SqliteConnection connection = _logs.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT o.camera_id, count(DISTINCT o.start_ms / 3600000), count(DISTINCT o.id)
+                FROM enrichments e JOIN objects o ON o.id = e.object_id
+                WHERE e.module = $module AND e.kind = $kind AND (e.model <> $model OR e.model_version <> $version)
+                GROUP BY o.camera_id ORDER BY o.camera_id;
+                """;
+            command.Parameters.AddWithValue("$module", module.Id);
+            command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$model", model);
+            command.Parameters.AddWithValue("$version", version);
+            using SqliteDataReader reader = command.ExecuteReader();
+            var cameras = new List<ReindexStaleCamera>();
+            while (reader.Read())
+            {
+                cameras.Add(new ReindexStaleCamera(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2)));
+            }
+
+            models.Add(new ReindexStaleModel(module.Id, model, version, cameras.Sum(camera => camera.Hours), cameras));
+        }
+
+        return models;
+    }
+
+    /// <summary>
+    /// Deletes the finished and cancelled runs asked for more than <paramref name="kept"/> ago (the event log's days: their tracks are
+    /// gone by then); returns how many.
+    /// </summary>
+    public int Sweep(TimeSpan kept) => _control.Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM reindex_runs WHERE state IN ('done', 'cancelled') AND requested_ms < $before;";
+        command.Parameters.AddWithValue("$before", (_time.GetUtcNow() - kept).ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery();
+    });
+
+    private string Issue(ReindexRun run, GrantRequester requester)
+    {
+        DateTimeOffset from = run.From - GrantPadding;
+        DateTimeOffset to = run.To + GrantPadding;
+        string token = run.CameraId == ReadGrant.AnyCamera
+            ? _grants.ForAll(from, to, requester)
+            : _grants.ForRange(run.CameraId, from, to, requester);
+        lock (_gate)
+        {
+            _issued[run.Id] = (token, _time.GetUtcNow());
+        }
+
+        return token;
+    }
+
+    private ReindexRun Refresh(ReindexRun run) => run.State is Queued or Running && Finish(run.Id) ? run with { State = Done } : run;
+
+    /// <summary>Marks a running run done when none of its jobs is left; true when it did.</summary>
+    private bool Finish(string id)
+    {
+        if (_queue.CountOfRun(id) > 0)
+        {
+            return false;
+        }
+
+        int changed = _control.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE reindex_runs SET state = 'done' WHERE id = $id AND state IN ('queued', 'running');";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        });
+        if (changed > 0)
+        {
+            lock (_gate)
+            {
+                _issued.Remove(id);
+            }
+        }
+
+        return changed > 0;
+    }
+
+    /// <summary>The module's newest model and version: those of its latest read of the kind.</summary>
+    private (string? Model, string? Version) Newest(string module, string kind)
+    {
+        using SqliteConnection connection = _logs.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT model, model_version FROM enrichments WHERE module = $module AND kind = $kind ORDER BY created_ms DESC, id DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$kind", kind);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : (null, null);
+    }
+
+    /// <summary>
+    /// Our tracks the module reads that started in the range, each with its moments newest first: its reads' times and its best frame that
+    /// fall in the range, at most the module's <see cref="ModuleTier2.Moments"/>; its start when none does.
+    /// </summary>
+    private List<(string Object, string Camera, IReadOnlyList<DateTimeOffset> Moments)> Targets(string? cameraId, string module, ModuleTier2 tier2,
+        DateTimeOffset from, DateTimeOffset to)
+    {
+        long fromMs = from.ToUnixTimeMilliseconds();
+        long toMs = to.ToUnixTimeMilliseconds();
+        var found = new List<(string Id, string Camera, long Start, List<long> Moments)>();
+        using SqliteConnection connection = _logs.Connect();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, camera_id, start_ms, label, weak, best_frame_at_ms FROM objects
+                WHERE source = $source AND ($camera IS NULL OR camera_id = $camera) AND start_ms >= $from AND start_ms < $to
+                ORDER BY start_ms, id;
+                """;
+            command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
+            command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$from", fromMs);
+            command.Parameters.AddWithValue("$to", toMs);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!Tier2Tracks.Wanted(tier2, reader.GetString(3), reader.GetInt64(4) != 0))
+                {
+                    continue;
+                }
+
+                List<long> moments = reader.IsDBNull(5) ? [] : [reader.GetInt64(5)];
+                found.Add((reader.GetString(0), reader.GetString(1), reader.GetInt64(2), moments));
+            }
+        }
+
+        using (SqliteCommand reads = connection.CreateCommand())
+        {
+            reads.CommandText = "SELECT at_ms FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind AND at_ms IS NOT NULL;";
+            SqliteParameter objectId = reads.Parameters.Add("$object", SqliteType.Text);
+            reads.Parameters.AddWithValue("$module", module);
+            reads.Parameters.AddWithValue("$kind", tier2.Kind);
+            foreach ((string id, _, _, List<long> moments) in found)
+            {
+                objectId.Value = id;
+                using SqliteDataReader reader = reads.ExecuteReader();
+                while (reader.Read())
+                {
+                    moments.Add(reader.GetInt64(0));
+                }
+            }
+        }
+
+        return [.. found.Select(each =>
+        {
+            long[] inRange = [.. each.Moments.Where(at => at >= fromMs && at < toMs).Distinct().OrderDescending().Take(Math.Max(1, tier2.Moments))];
+            IReadOnlyList<DateTimeOffset> moments = inRange.Length > 0
+                ? [.. inRange.Select(DateTimeOffset.FromUnixTimeMilliseconds)]
+                : [DateTimeOffset.FromUnixTimeMilliseconds(each.Start)];
+            return (each.Id, each.Camera, moments);
+        })];
+    }
+
+    private List<ReindexRun> Read(string where, params (string Name, object Value)[] parameters)
+    {
+        using SqliteConnection connection = _control.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM reindex_runs {where};";
+        foreach ((string name, object value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        var runs = new List<ReindexRun>();
+        while (reader.Read())
+        {
+            runs.Add(new ReindexRun(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetInt32(7),
+                reader.GetInt32(8),
+                reader.GetInt32(9),
+                reader.GetString(10),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(11))));
+        }
+
+        return runs;
+    }
+}

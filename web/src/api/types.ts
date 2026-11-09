@@ -2548,10 +2548,18 @@ export interface ApiRoutes {
   'PUT plates/vehicles/{id}': Route<SaveVehicleRequest, Vehicle>;
   /** Admin, audited. */
   'DELETE plates/vehicles/{id}': Route<undefined, undefined>;
-  /** Admin. 202 with the job; 422 `PROBLEM_VALIDATION` for a range or module that is not there. */
+  /**
+   * Admin. 202 with the job; 404 for a module or camera that is not there; 409 `PROBLEM_MODULE_OFF`
+   * for a camera the module is off on; 422 `PROBLEM_VALIDATION` for an empty range, or for naming
+   * a camera and `allCameras` both or neither. Its read grant is audited.
+   */
   'POST reindex': Route<StartReindexRequest, ReindexJob>;
   'GET reindex/{id}': Route<undefined, ReindexJob>;
   'GET reindex': Route<undefined, ReindexJobsResponse>;
+  /** Admin. Its queued work leaves; tracks already read stay replaced. A finished job is answered as it is. */
+  'POST reindex/{id}/cancel': Route<undefined, ReindexJob>;
+  /** Admin. Per module, the hours holding reads of an older model version (the Intelligence page). */
+  'GET reindex/stale': Route<undefined, ReindexStaleResponse>;
   /**
    * Phase 1h. `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
    * answer while face recognition is off; every write answers 409 `PROBLEM_MODULE_OFF` then.
@@ -3250,6 +3258,8 @@ export const PHASE_1F_ROUTES = [
   'POST reindex',
   'GET reindex/{id}',
   'GET reindex',
+  'POST reindex/{id}/cancel',
+  'GET reindex/stale',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1h adds: face recognition (the face pictures are media routes, below). */
@@ -4057,12 +4067,16 @@ export interface VehiclesResponse {
 }
 
 /** A re-index job's state (1f D15). */
-export type ReindexState = 'queued' | 'running' | 'done' | 'failed';
-export const REINDEX_STATES: readonly ReindexState[] = ['queued', 'running', 'done', 'failed'];
+export type ReindexState = 'queued' | 'running' | 'done' | 'cancelled';
+export const REINDEX_STATES: readonly ReindexState[] = ['queued', 'running', 'done', 'cancelled'];
 
-/** `POST reindex` (admin): run the current model of `module` over a camera's hours again. */
+/**
+ * `POST reindex` (admin): run the current model of `module` over the tracks that started in a
+ * camera's hours again; or, with `allCameras` and no camera, over every camera it is on for.
+ */
 export interface StartReindexRequest {
-  camera: string;
+  camera?: string;
+  allCameras?: boolean;
   from: string;
   to: string;
   module: string;
@@ -4071,7 +4085,8 @@ export interface StartReindexRequest {
 /** One re-index job: objects done of the total, and those whose footage was gone (kept as they were). */
 export interface ReindexJob {
   id: string;
-  camera: string;
+  /** Null for a job over every camera. */
+  camera: string | null;
   module: string;
   from: string;
   to: string;
@@ -4079,12 +4094,34 @@ export interface ReindexJob {
   objectsDone: number;
   objectsTotal: number;
   footageGone: number;
-  startedAt: string | null;
-  finishedAt: string | null;
+  /** The version its reads carry; until one is read, the newest the module had (empty when none). */
+  modelVersion: string;
+  requestedBy: string;
+  requestedAt: string;
 }
 
 export interface ReindexJobsResponse {
   items: ReindexJob[];
+}
+
+/** One camera's hours holding reads of an older model, and its tracks in them. */
+export interface ReindexStaleCamera {
+  camera: string;
+  hours: number;
+  objects: number;
+}
+
+/** A module's newest model (null before any read) and the hours, by UTC hour, holding another. */
+export interface ReindexStale {
+  module: string;
+  model: string | null;
+  modelVersion: string | null;
+  hours: number;
+  cameras: ReindexStaleCamera[];
+}
+
+export interface ReindexStaleResponse {
+  items: ReindexStale[];
 }
 
 // ---------- Phase 1h: face recognition ----------

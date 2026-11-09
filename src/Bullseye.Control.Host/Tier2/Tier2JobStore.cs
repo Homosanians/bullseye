@@ -24,6 +24,17 @@ public sealed record Tier2QueuedJob(
     DateTimeOffset NotBefore,
     DateTimeOffset Enqueued);
 
+/// <summary>A job to add: <see cref="Tier2JobStore.EnqueueAll"/>.</summary>
+public sealed record Tier2NewJob(
+    string? ObjectId,
+    string CameraId,
+    string Module,
+    string Klass,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    IReadOnlyList<DateTimeOffset> Moments,
+    string? ReindexId = null);
+
 /// <summary>What waits, per camera, module and class: how many, how many of them held by the budget, and since when the oldest.</summary>
 public sealed record Tier2BacklogRow(string CameraId, string Module, string Klass, int Count, int Held, DateTimeOffset Oldest);
 
@@ -63,45 +74,74 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     /// Adds a job. A window that ends ahead of now waits until <c>to - </c><see cref="ReadWait"/> (not before), so the AI host's read
     /// waits at most that long and the job is not tried early and counted failed.
     /// </summary>
-    public Tier2QueuedJob Enqueue(string? objectId, string cameraId, string module, string klass, DateTimeOffset from, DateTimeOffset to, IReadOnlyList<DateTimeOffset>? moments = null, string? reindexId = null)
+    public Tier2QueuedJob Enqueue(string? objectId, string cameraId, string module, string klass, DateTimeOffset from, DateTimeOffset to, IReadOnlyList<DateTimeOffset>? moments = null, string? reindexId = null) =>
+        EnqueueAll([new Tier2NewJob(objectId, cameraId, module, klass, from, to, moments ?? [], reindexId)])[0];
+
+    /// <summary>Adds jobs in one transaction (a re-index run's objects), each as <see cref="Enqueue"/> would.</summary>
+    public IReadOnlyList<Tier2QueuedJob> EnqueueAll(IReadOnlyList<Tier2NewJob> jobs)
     {
-        ArgumentException.ThrowIfNullOrEmpty(cameraId);
-        ArgumentException.ThrowIfNullOrEmpty(module);
-        if (Tier2Classes.Rank(klass) == Tier2Classes.InOrder.Count)
-        {
-            throw new ArgumentException("The class is one of Tier2Classes.", nameof(klass));
-        }
-
-        if (to <= from)
-        {
-            throw new ArgumentException("The window ends after it starts.", nameof(to));
-        }
-
+        ArgumentNullException.ThrowIfNull(jobs);
         DateTimeOffset now = time.GetUtcNow();
-        DateTimeOffset notBefore = to - ReadWait > now ? to - ReadWait : DateTimeOffset.FromUnixTimeMilliseconds(0);
-        var job = new Tier2QueuedJob(
-            GlobalIds.New(now, Random), objectId, cameraId, module, klass, from, to, moments ?? [], "queued", 0, reindexId, notBefore, now);
+        var made = new List<Tier2QueuedJob>(jobs.Count);
+        foreach (Tier2NewJob each in jobs)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(each.CameraId);
+            ArgumentException.ThrowIfNullOrEmpty(each.Module);
+            if (Tier2Classes.Rank(each.Klass) == Tier2Classes.InOrder.Count)
+            {
+                throw new ArgumentException("The class is one of Tier2Classes.", nameof(jobs));
+            }
+
+            if (each.To <= each.From)
+            {
+                throw new ArgumentException("The window ends after it starts.", nameof(jobs));
+            }
+
+            DateTimeOffset notBefore = each.To - ReadWait > now ? each.To - ReadWait : DateTimeOffset.FromUnixTimeMilliseconds(0);
+            made.Add(new Tier2QueuedJob(
+                GlobalIds.New(now, Random), each.ObjectId, each.CameraId, each.Module, each.Klass, each.From, each.To, each.Moments, "queued", 0, each.ReindexId, notBefore, now));
+        }
+
+        if (made.Count == 0)
+        {
+            return made;
+        }
+
         database.Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"INSERT INTO tier2_jobs ({Columns}) VALUES ($id, $object, $camera, $module, $klass, $from, $to, $moments, 'queued', 0, $reindex, $notBefore, $enqueued);";
-            command.Parameters.AddWithValue("$id", job.Id);
-            command.Parameters.AddWithValue("$object", (object?)objectId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$camera", cameraId);
-            command.Parameters.AddWithValue("$module", module);
-            command.Parameters.AddWithValue("$klass", klass);
-            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$moments", JsonSerializer.Serialize(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds())));
-            command.Parameters.AddWithValue("$reindex", (object?)reindexId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$notBefore", notBefore.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$enqueued", now.ToUnixTimeMilliseconds());
-            command.ExecuteNonQuery();
+            foreach (Tier2QueuedJob job in made)
+            {
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("$id", job.Id);
+                command.Parameters.AddWithValue("$object", (object?)job.ObjectId ?? DBNull.Value);
+                command.Parameters.AddWithValue("$camera", job.CameraId);
+                command.Parameters.AddWithValue("$module", job.Module);
+                command.Parameters.AddWithValue("$klass", job.Klass);
+                command.Parameters.AddWithValue("$from", job.From.ToUnixTimeMilliseconds());
+                command.Parameters.AddWithValue("$to", job.To.ToUnixTimeMilliseconds());
+                command.Parameters.AddWithValue("$moments", JsonSerializer.Serialize(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds())));
+                command.Parameters.AddWithValue("$reindex", (object?)job.ReindexId ?? DBNull.Value);
+                command.Parameters.AddWithValue("$notBefore", job.NotBefore.ToUnixTimeMilliseconds());
+                command.Parameters.AddWithValue("$enqueued", now.ToUnixTimeMilliseconds());
+                command.ExecuteNonQuery();
+            }
+
             return 0;
         });
-        return job;
+        return made;
     }
+
+    /// <summary>True while the job is in the queue: a cancelled re-index removes its jobs, running ones too, and their answers are let go.</summary>
+    public bool Exists(string id) => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs WHERE id = $id);", ("$id", id)) == 1;
+
+    /// <summary>How many jobs of a re-index run are left, running ones included.</summary>
+    public int CountOfRun(string reindexId) => (int)Scalar("SELECT count(*) FROM tier2_jobs WHERE reindex_id = $id;", ("$id", reindexId));
+
+    /// <summary>Removes every job of a re-index run, running ones too (a cancel); returns how many.</summary>
+    public int DeleteRun(string reindexId) => Execute("DELETE FROM tier2_jobs WHERE reindex_id = $id;", ("$id", reindexId));
 
     /// <summary>At the start: jobs that were running when the process stopped are queued again, their attempt not counted.</summary>
     public int RequeueRunning() => Execute("UPDATE tier2_jobs SET state = 'queued' WHERE state = 'running';");
@@ -299,11 +339,16 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
             return command.ExecuteNonQuery();
         });
 
-    private long Scalar(string sql)
+    private long Scalar(string sql, params (string Name, object Value)[] parameters)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
+        foreach ((string name, object value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
