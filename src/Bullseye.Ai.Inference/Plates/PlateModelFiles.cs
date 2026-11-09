@@ -1,0 +1,105 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Plates;
+
+namespace Bullseye.Ai.Inference.Plates;
+
+/// <summary>
+/// Loads the plate module's two models from the AI host's cache of the models the control host sent it (<c>&lt;data&gt;/ai/models</c>,
+/// whose <c>models.json</c> the control host's library fills through <c>PutModel</c>). Read at every load, never at start: the models may
+/// come later. For each task (<c>plate_detect</c>, <c>plate_ocr</c>) the entry of its family sent last is taken; its file must lie in the
+/// folder and have the entry's SHA-256. Nothing is downloaded. Licences are recorded in the catalogue and refuse nothing.
+/// </summary>
+public static class PlateModelFiles
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    /// <summary>Loads both models. Throws <see cref="DetectorLoadException"/> with the reason when one is missing, altered or does not load.</summary>
+    public static PlateStages Load(string directory, DetectorOptions options, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(options);
+        IReadOnlyList<ModelEntry> entries = Entries(directory);
+        (ModelEntry finderEntry, string finderPath) = Pick(entries, directory, PlateModule.DetectTask, PlateDetectorFamily.Name);
+        (ModelEntry readerEntry, string readerPath) = Pick(entries, directory, PlateModule.ReadTask, PlateOcrFamily.Name);
+        IPlateFinder finder = PlateDetectorFamily.Create(finderEntry, finderPath, options, cancellation);
+        try
+        {
+            return new PlateStages(finder, PlateOcrFamily.Create(readerEntry, readerPath, options, cancellation));
+        }
+        catch
+        {
+            finder.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>The entry the task takes and its file's path. Throws <see cref="DetectorLoadException"/> when there is none or its file is not the entry's.</summary>
+    internal static (ModelEntry Entry, string Path) Pick(IReadOnlyList<ModelEntry> entries, string directory, string task, string family)
+    {
+        ModelEntry entry = entries.LastOrDefault(each => each.Task == task && each.Family == family)
+            ?? throw new DetectorLoadException($"No {task} model of the {family} family has been sent to this AI host: install it in the model library.");
+        if (entry.File is null || entry.Sha256 is not { Length: 64 } sha256)
+        {
+            throw new DetectorLoadException($"The {task} model {entry.Name} names no file with its SHA-256.");
+        }
+
+        string root = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string path = Path.GetFullPath(Path.Combine(root, entry.File));
+        if (!path.StartsWith(root, StringComparison.Ordinal) || !File.Exists(path))
+        {
+            throw new DetectorLoadException($"The {task} model {entry.Name}'s file is not in the AI host's model cache.");
+        }
+
+        string actual;
+        using (FileStream stream = File.OpenRead(path))
+        {
+            actual = Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+
+        return string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase)
+            ? (entry, path)
+            : throw new DetectorLoadException($"The {task} model {entry.Name}'s file has the SHA-256 {actual}, not the entry's {sha256}.");
+    }
+
+    /// <summary>The cache's entries that can be read; none when it has no list.</summary>
+    internal static IReadOnlyList<ModelEntry> Entries(string directory)
+    {
+        string list = Path.Combine(directory, ModelRegistry.FileName);
+        if (!File.Exists(list))
+        {
+            return [];
+        }
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(list), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        if (!document.RootElement.TryGetProperty("models", out JsonElement models) || models.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var entries = new List<ModelEntry>();
+        foreach (JsonElement element in models.EnumerateArray())
+        {
+            try
+            {
+                if (element.Deserialize<ModelEntry>(Json) is { Name: not null, Family: not null } entry)
+                {
+                    entries.Add(entry);
+                }
+            }
+            catch (JsonException)
+            {
+                // An entry that cannot be read is no plate model; the detector's registry reports it.
+            }
+        }
+
+        return entries;
+    }
+}

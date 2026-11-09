@@ -305,7 +305,9 @@ public sealed class Tier2Executor
     /// <summary>One job's work, on a pool thread.</summary>
     private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode)
     {
+        private readonly List<Tier2Finding> _found = [];
         private readonly List<Enrichment> _enrichments = [];
+        private readonly IReadOnlyDictionary<string, string> _settings = job.Settings.ToDictionary(StringComparer.Ordinal);
         private readonly IReadOnlyList<(int Ms, Box Box)> _path = job.BoxPath.IsEmpty ? [] : PathCodec.ReadBoxes(job.BoxPath.Span);
         private readonly DateTimeOffset _pathStart = DateTimeOffset.FromUnixTimeMilliseconds(job.PathStartUnixMs);
         private readonly TimeSpan _offset = TimeSpan.FromMilliseconds(job.SubToMainOffsetMs);
@@ -396,7 +398,47 @@ public sealed class Tier2Executor
 
             return _frames == 0
                 ? new Outcome(Tier2States.NoFootage, _readReason.Length > 0 ? _readReason : Tier2Reasons.Empty, [], _inModels)
-                : new Outcome(Tier2States.Done, _readReason, _enrichments, _inModels);
+                : new Outcome(Tier2States.Done, _readReason, Conclude(), _inModels);
+        }
+
+        /// <summary>The module's reduction of the job's findings (<see cref="ITier2Models.Conclude"/>), each with its finding's pictures and moment.</summary>
+        private List<Enrichment> Conclude()
+        {
+            if (_found.Count == 0)
+            {
+                return [];
+            }
+
+            IReadOnlyList<Tier2Conclusion> conclusions;
+            long started = owner._time.GetTimestamp();
+            try
+            {
+                conclusions = _models!.Conclude(_found);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                throw new ModelFault(error);
+            }
+            finally
+            {
+                _inModels += owner._time.GetElapsedTime(started);
+            }
+
+            var answer = new List<Enrichment>(conclusions.Count);
+            foreach (Tier2Conclusion conclusion in conclusions)
+            {
+                if (conclusion.Finding < 0 || conclusion.Finding >= _enrichments.Count)
+                {
+                    throw new ModelFault(new InvalidOperationException("A conclusion names no finding of the job."));
+                }
+
+                Enrichment enrichment = _enrichments[conclusion.Finding].Clone();
+                enrichment.ValueJson = conclusion.ValueJson;
+                enrichment.Confidence = conclusion.Confidence;
+                answer.Add(enrichment);
+            }
+
+            return answer;
         }
 
         /// <summary>One moment: its GOP from the keyframe up to it is decoded, and the last frame, the moment's, is run.</summary>
@@ -498,7 +540,7 @@ public sealed class Tier2Executor
             long started = owner._time.GetTimestamp();
             try
             {
-                findings = _models!.Run(new Tier2Frame(frame, area, subMoment), cancellation);
+                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings }, cancellation);
             }
             catch (OperationCanceledException)
             {
@@ -536,6 +578,7 @@ public sealed class Tier2Executor
                     enrichment.CropJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg.Encode(frame, finding.Crop));
                 }
 
+                _found.Add(finding);
                 _enrichments.Add(enrichment);
             }
         }

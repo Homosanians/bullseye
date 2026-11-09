@@ -90,6 +90,31 @@ public sealed class Tier2ExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task The_job_answers_with_the_plates_vote_and_their_least_height_comes_from_the_job()
+    {
+        var plates = new FakePlateFamily { PlateHeight = 30, Reads = [("AB12CD3", 0.9), ("A812CD3", 0.9), ("AB12CD3", 0.8)] };
+        using var pool = new Tier2ModelPool([plates], new Tier2Limits(), _time, NullLogger.Instance, residentBytes: () => 0);
+        var executor = new Tier2Executor(pool, _recording, _ => Decoder(), new FakeJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+        Tier2Job job = Job(moments: [1000, 2000, 3000]);
+        job.Settings["plates.min_height"] = "24";
+
+        Tier2Reply reply = await executor.RunAsync(job, default);
+
+        Enrichment read = Assert.Single(reply.Enrichments);
+        Assert.Equal("""{"text":"AB12CD3"}""", read.ValueJson);
+        Assert.Equal("fake-plate-detect+fake-plate-ocr", read.Model);
+        Assert.Equal(T0.AddMilliseconds(1000).ToUnixTimeMilliseconds(), read.AtUnixMs);
+        Assert.False(read.CropJpeg.IsEmpty);
+
+        // Taller than the plates: nothing is read.
+        job.Settings["plates.min_height"] = "31";
+        Tier2Reply none = await executor.RunAsync(job, default);
+        Assert.Equal(Tier2States.Done, none.State);
+        Assert.Empty(none.Enrichments);
+        Assert.Equal(3, plates.ReadCount);
+    }
+
+    [Fact]
     public async Task Without_moments_the_window_is_run_every_scan_step()
     {
         Tier2Reply reply = await _executor.RunAsync(Job(moments: []), default);

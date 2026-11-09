@@ -811,6 +811,9 @@ public static class ControlApp
             services.GetRequiredService<AnalysisSupervisorMarker>())
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            ModuleSettings = (camera, module) => services.GetRequiredService<ModuleRegistry>().Find(module) is { } manifest
+                ? Domain.Modules.ModuleSettingValues.For(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings)
+                : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
         });

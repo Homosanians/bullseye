@@ -34,5 +34,6 @@
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Host\Bullseye.Control.Host.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
+    <ProjectReference Include="..\..\tools\PlateFixtures\PlateFixtures.csproj" />
   </ItemGroup>
 </Project>
