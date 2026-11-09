@@ -174,6 +174,12 @@ public static class SettingsApi
         {
             return Problems.Invalid(over);
         }
+
+        if (NotInstalled(values, context.RequestServices.GetService<Library.ModelLibrary>()) is { } missing)
+        {
+            return Problems.Invalid(missing);
+        }
+
         SettingsSaveResult result = cameraId is null
             ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision, Holds(link))
             : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);
@@ -230,6 +236,19 @@ public static class SettingsApi
     /// (the spec: the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
     /// a size at most that figure is never capped. The most is said rounded down to a whole GB, so the figure said is taken.
     /// </summary>
+    /// <summary>
+    /// <c>detection.model</c> names only a model the library offers (1d Task 18b): a detector whose file is here and verified, or the image's
+    /// own, and a custom one only after its confirmation. Nothing waits for the AI host, which may be away: the library is this host's.
+    /// </summary>
+    internal static FieldError? NotInstalled(Dictionary<string, JsonElement> values, Library.ModelLibrary? library) =>
+        library is not null
+        && values.TryGetValue(SettingPaths.DetectionModel, out JsonElement value)
+        && value.ValueKind == JsonValueKind.String
+        && value.GetString() is { } name
+        && !library.Offers(name)
+            ? new FieldError(SettingPaths.DetectionModel, "This model is not installed. Install it in the model library first.")
+            : null;
+
     private static FieldError? OverTheDisk(Dictionary<string, JsonElement> values, MediaLink link)
     {
         if (!values.TryGetValue(SettingPaths.SpaceLimitBytes, out JsonElement value)

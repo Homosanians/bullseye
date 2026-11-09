@@ -161,6 +161,52 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         }
     }
 
+    /// <summary>How long sending one model may take: a file of <see cref="ModelLimits.MaxFileBytes"/> over a slow link to a remote AI host.</summary>
+    public static readonly TimeSpan ModelSendTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long a test of a model on one picture may take: its load and one inference, on a CPU.</summary>
+    public static readonly TimeSpan ModelTestTimeout = TimeSpan.FromSeconds(60);
+
+    public Task<PutModelReply> PutModelAsync(ModelPart first, Stream? file, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        RequireWanted();
+        return GuardAsync(
+            async (client, options) =>
+            {
+                using AsyncClientStreamingCall<ModelPart, PutModelReply> call = client.PutModel(options);
+                await call.RequestStream.WriteAsync(first, options.CancellationToken).ConfigureAwait(false);
+                if (file is not null)
+                {
+                    byte[] buffer = new byte[ModelLimits.ChunkBytes];
+                    int read;
+                    while ((read = await file.ReadAsync(buffer, options.CancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        await call.RequestStream.WriteAsync(new ModelPart { Chunk = Google.Protobuf.ByteString.CopyFrom(buffer, 0, read) }, options.CancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                await call.RequestStream.CompleteAsync().ConfigureAwait(false);
+                return await call.ResponseAsync.ConfigureAwait(false);
+            },
+            ModelSendTimeout,
+            cancellation);
+    }
+
+    public async Task<bool> RemoveModelAsync(string name, CancellationToken cancellation)
+    {
+        RequireWanted();
+        RemoveModelReply reply = await CallAsync((client, options) => client.RemoveModelAsync(new RemoveModelRequest { Name = name }, options), CallTimeout, cancellation).ConfigureAwait(false);
+        return reply.Removed;
+    }
+
+    public Task<TestModelReply> TestModelAsync(TestModelRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireWanted();
+        return CallAsync((client, options) => client.TestModelAsync(request, options), ModelTestTimeout, cancellation);
+    }
+
     /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>
     public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(45);
 
@@ -355,7 +401,18 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     private CallOptions Options(CancellationToken cancellation) =>
         new(headers: new Metadata { { "authorization", "Bearer " + _token } }, cancellationToken: cancellation);
 
-    private async Task<T> CallAsync<T>(Func<AiHostControl.AiHostControlClient, CallOptions, AsyncUnaryCall<T>> call, TimeSpan limit, CancellationToken cancellation)
+    private Task<T> CallAsync<T>(Func<AiHostControl.AiHostControlClient, CallOptions, AsyncUnaryCall<T>> call, TimeSpan limit, CancellationToken cancellation) =>
+        GuardAsync(
+            async (client, options) =>
+            {
+                using AsyncUnaryCall<T> running = call(client, options);
+                return await running.ResponseAsync.ConfigureAwait(false);
+            },
+            limit,
+            cancellation);
+
+    /// <summary>One call of any shape within <paramref name="limit"/>, its failures turned into <see cref="AiHostUnavailableException"/>.</summary>
+    private async Task<T> GuardAsync<T>(Func<AiHostControl.AiHostControlClient, CallOptions, Task<T>> call, TimeSpan limit, CancellationToken cancellation)
     {
         // The limit is a cancellation on the injected clock, not a gRPC deadline, which is a point on the wall clock.
         using var timeout = new CancellationTokenSource(limit, _time);
@@ -364,8 +421,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         BeforeCall?.Invoke();
         try
         {
-            using AsyncUnaryCall<T> running = call(client, Options(linked.Token));
-            return await running.ResponseAsync.ConfigureAwait(false);
+            return await call(client, Options(linked.Token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
         {

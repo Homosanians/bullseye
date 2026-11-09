@@ -2,6 +2,7 @@ using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Ai;
@@ -33,6 +34,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ModuleRegistry? _modules;
+    private readonly ModelSender? _models;
+    private readonly ModelLibrary? _library;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private Wire.AnalysisConfiguration? _content;
@@ -42,7 +45,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private ITimer? _retry;
     private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
 
-    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger, ModuleRegistry? modules = null)
+    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger, ModuleRegistry? modules = null,
+        ModelLibrary? library = null)
     {
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
         _results = results ?? throw new ArgumentNullException(nameof(results));
@@ -55,10 +59,17 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _modules = modules;
+        _library = library;
+        _models = library is null ? null : new ModelSender(library, ai, logger);
         _settings.Changed += Wake;
         _zones.Changed += ZonesChanged;
         _cameras.Changed += Wake;
         _ai.Connected += Reconnected;
+        if (_library is not null)
+        {
+            // A model installed, added, confirmed or removed (1d Task 18b): the AI host gets it, then the configuration again.
+            _library.Changed += Reconnected;
+        }
     }
 
     /// <summary>What the AI host said to the last configuration it took: the model and the cameras it refused. Null before the first.</summary>
@@ -92,6 +103,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
                 NewVersion(content);
             }
 
+            await SendModelsAsync(cancellation).ConfigureAwait(false);
             Wire.AnalysisConfiguration sending = content.Clone();
             sending.Version = _version;
             await PushAsync(sending, retry: true, limit: null, cancellation).ConfigureAwait(false);
@@ -133,6 +145,27 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
     }
 
+    /// <summary>
+    /// The library's models the AI host lacks, sent before the configuration that may name one (1d Task 18b). An AI host that is not
+    /// reached gets them with the push that follows its return.
+    /// </summary>
+    private async Task SendModelsAsync(CancellationToken cancellation)
+    {
+        if (_models is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _models.SyncAsync(cancellation).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException error)
+        {
+            ControlLog.AiConfigurationFailed(_logger, (error.InnerException ?? error).GetType().Name);
+        }
+    }
+
     private void NewVersion(Wire.AnalysisConfiguration content)
     {
         // Grows with every change, and across restarts of the control host, which keeps no counter: the clock's milliseconds.
@@ -146,6 +179,11 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _zones.Changed -= ZonesChanged;
         _cameras.Changed -= Wake;
         _ai.Connected -= Reconnected;
+        if (_library is not null)
+        {
+            _library.Changed -= Reconnected;
+        }
+
         CancelRetry();
         _wake.Dispose();
         _pass.Dispose();

@@ -278,6 +278,13 @@ export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shar
  * (`dependents` = their total): the `dependents` extension lists them (1f Task 4 review).
  */
 export const PROBLEM_MODULE_DATA_DEPENDENTS = 'urn:bullseye:problem:module-data-dependents';
+/**
+ * 409, 413 or 422 (1d Task 18b): the model library did not do what was asked. The `reason` extension is a code the page says in
+ * its own words.
+ */
+export const PROBLEM_MODEL_LIBRARY = 'urn:bullseye:problem:model-library';
+/** 503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now. */
+export const PROBLEM_AI_UNAVAILABLE = 'urn:bullseye:problem:ai-unavailable';
 
 // ---------- Session ----------
 
@@ -1664,6 +1671,7 @@ export const AUDIT_ACTIONS = [
   'notice_tested',
   'module_data_deleted',
   'read_grant_issued',
+  'model_changed',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

@@ -12,12 +12,17 @@ public sealed record RegisteredModel(ModelEntry Entry, string Directory, bool Is
 public sealed record RefusedModel(string Name, string Reason, ModelEntry? Entry);
 
 /// <summary>
-/// The model registry (D2): the built-in entries (<c>/app/models/models.json</c>), then the user's
-/// (<c>&lt;data&gt;/models/models.json</c>, optional), where a user entry of the same name replaces the built-in one. An entry is
+/// The model registry (D2): the built-in entries (<c>/app/models/models.json</c>), then the ones the control host sent from the
+/// library (the cache's <c>models.json</c>, optional), where a sent entry of the same name replaces the built-in one. An entry is
 /// refused, with its reason, when its family has no registered <see cref="IDetectorFamily"/>, when its file is missing or
 /// lies outside its directory, or when the file's SHA-256 differs from the entry's. A replaced built-in is not a fallback:
 /// a refused user entry leaves its name refused, so a user's file is never silently swapped for another. Licences and
-/// training data are recorded and refuse nothing. Nothing is downloaded.
+/// training data are recorded and refuse nothing. Nothing is downloaded. An entry whose <c>task</c> is not <c>detect</c> (a module's
+/// model) is not a detector: it is passed over here, neither usable nor refused.
+/// <para>
+/// The second directory is the AI host's own cache of the models the control host sent it (1d Task 18b): the control host holds the
+/// library and sends each model over its link, so this host reads no folder of the control host's and downloads nothing.
+/// </para>
 /// </summary>
 public sealed class ModelRegistry
 {
@@ -34,8 +39,9 @@ public sealed class ModelRegistry
 
     private readonly Dictionary<string, RegisteredModel> _byName;
 
-    private ModelRegistry(IReadOnlyList<RegisteredModel> models, IReadOnlyList<RefusedModel> refused, string? defaultName)
+    private ModelRegistry(IReadOnlyList<RegisteredModel> models, IReadOnlyList<RefusedModel> refused, string? defaultName, IReadOnlySet<string> userNames)
     {
+        UserNames = userNames;
         Models = models;
         Refused = refused;
         Default = defaultName;
@@ -51,12 +57,15 @@ public sealed class ModelRegistry
     /// <summary>The built-in file's <c>default</c>: the entry <c>detection.model</c> names when the user names none.</summary>
     public string? Default { get; }
 
+    /// <summary>The names the user directory (the models the control host sent) gave, usable or refused.</summary>
+    public IReadOnlySet<string> UserNames { get; }
+
     /// <summary>Every entry that could be read, usable or refused.</summary>
     public IReadOnlyList<ModelEntry> Known => [.. Models.Select(model => model.Entry), .. Refused.Where(r => r.Entry is not null).Select(r => r.Entry!)];
 
     /// <summary>Reads the built-in directory's registry, then the user directory's if it has one.</summary>
     /// <param name="builtInDirectory">The image's models directory, <c>/app/models</c>.</param>
-    /// <param name="userDirectory">The user's models directory, <c>&lt;data&gt;/models</c>; null for none.</param>
+    /// <param name="userDirectory">The AI host's cache of the models the control host sent (<c>&lt;data&gt;/ai/models</c>); null for none.</param>
     /// <param name="families">The registered families: an entry of another family is refused, and so is one of a family that uses a model file but names none.</param>
     /// <param name="logger">Each refusal is logged once, at load.</param>
     /// <exception cref="InvalidDataException">The built-in registry cannot be read: the image is broken.</exception>
@@ -75,6 +84,7 @@ public sealed class ModelRegistry
 
         ArgumentNullException.ThrowIfNull(logger);
         var entries = new List<(string Name, RegisteredModel? Model, RefusedModel? Refusal)>();
+        var userRefused = new HashSet<RefusedModel>(ReferenceEqualityComparer.Instance);
         string? defaultName;
         try
         {
@@ -99,6 +109,11 @@ public sealed class ModelRegistry
 
             foreach ((string Name, RegisteredModel? Model, RefusedModel? Refusal) item in user)
             {
+                if (item.Refusal is not null)
+                {
+                    userRefused.Add(item.Refusal);
+                }
+
                 int replaced = entries.FindIndex(existing => existing.Name.Length > 0 && existing.Name == item.Name);
                 if (replaced >= 0)
                 {
@@ -111,6 +126,7 @@ public sealed class ModelRegistry
             }
         }
 
+        var userNames = new HashSet<string>(StringComparer.Ordinal);
         var models = new List<RegisteredModel>();
         var refused = new List<RefusedModel>();
         foreach ((_, RegisteredModel? model, RefusedModel? refusal) in entries)
@@ -118,6 +134,16 @@ public sealed class ModelRegistry
             if (model is not null)
             {
                 models.Add(model);
+                if (model.IsUserEntry)
+                {
+                    userNames.Add(model.Entry.Name);
+                }
+            }
+            else if (userRefused.Contains(refusal!))
+            {
+                userNames.Add(refusal!.Name);
+                refused.Add(refusal);
+                InferenceLog.ModelRefused(logger, refusal.Name, refusal.Reason);
             }
             else
             {
@@ -126,7 +152,7 @@ public sealed class ModelRegistry
             }
         }
 
-        return new ModelRegistry(models, refused, defaultName);
+        return new ModelRegistry(models, refused, defaultName, userNames);
     }
 
     /// <summary>The usable entry of that name.</summary>
@@ -156,6 +182,14 @@ public sealed class ModelRegistry
             string name = element.ValueKind == JsonValueKind.Object && element.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String
                 ? n.GetString()!
                 : $"#{position}";
+
+            // A module's model is not a detector: its own family reads it, never this registry.
+            if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("task", out JsonElement task)
+                && task.ValueKind == JsonValueKind.String && task.GetString() != ModelEntry.DetectTask)
+            {
+                continue;
+            }
+
             ModelEntry entry;
             try
             {

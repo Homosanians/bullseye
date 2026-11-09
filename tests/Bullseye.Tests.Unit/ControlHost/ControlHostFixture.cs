@@ -260,6 +260,14 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<Bullseye.Control.Host.Analysis.IAiHost>();
         builder.Services.AddSingleton<Bullseye.Control.Host.Analysis.IAiHost>(new FakeAiHost());
 
+        // Nor does the model library download (1d Task 18b): its address answers nothing, unless a test registers its own handler.
+        builder.Services.RemoveAll<Bullseye.Control.Host.Library.ModelDownloads>();
+        builder.Services.AddSingleton(provider => new Bullseye.Control.Host.Library.ModelDownloads(
+            provider.GetRequiredService<Bullseye.Control.Host.Library.ModelLibrary>(),
+            new ModelSourceStub(),
+            provider.GetService<Bullseye.Control.Host.Audit.IAuditLog>(),
+            provider.GetRequiredService<ILoggerFactory>().CreateLogger("test")));
+
         // The wizard reaches no network in a test: discovery finds nothing and every camera is
         // unreachable, unless the test registers its own simulated cameras (Task 26).
         builder.Services.RemoveAll<CameraDiscovery>();

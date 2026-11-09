@@ -14,7 +14,15 @@
 //
 // Licences and training data are recorded and never refuse an entry.
 // Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
-// the files in at build time and checks these hashes (Task 11). Nothing is downloaded at run time.
+// only the default's file in at build time and checks its hash (Task 11).
+//
+// This file is also the model library's catalogue (1d Task 18b), which the control host reads. Each entry adds:
+// - "task": what the model does, "detect" when left out; a module's tasks (plate_detect, plate_ocr, ...) are listed in
+//   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
+// - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
+//   comes only as an admin's upload; "builtIn": true for the one model the image ships.
+// Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
+// kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
 {
   "default": "yolo26n",
@@ -25,6 +33,10 @@
       "family": "yolo-e2e",
       "file": "yolo26n.onnx",
       "sha256": "88690e11fc4a9018a2b3ddad571099e84312ac36484399cce09d26d2c46c2ed0",
+      "task": "detect",
+      "size": 9942036,
+      "source": null,
+      "builtIn": true,
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "letterbox",
@@ -55,6 +67,9 @@
       "family": "yolo",
       "file": "yolo11n.onnx",
       "sha256": "0174f479b56ed842258ab846d705e504a9ba7407aede3d814377bfc0914bd6aa",
+      "task": "detect",
+      "size": 10741396,
+      "source": "https://github.com/Homosanians/bullseye/releases/download/models-2026-11-02/yolo11n.onnx",
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "letterbox",
@@ -85,6 +100,9 @@
       "family": "detr-post",
       "file": "dfine-n.onnx",
       "sha256": "4a2d460edac45ab1d1e2c29214e082dae57bc4832c85d7b19715e00342d6586a",
+      "task": "detect",
+      "size": 15464177,
+      "source": null,
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "stretch",
@@ -108,6 +126,58 @@
       "licence": "Apache-2.0",
       "licenceUrl": "https://github.com/Peterande/D-FINE/blob/master/LICENSE",
       "trainingData": "COCO train2017 (the dfine_n_coco.pth checkpoint, not Objects365); D-FINE at commit 956d1709, exported at opset 17 with its post-processor",
+      "runtimes": [ "onnx" ]
+    },
+    // The plate module's models (1f Task 1's picks, the 1f spike notes; their families come with 1f Task 11). The
+    // maker's own release files, downloaded as they are. Neither release states a weights licence or training data; the detector is
+    // YOLOv9-derived (WongKinYiu/yolov9 is GPL-3.0: whether the weights inherit it is not settled).
+    {
+      "name": "oim-v9t-384",
+      "version": "2026-11-04-888397b9",
+      "task": "plate_detect",
+      "family": "plate-yolo-e2e",
+      "file": "yolo-v9-t-384-license-plates-end2end.onnx",
+      "sha256": "888397b96d761c89db40bc9c305838e8652660f5e282c2cadebbe8d2951a77a8",
+      "size": 7771218,
+      "source": "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-384-license-plates-end2end.onnx",
+      "inputWidth": 384,
+      "inputHeight": 384,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": null,
+      "std": null,
+      "outputNames": [],
+      "classes": [ { "index": 0, "source": "license_plate", "label": "plate", "subLabel": null } ],
+      "licence": "Code MIT (ankandrew/open-image-models); weights licence not stated; YOLOv9-derived",
+      "licenceUrl": "https://github.com/ankandrew/open-image-models/blob/main/LICENSE",
+      "trainingData": "not stated",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "fpo-cct-xs-v1",
+      "version": "2026-11-04-c1ae2ae0",
+      "task": "plate_ocr",
+      "family": "plate-ocr-slots",
+      "file": "cct_xs_v1_global.onnx",
+      "sha256": "c1ae2ae031b10f8ab7ed6e3cdaf8d9c753477e299dbad3579c8f705a7d882134",
+      "size": 2113942,
+      "source": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v1_global.onnx",
+      "inputWidth": 128,
+      "inputHeight": 64,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": null,
+      "std": null,
+      "outputNames": [],
+      "classes": [],
+      "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_",
+      "slots": 9,
+      "pad": "_",
+      "licence": "MIT (ankandrew/fast-plate-ocr); no separate weights licence",
+      "licenceUrl": "https://github.com/ankandrew/fast-plate-ocr/blob/master/LICENSE",
+      "trainingData": "not stated; 'global' (the v2 config lists 65 countries plus Unknown)",
       "runtimes": [ "onnx" ]
     }
   ]

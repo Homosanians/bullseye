@@ -624,8 +624,17 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory),
-            services.GetRequiredService<ModuleRegistry>()));
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<Library.ModelLibrary>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
+
+        // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.
+        builder.Services.AddSingleton(_ => new Library.ModelLibrary(Path.Combine(options.DataDirectory, "models"), Library.ModelCatalogue.Builtin()));
+        builder.Services.AddSingleton(services => new Library.ModelDownloads(
+            services.GetRequiredService<Library.ModelLibrary>(),
+            Library.ModelDownloads.PlatformHandler(),
+            services.GetService<Audit.IAuditLog>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
         builder.Services.AddSingleton(_ => new BoxMemory(BoxMemory.Read));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
@@ -1172,6 +1181,7 @@ public static class ControlApp
         SubscriptionNoticesApi.Map(api);
         FeedApi.Map(api);
         IntelligenceApi.Map(api);
+        ModelsApi.Map(api);
         SystemMetricsApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);

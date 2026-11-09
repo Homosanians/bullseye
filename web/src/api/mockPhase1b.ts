@@ -826,6 +826,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'gate',
     'Admin let the AI host read recordings of this camera for a re-index, for 6 hours.',
   );
+  addAudit(
+    119,
+    'model_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin downloaded the model yolo11n: done.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');

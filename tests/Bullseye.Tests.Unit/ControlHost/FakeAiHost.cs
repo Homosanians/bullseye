@@ -67,6 +67,48 @@ internal sealed class FakeAiHost : IAiHost
         }
     }
 
+    /// <summary>The models sent to it (1d Task 18b), by name: the entry as sent and the file's bytes.</summary>
+    public Dictionary<string, (string Entry, byte[] File)> Models { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What <see cref="TestModelAsync"/> answers; null throws as an AI host that does not answer.</summary>
+    public Func<TestModelRequest, TestModelReply>? TestReply { get; set; }
+
+    public async Task<PutModelReply> PutModelAsync(ModelPart first, Stream? file, CancellationToken cancellation)
+    {
+        using var bytes = new MemoryStream();
+        if (file is not null)
+        {
+            await file.CopyToAsync(bytes, cancellation);
+        }
+
+        string name = System.Text.Json.Nodes.JsonNode.Parse(first.EntryJson)!["name"]!.GetValue<string>();
+        string sha256 = System.Text.Json.Nodes.JsonNode.Parse(first.EntryJson)!["sha256"]?.GetValue<string>() ?? string.Empty;
+        lock (_gate)
+        {
+            Models[name] = (first.EntryJson, bytes.ToArray());
+            Status?.SentModels.Add(new SentModel { Name = name, Sha256 = sha256 });
+        }
+
+        return new PutModelReply { Accepted = true };
+    }
+
+    public Task<bool> RemoveModelAsync(string name, CancellationToken cancellation)
+    {
+        lock (_gate)
+        {
+            SentModel? kept = Status?.SentModels.FirstOrDefault(model => model.Name == name);
+            if (kept is not null)
+            {
+                Status!.SentModels.Remove(kept);
+            }
+
+            return Task.FromResult(Models.Remove(name));
+        }
+    }
+
+    public Task<TestModelReply> TestModelAsync(TestModelRequest request, CancellationToken cancellation) =>
+        TestReply is { } reply ? Task.FromResult(reply(request)) : throw new AiHostUnavailableException();
+
     /// <summary>Says the AI host is reachable again, as the client does when a watch opens.</summary>
     public void RaiseConnected() => Connected?.Invoke();
 
