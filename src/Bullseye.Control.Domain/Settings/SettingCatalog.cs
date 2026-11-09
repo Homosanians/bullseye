@@ -109,6 +109,7 @@ public static class SettingPaths
     public const string EventLeadIn = "playback.event_lead_in";
     public const string ReplayMaxSeconds = "analysis.replay_max_seconds";
     public const string ReplayPrerollSeconds = "analysis.replay_preroll_seconds";
+    public const string ReplayLiveImpactPercent = "analysis.replay_live_impact_percent";
     public const string FaceMatchThreshold = "faces.match_threshold";
     public const string FaceMinSize = "faces.min_size";
     public const string FaceMiddleTier = "faces.middle_tier";
@@ -422,6 +423,10 @@ public static class SettingCatalog
     public static SettingInfo ReplayPrerollSeconds { get; } = new(
         SettingPaths.ReplayPrerollSeconds, GlobalOnly, "seconds", "How many seconds before the chosen span an analysis replay starts, so objects already in the picture are followed from the span's first frame, 0 to 30. Never shown and not counted against the longest span.");
 
+    // A replay paces itself so live analysis loses at most this share of its pace (Task 12 measures it on the box).
+    public static SettingInfo ReplayLiveImpactPercent { get; } = new(
+        SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent", "How much an analysis replay may slow live analysis, 1 to 100 percent of its pace. The replay waits when it would take more.");
+
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
     public static SettingInfo FaceMatchThreshold { get; } = new(
@@ -553,6 +558,7 @@ public static class SettingCatalog
         EventLeadIn,
         ReplayMaxSeconds,
         ReplayPrerollSeconds,
+        ReplayLiveImpactPercent,
         FaceMatchThreshold,
         FaceMinSize,
         FaceMiddleTier,

@@ -103,6 +103,7 @@ public class SettingsCodecTests
         [SettingPaths.EventLeadIn] = "7",
         [SettingPaths.ReplayMaxSeconds] = "300",
         [SettingPaths.ReplayPrerollSeconds] = "10",
+        [SettingPaths.ReplayLiveImpactPercent] = "25",
         [SettingPaths.FaceMatchThreshold] = "0.6",
         [SettingPaths.FaceMinSize] = "60",
         [SettingPaths.FaceMiddleTier] = "\"off\"",

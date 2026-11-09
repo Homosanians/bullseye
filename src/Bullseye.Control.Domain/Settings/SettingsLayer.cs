@@ -291,6 +291,9 @@ public sealed record SettingsLayer
     /// <summary><c>analysis.replay_preroll_seconds</c>: how far before its span an analysis replay starts, 0 to 30 s. Global only.</summary>
     public TimeSpan? ReplayPreroll { get; init; }
 
+    /// <summary><c>analysis.replay_live_impact_percent</c>: how much an analysis replay may slow live analysis, 1 to 100 percent. Global only.</summary>
+    public int? ReplayLiveImpactPercent { get; init; }
+
     /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99.</summary>
     public double? FaceMatchThreshold { get; init; }
 
@@ -536,6 +539,9 @@ public sealed record EffectiveSettings
     /// <summary>How far before its span an analysis replay starts (<c>analysis.replay_preroll_seconds</c>), so the tracker is warm.</summary>
     public required TimeSpan ReplayPreroll { get; init; }
 
+    /// <summary>How much an analysis replay may slow live analysis (<c>analysis.replay_live_impact_percent</c>), percent of its pace.</summary>
+    public required int ReplayLiveImpactPercent { get; init; }
+
     public required double FaceMatchThreshold { get; init; }
 
     /// <summary>Pixels of face height on the main stream's picture.</summary>
@@ -693,6 +699,7 @@ public sealed record EffectiveSettings
         EventLeadIn = EventLeadIn,
         ReplayMax = ReplayMax,
         ReplayPreroll = ReplayPreroll,
+        ReplayLiveImpactPercent = ReplayLiveImpactPercent,
         FaceMatchThreshold = FaceMatchThreshold,
         FaceMinSize = FaceMinSize,
         FaceMiddleTier = FaceMiddleTier,
@@ -834,6 +841,9 @@ public static class BuiltInDefaults
         // The analysis replay: two minutes is a long look at one moment; five seconds warms the tracker (a track confirms in a few frames).
         ReplayMax = TimeSpan.FromSeconds(120),
         ReplayPreroll = TimeSpan.FromSeconds(5),
+
+        // Start at 10 % and let Task 12 check it on the box.
+        ReplayLiveImpactPercent = 10,
 
         // Face recognition (1h): the threshold is provisional until the 1h spike and calibration replace it (Q1); 80 px is the
         // capability ladder's rule of thumb; the middle tier on for small cameras; vectors of people not enrolled kept as their faces are.

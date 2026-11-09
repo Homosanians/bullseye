@@ -207,6 +207,61 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         return CallAsync((client, options) => client.TestModelAsync(request, options), ModelTestTimeout, cancellation);
     }
 
+    /// <summary>
+    /// One analysis replay, with no time limit of its own: it runs as long as its span takes at the worker's lowest priority, and
+    /// ends when the AI host sends its end or <paramref name="cancellation"/> cancels it (which cancels it on the AI host).
+    /// </summary>
+    public async IAsyncEnumerable<ReplayBatch> ReplayAsync(ReplayRequest request, [EnumeratorCancellation] CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireWanted();
+        AsyncServerStreamingCall<ReplayBatch> call;
+        try
+        {
+            call = Current.Client.RunReplay(request, Options(cancellation));
+        }
+        catch (ObjectDisposedException error)
+        {
+            throw new AiHostUnavailableException("The link to the AI host was closed meanwhile.", error);
+        }
+
+        using (call)
+        {
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = await call.ResponseStream.MoveNext(cancellation).ConfigureAwait(false);
+                }
+                catch (RpcException error) when (error.StatusCode == StatusCode.InvalidArgument)
+                {
+                    // The status detail is the AI host's own words about the request; it names no address.
+                    throw new ReplayRefusedException(error.Status.Detail, error);
+                }
+                catch (RpcException error) when (cancellation.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("The replay was cancelled.", error, cancellation);
+                }
+                catch (RpcException error)
+                {
+                    throw new AiHostUnavailableException($"The AI host did not answer ({error.StatusCode}).", error);
+                }
+                catch (Exception error) when (error is HttpRequestException or IOException or AuthenticationException or ObjectDisposedException)
+                {
+                    throw new AiHostUnavailableException("The AI host did not answer.", error);
+                }
+
+                if (!more)
+                {
+                    yield break;
+                }
+
+                yield return call.ResponseStream.Current;
+            }
+        }
+    }
+
     /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>
     public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(45);
 

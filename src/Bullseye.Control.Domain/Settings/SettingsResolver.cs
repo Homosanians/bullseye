@@ -140,6 +140,7 @@ public static class SettingsResolver
             EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
             ReplayMax = pass.Value(SettingCatalog.ReplayMaxSeconds, layer => layer.ReplayMax, defaults.ReplayMax),
             ReplayPreroll = pass.Value(SettingCatalog.ReplayPrerollSeconds, layer => layer.ReplayPreroll, defaults.ReplayPreroll),
+            ReplayLiveImpactPercent = pass.Value(SettingCatalog.ReplayLiveImpactPercent, layer => layer.ReplayLiveImpactPercent, defaults.ReplayLiveImpactPercent),
             FaceMatchThreshold = pass.Value(SettingCatalog.FaceMatchThreshold, layer => layer.FaceMatchThreshold, defaults.FaceMatchThreshold),
             FaceMinSize = pass.Value(SettingCatalog.FaceMinSize, layer => layer.FaceMinSize, defaults.FaceMinSize),
             FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),

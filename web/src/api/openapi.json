@@ -15287,7 +15287,7 @@
         "tags": [
           "Events"
         ],
-        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact). A reader ignores a message type it does not know.",
+        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact). A reader ignores a message type it does not know. With ?replay=\u003CreplayId\u003E the socket is bound to that analysis replay instead, by the session that started it: it carries only {\u0022type\u0022:\u0022replayTrace\u0022,\u0022replayId\u0022,\u2026} messages, and closing it cancels the replay.",
         "operationId": "WatchEvents",
         "responses": {
           "401": {
@@ -16792,6 +16792,261 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/replay": {
+      "post": {
+        "tags": [
+          "Analysis"
+        ],
+        "description": "Runs a span of the camera\u0027s recording through its analysis again, nothing stored. Admins who may watch the camera\u0027s recordings. 201 with the replay; its records come on events/stream?replay=\u003CreplayId\u003E, which the starting session binds within 10 s.",
+        "operationId": "StartReplay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "format": "date-time"
+                  },
+                  "to": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "format": "date-time"
+                  },
+                  "stream": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "values": {
+                    "type": "object",
+                    "properties": {
+                      "minScore": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "minBoxHeight": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "motionSensitivity": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "null",
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "rateFps": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "null",
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "labels": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "keepWeak": {
+                        "type": [
+                          "null",
+                          "boolean"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayStartedModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/replay/{replayId}": {
+      "delete": {
+        "tags": [
+          "Analysis"
+        ],
+        "description": "Stops the camera\u0027s replay and frees the box for the next one.",
+        "operationId": "CancelReplay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "replayId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -26311,6 +26566,96 @@
             "items": {
               "$ref": "#/components/schemas/ReindexStaleModel"
             }
+          }
+        }
+      },
+      "ReplayStartedModel": {
+        "required": [
+          "replayId",
+          "stream",
+          "offsetMs",
+          "notes",
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "replayId": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "offsetMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ReplayValuesModel"
+          }
+        }
+      },
+      "ReplayValuesModel": {
+        "required": [
+          "minScore",
+          "minBoxHeight",
+          "motionSensitivity",
+          "rateFps",
+          "labels",
+          "keepWeak"
+        ],
+        "type": "object",
+        "properties": {
+          "minScore": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "minBoxHeight": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "motionSensitivity": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rateFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "keepWeak": {
+            "type": "boolean"
           }
         }
       },

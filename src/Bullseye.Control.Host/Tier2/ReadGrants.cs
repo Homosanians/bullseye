@@ -129,25 +129,29 @@ public sealed class ReadGrants
     /// <summary>What a wide grant is for, in its audit line, when nothing more is said.</summary>
     public const string ReindexPurpose = "a re-index";
 
+    /// <summary>What an analysis replay's grant is for, in its audit line: the replay's one audit line.</summary>
+    public const string ReplayPurpose = "an analysis replay";
+
     /// <summary>A <c>range</c> grant: both streams of one camera over [<paramref name="from"/>, <paramref name="to"/>), audited.</summary>
     /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
-    public string ForRange(string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose)
+    /// <param name="lifetime">How long it is good for; <see cref="WideLifetime"/> when null. An analysis replay's follows its span.</param>
+    public string ForRange(string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose, TimeSpan? lifetime = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
-        return Wide(ReadGrant.Range, cameraId, from, to, requester, $"recordings of this camera from {Stamp(from)} to {Stamp(to)}", purpose);
+        return Wide(ReadGrant.Range, cameraId, from, to, requester, $"recordings of this camera from {Stamp(from)} to {Stamp(to)}", purpose, lifetime ?? WideLifetime);
     }
 
     /// <summary>An <c>all</c> grant: every camera marked for tier 2, both streams, over [<paramref name="from"/>, <paramref name="to"/>); an explicit admin action, audited.</summary>
     /// <param name="purpose">What it is for, in the audit line: a re-index, or the run the system issues it again for.</param>
     public string ForAll(DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string purpose = ReindexPurpose) =>
-        Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}", purpose);
+        Wide(ReadGrant.All, ReadGrant.AnyCamera, from, to, requester, $"recordings of every camera with recorded-footage analysis on, from {Stamp(from)} to {Stamp(to)}", purpose, WideLifetime);
 
-    private string Wide(string kind, string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string what, string purpose)
+    private string Wide(string kind, string cameraId, DateTimeOffset from, DateTimeOffset to, GrantRequester requester, string what, string purpose, TimeSpan lifetime)
     {
         ArgumentException.ThrowIfNullOrEmpty(purpose);
         ArgumentNullException.ThrowIfNull(requester);
         ReadGrantWindow[] windows = [new(ReadGrant.Main, Clamp(from), to), new(ReadGrant.Sub, Clamp(from), to)];
-        string token = Sign(kind, cameraId, windows, WideLifetime);
+        string token = Sign(kind, cameraId, windows, lifetime);
         string who = requester.UserName ?? "The system";
         _audit.Write(new AuditEntry(
             AuditActions.ReadGrantIssued,
@@ -157,10 +161,16 @@ public sealed class ReadGrants
             requester.UserName,
             kind == ReadGrant.All ? null : cameraId,
             kind,
-            $"{who} let the AI host read {what} for {purpose}, for {WideLifetime.TotalHours.ToString(CultureInfo.InvariantCulture)} hours.",
+            $"{who} let the AI host read {what} for {purpose}, for {Span(lifetime)}.",
             requester.SourceAddress));
         return token;
     }
+
+    /// <summary>A lifetime in the audit line's words: whole hours as hours, anything else in minutes, rounded up.</summary>
+    private static string Span(TimeSpan lifetime) =>
+        lifetime >= TimeSpan.FromHours(1) && lifetime.Ticks % TimeSpan.TicksPerHour == 0
+            ? $"{lifetime.TotalHours.ToString(CultureInfo.InvariantCulture)} hours"
+            : $"{Math.Ceiling(lifetime.TotalMinutes).ToString(CultureInfo.InvariantCulture)} minutes";
 
     private string Sign(string kind, string cameraId, IReadOnlyList<ReadGrantWindow> windows, TimeSpan lifetime)
     {

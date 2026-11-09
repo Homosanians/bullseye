@@ -148,6 +148,7 @@ public static class SettingsComparison
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
         Live(SettingPaths.ReplayMaxSeconds, before.ReplayMax == after.ReplayMax);
         Live(SettingPaths.ReplayPrerollSeconds, before.ReplayPreroll == after.ReplayPreroll);
+        Live(SettingPaths.ReplayLiveImpactPercent, before.ReplayLiveImpactPercent == after.ReplayLiveImpactPercent);
 
         // Face recognition's thresholds are read by the tier-2 queue with each job, the embedding retention by its sweep.
         Live(SettingPaths.FaceMatchThreshold, before.FaceMatchThreshold == after.FaceMatchThreshold);

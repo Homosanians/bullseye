@@ -59,6 +59,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _zones.Changed += ZonesChanged;
         _cameras.Changed += Wake;
         _ai.Connected += Reconnected;
+        _marker.ReplayChanged += Reconnected;
     }
 
     /// <summary>
@@ -77,13 +78,17 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         try
         {
             AnalysisPlan plan = Build();
-            if (!plan.NeedsAiHost)
+
+            // An analysis replay holds the AI host on a box where nothing else wants it: it still gets the box's configuration, so it
+            // has a model in force (the replay runs on live's model and never loads one itself). The marker stays the replay's.
+            bool replayOnly = !plan.NeedsAiHost && _marker.IsReplaying;
+            if (!plan.NeedsAiHost && !replayOnly)
             {
                 await LetGoAsync(plan, cancellation).ConfigureAwait(false);
                 return;
             }
 
-            _marker.Update(true);
+            _marker.Update(!replayOnly);
 
             Wire.AnalysisConfiguration content = AnalysisWire.ToWire(plan, version: 0);
             bool changed = _content is null || !_content.Equals(content);
@@ -152,6 +157,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _zones.Changed -= ZonesChanged;
         _cameras.Changed -= Wake;
         _ai.Connected -= Reconnected;
+        _marker.ReplayChanged -= Reconnected;
         CancelRetry();
         _wake.Dispose();
         _pass.Dispose();

@@ -138,6 +138,7 @@ public class SettingsResolverTests
         new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
         new(SettingCatalog.ReplayMaxSeconds, (l, n) => l with { ReplayMax = Seconds(100 + n) }, s => s.ReplayMax, n => Seconds(100 + n)),
         new(SettingCatalog.ReplayPrerollSeconds, (l, n) => l with { ReplayPreroll = Seconds(10 + n) }, s => s.ReplayPreroll, n => Seconds(10 + n)),
+        new(SettingCatalog.ReplayLiveImpactPercent, (l, n) => l with { ReplayLiveImpactPercent = 20 + n }, s => s.ReplayLiveImpactPercent, n => 20 + n),
         new(SettingCatalog.FaceMatchThreshold, (l, n) => l with { FaceMatchThreshold = 0.6 + (n * 0.01) }, s => s.FaceMatchThreshold, n => 0.6 + (n * 0.01)),
         new(SettingCatalog.FaceMinSize, (l, n) => l with { FaceMinSize = 60 + n }, s => s.FaceMinSize, n => 60 + n),
         new(SettingCatalog.FaceMiddleTier, (l, n) => l with { FaceMiddleTier = n == 2 ? MiddleTierMode.On : MiddleTierMode.Off }, s => s.FaceMiddleTier, n => n == 2 ? MiddleTierMode.On : MiddleTierMode.Off),
