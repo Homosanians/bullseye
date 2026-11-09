@@ -19,6 +19,7 @@ public sealed class AnalysisSupervisorMarker : IDisposable
     private bool? _last;
     private bool _configured;
     private bool _tier2;
+    private bool _replay;
 
     /// <param name="path">The supervisor's marker file; null for an AI host on another machine, which no supervisor here starts.</param>
     /// <param name="logger">Where a change and a failure to write the file are logged.</param>
@@ -66,13 +67,43 @@ public sealed class AnalysisSupervisorMarker : IDisposable
         Apply();
     }
 
+    /// <summary>
+    /// Analysis replay (D14): the AI host is wanted while a replay runs, even on a box with detection off on every camera. The
+    /// configuration pusher pushes the box's configuration meanwhile (<see cref="ReplayChanged"/>), so the AI host has a model in force.
+    /// </summary>
+    public void UpdateReplay(bool running)
+    {
+        lock (_gate)
+        {
+            _replay = running;
+        }
+
+        Apply();
+        ReplayChanged?.Invoke();
+    }
+
+    /// <summary>True while an analysis replay holds the AI host (<see cref="UpdateReplay"/>).</summary>
+    public bool IsReplaying
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _replay;
+            }
+        }
+    }
+
+    /// <summary>Raised after every <see cref="UpdateReplay"/>: the configuration pusher pushes, or lets go, on it.</summary>
+    public event Action? ReplayChanged;
+
     private void Apply()
     {
         TaskCompletionSource? release = null;
         CancellationTokenSource? end = null;
         lock (_gate)
         {
-            bool wanted = _configured || _tier2;
+            bool wanted = _configured || _tier2 || _replay;
             if (_last != wanted)
             {
                 ControlLog.AiHostWanted(_logger, wanted);

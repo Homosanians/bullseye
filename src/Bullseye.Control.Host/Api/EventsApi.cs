@@ -8,6 +8,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -108,7 +109,7 @@ public static class EventsApi
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
-            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact). A reader ignores a message type it does not know.")
+            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact). A reader ignores a message type it does not know. With ?replay=<replayId> the socket is bound to that analysis replay instead, by the session that started it: it carries only {\"type\":\"replayTrace\",\"replayId\",…} messages, and closing it cancels the replay.")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -281,7 +282,7 @@ public static class EventsApi
         return null;
     }
 
-    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json, RecordingWatch recording)
+    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json, RecordingWatch recording, ReplaySessions replays)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -291,6 +292,11 @@ public static class EventsApi
         if (context.Principal() is not { } viewer)
         {
             return Problems.NoSession();
+        }
+
+        if (context.Request.Query.TryGetValue(ReplayQuery, out Microsoft.Extensions.Primitives.StringValues replayId))
+        {
+            return await ReplayStreamAsync(context, replayId.ToString(), replays, accounts, time, lifetime).ConfigureAwait(false);
         }
 
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
@@ -377,6 +383,113 @@ public static class EventsApi
         await stopListening.CancelAsync().ConfigureAwait(false);
         await listening.ConfigureAwait(false);
         ControlLog.EventStreamEnded(logger, reason.Length > 0 ? reason : "closed", code);
+        return Results.Empty;
+    }
+
+    /// <summary>The query that binds the socket to one analysis replay (analysis replay D11).</summary>
+    public const string ReplayQuery = "replay";
+
+    /// <summary>
+    /// How long one message of a replay's socket may take to go out. A slow reader is waited for (D11), but a browser that stops
+    /// reading for this long is let go and its replay cancelled, so it cannot hold the box's one replay.
+    /// </summary>
+    public static readonly TimeSpan ReplaySendWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>One send of a replay's socket within <see cref="ReplaySendWithin"/>.</summary>
+    /// <exception cref="TimeoutException">The browser did not take it in time.</exception>
+    internal static async Task SendWithinAsync(WebSocket socket, byte[] message, TimeProvider time, CancellationToken send, CancellationToken ended)
+    {
+        // The send itself is not cancelled by the limit: cancelling a send aborts the socket, which the caller does once it gives up.
+        Task sending = socket.SendAsync(message, WebSocketMessageType.Text, true, send);
+        try
+        {
+            await sending.WaitAsync(ReplaySendWithin, time, ended).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            socket.Abort();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The socket of one analysis replay (D11): only the session that started it binds it, once. It carries only that replay's
+    /// <c>replayTrace</c> messages, from a queue that waits for a slow reader rather than closing it, then the end the control host
+    /// wrote itself, if any. The socket closing, whoever closes it, cancels the replay.
+    /// </summary>
+    private static async Task<IResult> ReplayStreamAsync(HttpContext context, string replayId, ReplaySessions replays, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime)
+    {
+        if (replays.Bind(replayId, SessionMiddleware.SessionToken(context)) is not { } replay)
+        {
+            return Problems.Missing("The replay");
+        }
+
+        using var session = new SessionWatch(accounts, SessionMiddleware.SessionToken(context), time);
+        using var stopListening = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+        WebSocket socket;
+        try
+        {
+            socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            replays.Cancel(replay.Id, replay.CameraId);
+            throw;
+        }
+
+        using (socket)
+        {
+            // A cancelled replay still sends what it queued and its end: the reads below wait on the browser and the session only.
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
+            Task listening = ListenAsync(socket, reading, stopListening.Token);
+            bool clear = true;
+            try
+            {
+                while (await replay.Messages.WaitToReadAsync(reading.Token).ConfigureAwait(false))
+                {
+                    while (replay.Messages.TryRead(out byte[]? message))
+                    {
+                        await SendWithinAsync(socket, message, time, stopListening.Token, reading.Token).ConfigureAwait(false);
+                    }
+                }
+
+                if (replay.Final is { } last)
+                {
+                    await SendWithinAsync(socket, last, time, stopListening.Token, reading.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception error) when (error is OperationCanceledException or WebSocketException or TimeoutException)
+            {
+                // The browser, the session or the host ended it, or the browser stopped reading: the replay is cancelled below.
+                clear = false;
+            }
+            finally
+            {
+                replays.Cancel(replay.Id, replay.CameraId);
+            }
+
+            // A browser that closed is answered with the close; a stream ended here closes when nothing was cut off mid-send.
+            if (socket.State == WebSocketState.CloseReceived || (clear && socket.State == WebSocketState.Open))
+            {
+                try
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, string.Empty, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (WebSocketException)
+                {
+                    // Gone already.
+                }
+            }
+            else if (!clear && socket.State is WebSocketState.Open)
+            {
+                socket.Abort();
+            }
+
+            await Task.WhenAny(listening, Task.Delay(CloseGrace, time)).ConfigureAwait(false);
+            await stopListening.CancelAsync().ConfigureAwait(false);
+            await listening.ConfigureAwait(false);
+        }
+
         return Results.Empty;
     }
 

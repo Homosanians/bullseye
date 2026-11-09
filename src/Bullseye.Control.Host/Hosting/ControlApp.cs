@@ -581,6 +581,12 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
+        // Analysis replay (Task 7): the box's one replay at a time, its call to the AI host and the queue its socket sends.
+        builder.Services.AddSingleton(services => new ReplaySessions(
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<AnalysisSupervisorMarker>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions));
         // 1d Task 13: the results of the pusher's one watch become events, objects, links and best frames; the best frames are swept.
         builder.Services.AddSingleton(services => new AnalysisResultsIngest(
             services.GetRequiredService<ObjectStore>(),
@@ -1218,6 +1224,7 @@ public static class ControlApp
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
         Tier2.ReindexApi.Map(api);
+        ReplayApi.Map(api);
         I18nApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;

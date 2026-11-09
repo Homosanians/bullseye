@@ -49,6 +49,9 @@ public static class ReplayPlan
     /// <summary>The sub stream, the one live analysis is fed.</summary>
     public const string Sub = "sub";
 
+    /// <summary>The main stream's clock, as a player's stream: the player shows <c>main</c> or <see cref="Sub"/>.</summary>
+    public const string Main = "main";
+
     /// <summary>The main stream decoded at the size live used for the sub stream: the sub stream was not recorded.</summary>
     public const string MainScaled = "main_scaled";
 
@@ -80,6 +83,38 @@ public static class ReplayPlan
     /// </summary>
     public static (DateTimeOffset From, DateTimeOffset To) GrantWindow(DateTimeOffset from, DateTimeOffset to, TimeSpan preroll) =>
         (PrerollFrom(from, preroll) - StreamOffsets.GrantPadding, to + StreamOffsets.GrantPadding);
+
+    /// <summary>
+    /// How long the replay's read grant is good for: what it reads (the pre-roll, the span and the padding of <see cref="GrantWindow"/>)
+    /// four times over plus five minutes, so a replay at the worker's lowest priority on a busy box still finishes inside it; never
+    /// more than a re-index's. Read grants are checked at every read, so a fixed lifetime would cut off a long span.
+    /// </summary>
+    public static TimeSpan GrantLifetime(DateTimeOffset from, DateTimeOffset to, TimeSpan preroll)
+    {
+        (DateTimeOffset start, DateTimeOffset end) = GrantWindow(from, to, preroll);
+        TimeSpan read = end > start ? end - start : TimeSpan.Zero;
+        return (read * GrantLifetimeFactor) + GrantLifetimeMargin;
+    }
+
+    /// <summary>How many times its reading time a replay's grant lasts (<see cref="GrantLifetime"/>).</summary>
+    public const int GrantLifetimeFactor = 4;
+
+    /// <summary>What a replay's grant lasts beyond <see cref="GrantLifetimeFactor"/> times its reading: the AI host's start and the call's own time.</summary>
+    public static readonly TimeSpan GrantLifetimeMargin = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// A time on <paramref name="fromStream"/>'s clock as the same moment on <paramref name="toStream"/>'s (main = sub + offset):
+    /// <see cref="Sub"/> is the sub stream's clock, any other stream the main stream's. An unmeasured offset (null) moves nothing.
+    /// Live compares a camera event's time with sub-stream frames, so the stored events are on <see cref="Sub"/>'s clock.
+    /// </summary>
+    public static DateTimeOffset OnClockOf(DateTimeOffset at, string fromStream, string toStream, TimeSpan? offset)
+    {
+        bool fromSub = fromStream == Sub;
+        bool toSub = toStream == Sub;
+        return fromSub == toSub || offset is not { } shift ? at
+            : fromSub ? at + shift
+            : at - shift;
+    }
 
     /// <summary>
     /// The stream read, by what was recorded over the span (never by <c>recording.streams</c>, which may have changed since):

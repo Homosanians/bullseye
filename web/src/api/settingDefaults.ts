@@ -103,6 +103,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   // The analysis replay: the longest span, and how far before it the replay starts.
   'analysis.replay_max_seconds': 120,
   'analysis.replay_preroll_seconds': 5,
+  'analysis.replay_live_impact_percent': 10,
   // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
   // 80 px is the capability ladder's rule of thumb.
   'faces.match_threshold': 0.5,
