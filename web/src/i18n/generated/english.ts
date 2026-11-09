@@ -407,5 +407,19 @@ export const english = {
         failed: 'Failed',
       },
     },
+    retentionEvents: {
+      cost: {
+        regular: {
+          main: 'Regular, high quality',
+          sub: 'Regular, low quality',
+        },
+        events: {
+          main: 'Events, high quality',
+          sub: 'Events, low quality',
+        },
+        about: 'About {days}',
+        modeOff: '{days} with the mode off',
+      },
+    },
   },
 } as const;
