@@ -40,6 +40,12 @@ public static class StreamOffsets
     public static readonly TimeSpan MaxLag = TimeSpan.FromSeconds(3);
 
     /// <summary>
+    /// How far a read grant reaches past its range either way: a job's window is moved by the camera's offset (at most what the AI host
+    /// searches, <see cref="MaxLag"/>) and, while it is unmeasured, widened by <see cref="Unmeasured"/>. Re-index and the analysis replay pad by it.
+    /// </summary>
+    public static readonly TimeSpan GrantPadding = MaxLag + Unmeasured;
+
+    /// <summary>
     /// Exactly what an offset job over [from, to) reads, in order: the sub stream over the window, then the main stream widened by
     /// <see cref="MaxLag"/> either way. The grant for the job (spec "Recorded reads by the AI host") must cover both.
     /// </summary>

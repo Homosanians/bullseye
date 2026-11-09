@@ -127,6 +127,8 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.OvernightTo, layer => layer.OvernightTo, (layer, value) => layer with { OvernightTo = value }, Kinds.Text, settings => settings.OvernightTo),
         new Plain<int>(SettingPaths.OvernightSeconds, layer => layer.OvernightSeconds, (layer, value) => layer with { OvernightSeconds = value }, Kinds.Int, settings => settings.OvernightSeconds),
         new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
+        new Plain<TimeSpan>(SettingPaths.ReplayMaxSeconds, layer => layer.ReplayMax, (layer, value) => layer with { ReplayMax = value }, Kinds.Seconds, settings => settings.ReplayMax),
+        new Plain<TimeSpan>(SettingPaths.ReplayPrerollSeconds, layer => layer.ReplayPreroll, (layer, value) => layer with { ReplayPreroll = value }, Kinds.Seconds, settings => settings.ReplayPreroll),
         new Plain<double>(SettingPaths.FaceMatchThreshold, layer => layer.FaceMatchThreshold, (layer, value) => layer with { FaceMatchThreshold = value }, Kinds.Number, settings => settings.FaceMatchThreshold),
         new Plain<int>(SettingPaths.FaceMinSize, layer => layer.FaceMinSize, (layer, value) => layer with { FaceMinSize = value }, Kinds.Int, settings => settings.FaceMinSize),
         new Plain<MiddleTierMode>(SettingPaths.FaceMiddleTier, layer => layer.FaceMiddleTier, (layer, value) => layer with { FaceMiddleTier = value }, Kinds.MiddleTier, settings => settings.FaceMiddleTier),

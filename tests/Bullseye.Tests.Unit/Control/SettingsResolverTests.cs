@@ -136,6 +136,8 @@ public class SettingsResolverTests
         new(SettingCatalog.OvernightTo, (l, n) => l with { OvernightTo = $"1{n % 10}:45" }, s => s.OvernightTo, n => $"1{n % 10}:45"),
         new(SettingCatalog.OvernightSeconds, (l, n) => l with { OvernightSeconds = 1000 + n }, s => s.OvernightSeconds, n => 1000 + n),
         new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
+        new(SettingCatalog.ReplayMaxSeconds, (l, n) => l with { ReplayMax = Seconds(100 + n) }, s => s.ReplayMax, n => Seconds(100 + n)),
+        new(SettingCatalog.ReplayPrerollSeconds, (l, n) => l with { ReplayPreroll = Seconds(10 + n) }, s => s.ReplayPreroll, n => Seconds(10 + n)),
         new(SettingCatalog.FaceMatchThreshold, (l, n) => l with { FaceMatchThreshold = 0.6 + (n * 0.01) }, s => s.FaceMatchThreshold, n => 0.6 + (n * 0.01)),
         new(SettingCatalog.FaceMinSize, (l, n) => l with { FaceMinSize = 60 + n }, s => s.FaceMinSize, n => 60 + n),
         new(SettingCatalog.FaceMiddleTier, (l, n) => l with { FaceMiddleTier = n == 2 ? MiddleTierMode.On : MiddleTierMode.Off }, s => s.FaceMiddleTier, n => n == 2 ? MiddleTierMode.On : MiddleTierMode.Off),

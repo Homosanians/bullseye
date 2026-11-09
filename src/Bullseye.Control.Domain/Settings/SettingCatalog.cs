@@ -107,6 +107,8 @@ public static class SettingPaths
     public const string OvernightTo = "analysis.overnight_to";
     public const string OvernightSeconds = "analysis.overnight_seconds";
     public const string EventLeadIn = "playback.event_lead_in";
+    public const string ReplayMaxSeconds = "analysis.replay_max_seconds";
+    public const string ReplayPrerollSeconds = "analysis.replay_preroll_seconds";
     public const string FaceMatchThreshold = "faces.match_threshold";
     public const string FaceMinSize = "faces.min_size";
     public const string FaceMiddleTier = "faces.middle_tier";
@@ -412,6 +414,14 @@ public static class SettingCatalog
     public static SettingInfo EventLeadIn { get; } = new(
         SettingPaths.EventLeadIn, GlobalOnly, "seconds", "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.");
 
+    // The analysis replay (an admin runs a span of recording through the camera's detection again, nothing stored): the box's one replay
+    // at a time is capped, and starts a little before the span so objects already there are followed from its first frame.
+    public static SettingInfo ReplayMaxSeconds { get; } = new(
+        SettingPaths.ReplayMaxSeconds, GlobalOnly, "seconds", "The longest span of recording an analysis replay runs through detection again, 10 to 600 seconds. A longer span is refused.");
+
+    public static SettingInfo ReplayPrerollSeconds { get; } = new(
+        SettingPaths.ReplayPrerollSeconds, GlobalOnly, "seconds", "How many seconds before the chosen span an analysis replay starts, so objects already in the picture are followed from the span's first frame, 0 to 30. Never shown and not counted against the longest span.");
+
     // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
     // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
     public static SettingInfo FaceMatchThreshold { get; } = new(
@@ -541,6 +551,8 @@ public static class SettingCatalog
         OvernightTo,
         OvernightSeconds,
         EventLeadIn,
+        ReplayMaxSeconds,
+        ReplayPrerollSeconds,
         FaceMatchThreshold,
         FaceMinSize,
         FaceMiddleTier,

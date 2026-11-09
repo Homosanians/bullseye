@@ -97,6 +97,8 @@ public class SettingsComparisonTests
         [SettingPaths.OvernightTo] = s => s with { OvernightTo = "05:00" },
         [SettingPaths.OvernightSeconds] = s => s with { OvernightSeconds = 1800 },
         [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
+        [SettingPaths.ReplayMaxSeconds] = s => s with { ReplayMax = TimeSpan.FromSeconds(300) },
+        [SettingPaths.ReplayPrerollSeconds] = s => s with { ReplayPreroll = TimeSpan.FromSeconds(10) },
         [SettingPaths.FaceMatchThreshold] = s => s with { FaceMatchThreshold = 0.6 },
         [SettingPaths.FaceMinSize] = s => s with { FaceMinSize = 60 },
         [SettingPaths.FaceMiddleTier] = s => s with { FaceMiddleTier = MiddleTierMode.Off },

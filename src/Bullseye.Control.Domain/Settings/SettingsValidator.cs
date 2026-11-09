@@ -59,6 +59,14 @@ public static class SettingLimits
     /// <summary>The longest event lead-in: 30 seconds.</summary>
     public static TimeSpan MaxEventLeadIn { get; } = TimeSpan.FromSeconds(30);
 
+    /// <summary><c>analysis.replay_max_seconds</c>: 10 s to 10 minutes of recording per analysis replay.</summary>
+    public static TimeSpan MinReplayMax { get; } = TimeSpan.FromSeconds(10);
+
+    public static TimeSpan MaxReplayMax { get; } = TimeSpan.FromSeconds(600);
+
+    /// <summary><c>analysis.replay_preroll_seconds</c>: 0 to 30 s before the span.</summary>
+    public static TimeSpan MaxReplayPreroll { get; } = TimeSpan.FromSeconds(30);
+
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
     /// <summary>A camera event is ended by the box after five seconds to two hours open (down to seconds, for a camera whose end time cannot be trusted).</summary>
@@ -389,6 +397,10 @@ public static class SettingsValidator
         check.Whole(SettingPaths.OvernightSeconds, layer.OvernightSeconds, 0, SettingLimits.MaxOvernightSeconds, " seconds");
         check.Level(SettingCatalog.EventLeadIn, layer.EventLeadIn is not null);
         check.Range(SettingPaths.EventLeadIn, layer.EventLeadIn, TimeSpan.Zero, SettingLimits.MaxEventLeadIn);
+        check.Level(SettingCatalog.ReplayMaxSeconds, layer.ReplayMax is not null);
+        check.Range(SettingPaths.ReplayMaxSeconds, layer.ReplayMax, SettingLimits.MinReplayMax, SettingLimits.MaxReplayMax);
+        check.Level(SettingCatalog.ReplayPrerollSeconds, layer.ReplayPreroll is not null);
+        check.Range(SettingPaths.ReplayPrerollSeconds, layer.ReplayPreroll, TimeSpan.Zero, SettingLimits.MaxReplayPreroll);
         check.Level(SettingCatalog.FaceMatchThreshold, layer.FaceMatchThreshold is not null);
         check.Number(SettingPaths.FaceMatchThreshold, layer.FaceMatchThreshold, SettingLimits.MinFaceMatchThreshold, SettingLimits.MaxFaceMatchThreshold, string.Empty);
         check.Level(SettingCatalog.FaceMinSize, layer.FaceMinSize is not null);

@@ -101,6 +101,8 @@ public class SettingsCodecTests
         [SettingPaths.OvernightTo] = "\"05:00\"",
         [SettingPaths.OvernightSeconds] = "1800",
         [SettingPaths.EventLeadIn] = "7",
+        [SettingPaths.ReplayMaxSeconds] = "300",
+        [SettingPaths.ReplayPrerollSeconds] = "10",
         [SettingPaths.FaceMatchThreshold] = "0.6",
         [SettingPaths.FaceMinSize] = "60",
         [SettingPaths.FaceMiddleTier] = "\"off\"",

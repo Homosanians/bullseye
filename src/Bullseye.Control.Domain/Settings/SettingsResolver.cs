@@ -138,6 +138,8 @@ public static class SettingsResolver
             OvernightTo = pass.Reference(SettingCatalog.OvernightTo, layer => layer.OvernightTo, defaults.OvernightTo) ?? defaults.OvernightTo,
             OvernightSeconds = pass.Value(SettingCatalog.OvernightSeconds, layer => layer.OvernightSeconds, defaults.OvernightSeconds),
             EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
+            ReplayMax = pass.Value(SettingCatalog.ReplayMaxSeconds, layer => layer.ReplayMax, defaults.ReplayMax),
+            ReplayPreroll = pass.Value(SettingCatalog.ReplayPrerollSeconds, layer => layer.ReplayPreroll, defaults.ReplayPreroll),
             FaceMatchThreshold = pass.Value(SettingCatalog.FaceMatchThreshold, layer => layer.FaceMatchThreshold, defaults.FaceMatchThreshold),
             FaceMinSize = pass.Value(SettingCatalog.FaceMinSize, layer => layer.FaceMinSize, defaults.FaceMinSize),
             FaceMiddleTier = pass.Value(SettingCatalog.FaceMiddleTier, layer => layer.FaceMiddleTier, defaults.FaceMiddleTier),

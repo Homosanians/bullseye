@@ -99,6 +99,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.overnight_seconds': 3600,
   // ("3 s for everyone"): an event opens 3 s before it starts.
   'playback.event_lead_in': 3,
+  // The analysis replay: the longest span, and how far before it the replay starts.
+  'analysis.replay_max_seconds': 120,
+  'analysis.replay_preroll_seconds': 5,
   // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
   // 80 px is the capability ladder's rule of thumb.
   'faces.match_threshold': 0.5,
