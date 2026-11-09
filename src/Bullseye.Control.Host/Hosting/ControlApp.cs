@@ -750,6 +750,18 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
+        // 1f Task 15: the re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
+        builder.Services.AddSingleton(services => new Tier2.ReindexJobs(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<Tier2.ReadGrants>(),
+            services.GetRequiredService<ModuleRegistry>().All,
+            services.GetRequiredService<TimeProvider>())
+        {
+            ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            UserName = user => services.GetRequiredService<AccountStore>().FindUser(user)?.Name,
+        });
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),
             services.GetRequiredService<IAiHost>() as ITier2Runner ?? new Tier2.NoTier2Runner(),
@@ -763,6 +775,7 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
+            Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
@@ -1172,6 +1185,7 @@ public static class ControlApp
         ModulesApi.Map(api);
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
+        Tier2.ReindexApi.Map(api);
         I18nApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;

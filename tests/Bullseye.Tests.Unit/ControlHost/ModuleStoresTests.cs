@@ -213,9 +213,31 @@ public sealed class ModuleStoresTests : IDisposable
         Assert.Single(jobs.Usage(LogsHarness.Start));
     }
 
-    [Fact(Skip = "Task 15 owns reindex_runs: it sweeps finished and cancelled runs, and turns this on.")]
+    [Fact]
     public void Finished_reindex_runs_are_swept()
     {
+        // Task 15: the dispatcher sweeps hourly with the event log's days; a run still going is kept whatever its age.
+        Run(_control, """
+            INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('done', 'gate', 'plates', 1, 2, 'v1', 'done', 'Ann', 1);
+            INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('cancelled', 'gate', 'plates', 1, 2, 'v1', 'cancelled', 'Ann', 1);
+            INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('running', 'gate', 'plates', 1, 2, 'v1', 'running', 'Ann', 1);
+            """);
+        Run(_logs.Database, "INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, reindex_id, enqueued_ms) VALUES ('j', NULL, 'gate', 'plates', 'reindex', 1, 2, 'queued', 'running', 1);");
+        using var directory = new TempDirectory();
+        var grants = new Bullseye.Control.Host.Tier2.ReadGrants(directory.Path, _logs.Time, new NoAudit(), _logs.Meter);
+        var runs = new Bullseye.Control.Host.Tier2.ReindexJobs(_control, _logs.Database, new Bullseye.Control.Host.Tier2.Tier2JobStore(_logs.Database, _logs.Time), grants,
+            ModuleRegistry.Builtin().All, _logs.Time);
+
+        Assert.Equal(0, runs.Sweep(LogsHarness.Start - DateTimeOffset.FromUnixTimeMilliseconds(0)));
+        Assert.Equal(2, runs.Sweep(TimeSpan.FromDays(1)));
+        Assert.Equal("running", Assert.Single(runs.List()).Id);
+    }
+
+    private sealed class NoAudit : Bullseye.Control.Host.Audit.IAuditLog
+    {
+        public void Write(Bullseye.Control.Host.Audit.AuditEntry entry)
+        {
+        }
     }
 
     private void AnObject(string id) =>

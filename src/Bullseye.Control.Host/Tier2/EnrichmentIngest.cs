@@ -172,7 +172,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, quiet: job.Klass == Tier2Classes.Reindex);
+        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex);
     }
 
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
@@ -191,17 +191,18 @@ public sealed class EnrichmentIngest : ITier2Results
 
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
-    /// of two answers at once the better one stays.
+    /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
+    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool quiet)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, quiet);
+            EventLocked(row, read, text, low, reindex);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool quiet)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -227,7 +228,7 @@ public sealed class EnrichmentIngest : ITier2Results
         if (matched.Count > 0)
         {
             data[ListIdentitiesData] = JsonSerializer.Serialize(matched.ToDictionary(match => match.ListId, match => match.IdentityId, StringComparer.Ordinal));
-            if (quiet)
+            if (reindex)
             {
                 data[ListsQuietData] = "true";
             }
@@ -249,7 +250,7 @@ public sealed class EnrichmentIngest : ITier2Results
 
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-        if ((read.Confidence ?? 0) > heldConfidence)
+        if (reindex || (read.Confidence ?? 0) > heldConfidence)
         {
             // The better text is matched again: its lists replace the held ones.
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });

@@ -167,8 +167,11 @@ test('a re-index job is started with its range and module', async () => {
     objectsDone: 0,
     objectsTotal: 0,
     footageGone: 0,
-    startedAt: null,
-    finishedAt: null,
+    objectsFailed: 0,
+    objectsUnchanged: 0,
+    modelVersion: '',
+    requestedBy: 'Ann',
+    requestedAt: WHEN,
   };
   const { api, sent } = recording(202, job);
   await api.startReindex({ camera: 'gate', from: WHEN, to: WHEN, module: 'plates' });
