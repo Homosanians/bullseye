@@ -187,6 +187,30 @@ public static class NoticeTexts
         return ($"{cameraName}: {what}", body, $"#/devices/{e.CameraId}", e.StartUtc);
     }
 
+    /// <summary>
+    /// The notice of a list match (1f Task 14): "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body; a module
+    /// whose reads have no text says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
+    /// session (the read's route checks recordings on the camera), never the picture itself (1d Q17).
+    /// </summary>
+    /// <param name="crop">The crop's address relative to the app; null for none.</param>
+    public static Notice ListMatch(string trigger, BoxEvent e, EventPhase phase, string listName, string cameraName, TimeZoneInfo zone, ClockFormat clock, string? crop)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(listName);
+        ArgumentNullException.ThrowIfNull(cameraName);
+        ArgumentNullException.ThrowIfNull(zone);
+        string text = e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.TextData) is { Length: > 0 } read ? read : "A match";
+        string sure = double.TryParse(e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence)
+            ? string.Create(CultureInfo.InvariantCulture, $", {Math.Floor(Math.Clamp(confidence, 0, 1) * 100):0}% sure")
+            : string.Empty;
+        return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{text} on {listName}", $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{sure}.",
+            $"#/devices/{e.CameraId}", e.StartUtc)
+        {
+            Image = crop,
+        };
+    }
+
     /// <summary>The notice with "(and N more)" added to its title when <paramref name="folded"/> is above 0.</summary>
     public static Notice WithFolded(Notice notice, int folded)
     {

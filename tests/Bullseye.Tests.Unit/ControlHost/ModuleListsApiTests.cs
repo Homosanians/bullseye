@@ -2,7 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
@@ -337,6 +341,126 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task Creating_a_list_creates_its_filter_with_the_creators_subscription_on()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        // A public filter of the list's name is there already: the list's own takes a number.
+        Assert.NotNull(filters.AddPublic(admin.Id, "Banned", FilterConditions.Everything).Filter);
+
+        JsonElement made = await Json(await host.Client.PostAsJsonAsync(Lists, new { name = "Banned" }), HttpStatusCode.Created);
+
+        string list = made.GetProperty("id").GetString()!;
+        string rule = made.GetProperty("ruleId").GetString()!;
+        Filter filter = filters.Find(rule)!;
+        Assert.Equal("Banned 2", filter.Name);
+        Assert.Equal(FilterVisibility.Public, filter.Visibility);
+        Assert.Equal([list], Assert.IsType<ListMatchCondition>(Assert.Single(filter.Conditions!.All)).Lists);
+        Subscription mine = host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule)!;
+        Assert.True(mine.FollowsLevel);
+        Assert.Equal(0, mine.Nudge);
+        Assert.Null(mine.PausedUntil);
+        Assert.Equal(rule, host.Services.GetRequiredService<ListStore>().Get(list)!.RuleId);
+
+        // Deleting the list takes its filter and the subscriptions to it.
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Lists}/{list}")).StatusCode);
+        Assert.Null(filters.Find(rule));
+        Assert.Null(host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule));
+    }
+
+    [Fact]
+    public async Task A_list_and_its_filter_are_deleted_in_one_transaction()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        string rule = lists.Get(list)!.RuleId!;
+
+        // A failure while the filter goes keeps the list too.
+        Assert.Throws<InvalidOperationException>(() => lists.Delete(list, (connection, transaction, before) =>
+        {
+            ListFilters.Delete(connection, transaction, before.RuleId);
+            throw new InvalidOperationException("The disk is gone.");
+        }));
+
+        Assert.NotNull(lists.Get(list));
+        Assert.NotNull(host.Services.GetRequiredService<FilterStore>().Find(rule));
+    }
+
+    [Fact]
+    public async Task Renaming_a_list_renames_its_filter_while_the_filter_still_bears_the_old_name()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        string rule = host.Services.GetRequiredService<ListStore>().Get(list)!.RuleId!;
+
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Blacklist" })).StatusCode);
+        Assert.Equal("Blacklist", filters.Find(rule)!.Name);
+
+        // An admin named the filter themselves: a rename of the list leaves it.
+        Filter named = filters.Find(rule)!;
+        Assert.NotNull(filters.Change(rule, "Cars to stop", null, named.Visibility).Filter);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Lists}/{list}", new { name = "Stop list" })).StatusCode);
+        Assert.Equal("Cars to stop", filters.Find(rule)!.Name);
+    }
+
+    [Fact]
+    public async Task A_list_made_by_no_signed_in_user_still_gets_its_filter_with_no_subscription()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+
+        IdentityList list = lists.Create("plates", "Banned", born: (connection, transaction, made) => ListFilters.Make(connection, transaction, made, null, []))!;
+
+        Assert.NotNull(host.Services.GetRequiredService<FilterStore>().Find(list.RuleId!));
+        Assert.Empty(host.Services.GetRequiredService<SubscriptionStore>().List(null, list.RuleId));
+    }
+
+    [Fact]
+    public async Task Lists_made_before_their_filters_get_one_at_start_with_every_admin_subscribed()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        ListStore lists = host.Services.GetRequiredService<ListStore>();
+        IdentityList old = lists.Create("plates", "Banned")!;
+        string viaApp = await NewList(host, "VIP");
+        string viaAppRule = lists.Get(viaApp)!.RuleId!;
+        ListFilterBackfill backfill = host.Services.GetRequiredService<ListFilterBackfill>();
+
+        Assert.Equal(1, backfill.Run());
+        Assert.Equal(0, backfill.Run());
+
+        string rule = lists.Get(old.Id)!.RuleId!;
+        Filter filter = host.Services.GetRequiredService<FilterStore>().Find(rule)!;
+        Assert.Equal([old.Id], Assert.IsType<ListMatchCondition>(Assert.Single(filter.Conditions!.All)).Lists);
+        UserRecord admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
+        Assert.True(host.Services.GetRequiredService<SubscriptionStore>().Of(admin.Id, rule)!.FollowsLevel);
+        Assert.Equal(viaAppRule, lists.Get(viaApp)!.RuleId);
+    }
+
+    [Fact]
+    public async Task The_list_match_condition_is_absent_while_plates_are_off()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string list = await NewList(host, "Banned");
+        JsonElement conditions = JsonDocument.Parse(new FilterConditions([new ListMatchCondition([list]), new CameraCondition(Pick.Only("gate"))]).ToJson()).RootElement;
+        JsonElement plates = (await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules")).EnumerateArray()
+            .Single(module => module.GetProperty("id").GetString() == "plates");
+
+        using HttpResponseMessage on = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned at the gate", visibility = "public", conditions });
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+        using HttpResponseMessage off = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned anywhere", visibility = "public", conditions });
+
+        // The module says which condition it adds, so the editor offers it only while the module is on.
+        Assert.Equal(["list_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.Equal(HttpStatusCode.Created, on.StatusCode);
+        JsonElement problem = await Json(off, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("conditions", problem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Contains("Licence plates", problem.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Writes_answer_409_while_plates_are_off_and_reads_still_answer()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -376,6 +500,9 @@ public sealed class ModuleListsApiTests
         {
             Assert.Equal(0, Rows(control, table));
         }
+
+        // The filter born with the list went with it (1f Task 14), its subscriptions too.
+        Assert.DoesNotContain(host.Services.GetRequiredService<FilterStore>().All(), filter => filter.Name == "Banned");
 
         Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
         Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Vehicles)).GetProperty("items").EnumerateArray());

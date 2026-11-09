@@ -55,16 +55,55 @@ public static class ModuleGate
             return null;
         }
 
+        return IsOn(context.RequestServices, registry, module) ? null : module;
+    }
+
+    /// <summary>Whether a module is on now: not failed, its licence granted, and switched on for a camera (or globally).</summary>
+    public static bool IsOn(IServiceProvider services, ModuleRegistry registry, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(module);
         if (registry.IsFailed(module) || !ModuleLicence.IsGranted(module.Id))
         {
-            return module;
+            return false;
         }
 
-        SettingsStore settings = context.RequestServices.GetRequiredService<SettingsStore>();
-        CameraStore cameras = context.RequestServices.GetRequiredService<CameraStore>();
-        bool on = ModuleState.IsOn(module, new StoredSettingsView(settings.Snapshot()), cameras.List().Select(camera => camera.Id));
-        return on ? null : module;
+        SettingsStore settings = services.GetRequiredService<SettingsStore>();
+        CameraStore cameras = services.GetRequiredService<CameraStore>();
+        return ModuleState.IsOn(module, new StoredSettingsView(settings.Snapshot()), cameras.List().Select(camera => camera.Id));
     }
+
+    /// <summary>
+    /// The refusal of filter conditions that use a kind a module contributes (<see cref="ModuleContributions.FilterConditions"/>; 1f Task 14's
+    /// <c>list_match</c>) while no module contributing it is on: such a condition is offered, and accepted in a filter that is written, only
+    /// while one is. Null when every kind is free to use.
+    /// </summary>
+    public static FieldError? ConditionsRefusal(IServiceProvider services, Domain.Filters.FilterConditions? conditions)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (conditions is null || services.GetService<ModuleRegistry>() is not { } registry)
+        {
+            return null;
+        }
+
+        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
+        {
+            ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
+            if (!givers.Any(module => IsOn(services, registry, module)))
+            {
+                string names = givers.Length == 0 ? "a module that offers it" : string.Join(" or ", givers.Select(module => module.Name));
+                return new FieldError("conditions", $"The condition {kind} needs {names} switched on for a camera first.");
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> Kinds(IEnumerable<Domain.Filters.FilterCondition> conditions) =>
+        conditions.SelectMany(condition => condition is Domain.Filters.AnyOfCondition anyOf
+            ? anyOf.Groups.SelectMany(Kinds).Prepend(condition.Kind)
+            : [condition.Kind]);
 
     /// <summary>
     /// Whether the route's access filter (<see cref="Access.RequireAccess"/> or <see cref="Access.RequireCameraAccess"/>) would refuse

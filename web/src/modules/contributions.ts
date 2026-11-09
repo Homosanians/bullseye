@@ -36,6 +36,20 @@ export function contributionsAt(
     );
 }
 
+/**
+ * The filter condition kinds the modules that are on add (1f Task 14), each once: what the filter
+ * editor may offer beside the core's own. A kind whose every module is off is not offered.
+ */
+export function filterConditionsOn(modules: readonly ModuleInfo[]): string[] {
+  return [
+    ...new Set(
+      modules
+        .filter((module) => isModuleOn(modules, module.id))
+        .flatMap((module) => module.contributes.filterConditions ?? []),
+    ),
+  ];
+}
+
 /** The rows a contribution draws: those a field spec describes. */
 export const drawnRows = (
   module: string,

@@ -926,6 +926,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the urgency to the filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void UrgencyFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
+    public static partial void ListFiltersMade(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Lists: giving the older lists their filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void ListFiltersFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} changed their delivery settings ({Fields})")]
     public static partial void DeliverySettingsChanged(ILogger logger, string userId, string fields);
 

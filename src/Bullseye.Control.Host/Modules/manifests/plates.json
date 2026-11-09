@@ -40,6 +40,7 @@
     "settings": [
       { "target": "intelligence", "title": "Licence plates", "order": 100, "rows": ["plates.min_confidence", "plates.min_height"] },
       { "target": "camera.detection", "title": "Licence plates", "order": 100, "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height"] }
-    ]
+    ],
+    "filterConditions": ["list_match"]
   }
 }
