@@ -45,7 +45,7 @@ The model:
 ## The Notifications tab (`#/events/notifications`)
 
 - **What notifies me:** "System" first (Camera offline, Camera back online, Recorder unreachable, Storage problem, Bullseye offline), then my filters' subscriptions, each a link to its filter and editable in place with the same `SubscriptionForm`.
-- **Subscriptions of others** (administrators): a user, their subscriptions each "Their own" or "Set by admin", "Subscribe them to" a public filter. A change keeps who set it and its policy (the server's own rule).
+- **Subscriptions of others** (administrators): a user, their subscriptions each "Their own" or "Set by admin", "Subscribe them to" a public filter. Each filter, in the list and in "Subscribe them to", by its plain name (`plainFilterName`: "Recorder not answering", "Motion (camera alarms)"), as "What notifies me" names it. Don't: a system filter's stored name or raw id ("Recorder unreachable", "onvif_profile_t.motion"). A change keeps who set it and its policy (the server's own rule).
 - **A result of a saved filter** says why in one plain sentence, commas only: "Matches Gate: camera Gate, person, in its zone." (never a chain of semicolons), and offers "Pause notifications 1 h" when the filter notifies me.
 - **Notices sent:** mine, everyone's for an administrator ("To"): Sent, Filter, Revision, Channel, Level, Result.
 

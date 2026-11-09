@@ -607,9 +607,9 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
-    public void An_old_event_with_only_a_zone_alert_still_renders()
+    public void An_old_event_with_only_a_zone_alert_is_never_told_and_its_old_notice_still_renders()
     {
-        // An event the detector alerted before the rules: its alert under the zone's names only.
+        // An event the detector alerted before the rules: its alert under the zone's names only. It is told no more; a notice of then still reads.
         var data = new Dictionary<string, string>
         {
             [AlertData.Zone] = AlertWalk.GateZone,
@@ -619,9 +619,8 @@ public sealed class AlertFlowTests
         };
         var e = new BoxEvent("e1", AnalysisSources.ServerAnalytics, "person", "gate", EventSeverity.Info, DateTimeOffset.UnixEpoch, null, "Detector: person", data);
 
-        string? trigger = NotificationRules.TriggerOf(new EventChange(e, EventPhase.Updated) { NewFacts = [AlertData.Zone] });
-        Assert.Equal("server_analytics.person", trigger);
-        Notice notice = NoticeTexts.For(trigger!, e, EventPhase.Updated, "Gate", TimeZoneInfo.Utc, ClockFormat.H24, 0);
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(e, EventPhase.Updated) { NewFacts = [AlertData.Zone] }));
+        Notice notice = NoticeTexts.For("server_analytics.person", e, EventPhase.Updated, "Gate", TimeZoneInfo.Utc, ClockFormat.H24, 0);
         Assert.Equal("Person at the Gate", notice.Title);
     }
 }

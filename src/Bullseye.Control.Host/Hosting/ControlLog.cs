@@ -926,6 +926,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the urgency to the filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void UrgencyFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: removed {Filters} system filters of the detector that could never notify, with {Subscriptions} subscriptions and {Places} places")]
+    public static partial void RetiredFiltersRemoved(ILogger logger, int filters, int subscriptions, int places);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: removing the system filters that could never notify failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void RetiredFiltersFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
     public static partial void ListFiltersMade(ILogger logger, int count);
 

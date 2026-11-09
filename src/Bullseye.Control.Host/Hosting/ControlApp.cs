@@ -539,6 +539,14 @@ public static class ControlApp
             !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
         builder.Services.AddHostedService(services => services.GetRequiredService<UrgencyMigration>());
 
+        // The detector's old system filters never fire (every alert names its rule); once, they go with their
+        // subscriptions and places. Nothing makes them again, so it waits for nothing.
+        builder.Services.AddSingleton(services => new RetiredSystemFilters(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<IAuditLog>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<RetiredSystemFilters>());
+
         // 1f Task 14: the lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));

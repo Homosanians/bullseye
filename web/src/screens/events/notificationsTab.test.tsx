@@ -384,6 +384,21 @@ test('an admin sets subscriptions of others, per user', async () => {
   expect(listed.map((one) => [one.level, one.setBy])).toEqual([['important', 'admin']]);
 });
 
+test('subscriptions of others name a system filter plainly, never by its raw name', async () => {
+  const harness = setup();
+  show(<OthersSubscriptionsCard />, harness);
+  const user = userEvent.setup();
+  await screen.findByRole('combobox', { name: 'User' });
+  await chooseOption('User', 'Ann', user);
+  await chooseOption('Subscribe them to', 'Recorder not answering', user);
+  await user.click(screen.getByRole('button', { name: 'Subscribe them' }));
+  const theirs = await screen.findByRole('list', { name: 'Their subscriptions' });
+  await waitFor(() => {
+    expect(theirs).toHaveTextContent('Recorder not answering');
+  });
+  expect(theirs).not.toHaveTextContent('Recorder unreachable');
+});
+
 test('a viewer has no subscriptions of others', async () => {
   show(<OthersSubscriptionsCard />, setup('view'));
   await new Promise((resolve) => setTimeout(resolve, 50));

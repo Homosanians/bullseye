@@ -141,18 +141,28 @@ public sealed class NotificationRulesTests
     }
 
     [Fact]
-    public void A_server_analytics_event_is_a_trigger_only_on_the_update_that_carries_its_alert()
+    public void A_server_analytics_event_with_only_a_zone_alert_is_never_a_trigger()
     {
+        // Every alert of today names its rule (alert_rule.<id>); an old event with only its zone's alert is read, never told.
         BoxEvent person = CameraEvent("server_analytics", "person");
         BoxEvent alerted = person with { Data = new Dictionary<string, string> { ["alert"] = "z1", ["alertAt"] = Start.ToString("O") } };
+        string[] brought = ["alert", "alertAt"];
 
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Started)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Updated)));
-        string[] brought = ["alert", "alertAt"];
-        Assert.Equal("server_analytics.person", NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated) { NewFacts = brought }));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated) { NewFacts = brought }));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended) { NewFacts = brought }));
-        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { CameraId = null }, EventPhase.Updated) { NewFacts = brought }));
-        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { Kind = "made_up" }, EventPhase.Updated) { NewFacts = brought }));
+    }
+
+    [Fact]
+    public void The_system_filters_leave_out_the_detector_rows_that_never_fire()
+    {
+        Assert.DoesNotContain(SystemFilters.Triggers, trigger => trigger.StartsWith("server_analytics.", StringComparison.Ordinal));
+        Assert.Contains("onvif_profile_m.person", SystemFilters.Triggers);
+        Assert.Contains(NotificationTriggers.CameraOffline, SystemFilters.Triggers);
+        Assert.True(SystemFilters.IsRetired("system:server_analytics.person"));
+        Assert.False(SystemFilters.IsRetired("system:onvif_profile_m.person"));
+        Assert.False(SystemFilters.IsRetired(null));
     }
 
     [Fact]

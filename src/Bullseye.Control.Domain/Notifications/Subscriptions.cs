@@ -181,8 +181,16 @@ public static class Urgencies
 /// </summary>
 public static class SystemFilters
 {
-    /// <summary>Every system filter's trigger, in the matrix's order.</summary>
-    public static IReadOnlyList<string> Triggers => NotificationTriggers.All;
+    /// <summary>
+    /// Every system filter's trigger, in the matrix's order, but our detector's rows (<c>server_analytics.&lt;label&gt;</c>): every alert of
+    /// the detector names its rule and is told through the rule's filter, so a filter of those rows could never fire.
+    /// </summary>
+    public static IReadOnlyList<string> Triggers { get; } = [.. NotificationTriggers.All.Where(trigger => !IsDetectorRow(trigger))];
+
+    /// <summary>True for a retired system filter's <c>built_in</c>, <c>system:server_analytics.&lt;label&gt;</c>: never made again, removed at start.</summary>
+    public static bool IsRetired(string? builtIn) => TriggerOf(builtIn) is { } trigger && IsDetectorRow(trigger);
+
+    private static bool IsDetectorRow(string trigger) => trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
 
     public static string BuiltInOf(string trigger)
     {
@@ -233,6 +241,6 @@ public static class SystemFilters
         return new FilterConditions([new SourceCondition(Pick.Only(source)), new KindCondition(Pick.Only(kind))]);
     }
 
-    /// <summary>True for the trigger of a camera event's own row, our detector's old rows included (<c>server_analytics.&lt;label&gt;</c>).</summary>
-    public static bool IsCameraEvent(string trigger) => NotificationTriggers.IsCameraEvent(trigger) || trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
+    /// <summary>True for the trigger of a camera event's own system filter (a camera's, never our detector's retired rows).</summary>
+    public static bool IsCameraEvent(string trigger) => NotificationTriggers.IsCameraEvent(trigger) && !IsDetectorRow(trigger);
 }

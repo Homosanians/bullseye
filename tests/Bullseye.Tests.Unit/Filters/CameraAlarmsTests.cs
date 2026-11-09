@@ -140,12 +140,12 @@ public sealed class CameraAlarmsTests
         Assert.Subset(rulesAfter.ToHashSet(), rulesBefore.ToHashSet());
         Assert.Contains(rulesAfter, line => line.Contains(" keep_footage ", StringComparison.Ordinal));
 
-        // The camera rows' system filters went (alerts are filters now); our detector's rows and the box's stay.
+        // The camera rows' system filters went (alerts are filters now); the box's stay. Our detector's rows never had one.
         Assert.Null(filters.Find(SystemFilters.IdOf("onvif_profile_t.tamper")));
         Assert.Null(filters.Find(SystemFilters.IdOf("onvif_profile_t.motion")));
-        Assert.NotNull(filters.Find(SystemFilters.IdOf("server_analytics.person")));
+        Assert.Null(filters.Find(SystemFilters.IdOf("server_analytics.person")));
         Assert.NotNull(filters.Find(SystemFilters.IdOf(NotificationTriggers.CameraOffline)));
-        Assert.Contains(subscriptions.All(), subscription => subscription.FilterId == SystemFilters.IdOf("server_analytics.person"));
+        Assert.DoesNotContain(subscriptions.All(), subscription => subscription.FilterId == SystemFilters.IdOf("server_analytics.person"));
     }
 
     [Fact]
