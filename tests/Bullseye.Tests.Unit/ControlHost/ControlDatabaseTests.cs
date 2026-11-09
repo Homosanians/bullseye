@@ -686,10 +686,10 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void A_database_of_version_26_names_its_rules_urgency_keeps_every_value_and_every_mute()
+    public void A_database_of_version_27_names_its_rules_urgency_keeps_every_value_and_every_mute()
     {
         // Priority becomes urgency, urgent becomes critical. Not a rebuild of alert_rules: a dropped table would take its mutes.
-        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(26)]))
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(27)]))
         {
             Run(old, "INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('u1', 'Ann', 'ann', 'x', 'Admin', 7);");
             Run(old, """
@@ -707,7 +707,7 @@ public sealed class ControlDatabaseTests : IDisposable
 
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
-        Assert.Equal("27", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal("28", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("r-door|Door|critical|1|60000|0,r-yard|Yard|normal|0||1", Scalar(database, """
             SELECT group_concat(id || '|' || name || '|' || urgency || '|' || push || '|' || IFNULL(cooldown_ms, '') || '|' || position, ',')
             FROM (SELECT * FROM alert_rules ORDER BY id);
