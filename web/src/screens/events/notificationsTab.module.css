@@ -111,3 +111,8 @@
   align-self: flex-start;
   color: var(--color-text-accent);
 }
+
+/* "Load more" under the sent list: apart from the table, as the logs' own button is. */
+.noticeMore {
+  margin-top: var(--space-3);
+}
