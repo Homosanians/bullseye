@@ -146,6 +146,8 @@ public static class SettingsComparison
 
         // The lead-in is read with each session answer.
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
+        Live(SettingPaths.ReplayMaxSeconds, before.ReplayMax == after.ReplayMax);
+        Live(SettingPaths.ReplayPrerollSeconds, before.ReplayPreroll == after.ReplayPreroll);
 
         // Face recognition's thresholds are read by the tier-2 queue with each job, the embedding retention by its sweep.
         Live(SettingPaths.FaceMatchThreshold, before.FaceMatchThreshold == after.FaceMatchThreshold);

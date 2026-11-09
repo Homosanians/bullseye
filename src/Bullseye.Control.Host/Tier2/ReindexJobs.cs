@@ -74,11 +74,8 @@ public sealed class ReindexJobs
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    /// <summary>
-    /// How far the grant reaches past the range either way: a job's window is moved by the camera's offset (at most what the AI host
-    /// searches, <see cref="StreamOffsets.MaxLag"/>) and, while it is unmeasured, widened by <see cref="StreamOffsets.Unmeasured"/>.
-    /// </summary>
-    public static readonly TimeSpan GrantPadding = StreamOffsets.MaxLag + StreamOffsets.Unmeasured;
+    /// <summary>How far the grant reaches past the range either way: <see cref="StreamOffsets.GrantPadding"/>.</summary>
+    public static readonly TimeSpan GrantPadding = StreamOffsets.GrantPadding;
 
     private readonly ControlDatabase _control;
     private readonly LogDatabase _logs;

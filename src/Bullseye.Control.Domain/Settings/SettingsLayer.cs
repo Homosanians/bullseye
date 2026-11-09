@@ -285,6 +285,12 @@ public sealed record SettingsLayer
     /// <summary><c>playback.event_lead_in</c>: how far before its start opening an event plays from, for every user, 0 to 30 s. Global only.</summary>
     public TimeSpan? EventLeadIn { get; init; }
 
+    /// <summary><c>analysis.replay_max_seconds</c>: the longest span an analysis replay runs, 10 to 600 s. Global only.</summary>
+    public TimeSpan? ReplayMax { get; init; }
+
+    /// <summary><c>analysis.replay_preroll_seconds</c>: how far before its span an analysis replay starts, 0 to 30 s. Global only.</summary>
+    public TimeSpan? ReplayPreroll { get; init; }
+
     /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99.</summary>
     public double? FaceMatchThreshold { get; init; }
 
@@ -524,6 +530,12 @@ public sealed record EffectiveSettings
     /// <summary>How far before its start opening an event plays from (<c>playback.event_lead_in</c>); clips and exports keep the pre-roll.</summary>
     public required TimeSpan EventLeadIn { get; init; }
 
+    /// <summary>The longest span an analysis replay runs (<c>analysis.replay_max_seconds</c>); its pre-roll is not counted.</summary>
+    public required TimeSpan ReplayMax { get; init; }
+
+    /// <summary>How far before its span an analysis replay starts (<c>analysis.replay_preroll_seconds</c>), so the tracker is warm.</summary>
+    public required TimeSpan ReplayPreroll { get; init; }
+
     public required double FaceMatchThreshold { get; init; }
 
     /// <summary>Pixels of face height on the main stream's picture.</summary>
@@ -679,6 +691,8 @@ public sealed record EffectiveSettings
         OvernightTo = OvernightTo,
         OvernightSeconds = OvernightSeconds,
         EventLeadIn = EventLeadIn,
+        ReplayMax = ReplayMax,
+        ReplayPreroll = ReplayPreroll,
         FaceMatchThreshold = FaceMatchThreshold,
         FaceMinSize = FaceMinSize,
         FaceMiddleTier = FaceMiddleTier,
@@ -816,6 +830,10 @@ public static class BuiltInDefaults
 
         // ("3 s for everyone"): an event opens 3 s before it starts.
         EventLeadIn = TimeSpan.FromSeconds(3),
+
+        // The analysis replay: two minutes is a long look at one moment; five seconds warms the tracker (a track confirms in a few frames).
+        ReplayMax = TimeSpan.FromSeconds(120),
+        ReplayPreroll = TimeSpan.FromSeconds(5),
 
         // Face recognition (1h): the threshold is provisional until the 1h spike and calibration replace it (Q1); 80 px is the
         // capability ladder's rule of thumb; the middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
