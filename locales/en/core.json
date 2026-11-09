@@ -3,6 +3,11 @@
     "setByAdmin": "set by an administrator",
     "notListed": "That filter is no longer listed"
   },
+  "othersSubscriptions": {
+    "user": "User",
+    "subscribeTo": "Subscribe them to",
+    "chooseFilter": "Choose a filter…"
+  },
   "cameraNotifications": {
     "tab": "Notifications",
     "form": "{camera} notifications",
