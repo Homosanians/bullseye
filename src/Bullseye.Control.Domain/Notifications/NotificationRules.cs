@@ -199,15 +199,11 @@ public static class NotificationRules
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
     /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> Started gives its own name; <c>bullseye_offline</c> Ended gives its own unless the
-    /// outage is quiet; a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
+    /// outage is quiet or planned (a clean stop or an update); a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
     /// on the update that brings its alert (<see cref="AlertData.Zone"/> among <see cref="EventChange.NewFacts"/>), which the alert rule writes once. Anything else (another update,
     /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
     /// <see cref="CameraEventGate"/>'s, asked by the dispatcher, which knows the camera's settings.
     /// </summary>
-    /// <summary>True for an outage someone chose: a clean stop or an update. A reason this release does not know is not planned.</summary>
-    private static bool IsPlanned(BoxEvent outage) =>
-        outage.Data.GetValueOrDefault(OutageData.Reason) is OutageData.Stopped or OutageData.Updated;
-
     public static string? TriggerOf(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
@@ -250,6 +246,10 @@ public static class NotificationRules
             _ => null,
         };
     }
+
+    /// <summary>True for an outage someone chose: a clean stop or an update. A reason this release does not know is not planned.</summary>
+    private static bool IsPlanned(BoxEvent outage) =>
+        outage.Data.GetValueOrDefault(OutageData.Reason) is OutageData.Stopped or OutageData.Updated;
 
     /// <summary>
     /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers (offline, online and
