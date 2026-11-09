@@ -116,6 +116,7 @@ import { cameraFootage } from '../screens/settings/storageSegments';
 import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
+import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -398,6 +399,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['options', 'Options panel'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
+      ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
@@ -719,6 +721,7 @@ export function DesignSystemPage() {
         <NotificationsTabPattern />
         <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
+        <AnalysisReplayPattern />
         <StreamFallbackPattern />
         <TalkPattern />
         <FeedbackPattern />
@@ -929,6 +932,8 @@ function Atoms() {
           <InfoTip about="Pre-roll">Footage kept from before an event starts.</InfoTip>
         </div>
       </div>
+      <Sub>InfoTip area</Sub>
+      <InfoTipAreaSpecimen />
       <Sub>Skeleton</Sub>
       <div className={styles.panel}>
         <SkeletonGroup label="Events">
@@ -2472,6 +2477,18 @@ function PlayerControlsPattern() {
       rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key. An event's window is its start less the camera's pre-roll to its end plus the post-roll, the event in the accent; it plays from the lead-in before the event (Start events earlier by), never before the window, and Home goes to the window's start."
     >
       <PlayerControlsSpecimen />
+    </Block>
+  );
+}
+
+function AnalysisReplayPattern() {
+  return (
+    <Block
+      id="analysis-replay"
+      title="Analysis replay"
+      rule="A replay of one camera's span through its analysis. Over the picture (ReplayOverlay, the video's dark colours): motion as a light heat on its cells, each kept box in a solid line with its label and score, each dropped box dashed and muted with its reason in words on hover or a tap, weak detections dotted and off until their chip is on, track numbers with a confirmed tick and a reported dot, zones as outlines with their names. One chip per layer (ReplayLayerChips). Under the timeline (ReplayStrip): motion against the wake line, when the detector was woken and by what, a tick per detector frame, the best score against Least score, track bars with a confirm tick and a report dot, no footage in the offline gray; only the span asked for, never the pre-roll; it fills in as the batches come, with no progress words; a tap seeks the player."
+    >
+      <ReplaySpecimen />
     </Block>
   );
 }

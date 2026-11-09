@@ -82,6 +82,8 @@
   --color-thumb-overlay: rgba(0, 0, 0, 0.5);   /* estimate */
   --color-overlay-hover: rgb(255 255 255 / 15%);  /* a control under the pointer on a picture or a dark overlay */
   --color-text-on-overlay: #ffffff;       /* text and glyphs on --color-thumb-overlay or a picture, in both themes */
+  --color-replay-motion: rgb(255 170 40 / 24%);  /* an analysis replay's motion heat over the picture (ReplayOverlay), in both themes */
+  --color-replay-muted: rgb(255 255 255 / 62%);  /* a dropped or weak box's dashed line over the picture (ReplayOverlay), in both themes */
 
   /* ---------- Colour: usage bar ---------- */
   --color-usage-recordings: var(--color-series-1);
@@ -232,6 +234,9 @@
   --size-chart: 160px;                    /* a time chart's plot height (TimeChart); its width is its container's */
   --size-pressure-strip: 8px;             /* a pressure strip's cells (PressureStrip); its width is its container's */
   --size-pressure-label: 112px;           /* a pressure strip's name column (PressureStrip): every strip's cells start at the same place, so strips in a row of cards line up */
+  --size-replay-lane: 16px;               /* one lane of a replay strip (ReplayStrip): motion, woken, detector ticks, the score; a track's bar is half of it */
+  --size-replay-gap-words: 88px;          /* the widest "No footage" pill on a replay strip (ReplayStrip): its middle is kept half this inside the strip */
+  --size-replay-plot: 48px;              /* the lane of a replay strip that draws a line (motion, the best score) */
   --size-flow-band: 48px;                 /* the band under a flow path's stages and the room its lost branches drop into (FlowPath) */
   --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
   --size-tooltip: 280px;                  /* widest info tip */
