@@ -534,7 +534,6 @@ public static class ControlApp
         // it that keeps its level; once, waiting for nothing (a subscription without a nudge goes at its own level until then).
         builder.Services.AddSingleton(services => new UrgencyMigration(
             services.GetRequiredService<ControlDatabase>(),
-            services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<UrgencyMigration>());

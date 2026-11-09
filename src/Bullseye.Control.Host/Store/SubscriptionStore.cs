@@ -72,7 +72,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         // Every subscription made from a project decision on goes by the filter's urgency, none without a nudge. One written with a level and no
         // nudge (the old rules' routes, the migrations that copy them, an audience's level) keeps that level: its nudge is the one that does.
         int nudge = subscription.Nudge
-            ?? Urgencies.NudgeFor(subscription.Level, Domain.Filters.FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), subscription.FilterId, now));
+            ?? Urgencies.NudgeFor(subscription.Level, Domain.Filters.FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), subscription.FilterId));
         command.Parameters.AddWithValue("$nudge", nudge);
         command.Parameters.AddWithValue("$id", subscription.Id);
         command.Parameters.AddWithValue("$user", subscription.UserId);

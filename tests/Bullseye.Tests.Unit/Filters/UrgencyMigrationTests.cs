@@ -108,7 +108,7 @@ public sealed class UrgencyMigrationTests
         var notices = new List<string>();
         foreach (Subscription stored in host.Services.GetRequiredService<SubscriptionStore>().All())
         {
-            Subscription subscription = Urgencies.Effective(stored, FilterRuleReader.UrgencyOf(rules, stored.FilterId, now));
+            Subscription subscription = Urgencies.Effective(stored, FilterRuleReader.UrgencyOf(rules, stored.FilterId));
             var filter = new Filter(stored.FilterId, stored.FilterId, null, FilterVisibility.Public, null, null, 1, null, now, now);
             var e = new BoxEvent("e1", "onvif_profile_t", "tamper", "gate", EventSeverity.Info, now, null, "Tamper.", new Dictionary<string, string>());
             int at = 0;
@@ -142,6 +142,9 @@ public sealed class UrgencyMigrationTests
 
         UrgencyMove move = host.Services.GetRequiredService<UrgencyMigration>().Run()!;
 
+        Assert.Equal(before, Notices(host));
+        // Nor later: the rule that was off for a while comes back on, and still no notice goes otherwise.
+        host.Time.Advance(TimeSpan.FromHours(2));
         Assert.Equal(before, Notices(host));
         Assert.Equal((3, 0, 10), (move.Rules, move.Dropped, move.Subscriptions));
     }
@@ -210,7 +213,7 @@ public sealed class UrgencyMigrationTests
         Assert.True(store.Add(new Subscription("app", ivan, "f-urgent", EmailOnly, NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { Nudge = 0 }));
 
         IReadOnlyList<FilterRule> rules = host.Services.GetRequiredService<FilterRuleStore>().All();
-        Assert.Equal(NoticeLevel.Important, Urgencies.LevelOf(Of(host, "old-route"), FilterRuleReader.UrgencyOf(rules, "f-urgent", host.Time.GetUtcNow())));
-        Assert.Equal(NoticeLevel.Critical, Urgencies.LevelOf(Of(host, "app"), FilterRuleReader.UrgencyOf(rules, "f-urgent", host.Time.GetUtcNow())));
+        Assert.Equal(NoticeLevel.Important, Urgencies.LevelOf(Of(host, "old-route"), FilterRuleReader.UrgencyOf(rules, "f-urgent")));
+        Assert.Equal(NoticeLevel.Critical, Urgencies.LevelOf(Of(host, "app"), FilterRuleReader.UrgencyOf(rules, "f-urgent")));
     }
 }

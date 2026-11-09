@@ -67,12 +67,12 @@ public sealed class FilterRulesTests
     }
 
     [Fact]
-    public void A_filters_urgency_is_its_acting_rules_level_and_normal_without_one_or_while_it_is_off()
+    public void A_filters_urgency_is_its_rules_level_normal_without_one_and_the_rules_off_for_a_while_do_not_move_it()
     {
         FilterRule critical = Rule("gate", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical));
-        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.UrgencyOf([critical], "gate", Now));
-        Assert.Equal(NoticeLevel.Normal, FilterRuleReader.UrgencyOf([critical], "yard", Now));
-        Assert.Equal(NoticeLevel.Normal, FilterRuleReader.UrgencyOf([critical with { OffUntil = Now.AddHours(1) }], "gate", Now));
+        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.UrgencyOf([critical], "gate"));
+        Assert.Equal(NoticeLevel.Normal, FilterRuleReader.UrgencyOf([critical], "yard"));
+        Assert.Equal(NoticeLevel.Critical, FilterRuleReader.UrgencyOf([critical with { On = false, OffUntil = Now.AddHours(1) }], "gate"));
     }
 
     [Fact]

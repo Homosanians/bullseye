@@ -1374,17 +1374,15 @@ public static class FiltersApi
         return (kept is null ? nudged with { Level = before?.Level ?? draft.Level } : Urgencies.Effective(nudged, urgency), null);
     }
 
-    /// <summary>The filter's urgency now, from its rules.</summary>
+    /// <summary>The filter's urgency, from its rules.</summary>
     private static NoticeLevel UrgencyOf(HttpContext context, string filterId) =>
-        FilterRuleReader.UrgencyOf(context.RequestServices.GetRequiredService<FilterRuleStore>().Of(filterId), filterId,
-            context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
+        FilterRuleReader.UrgencyOf(context.RequestServices.GetRequiredService<FilterRuleStore>().Of(filterId), filterId);
 
     /// <summary>The subscriptions as the routes show them: each with its filter's urgency, its nudge and the level it goes at.</summary>
     private static Func<Subscription, SubscriptionModel> Models(HttpContext context)
     {
         IReadOnlyList<FilterRule> rules = context.RequestServices.GetRequiredService<FilterRuleStore>().All();
-        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-        return subscription => Model(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId, now));
+        return subscription => Model(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId));
     }
 
     private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)

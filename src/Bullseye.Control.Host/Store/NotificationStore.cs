@@ -73,10 +73,10 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
 
         HashSet<string> filters = [.. FilterStore.All(connection, null).Select(filter => filter.Id)];
         Domain.Notifications.DeliverySettings delivery = DeliverySettingsStore.Of(connection, null, userId);
-        // At the level it goes at: the filter's urgency with its nudge; a rule off for a while counts as on, as the row is kept.
+        // At the level it goes at: the filter's urgency with its nudge; a rule off for a while still sets it.
         IReadOnlyList<Domain.Filters.FilterRule> rules = FilterRuleStore.All(connection, null);
         bool Sends(Domain.Notifications.Subscription subscription, string channel) =>
-            Domain.Notifications.Urgencies.Effective(subscription, Domain.Filters.FilterRuleReader.UrgencyOf(rules, subscription.FilterId, DateTimeOffset.MaxValue))
+            Domain.Notifications.Urgencies.Effective(subscription, Domain.Filters.FilterRuleReader.UrgencyOf(rules, subscription.FilterId))
                 .Resolved(delivery).Contains(channel, StringComparer.Ordinal);
         Dictionary<string, Domain.Notifications.Subscription> mine = SubscriptionStore.All(connection, null)
             .Where(subscription => subscription.UserId == userId).ToDictionary(subscription => subscription.FilterId, StringComparer.Ordinal);

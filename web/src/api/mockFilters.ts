@@ -301,10 +301,10 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   /** A level as sent: an older app's urgent is critical. */
   const levelOf = (sent: unknown): NoticeLevel =>
     sent === 'urgent' ? 'critical' : sent === 'important' || sent === 'critical' ? sent : 'normal';
-  /** The filter's urgency: its urgency rule's level while it is on; normal with none. */
+  /** The filter's urgency: its urgency rule's level, normal with none (the rules' off switch does not move it). */
   const urgencyOf = (filterId: string): NoticeLevel => {
     const rule = [...rules.values()].find(
-      (one) => one.filterId === filterId && one.kind === 'urgency' && one.on,
+      (one) => one.filterId === filterId && one.kind === 'urgency',
     );
     return rule === undefined ? 'normal' : levelOf(rule.params?.level);
   };

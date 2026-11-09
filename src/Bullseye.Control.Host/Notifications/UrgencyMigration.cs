@@ -21,14 +21,14 @@ public sealed record UrgencyMove(int Rules, int Dropped, int Subscriptions, int 
 /// <list type="bullet">
 /// <item>every <c>priority</c> rule becomes an <c>urgency</c> rule of the same id, switch and maker (urgent is critical, normal is normal); a
 /// filter that has an urgency rule already keeps that one, and its priority rule goes;</item>
-/// <item>every subscription without a nudge (all made before) gets the nudge that keeps its level under its filter's urgency as it acts now:
+/// <item>every subscription without a nudge (all made before) gets the nudge that keeps its level under its filter's urgency:
 /// a subscription of an urgent (now critical) filter that went at important gets -1; a critical subscription of a system filter (no urgency
 /// rule) gets +2. Never clamped: the level each one goes at, and so its channels, stay what they were.</item>
 /// </list>
 /// It waits for no other migration: a subscription without a nudge goes at its own level until then, as before, and every one made from
 /// a project decision on is given a nudge when written. A failure writes nothing, is logged, and is tried again at the next start.
 /// </summary>
-public sealed class UrgencyMigration(ControlDatabase database, TimeProvider time, ILogger logger, IAuditLog? audit = null) : IHostedService
+public sealed class UrgencyMigration(ControlDatabase database, ILogger logger, IAuditLog? audit = null) : IHostedService
 {
     /// <summary>The <c>meta</c> key the migration writes when it has run.</summary>
     public const string DoneKey = "urgency_on_filter";
@@ -64,7 +64,6 @@ public sealed class UrgencyMigration(ControlDatabase database, TimeProvider time
     /// <returns>What it did; null when it had run already.</returns>
     public UrgencyMove? Run(Action? fail = null)
     {
-        DateTimeOffset now = time.GetUtcNow();
         return database.Write((connection, transaction) =>
         {
             if (Has(connection, transaction))
@@ -100,7 +99,7 @@ public sealed class UrgencyMigration(ControlDatabase database, TimeProvider time
             int nudged = 0;
             foreach (Subscription subscription in SubscriptionStore.All(connection, transaction).Where(subscription => subscription.Nudge is null))
             {
-                int nudge = Urgencies.NudgeFor(subscription.Level, FilterRuleReader.UrgencyOf(rules, subscription.FilterId, now));
+                int nudge = Urgencies.NudgeFor(subscription.Level, FilterRuleReader.UrgencyOf(rules, subscription.FilterId));
                 Execute(connection, transaction, "UPDATE subscriptions SET nudge = $nudge WHERE id = $id;", ("$id", subscription.Id), ("$nudge", nudge));
                 given++;
                 nudged += nudge == 0 ? 0 : 1;

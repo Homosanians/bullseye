@@ -193,7 +193,7 @@ public static class SubscriptionSync
                 }
 
                 // The level this route writes is the level it goes at: its nudge is the one that keeps it under the filter's urgency.
-                int nudge = Urgencies.NudgeFor(level, FilterRuleReader.UrgencyOf(filterRules, filterId, now));
+                int nudge = Urgencies.NudgeFor(level, FilterRuleReader.UrgencyOf(filterRules, filterId));
                 if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Nudge == nudge && had.Break == pause)
                 {
                     continue;
@@ -241,9 +241,9 @@ public static class SubscriptionSync
             """,
             ("$user", userId), ("$trigger", trigger), ("$push", Sends(own, "push") ? 1 : 0), ("$email", Sends(own, "email") ? 1 : 0));
 
-        // At the level it goes at: the filter's urgency with its nudge; a rule off for a while counts as on, as the row is kept.
+        // At the level it goes at: the filter's urgency with its nudge; a rule off for a while still sets it.
         bool Sends(Subscription? subscription, string channel) =>
-            subscription is not null && Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), filterId, DateTimeOffset.MaxValue))
+            subscription is not null && Urgencies.Effective(subscription, FilterRuleReader.UrgencyOf(FilterRuleStore.All(connection, transaction), filterId))
                 .Resolved(DeliverySettingsStore.Of(connection, transaction, userId)).Contains(channel, StringComparer.Ordinal);
     }
 

@@ -170,16 +170,16 @@ public static class FilterRuleReader
     }
 
     /// <summary>
-    /// A filter's urgency at <paramref name="now"/>: its urgency rule's level while that rule acts; normal with none, or while
-    /// the rules are off for everyone.
+    /// A filter's urgency: its urgency rule's level, normal with none. The rules being off for everyone for a while does not
+    /// move it: that switch acts on the feed's urgent mark and the footage kept, as it always did, never on where a notice goes.
     /// </summary>
-    public static NoticeLevel UrgencyOf(IEnumerable<FilterRule> rules, string filterId, DateTimeOffset now)
+    public static NoticeLevel UrgencyOf(IEnumerable<FilterRule> rules, string filterId)
     {
         ArgumentNullException.ThrowIfNull(rules);
         NoticeLevel level = NoticeLevel.Normal;
         foreach (FilterRule rule in rules)
         {
-            if (rule.FilterId == filterId && rule.Acts(now) && rule.Params is UrgencyParams urgency && urgency.Level > level)
+            if (rule.FilterId == filterId && rule.Params is UrgencyParams urgency && urgency.Level > level)
             {
                 level = urgency.Level;
             }
