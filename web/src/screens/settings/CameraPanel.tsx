@@ -1,5 +1,6 @@
-import { Info, Shapes, SlidersHorizontal, Video } from 'lucide-react';
+import { Bell, Info, Shapes, SlidersHorizontal, Video } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
@@ -28,7 +29,7 @@ import {
   useDetectionGroupDrawn,
 } from './DetectionSettings';
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
-import { BreakTimeSetting } from './NotificationsSection';
+import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
@@ -83,7 +84,7 @@ export const CAMERA_PANEL_PATHS = [
   'notifications.break_time',
 ] as const;
 
-export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones';
+export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'notifications';
 
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
@@ -157,6 +158,7 @@ export function CameraPanel({
   sheet = false,
 }: CameraPanelProps) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const [ownTab, setOwnTab] = useState<CameraPanelTab>(initialTab);
   const tab = heldTab ?? ownTab;
   const setTab = (next: CameraPanelTab) => {
@@ -251,6 +253,7 @@ export function CameraPanel({
         { value: 'settings', label: 'Settings', icon: SlidersHorizontal },
         { value: 'streams', label: 'Streams', icon: Video },
         ...(editsZones ? [{ value: 'zones' as const, label: 'Zones', icon: Shapes }] : []),
+        { value: 'notifications', label: t('cameraNotifications.tab'), icon: Bell },
       ]}
       tab={tab}
       onTabChange={setTab}
@@ -300,6 +303,10 @@ export function CameraPanel({
         </StreamTunePanel>
       ) : tab === 'zones' && editsZones ? (
         <ZoneEditor device={device} draft={zones} scope={scope} segmentSeconds={segmentSeconds} />
+      ) : tab === 'notifications' ? (
+        // The camera's break between pushes lives here, saved with the panel's save bar, over
+        // what can notify me about the camera.
+        <CameraNotifications device={device} scope={scope} />
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (
@@ -344,9 +351,6 @@ export function CameraPanel({
                   <ModuleSettings target="camera.events" scope={scope} />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
-                <SettingGroup title="Notifications">
-                  <BreakTimeSetting scope={scope} layer="camera" />
-                </SettingGroup>
                 <SettingGroup title="Live view">
                   <ChoiceSetting
                     scope={scope}

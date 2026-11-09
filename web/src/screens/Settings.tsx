@@ -401,7 +401,12 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
             openTab={
-              third === 'streams' || third === 'settings' || third === 'zones' ? third : undefined
+              third === 'streams' ||
+              third === 'settings' ||
+              third === 'zones' ||
+              third === 'notifications'
+                ? third
+                : undefined
             }
             names={names}
             global={global}

@@ -2,6 +2,21 @@
 // Literal types, so i18next types each message by its ICU arguments (src/i18n/i18next.d.ts).
 export const english = {
   core: {
+    notificationRows: {
+      setByAdmin: 'set by an administrator',
+      notListed: 'That filter is no longer listed',
+    },
+    cameraNotifications: {
+      tab: 'Notifications',
+      form: '{camera} notifications',
+      notHeard:
+        "You don't get notifications about {camera}: it is left out of the cameras you hear about.",
+      pushes: 'Pushes',
+      readFailed: 'What can notify you about {camera} could not be read.',
+      tryAgain: 'Try again',
+      nothing: 'Nothing can notify you about {camera}',
+      others: '{count, plural, one {# other person subscribed} other {# other people subscribed}}',
+    },
     detectionWake: {
       always: 'Always',
       whenWokenBy: 'When woken by',

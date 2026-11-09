@@ -368,6 +368,23 @@ test('a row opens its panel: the name, the notices, the fields, two text buttons
   });
 });
 
+test("a link with a filter opens that row's panel with the tab", async () => {
+  const harness = setup();
+  const gate = (await harness.api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  show(<NotificationsList devices={[]} openFilterId={gate.id} />, harness);
+
+  expect(await screen.findByRole('switch', { name: 'Notify me' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Gate' })).toBeInTheDocument();
+});
+
+test('a link to a filter no longer listed says so', async () => {
+  show(<NotificationsList devices={[]} openFilterId="gone" />, setup());
+
+  expect(await screen.findByText('That filter is no longer listed')).toBeInTheDocument();
+  expect(screen.queryByRole('switch', { name: 'Notify me' })).toBeNull();
+});
+
 test('an admin sets subscriptions of others, per user', async () => {
   const harness = setup();
   show(<OthersSubscriptionsCard />, harness);

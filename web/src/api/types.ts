@@ -3674,6 +3674,8 @@ export interface ApiRoutes {
   'GET subscriptions/mine': Route<undefined, FilterSubscription[]>;
   /** My listed filters (at most `FILTER_SUMMARY_MAX`): rules, the bell, the 24 h count. 429 when previews are busy. */
   'GET filters/summary': Route<undefined, FilterSummary[]>;
+  /** Query `camera`: the filters I may use that can notify about it, as the dispatcher reads them. 404 out of my scope. */
+  'GET filters/notifying': Route<undefined, CameraFilters>;
   /** Admins: made or changed for a user (audited). 404; 422 (`policy` mandatory). */
   'POST subscriptions': Route<AdminSubscriptionDraft, FilterSubscription>;
   /** Admins. 204; 404. */
@@ -3698,6 +3700,20 @@ export interface ApiRoutes {
   'GET subscriptions/mine/activity': Route<undefined, SubscriptionActivity[]>;
   /** One notice of my own subscription, marked as a test, to me only. Audited; 404 anyone else's; 429 too soon. */
   'POST subscriptions/{id}/test': Route<undefined, SubscriptionTest>;
+}
+
+/**
+ * `GET filters/notifying?camera=`: the filters I may use that can notify about one camera, as the
+ * dispatcher reads them (a system filter by its trigger, any other by its camera conditions, an OR
+ * group's included), in the list's order.
+ */
+export interface CameraFilters {
+  cameraId: string;
+  filterIds: string[];
+  /** Admins only: by filter id, how many other people are subscribed (none left out). */
+  others?: Record<string, number>;
+  /** False when I left the camera out of the cameras I want to hear about: none of them notifies me about it. */
+  heard: boolean;
 }
 
 /** One filter's notices to me: how many today, each event's change once, and when the last was. */
@@ -3730,6 +3746,7 @@ export const FILTERS_ROUTES = [
   'GET subscriptions',
   'GET subscriptions/mine',
   'GET filters/summary',
+  'GET filters/notifying',
   'POST subscriptions',
   'DELETE subscriptions/{id}',
   'GET filters/{id}/audience',

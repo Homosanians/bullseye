@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Audit;
@@ -445,5 +446,55 @@ public sealed class FiltersApiTests
         Assert.Equal(2, all.GetProperty("items").GetArrayLength());
         Assert.Single(onlyVic.GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await vic.GetAsync("api/v1/notice-log?user=someone-else")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_filters_that_notify_about_a_camera_are_the_ones_its_events_reach()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string gateOnly = await MakeAsync(host.Client, "Gate only", "public", Cameras("gate"));
+        string yardOnly = await MakeAsync(host.Client, "Yard only", "public", Cameras("yard"));
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        string vicsOwn = await MakeAsync(vic, "Mine", "private", Cameras("gate"));
+        Assert.Equal(HttpStatusCode.OK, (await vic.PutAsJsonAsync($"{Filters}/{gateOnly}/subscription", new { channels = Push, level = "normal" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Filters}/{gateOnly}/subscription", new { channels = Push, level = "normal" })).StatusCode);
+
+        static string[] Ids(JsonElement answer) => [.. answer.GetProperty("filterIds").EnumerateArray().Select(id => id.GetString()!)];
+        JsonElement vics = await JsonOf(await vic.GetAsync($"{Filters}/notifying?camera=gate"));
+        JsonElement admins = await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=gate"));
+        JsonElement yard = await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=yard"));
+
+        // Her own and the public ones of the gate, every camera's (All events), camera offline and back online; never the yard's, nor a box-wide notice.
+        Assert.Equal("gate", vics.GetProperty("cameraId").GetString());
+        Assert.Contains(gateOnly, Ids(vics));
+        Assert.Contains(vicsOwn, Ids(vics));
+        Assert.Contains(BuiltInFilters.AllEventsId, Ids(vics));
+        Assert.Contains(SystemFilters.IdOf(NotificationTriggers.CameraOffline), Ids(vics));
+        Assert.Contains(SystemFilters.IdOf(NotificationTriggers.CameraOnline), Ids(vics));
+        Assert.DoesNotContain(yardOnly, Ids(vics));
+        Assert.DoesNotContain(SystemFilters.IdOf(NotificationTriggers.StorageProblem), Ids(admins));
+        Assert.DoesNotContain(vicsOwn, Ids(admins));
+        Assert.Contains(yardOnly, Ids(yard));
+        Assert.DoesNotContain(gateOnly, Ids(yard));
+
+        // An admin also reads how many other people each one notifies; anyone else never does.
+        Assert.False(vics.TryGetProperty("others", out JsonElement none) && none.ValueKind != JsonValueKind.Null);
+        Assert.Equal(1, admins.GetProperty("others").GetProperty(gateOnly).GetInt32());
+
+        // A camera out of her scope, or none at all, is not found.
+        Assert.Equal(HttpStatusCode.NotFound, (await vic.GetAsync($"{Filters}/notifying?camera=yard")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Filters}/notifying?camera=nowhere")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Filters}/notifying")).StatusCode);
+
+        // A camera left out of the cameras I want to hear about (the dispatcher's own check): said, the rows and the others' count kept.
+        Assert.True(admins.GetProperty("heard").GetBoolean());
+        string adminId = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
+        host.Services.GetRequiredService<NotificationStore>().Save(adminId, [], CameraScope.AllExcept("gate"));
+        JsonElement unheard = await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=gate"));
+        Assert.False(unheard.GetProperty("heard").GetBoolean());
+        Assert.Contains(gateOnly, Ids(unheard));
+        Assert.Equal(1, unheard.GetProperty("others").GetProperty(gateOnly).GetInt32());
+        Assert.True((await JsonOf(await host.Client.GetAsync($"{Filters}/notifying?camera=yard"))).GetProperty("heard").GetBoolean());
     }
 }

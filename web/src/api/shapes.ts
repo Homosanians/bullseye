@@ -217,6 +217,7 @@ import {
   type FilterAudience,
   type FilterRuleBadge,
   type FilterSummary,
+  type CameraFilters,
   type FilterSubscription,
   type MyFilterSubscription,
   type NoticeLogPage,
@@ -2517,6 +2518,15 @@ const isFilterSummary = (value: unknown): value is FilterSummary =>
 
 export const isFilterSummaryList = (value: unknown): value is FilterSummary[] =>
   Array.isArray(value) && value.every(isFilterSummary);
+
+export const isCameraFilters = (value: unknown): value is CameraFilters =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  Array.isArray(value.filterIds) &&
+  value.filterIds.every(isString) &&
+  typeof value.heard === 'boolean' &&
+  (value.others === undefined ||
+    (isRecord(value.others) && Object.values(value.others).every(isNumber)));
 
 const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
   isRecord(value) &&

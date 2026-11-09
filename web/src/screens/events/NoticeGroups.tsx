@@ -1,0 +1,157 @@
+import { HardDrive, PowerOff, ServerCrash, Video, VideoOff } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
+import type { FilterSubscription, SubscriptionActivity } from '../../api/types';
+import { IconTile, type IconTileTone } from '../../components/IconTile';
+import { useSaveFailures } from '../../components/saveFailure';
+import { SwitchRow } from '../../filters/SettingRows';
+import { MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
+import { refusalWords } from '../../filters/problems';
+import {
+  lastFiredText,
+  valueText,
+  type BoxTrigger,
+  type NoticeRow,
+  type RowGroup,
+} from './notificationRows';
+import tab from './notificationsTab.module.css';
+
+/*
+ * The rows of what can notify me, as Events › Notifications draws them (the
+ * approved design), and the subscriptions and switches behind them: one implementation for that
+ * tab and a camera's Notifications tab, so a row reads and switches alike in both.
+ */
+
+/** The box's own notices' tiles (approved): the only rows with an icon. */
+/** One tone for every tile: the pictograms tell them apart. */
+const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTileTone }>> = {
+  camera_offline: { icon: VideoOff, tone: 'neutral' },
+  camera_online: { icon: Video, tone: 'neutral' },
+  recorder_unreachable: { icon: ServerCrash, tone: 'neutral' },
+  bullseye_offline: { icon: PowerOff, tone: 'neutral' },
+  storage_problem: { icon: HardDrive, tone: 'neutral' },
+};
+
+/**
+ * My subscriptions and my notices per filter, read once and kept as the rows change them, and a
+ * row's switch: on follows the filter's urgency, off leaves it; a refusal puts the row back and
+ * says why on its switch.
+ */
+export function useMyNotices() {
+  const api = useApi();
+  const failures = useSaveFailures();
+  const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription> | null>(null);
+  const [activity, setActivity] = useState<ReadonlyMap<string, SubscriptionActivity>>(new Map());
+  useEffect(() => {
+    let live = true;
+    api.listMySubscriptions().then(
+      (list) => {
+        if (live) setMine(new Map(list.map((one) => [one.filterId, one])));
+      },
+      () => {
+        if (live) setMine(new Map());
+      },
+    );
+    api.getMySubscriptionActivity().then(
+      (list) => {
+        if (live) setActivity(new Map(list.map((one) => [one.filterId, one])));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const put = useCallback((filterId: string, subscription: FilterSubscription | null) => {
+    setMine((was) => {
+      const next = new Map(was ?? []);
+      if (subscription === null) next.delete(filterId);
+      else next.set(filterId, subscription);
+      return next;
+    });
+  }, []);
+
+  const flip = (row: NoticeRow, on: boolean) => {
+    const was = row.subscription;
+    const id = row.filter.id;
+    const done = on
+      ? api.putMyFilterSubscription(id, { channels: null, nudge: 0 }).then((made) => {
+          put(id, made);
+        })
+      : api.leaveMyFilterSubscription(id).then(() => {
+          put(id, null);
+        });
+    done.then(
+      () => {
+        failures.succeed(id);
+      },
+      (failure: unknown) => {
+        put(id, was);
+        failures.fail(id, row.name, refusalWords(failure));
+      },
+    );
+  };
+
+  return { mine, activity, put, flip, failures };
+}
+
+/**
+ * The groups of rows, each heading over one bordered list (`SwitchRow`'s list form): the box's
+ * notices' icon tile, the name in plain words, the urgency (and an override's channels) under it,
+ * when it last fired and the switch. `more` adds to the line under the name ("2 others
+ * subscribed"); a press on the name opens the row (`onOpen`).
+ */
+export function NoticeGroups({
+  groups,
+  now,
+  notices,
+  onOpen,
+  more,
+}: {
+  groups: readonly RowGroup[];
+  now: number;
+  notices: Pick<ReturnType<typeof useMyNotices>, 'flip' | 'failures'>;
+  onOpen: (row: NoticeRow) => void;
+  more?: (row: NoticeRow) => string | null;
+}) {
+  const { t } = useTranslation('core');
+  return groups.map((group) => (
+    <div key={group.key} className={tab.group}>
+      <h3 className={tab.groupTitle}>{group.label}</h3>
+      <ul className={tab.list} aria-label={group.label}>
+        {group.rows.map((row) => {
+          const tile = row.box === null ? null : BOX_TILES[row.box];
+          const subscription = row.subscription;
+          const locked = subscription !== null && !subscription.mayLeave;
+          const extra = more?.(row) ?? null;
+          return (
+            <li key={`${group.key}:${row.filter.id}`} className={tab.item}>
+              <SwitchRow
+                label={row.name}
+                detail={
+                  valueText(subscription, now) +
+                  (locked ? `, ${t('notificationRows.setByAdmin')}` : '') +
+                  (extra === null ? '' : `, ${extra}`)
+                }
+                meta={lastFiredText(row.activity?.lastAt, now)}
+                leading={tile === null ? undefined : <IconTile icon={tile.icon} tone={tile.tone} />}
+                quiet={subscription === null}
+                checked={subscription !== null}
+                disabled={locked}
+                title={locked ? MAY_NOT_LEAVE : undefined}
+                saveFailure={notices.failures.of(row.filter.id)}
+                onOpen={() => {
+                  onOpen(row);
+                }}
+                onChange={(on) => {
+                  notices.flip(row, on);
+                }}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ));
+}
