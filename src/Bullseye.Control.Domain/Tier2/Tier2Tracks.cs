@@ -1,0 +1,27 @@
+using Bullseye.Control.Domain.Modules;
+
+namespace Bullseye.Control.Domain.Tier2;
+
+/// <summary>
+/// Which tracks get a module's tier-2 jobs, and their windows (1f D8): a confirmed track of one of the labels its manifest names
+/// (<see cref="ModuleTier2.Labels"/>), never a weak one (F7: it never passed the camera's threshold). The first pass reads
+/// [start - <see cref="FirstPassBefore"/>, confirmation + <see cref="FirstPassAfter"/>]; the second, at the end, the track's best moments.
+/// </summary>
+public static class Tier2Tracks
+{
+    /// <summary>What a module's read is made from: the recorded main stream.</summary>
+    public const string Source = "recorded";
+
+    /// <summary>How far before the track's start the first pass reads (D8).</summary>
+    public static readonly TimeSpan FirstPassBefore = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How far past the confirmation the first pass reads (D8).</summary>
+    public static readonly TimeSpan FirstPassAfter = TimeSpan.FromSeconds(1);
+
+    /// <summary>True for a track the module reads: one of its labels, and not weak.</summary>
+    public static bool Wanted(ModuleTier2 tier2, string? label, bool weak)
+    {
+        ArgumentNullException.ThrowIfNull(tier2);
+        return !weak && label is not null && tier2.Labels.Contains(label, StringComparer.Ordinal);
+    }
+}

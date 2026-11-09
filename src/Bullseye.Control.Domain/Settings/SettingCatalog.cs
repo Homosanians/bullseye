@@ -589,6 +589,35 @@ public static class EventRecordPaths
     public static IReadOnlyList<string> Sources { get; } =
         [.. Events.CameraEventSources.All, Analysis.AnalysisSources.ServerMotion, Analysis.AnalysisSources.ServerAnalytics];
 
+    /// <summary>
+    /// The kinds of <c>server_analytics</c> that the modules' reads make (1f D11), each a switch like a label: the kind of every built-in
+    /// manifest's <c>tier2.event</c> of that source, read from the manifests this assembly embeds, so no module is named here. A plugin's
+    /// come with Phase 3.
+    /// </summary>
+    public static IReadOnlyList<string> ModuleKinds => ModuleKindsOfManifests.Value;
+
+    private static readonly Lazy<IReadOnlyList<string>> ModuleKindsOfManifests = new(ReadModuleKinds);
+
+    private static IReadOnlyList<string> ReadModuleKinds()
+    {
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        System.Reflection.Assembly assembly = typeof(EventRecordPaths).Assembly;
+        foreach (string name in assembly.GetManifestResourceNames().Where(name => name.StartsWith("modules/", StringComparison.Ordinal)))
+        {
+            using Stream stream = assembly.GetManifestResourceStream(name)!;
+            using var document = System.Text.Json.JsonDocument.Parse(stream);
+            if (document.RootElement.TryGetProperty("tier2", out System.Text.Json.JsonElement tier2)
+                && tier2.TryGetProperty("event", out System.Text.Json.JsonElement made)
+                && made.GetString() is { } sourceKind
+                && sourceKind.StartsWith(Analysis.AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal))
+            {
+                kinds.Add(sourceKind[(Analysis.AnalysisSources.ServerAnalytics.Length + 1)..]);
+            }
+        }
+
+        return [.. kinds];
+    }
+
     /// <summary>The path of our motion, which starts off (<see cref="DefaultOf(string, bool)"/>).</summary>
     public static string ServerMotion { get; } = Prefix + Analysis.AnalysisSources.ServerMotion + "." + Events.CameraEventKinds.Motion;
 
@@ -634,13 +663,13 @@ public static class EventRecordPaths
 
     /// <summary>
     /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape,
-    /// our motion, or a label of our detector.
+    /// our motion, or a label of our detector or its plate reads (1f D11).
     /// </summary>
     public static bool TryParse(string? path, out string source, out string kind) =>
         TryShape(path, out source, out kind) && source switch
         {
             Analysis.AnalysisSources.ServerMotion => kind == Events.CameraEventKinds.Motion,
-            Analysis.AnalysisSources.ServerAnalytics => Analysis.DetectorLabels.IsKnown(kind),
+            Analysis.AnalysisSources.ServerAnalytics => Analysis.DetectorLabels.IsKnown(kind) || ModuleKinds.Contains(kind, StringComparer.Ordinal),
             _ => Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm,
         };
 
@@ -654,7 +683,7 @@ public static class EventRecordPaths
             : source switch
             {
                 Analysis.AnalysisSources.ServerMotion => $"{path} is not a setting: Bullseye's motion has one type, motion.",
-                Analysis.AnalysisSources.ServerAnalytics => $"{path} is not a setting: Bullseye's detector labels are {Analysis.DetectorLabels.Words}.",
+                Analysis.AnalysisSources.ServerAnalytics => $"{path} is not a setting: Bullseye's detections are its labels ({Analysis.DetectorLabels.Words}) and its modules' reads ({string.Join(", ", ModuleKinds)}).",
                 _ => $"{path} is a camera status report, which is always recorded: only a camera's alarms can be switched off.",
             };
 

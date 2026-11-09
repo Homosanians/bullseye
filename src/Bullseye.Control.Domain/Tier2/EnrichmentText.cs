@@ -1,0 +1,249 @@
+using System.Text;
+
+namespace Bullseye.Control.Domain.Tier2;
+
+/// <summary>
+/// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates in 1f) as the box keeps, matches and
+/// logs it (1f Q4, D9):
+/// <list type="bullet">
+/// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped), the Cyrillic look-alikes of a
+/// Russian plate as their Latin twins: what a read is stored as.</item>
+/// <item><see cref="Fold"/>: the normalized text with the characters an OCR confuses folded to one (0/O/D/Q, 1/I/L, 2/Z, 5/S, 8/B,
+/// 6/G): the search key, and what alerts match on, never an edit distance (Q4).</item>
+/// <item><see cref="Matches"/>: a pattern with <c>?</c> (one character) and <c>*</c> (any run, none included), on the folded forms.</item>
+/// <item><see cref="Distance"/> and <see cref="Rank{T}"/>: Search's tolerance (D9): without a wildcard, the reads within one edit of the
+/// folded query are found too, ranked after the exact ones, newest first within each.</item>
+/// <item><see cref="Redact"/>: every such text in a log line (<c>A1***45</c>): it is personal data (1f Global Constraints).</item>
+/// </list>
+/// </summary>
+public static class EnrichmentText
+{
+    /// <summary>One character of any kind in a pattern.</summary>
+    public const char One = '?';
+
+    /// <summary>Any run of characters in a pattern, none included.</summary>
+    public const char Any = '*';
+
+    /// <summary>The longest text kept; a longer read is cut there.</summary>
+    public const int MaxLength = 16;
+
+    /// <summary>Upper case, letters and digits only. Empty when nothing is left.</summary>
+    public static string Normalize(string? text) => Clean(text, wildcards: false);
+
+    /// <summary>The folded form of a text (normalized first): the search key, and what alerts match on.</summary>
+    public static string Fold(string? text)
+    {
+        string normal = Normalize(text);
+        return FoldNormal(normal);
+    }
+
+    /// <summary>A pattern normalized and folded, its <c>?</c> and <c>*</c> kept.</summary>
+    public static string FoldPattern(string? pattern) => FoldNormal(Clean(pattern, wildcards: true));
+
+    /// <summary>True when a pattern holds <c>?</c> or <c>*</c>.</summary>
+    public static bool HasWildcard(string? pattern) => pattern is not null && (pattern.Contains(One, StringComparison.Ordinal) || pattern.Contains(Any, StringComparison.Ordinal));
+
+    /// <summary>
+    /// True when <paramref name="text"/> matches <paramref name="pattern"/> on their folded forms: <c>?</c> is one character, <c>*</c> any
+    /// run. A pattern without a wildcard matches its folded text exactly (a list entry, Q4).
+    /// </summary>
+    public static bool Matches(string? pattern, string? text)
+    {
+        string p = FoldPattern(pattern);
+        string t = Fold(text);
+        return p.Length > 0 && Glob(p, t);
+    }
+
+    /// <summary>
+    /// How far a read is from a query, on their folded forms: 0 when it matches (with the query's wildcards), 1 when a query without a
+    /// wildcard is one insertion, deletion or change away, null otherwise.
+    /// </summary>
+    public static int? Distance(string? query, string? text)
+    {
+        if (Matches(query, text))
+        {
+            return 0;
+        }
+
+        if (HasWildcard(query))
+        {
+            return null;
+        }
+
+        string q = Fold(query);
+        string t = Fold(text);
+        return q.Length > 0 && WithinOneEdit(q, t) ? 1 : null;
+    }
+
+    /// <summary>
+    /// The items whose text is within <see cref="Distance"/> of the query, exact matches first, then one edit away; newest first within
+    /// each. The one pure function Search ranks by (D9).
+    /// </summary>
+    public static IReadOnlyList<T> Rank<T>(string? query, IEnumerable<T> items, Func<T, string?> text, Func<T, DateTimeOffset> at)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(at);
+        return [.. items
+            .Select(item => (Item: item, Distance: Distance(query, text(item))))
+            .Where(each => each.Distance is not null)
+            .OrderBy(each => each.Distance)
+            .ThenByDescending(each => at(each.Item))
+            .Select(each => each.Item)];
+    }
+
+    /// <summary>
+    /// A text as a log line may show it: the first two and the last two characters, the rest <c>***</c> (<c>A1***45</c>); a text of four
+    /// characters or fewer is all <c>***</c>.
+    /// </summary>
+    public static string Redact(string? text)
+    {
+        string normal = Normalize(text);
+        return normal.Length <= 4 ? "***" : string.Concat(normal.AsSpan(0, 2), "***", normal.AsSpan(normal.Length - 2));
+    }
+
+    private static string Clean(string? text, bool wildcards)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(Math.Min(text.Length, MaxLength));
+        foreach (char c in text)
+        {
+            if (builder.Length == MaxLength)
+            {
+                break;
+            }
+
+            if (char.IsLetterOrDigit(c))
+            {
+                builder.Append(Latin(char.ToUpperInvariant(c)));
+            }
+            else if (wildcards && (c == One || c == Any))
+            {
+                // Two stars in a row are one.
+                if (c == Any && builder.Length > 0 && builder[^1] == Any)
+                {
+                    continue;
+                }
+
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string FoldNormal(string normal)
+    {
+        if (normal.Length == 0)
+        {
+            return normal;
+        }
+
+        return string.Create(normal.Length, normal, static (span, source) =>
+        {
+            for (int i = 0; i < source.Length; i++)
+            {
+                span[i] = FoldChar(source[i]);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The Cyrillic capitals a plate shares with Latin (the twelve of Russian plates: А В Е К М Н О Р С Т У Х) as their Latin twins, so a
+    /// read in either script is one text.
+    /// </summary>
+    private static char Latin(char c) => c switch
+    {
+        'А' => 'A',
+        'В' => 'B',
+        'Е' => 'E',
+        'К' => 'K',
+        'М' => 'M',
+        'Н' => 'H',
+        'О' => 'O',
+        'Р' => 'P',
+        'С' => 'C',
+        'Т' => 'T',
+        'У' => 'Y',
+        'Х' => 'X',
+        _ => c,
+    };
+
+    private static char FoldChar(char c) => c switch
+    {
+        'O' or 'D' or 'Q' => '0',
+        'I' or 'L' => '1',
+        'Z' => '2',
+        'S' => '5',
+        'B' => '8',
+        'G' => '6',
+        _ => c,
+    };
+
+    /// <summary><c>?</c> and <c>*</c> over two folded strings, by the classic two-pointer walk with one backtrack point.</summary>
+    private static bool Glob(string pattern, string text)
+    {
+        int p = 0, t = 0, star = -1, mark = 0;
+        while (t < text.Length)
+        {
+            if (p < pattern.Length && (pattern[p] == One || pattern[p] == text[t]))
+            {
+                p++;
+                t++;
+            }
+            else if (p < pattern.Length && pattern[p] == Any)
+            {
+                star = p++;
+                mark = t;
+            }
+            else if (star >= 0)
+            {
+                p = star + 1;
+                t = ++mark;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        while (p < pattern.Length && pattern[p] == Any)
+        {
+            p++;
+        }
+
+        return p == pattern.Length;
+    }
+
+    private static bool WithinOneEdit(string a, string b)
+    {
+        if (Math.Abs(a.Length - b.Length) > 1)
+        {
+            return false;
+        }
+
+        if (a.Length > b.Length)
+        {
+            (a, b) = (b, a);
+        }
+
+        int i = 0;
+        while (i < a.Length && a[i] == b[i])
+        {
+            i++;
+        }
+
+        if (i == a.Length)
+        {
+            return true;
+        }
+
+        return a.Length == b.Length
+            ? a.AsSpan(i + 1).SequenceEqual(b.AsSpan(i + 1))
+            : a.AsSpan(i).SequenceEqual(b.AsSpan(i + 1));
+    }
+}

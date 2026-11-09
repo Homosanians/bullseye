@@ -64,6 +64,52 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     }
 
     /// <summary>
+    /// Adds the enrichments of one object in one transaction while it is there, a row whose id is there already left as it is: a job tried
+    /// again after its rows committed (its answer stored, its removal from the queue not) adds nothing twice. False when the object is
+    /// gone: nothing is written and every crop of <paramref name="rows"/> is deleted.
+    /// </summary>
+    public bool AddAll(IReadOnlyList<Enrichment> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0)
+        {
+            return true;
+        }
+
+        if (rows.Any(row => row.ObjectId != rows[0].ObjectId))
+        {
+            throw new ArgumentException("Every row must be of one object.", nameof(rows));
+        }
+
+        bool there = database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText = "SELECT EXISTS (SELECT 1 FROM objects WHERE id = $object);";
+                exists.Parameters.AddWithValue("$object", rows[0].ObjectId);
+                if (Convert.ToInt64(exists.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0)
+                {
+                    return false;
+                }
+            }
+
+            foreach (Enrichment row in rows)
+            {
+                Insert(connection, transaction, row, orIgnore: true);
+            }
+
+            return true;
+        });
+        if (!there)
+        {
+            crops?.Delete([.. rows.Select(row => row.CropRef).OfType<string>()]);
+        }
+
+        return there;
+    }
+
+    /// <summary>
     /// Replaces the object's enrichments of one module and kind by <paramref name="fresh"/> in one transaction (D15: a re-index, or a
     /// later pass that read better). Returns the crops the old rows named and the new ones do not, for the caller to delete after.
     /// When the object is gone nothing is written, and every crop of <paramref name="fresh"/> is returned with them.
@@ -144,12 +190,12 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     }
 
     /// <summary>Writes the row if its object is there; false when it is not.</summary>
-    private static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row)
+    private static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row, bool orIgnore = false)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
-            INSERT INTO enrichments ({Columns})
+            INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO enrichments ({Columns})
             SELECT $id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created
             WHERE EXISTS (SELECT 1 FROM objects WHERE id = $object);
             """;

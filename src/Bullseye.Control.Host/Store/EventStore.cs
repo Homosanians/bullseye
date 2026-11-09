@@ -377,9 +377,27 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// module whose they are. Read in
     /// <paramref name="transaction"/> when given, so a deletion counts exactly what it deletes.
     /// </summary>
-    public static IReadOnlyList<SourceDependent> DependentsOf(SqliteConnection connection, SqliteTransaction? transaction, string source)
+    /// <param name="moduleKinds">The kinds of the source that are modules' events (a module's tier-2 event, 1f D11), by kind, with the
+    /// module whose they are: counted as that module's <c>events</c>.</param>
+    public static IReadOnlyList<SourceDependent> DependentsOf(SqliteConnection connection, SqliteTransaction? transaction, string source,
+        IReadOnlyDictionary<string, string>? moduleKinds = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        var dependents = new List<SourceDependent>();
+        foreach ((string kind, string module) in moduleKinds ?? new Dictionary<string, string>())
+        {
+            using SqliteCommand count = connection.CreateCommand();
+            count.Transaction = transaction;
+            count.CommandText = "SELECT COUNT(*) FROM events WHERE source = $source AND kind = $kind;";
+            count.Parameters.AddWithValue("$source", source);
+            count.Parameters.AddWithValue("$kind", kind);
+            int n = Convert.ToInt32(count.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            if (n > 0)
+            {
+                dependents.Add(new SourceDependent(module, "events", n));
+            }
+        }
+
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
@@ -390,7 +408,6 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             + " ORDER BY 1, 2;";
         command.Parameters.AddWithValue("$source", source);
         using SqliteDataReader reader = command.ExecuteReader();
-        var dependents = new List<SourceDependent>();
         while (reader.Read())
         {
             dependents.Add(new SourceDependent(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
@@ -400,11 +417,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     }
 
     /// <summary>What hangs from one source's objects, read now (<see cref="DependentsOf(SqliteConnection, SqliteTransaction?, string)"/>).</summary>
-    public IReadOnlyList<SourceDependent> DependentsOf(string source)
+    public IReadOnlyList<SourceDependent> DependentsOf(string source, IReadOnlyDictionary<string, string>? moduleKinds = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         using SqliteConnection connection = database.Connect();
-        return DependentsOf(connection, null, source);
+        return DependentsOf(connection, null, source, moduleKinds);
     }
 
     /// <summary>
@@ -416,15 +433,18 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// </summary>
     /// <param name="expectedDependents">How many other modules' rows the confirmation named. Counted again inside the transaction: when
     /// it differs, nothing is deleted and the answer is <see cref="SourceDeletion.Refused"/> with the rows as they are now.</param>
+    /// <param name="moduleKinds">The kinds of the source that are modules' events: they go too, counted as those modules' dependents and
+    /// not in <see cref="SourceDeletion.Events"/>.</param>
     public SourceDeletion DeleteSource(string source, Func<SqliteConnection, SqliteTransaction, IReadOnlyDictionary<string, int>>? also = null,
-        int? expectedDependents = null)
+        int? expectedDependents = null, IReadOnlyDictionary<string, string>? moduleKinds = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         var frames = new List<string>();
         var cropRefs = new List<string>();
         SourceDeletion deleted = database.Write((connection, transaction) =>
         {
-            IReadOnlyList<SourceDependent> dependents = DependentsOf(connection, transaction, source);
+            IReadOnlyList<SourceDependent> dependents = DependentsOf(connection, transaction, source, moduleKinds);
+            int moduleEvents = dependents.Where(dependent => dependent.Table == "events").Sum(dependent => dependent.Count);
             if (expectedDependents is { } expected && dependents.Sum(dependent => dependent.Count) != expected)
             {
                 return new SourceDeletion(0, 0, 0, dependents, new Dictionary<string, int>()) { Refused = true };
@@ -453,7 +473,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
             int links = PurgeObjectRows(connection, transaction, objects, items, cropRefs);
             IReadOnlyDictionary<string, int> extra = also?.Invoke(connection, transaction) ?? new Dictionary<string, int>();
-            return new SourceDeletion(removed.Count, objects.Count, links, dependents, extra);
+            return new SourceDeletion(removed.Count - moduleEvents, objects.Count, links, dependents, extra);
         });
 
         if (frames.Count > 0)

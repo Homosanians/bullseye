@@ -91,6 +91,7 @@ public class ModuleRegistryTests
         manifest["settings"] = new JsonArray(setting);
         manifest["api"]!["prefix"] = prefix;
         manifest.Remove("contributes");
+        manifest.Remove("tier2");
         return manifest;
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -32,7 +33,7 @@ public static class SettingsApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("settings", (SettingsStore settings, EventStore events, SeenKindStore seen) => Results.Ok(Model(settings.Snapshot(), null, TreeKinds(events, seen))))
+        api.MapGet("settings", (SettingsStore settings, EventStore events, SeenKindStore seen, HttpContext context) => Results.Ok(Model(settings.Snapshot(), null, TreeKinds(events, seen), ModulesOf(context))))
         .WithName("GetSettings").WithTags("Settings")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<SettingsModel>();
@@ -49,8 +50,8 @@ public static class SettingsApi
         .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        api.MapGet("devices/{id}/settings", (string id, SettingsStore settings, CameraStore cameras, EventStore events, SeenKindStore seen) =>
-            cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(Model(settings.Snapshot(), id, TreeKinds(events, seen))))
+        api.MapGet("devices/{id}/settings", (string id, SettingsStore settings, CameraStore cameras, EventStore events, SeenKindStore seen, HttpContext context) =>
+            cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(Model(settings.Snapshot(), id, TreeKinds(events, seen), ModulesOf(context))))
         .WithName("GetDeviceSettings").WithTags("Settings")
         .RequireAccess(AccessAction.EditCamera)
         .Produces<SettingsModel>()
@@ -88,7 +89,7 @@ public static class SettingsApi
     /// our own kinds (<see cref="OurKinds"/>), whether or not the detector has made one yet.
     /// </summary>
     /// <param name="kinds">The (source, kind, camera) triples of the event log (<see cref="EventStore.Kinds"/>).</param>
-    public static SettingsModel Model(StoredSettings stored, string? cameraId, IEnumerable<(string Source, string Kind, string? CameraId)> kinds)
+    public static SettingsModel Model(StoredSettings stored, string? cameraId, IEnumerable<(string Source, string Kind, string? CameraId)> kinds, IEnumerable<ModuleManifest>? modules = null)
     {
         ArgumentNullException.ThrowIfNull(stored);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -100,7 +101,7 @@ public static class SettingsApi
             .Where(item => cameraId is null ? item.CameraId is not null : item.CameraId == cameraId)
             .Select(item => EventRecordPaths.Of(item.Source, item.Kind))
             .Concat(resolved.Settings.EventRecording.Keys)
-            .Concat(OurKinds(resolved.Settings))
+            .Concat(OurKinds(resolved.Settings, modules))
             .Where(EventRecordPaths.IsValid)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
@@ -123,11 +124,20 @@ public static class SettingsApi
             stored.Unreadable.Any(problem => problem.CameraId == cameraId));
     }
 
-    /// <summary>Our own kinds, each a switch of its own: our motion, and one per label the scope's detector looks for (<c>detection.labels</c>).</summary>
-    private static IEnumerable<string> OurKinds(EffectiveSettings settings) =>
+    /// <summary>The box's modules, for the switches of their events; none where the host has no registry.</summary>
+    private static IEnumerable<ModuleManifest>? ModulesOf(HttpContext context) => context.RequestServices.GetService<Modules.ModuleRegistry>()?.All;
+
+    /// <summary>
+    /// Our own kinds, each a switch of its own: our motion, one per label the scope's detector looks for (<c>detection.labels</c>), and the
+    /// event of each module with tier-2 work that is on in the scope (1f D11).
+    /// </summary>
+    private static IEnumerable<string> OurKinds(EffectiveSettings settings, IEnumerable<ModuleManifest>? modules) =>
         settings.DetectionLabels
             .Select(label => EventRecordPaths.Of(AnalysisSources.ServerAnalytics, label))
-            .Prepend(EventRecordPaths.ServerMotion);
+            .Prepend(EventRecordPaths.ServerMotion)
+            .Concat((modules ?? [])
+                .Where(module => module.Tier2 is not null && ModuleState.IsOnIn(module, settings))
+                .Select(module => EventRecordPaths.Of(module.Tier2!.EventParts.Source, module.Tier2.EventParts.Kind)));
 
     /// <summary>
     /// The kinds the Event types tree lists: those the event log holds an event of, and those a camera sent that made no event, their
@@ -211,7 +221,7 @@ public static class SettingsApi
         LogChange(context, loggers, cameraId, result);
 
         // What this save did, from its own transaction: a later save by someone else is not shown as this one.
-        return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId, TreeKinds(events, seen)));
+        return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId, TreeKinds(events, seen), ModulesOf(context)));
     }
 
     /// <summary>
