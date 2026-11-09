@@ -185,7 +185,7 @@ public static class SettingCatalog
         SettingPaths.PostRoll, GlobalAndCamera, "seconds", "Kept after an event ends.");
 
     public static SettingInfo HoldWindow { get; } = new(
-        SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long unprotected segments wait before deletion in Events only.");
+        SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long footage outside events is kept in Events only, 2 minutes to 24 hours.");
 
     public static SettingInfo MaxEventDuration { get; } = new(
         SettingPaths.MaxEventDuration, GlobalAndCamera, "seconds", "The longest a camera event stays open; the camera's own end time is used when it comes earlier.");

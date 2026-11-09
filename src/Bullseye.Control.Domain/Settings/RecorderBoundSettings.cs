@@ -6,8 +6,8 @@ public sealed record RecorderBinding(string Path, string ContractField);
 /// <summary>
 /// The settings the media core is told of: the ones that feed a field of <c>DesiredConfiguration</c>
 /// or of its camera, stream and retention messages (<c>media_core.proto</c>). A change to any other
-/// setting (jurisdiction, alert rules, log rules, counted events, face recognition, pre- and post-roll,
-/// hold window …) is the control plane's own and takes no configuration version. This domain
+/// setting (jurisdiction, alert rules, log rules, counted events, face recognition, post-roll …) is the
+/// control plane's own and takes no configuration version. This domain
 /// project cannot read the contract; a test in the unit project checks every entry against the proto
 /// and fails when a contract field has no entry here and is not listed there as fed by no setting.
 /// </summary>
@@ -43,6 +43,10 @@ public static class RecorderBoundSettings
         // Which streams are recorded, and whether the camera records at all (mode never), is the stream's flag.
         new(SettingPaths.Streams, "StreamSettings.recorded"),
         new(SettingPaths.Mode, "StreamSettings.recorded"),
+
+        // Events only (the mode, above, says whether it is sent): the hold window, never shorter than the pre-roll.
+        new(SettingPaths.HoldWindow, "RetentionSettings.hold_seconds"),
+        new(SettingPaths.PreRoll, "RetentionSettings.hold_seconds"),
 
         // Whether a recorded stream writes its audio into its segments (D3).
         new(SettingPaths.Audio, "StreamSettings.record_audio"),

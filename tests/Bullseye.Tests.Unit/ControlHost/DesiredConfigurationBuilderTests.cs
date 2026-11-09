@@ -130,6 +130,52 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_hold_window_is_sent_for_events_only_alone_with_a_cameras_own_mode_beating_the_global_one()
+    {
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromMinutes(20) };
+        var layers = new Dictionary<string, SettingsLayer>
+        {
+            ["gate"] = new() { Mode = RecordingMode.Always },
+            ["door"] = new() { Mode = RecordingMode.Never },
+            ["yard"] = new() { HoldWindow = TimeSpan.FromMinutes(5) },
+        };
+        var porch = new Dictionary<string, SettingsLayer> { ["porch"] = new() { Mode = RecordingMode.EventsOnly } };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "door", "yard", "porch"]);
+        Wire.DesiredConfiguration one = Build(layers: porch, cameras: ["gate", "porch"]);
+
+        Assert.False(plain.GlobalRetention.HasHoldSeconds || plain.Cameras[0].Retention.HasHoldSeconds);
+        // The global retention is what a removed or refused camera's footage ages by: it never holds.
+        Assert.False(set.GlobalRetention.HasHoldSeconds);
+        Assert.False(set.Cameras[0].Retention.HasHoldSeconds);
+        Assert.False(set.Cameras[1].Retention.HasHoldSeconds);
+        Assert.Equal((300, 1200), (set.Cameras[2].Retention.HoldSeconds, set.Cameras[3].Retention.HoldSeconds));
+        Assert.False(one.GlobalRetention.HasHoldSeconds || one.Cameras[0].Retention.HasHoldSeconds);
+        Assert.Equal(600, one.Cameras[1].Retention.HoldSeconds);
+    }
+
+    [Fact]
+    public void A_hold_window_saved_under_two_minutes_before_that_rule_is_sent_as_two_minutes()
+    {
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromSeconds(30) };
+
+        Wire.DesiredConfiguration set = Build(global, cameras: "gate");
+
+        Assert.Equal(120, set.Cameras[0].Retention.HoldSeconds);
+    }
+
+    [Fact]
+    public void A_hold_window_shorter_than_the_pre_roll_is_sent_as_the_pre_roll_so_the_pre_roll_is_always_there()
+    {
+        var global = new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromMinutes(2), PreRoll = TimeSpan.FromMinutes(5) };
+
+        Wire.DesiredConfiguration set = Build(global, cameras: "gate");
+
+        Assert.Equal(300, set.Cameras[0].Retention.HoldSeconds);
+    }
+
+    [Fact]
     public void A_cameras_layer_beats_the_global_one_for_that_camera_only()
     {
         var global = new SettingsLayer { RetentionTotalDays = 14, SpaceLimitBytes = 500, SlowDiskPriority = SlowDiskPriority.Equal, SegmentLength = TimeSpan.FromSeconds(30) };

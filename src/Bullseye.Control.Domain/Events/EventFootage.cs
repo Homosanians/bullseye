@@ -69,11 +69,18 @@ public static class EventFootage
     /// How long after its end a counted event's footage can still be protected by the camera's event mode, so how long
     /// the event log must keep its row: off, not at all (zero); in days mode the event days of the streams it keeps; a share under the
     /// days strategy no longer than the total days, and under the space strategy as long as the age limit, or with no bound (null)
-    /// without one.
+    /// without one. A camera in Events only keeps the row as long as its footage can be there (<see cref="Horizon"/>), whatever the mode.
     /// </summary>
     public static TimeSpan? Protection(EffectiveSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+
+        // Events only: a kept event's footage is all that outlives the hold window, so its row lives as long as the footage can.
+        if (settings.Mode == RecordingMode.EventsOnly)
+        {
+            return Horizon(settings);
+        }
+
         return settings.RetentionEventMode switch
         {
             RetentionEventMode.Days => TimeSpan.FromDays(settings.EventProtectionDays ?? 0),

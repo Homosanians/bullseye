@@ -317,7 +317,9 @@ public sealed class AppliedConfigurationFile
         int? EventSpacePercent = null,
         EventFootageQuality? EventQuality = null,
         bool? EventQualityOwn = null,
-        int? EventHqShare = null)
+        int? EventHqShare = null,
+        long? EventsOnlyHoldTicks = null,
+        long? EventsOnlySinceMs = null)
     {
         public static RetentionModel Of(CameraRetention retention) => new(
             retention.TotalDays,
@@ -334,7 +336,9 @@ public sealed class AppliedConfigurationFile
             retention.EventSpacePercent,
             retention.EventQuality,
             retention.EventQualityOwn,
-            retention.EventHighQualityShare);
+            retention.EventHighQualityShare,
+            retention.EventsOnlyHold?.Ticks,
+            retention.EventsOnlySince?.ToUnixTimeMilliseconds());
 
         public CameraRetention ToRetention()
         {
@@ -356,6 +360,8 @@ public sealed class AppliedConfigurationFile
                 EventQuality = EventQuality ?? EventFootageQuality.Split,
                 EventQualityOwn = EventQualityOwn ?? false,
                 EventHighQualityShare = EventHqShare ?? RetentionLimits.DefaultHighQualityShare,
+                EventsOnlyHold = EventsOnlyHoldTicks is { } hold ? TimeSpan.FromTicks(hold) : null,
+                EventsOnlySince = EventsOnlySinceMs is { } since ? DateTimeOffset.FromUnixTimeMilliseconds(since) : null,
             };
         }
     }

@@ -72,6 +72,12 @@ public static class SettingLimits
 
     public const int MaxReplayLiveImpactPercent = 100;
 
+    /// <summary>
+    /// <c>events.hold_window</c>: 2 minutes to 24 hours. Under 2 minutes a kept event could reach the media core after
+    /// its own footage was cut: the event footage set is rebuilt at most every 30 s, and retention runs every minute.
+    /// </summary>
+    public static TimeSpan MinHoldWindow { get; } = TimeSpan.FromMinutes(2);
+
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
     /// <summary>A camera event is ended by the box after five seconds to two hours open (down to seconds, for a camera whose end time cannot be trusted).</summary>
@@ -223,7 +229,7 @@ public static class SettingsValidator
 
 
         check.Level(SettingCatalog.HoldWindow, layer.HoldWindow is not null);
-        check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
+        check.Range(SettingPaths.HoldWindow, layer.HoldWindow, SettingLimits.MinHoldWindow, SettingLimits.MaxHoldWindow);
 
         check.Level(SettingCatalog.MaxEventDuration, layer.MaxEventDuration is not null);
         check.Range(SettingPaths.MaxEventDuration, layer.MaxEventDuration, SettingLimits.MinEventDuration, SettingLimits.MaxEventDuration);

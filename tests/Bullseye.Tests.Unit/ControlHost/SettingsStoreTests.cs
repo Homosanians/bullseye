@@ -257,17 +257,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void Events_only_is_refused_in_this_release()
+    public void Events_only_is_saved_globally_and_per_camera_with_the_cameras_own_mode_beating_the_global_one()
     {
         AddCamera("gate");
+        AddCamera("yard");
 
-        SettingsSaveResult global = _store.SaveGlobal(new SettingsLayer { Mode = RecordingMode.EventsOnly });
-        SettingsSaveResult camera = _store.SaveCamera("gate", new SettingsLayer { Mode = RecordingMode.EventsOnly });
-        SettingsSaveResult never = _store.SaveCamera("gate", new SettingsLayer { Mode = RecordingMode.Never });
+        SettingsSaveResult global = _store.SaveGlobal(new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromMinutes(15) });
+        SettingsSaveResult camera = _store.SaveCamera("gate", new SettingsLayer { Mode = RecordingMode.Always });
+        SettingsSaveResult yard = _store.SaveCamera("yard", new SettingsLayer { Mode = RecordingMode.EventsOnly, HoldWindow = TimeSpan.FromMinutes(5) });
 
-        Assert.Equal((null, SettingPaths.Mode), (Assert.Single(global.Problems).CameraId, Assert.Single(global.Problems).Problem.Path));
-        Assert.Equal(("gate", SettingPaths.Mode), (Assert.Single(camera.Problems).CameraId, Assert.Single(camera.Problems).Problem.Path));
-        Assert.True(never.IsSaved);
+        Assert.True(global.IsSaved && camera.IsSaved && yard.IsSaved);
+        StoredSettings stored = _store.Snapshot();
+        Assert.Equal(RecordingMode.Always, stored.Resolve("gate").Settings.Mode);
+        Assert.Equal((RecordingMode.EventsOnly, TimeSpan.FromMinutes(5)), (stored.Resolve("yard").Settings.Mode, stored.Resolve("yard").Settings.HoldWindow));
+        Assert.Equal((RecordingMode.EventsOnly, TimeSpan.FromMinutes(15)), (stored.ResolveGlobal().Settings.Mode, stored.ResolveGlobal().Settings.HoldWindow));
     }
 
     [Fact]

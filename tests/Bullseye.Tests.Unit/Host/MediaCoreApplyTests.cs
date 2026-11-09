@@ -138,6 +138,20 @@ public sealed class MediaCoreApplyTests : IDisposable
     // ---- what starts, stops and restarts ----
 
     [Fact]
+    public async Task The_apply_that_turns_a_cameras_hold_on_records_when_it_became_events_only_and_restarts_nothing()
+    {
+        await using MediaCore core = StartedCore(Camera("gate"));
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+
+        ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", retention: CoreConfiguration.DefaultRetention with { EventsOnlyHold = TimeSpan.FromMinutes(10) })));
+
+        Assert.Equal(new ApplyResult(Started: 0, Stopped: 0, Restarted: 0), Counts(result));
+        DateTimeOffset since = Assert.NotNull(core.Configuration.Cameras[0].Retention.EventsOnlySince);
+        Assert.InRange(since, before, DateTimeOffset.UtcNow);
+        Assert.True(await core.StopAsync().WaitAsync(Soon));
+    }
+
+    [Fact]
     public async Task A_camera_added_while_running_starts_and_the_others_keep_their_sessions()
     {
         await using MediaCore core = StartedCore(Camera("gate"));

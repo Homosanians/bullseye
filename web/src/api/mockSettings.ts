@@ -39,10 +39,6 @@ interface MockSetting {
   refuse?: string;
 }
 
-/** The server's refusal of `events_only` in this release (decision D24), word for word. */
-export const EVENTS_ONLY_REFUSAL =
-  'Events only needs events, which come with a later release; use always or never.';
-
 const BOTH = ['global', 'camera'] as const;
 const GLOBAL = ['global'] as const;
 const CAMERA = ['camera'] as const;
@@ -318,8 +314,8 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: BOTH,
     fallback: SETTING_DEFAULTS['events.hold_window'] ?? null,
     unit: 'seconds',
-    description: 'How long unprotected segments wait before deletion in Events only.',
-    check: seconds(0, 86_400),
+    description: 'How long footage outside events is kept in Events only, 2 minutes to 24 hours.',
+    check: seconds(120, 86_400),
   },
   {
     path: 'events.max_duration',
@@ -1215,10 +1211,6 @@ export function createMockSettings(
             : [{ path, message: 'This setting always has a value; inherit it instead.' }];
         }
         if (setting.refuse) return [{ path, message: setting.refuse }];
-        // Decision D24 (`SettingsStore.cs`): events only needs events, which are Phase 2.
-        if (path === 'recording.mode' && value === 'events_only') {
-          return [{ path, message: EVENTS_ONLY_REFUSAL }];
-        }
         const message = setting.check(value);
         return message ? [{ path, message }] : [];
       }),

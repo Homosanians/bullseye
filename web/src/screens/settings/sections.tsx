@@ -1,4 +1,5 @@
 import { Info, Search } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
@@ -133,10 +134,9 @@ export function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1e9).toString()} GB`;
 }
 
-/** Events only needs event detection, which comes later (decision D24): offered, not choosable. */
 const RECORDING_MODES = [
   { value: 'always', label: 'Always' },
-  { value: 'events_only', label: 'Events only', disabled: true },
+  { value: 'events_only', label: 'Events only' },
   { value: 'never', label: 'Never' },
 ];
 
@@ -277,6 +277,7 @@ export function RecordingRows({
   /** The box's retention strategy, which says what the video's retention is; the scope's own when not given. */
   strategy?: RetentionStrategy;
 }) {
+  const { t } = useTranslation('core');
   const how: RetentionStrategy =
     strategy ?? (current(scope, 'retention.strategy') === 'days' ? 'days' : 'space');
   return (
@@ -286,19 +287,17 @@ export function RecordingRows({
         layer={layer}
         path="recording.mode"
         label="Recording mode"
-        info="Always records everything. Never records nothing. Events only, which keeps footage around counted events, comes with event detection."
+        info={t('recordingMode.info')}
         choices={RECORDING_MODES}
-        after={
-          <InfoTip about="Events only">Comes with event detection in a later version.</InfoTip>
-        }
       >
         {current(scope, 'recording.mode') === 'events_only' && (
           <DurationSetting
             scope={scope}
             layer={layer}
             path="events.hold_window"
-            label="Hold unprotected footage"
-            min={0}
+            label={t('recordingMode.holdLabel')}
+            info={t('recordingMode.holdInfo')}
+            min={120}
             max={86_400}
           />
         )}
@@ -1810,7 +1809,7 @@ const INTELLIGENCE_WHERE = { where: 'Intelligence', href: `${areaHref('settings'
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'recording.mode': { label: 'Recording mode', ...RECORDING_WHERE },
-  'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
+  'events.hold_window': { label: english.core.recordingMode.holdLabel, ...RECORDING_WHERE },
   'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
   'recording.audio_retention_days': { label: 'Audio retention', ...RECORDING_WHERE },

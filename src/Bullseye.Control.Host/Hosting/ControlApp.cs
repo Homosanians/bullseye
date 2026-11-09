@@ -898,7 +898,8 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<CameraStore>(),
-            services.GetService<CameraAlarmsState>()));
+            services.GetService<CameraAlarmsState>(),
+            camera => EventLogPurge.OldestIn(services.GetService<MediaLink>()?.LastStatus, camera)));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),

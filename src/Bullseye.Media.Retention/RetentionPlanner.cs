@@ -27,6 +27,9 @@ namespace Bullseye.Media.Retention;
 /// when <c>tiered</c>, else <c>total_days</c>. In days mode the target of event footage is its stream's event
 /// days (<c>event_hq_days</c>, <c>event_lq_days</c>), but never less than the target the same segment would
 /// have as regular footage: an event never shortens a segment's life. Days become ticks by rounding.
+/// A camera in Events only (<see cref="CameraRetention.EventsOnlyHold"/>) cuts footage that no counted event's
+/// range overlaps, and that starts at or after it became Events only, at the hold window, under both strategies,
+/// when that comes before its target.
 /// </para>
 /// <para>
 /// Space pressure. The effective limit is the smaller of the configured limit and the filesystem figure.
@@ -145,12 +148,13 @@ public static partial class RetentionPlanner
         var cameraIndex = new Dictionary<string, int>(cameraIds.Length, StringComparer.Ordinal);
         var settings = new Targets[cameraIds.Length];
         var retentions = new CameraRetention[cameraIds.Length];
+        CameraRetention unconfigured = EventFootageRules.Unconfigured(policy.Global);
         bool[] held = new bool[cameraIds.Length];
         var stats = new StreamStats[spaceStrategy ? cameraIds.Length * 2 : 0];
         for (int i = 0; i < cameraIds.Length; i++)
         {
             cameraIndex.Add(cameraIds[i], i);
-            retentions[i] = overrides.GetValueOrDefault(cameraIds[i], policy.Global);
+            retentions[i] = overrides.TryGetValue(cameraIds[i], out CameraRetention? own) ? own : unconfigured;
             settings[i] = Targets.Of(retentions[i], policy.Strategy);
             held[i] = holdAll || heldCameras.Contains(cameraIds[i]);
         }
@@ -234,9 +238,15 @@ public static partial class RetentionPlanner
             long age = nowTicks - segmentEnd;
 
             // Event footage the mode covers: protected while its days or its share hold; otherwise regular footage.
-            bool covered = EventFootageRules.Covers(retentions[camera], role) && eventRanges.Overlap(camera, segment.Start, end);
+            // Footage no event overlaps is cut at the hold window when the camera records Events only.
+            bool overlapsEvent = eventRanges.Overlap(camera, segment.Start, end);
+            bool covered = overlapsEvent && EventFootageRules.Covers(retentions[camera], role);
             bool isEvent = false;
-            if (covered)
+            if (!overlapsEvent)
+            {
+                target = EventFootageRules.Held(retentions[camera], target, segment.Start);
+            }
+            else if (covered)
             {
                 target = EventFootageRules.Target(retentions[camera], role, target, policy.Strategy);
                 isEvent = EventFootageRules.Protects(retentions[camera], role, age);
@@ -761,6 +771,11 @@ public static partial class RetentionPlanner
         if (InvalidEventField(camera) is { } eventField)
         {
             return eventField;
+        }
+
+        if (camera.EventsOnlyHold is { } hold && hold < TimeSpan.Zero)
+        {
+            return "events.hold_window";
         }
 
         // Read under the space strategy only, as high_quality_days is read when tiered: otherwise a stale value is harmless.

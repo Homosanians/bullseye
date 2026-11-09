@@ -54,6 +54,10 @@ public sealed class MediaCore : IAsyncDisposable
 
     // Replaced whole, read and written through Volatile, never under the gate.
     private EventFootageSet _eventFootage;
+    private volatile bool _eventFootageKnown;
+    private readonly object _replacedGate = new();
+    private readonly DroppedRanges _dropped;
+    private (EventFootageSet? Set, IReadOnlyList<Bullseye.Media.Retention.RecordedEvent>? Dropped, IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> Events) _retained = (null, null, []);
 
     // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
@@ -167,6 +171,8 @@ public sealed class MediaCore : IAsyncDisposable
         DiskWrites = new DiskWriteTiming(time);
         _recordedStore = new TimedSegmentStore(store, DiskWrites);
         _eventFootage = _options.StartEventFootage ?? EventFootageSet.None;
+        _dropped = new DroppedRanges(_options.StartDroppedEventFootage);
+        _eventFootageKnown = _options.StartEventFootageKnown;
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
         _writer = new VolumeWriter(volumeRoot, error => HostLog.WriterFault(_logger, error));
@@ -182,7 +188,7 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         // The first configuration is applied to a core that runs nothing, by the same rules as every later one.
-        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], configuration, []);
+        Plan plan = Plan.Make(configuration with { Cameras = [] }, [], EventsOnlySince.Stamp(CoreConfiguration.Empty, configuration, time.GetUtcNow(), NewestEnd), []);
         foreach (CameraRefusal refusal in plan.Refused)
         {
             HostLog.CameraRefused(_logger, refusal.CameraId, configuration.Version, refusal.Reason);
@@ -574,8 +580,81 @@ public sealed class MediaCore : IAsyncDisposable
     public void HoldEventFootage(EventFootageSet set)
     {
         ArgumentNullException.ThrowIfNull(set);
-        Volatile.Write(ref _eventFootage, set);
+        lock (_replacedGate)
+        {
+            // The ranges that leave the set still keep the footage of Events-only cameras for their longest hold window (RetainedEvents).
+            DateTimeOffset now = _time.GetUtcNow();
+            CoreConfiguration configuration = Volatile.Read(ref _configuration);
+            HashSet<string> holding = Holding(configuration);
+            _dropped.Replaced(Volatile.Read(ref _eventFootage).Events, set.Events, holding.Contains, now, now + LongestHold(configuration));
+            Volatile.Write(ref _eventFootage, set);
+        }
+
+        _eventFootageKnown = true;
     }
+
+    /// <summary>
+    /// The kept events retention reads (<see cref="RetentionMarks.Events"/>): the set that runs and, for the cameras in Events only, the
+    /// ranges that left it less than their longest hold window ago (<see cref="DroppedRanges"/>). A range that leaves the set (one that
+    /// shrank or came empty, as one sent just after the control plane started might) so goes on keeping that footage until a whole hold
+    /// window has passed without it, and only then can the cut follow. For every other camera the set that runs is all there is. The list
+    /// is made again only when the set or the held ranges change.
+    /// </summary>
+    public IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> RetainedEvents()
+    {
+        DateTimeOffset now = _time.GetUtcNow();
+        lock (_replacedGate)
+        {
+            EventFootageSet current = Volatile.Read(ref _eventFootage);
+            IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> dropped = _dropped.Live(now);
+            if (dropped.Count == 0)
+            {
+                return current.Events;
+            }
+
+            if (!ReferenceEquals(_retained.Set, current) || !ReferenceEquals(_retained.Dropped, dropped))
+            {
+                _retained = (current, dropped, [.. current.Events, .. dropped]);
+            }
+
+            return _retained.Events;
+        }
+    }
+
+    /// <summary>What is held of the ranges that left the set, for saving beside it (<see cref="EventFootageFile"/>).</summary>
+    public IReadOnlyList<DroppedRange> DroppedEventFootage()
+    {
+        lock (_replacedGate)
+        {
+            return _dropped.Snapshot();
+        }
+    }
+
+    private static HashSet<string> Holding(CoreConfiguration configuration) =>
+        [.. configuration.Cameras.Where(camera => camera.Retention.EventsOnlyHold is not null).Select(camera => camera.Id)];
+
+    private static TimeSpan LongestHold(CoreConfiguration configuration) =>
+        configuration.Cameras.Select(camera => camera.Retention.EventsOnlyHold ?? TimeSpan.Zero).DefaultIfEmpty(TimeSpan.Zero).Max();
+
+    /// <summary>The end of the newest footage of a camera the index knows of, the segment being written included; null when it has none or there is no index.</summary>
+    private DateTimeOffset? NewestEnd(string cameraId)
+    {
+        try
+        {
+            return _options.Index?.Extent(cameraId).Select(extent => (DateTimeOffset?)extent.Newest).Max();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Unread, the clock alone says when the switch was.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether <see cref="EventFootage"/> is the control plane's set: one was sent since the start, or a saved one was read at it. Until then
+    /// retention cuts nothing at the hold window of Events only (<see cref="RetentionMarks.EventsKnown"/>).
+    /// </summary>
+    public bool EventFootageKnown => _eventFootageKnown;
 
     /// <summary>
     /// What a pipeline is made with, as the core makes its own (the store, the writing thread, the clock, the budget, the
@@ -1033,6 +1112,10 @@ public sealed class MediaCore : IAsyncDisposable
         CancellationToken stopping = _stopToken;
         Plan plan;
         long runningVersion;
+
+        // When a camera became Events only is the core's to record, at the apply that turns its hold on. Read before the lock: the
+        // index is asked for the newest footage of a camera that turns it on, and only this worker changes what runs.
+        desired = EventsOnlySince.Stamp(Volatile.Read(ref _configuration), desired, _time.GetUtcNow(), NewestEnd);
         lock (_gate)
         {
             stopping.ThrowIfCancellationRequested();
@@ -2042,6 +2125,15 @@ public sealed class MediaCoreOptions
     /// already protects it. Null: none, until the control plane sends one.
     /// </summary>
     public EventFootageSet? StartEventFootage { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="StartEventFootage"/> is the control plane's set: false when no saved set was there to read, or it could not be read.
+    /// Then <see cref="MediaCore.EventFootageKnown"/> is false until a set is sent.
+    /// </summary>
+    public bool StartEventFootageKnown { get; init; } = true;
+
+    /// <summary>The ranges that had left the set and still protected when it was saved (<see cref="DroppedRanges"/>); none when null.</summary>
+    public IReadOnlyList<DroppedRange>? StartDroppedEventFootage { get; init; }
 
     /// <summary>
     /// The memory the live viewers of every stream share, previews included (<see cref="LiveMemoryBudget"/>): frames

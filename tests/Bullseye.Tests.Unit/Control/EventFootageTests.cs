@@ -371,4 +371,16 @@ public sealed class EventFootageTests
         Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space }));
         Assert.Null(EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
     }
+
+    [Fact]
+    public void In_events_only_the_event_log_keeps_a_kept_events_row_as_long_as_its_footage_can_be_there_whatever_the_event_mode()
+    {
+        // Without its row the footage would be regular footage, which Events only deletes at the hold window.
+        EffectiveSettings settings = Plain with { Mode = RecordingMode.EventsOnly, RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30, RetentionEventHqDays = 20, RetentionEventLqDays = 90, RetentionMaxDays = 400 };
+
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Off }));
+        Assert.Equal(TimeSpan.FromDays(90), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Days }));
+        Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(settings with { RetentionStrategy = RetentionStrategy.Space }));
+        Assert.Null(EventFootage.Protection(settings with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
+    }
 }

@@ -417,7 +417,7 @@ public static class ServeHost
 
             // Before the core is made, so the first retention pass (which needs the core) already keeps it.
             var eventFootageFile = EventFootageFile.Beside(file, logger);
-            EventFootageSet eventFootage = eventFootageFile.Load(out bool eventFootageUnreadable);
+            EventFootageSet eventFootage = eventFootageFile.Load(out bool eventFootageUnreadable, out IReadOnlyList<DroppedRange> droppedEventFootage);
             if (eventFootageUnreadable)
             {
                 HostLog.SavedEventFootageUnreadable(logger, eventFootageFile.FilePath);
@@ -443,6 +443,10 @@ public static class ServeHost
                     Index = services.GetRequiredService<SegmentIndex>(),
                     StartCameras = saved.Cameras,
                     StartEventFootage = eventFootage,
+                    StartDroppedEventFootage = droppedEventFootage,
+
+                    // A missing file is no set at all: the control plane's comes at the first connect, and Events only waits for it.
+                    StartEventFootageKnown = !eventFootageUnreadable && File.Exists(eventFootageFile.FilePath),
                     LiveMemoryBytes = template.LiveMemoryBytes,
 
                     // The control plane's wizard checked each address; a name may resolve elsewhere since, so every connect is judged again.

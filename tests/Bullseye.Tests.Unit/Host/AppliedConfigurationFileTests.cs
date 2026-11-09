@@ -158,6 +158,22 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void The_hold_window_of_events_only_survives_a_restart_and_an_older_file_records_always()
+    {
+        AppliedConfigurationFile file = File();
+        DateTimeOffset since = new(2026, 11, 9, 8, 0, 0, 123, TimeSpan.Zero);
+        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { EventsOnlyHold = TimeSpan.FromMinutes(10), EventsOnlySince = since } });
+
+        // When the camera became Events only survives a restart: footage recorded before it keeps its retention.
+        CameraRetention loaded = file.Load(out _)!.GlobalRetention;
+        Assert.Equal((TimeSpan.FromMinutes(10), since), (loaded.EventsOnlyHold, loaded.EventsOnlySince));
+
+        file.Save(Sample());
+        Assert.Null(file.Load(out _)!.GlobalRetention.EventsOnlyHold);
+        Assert.Null(file.Load(out _)!.GlobalRetention.EventsOnlySince);
+    }
+
+    [Fact]
     public void The_event_footage_mode_survives_a_restart()
     {
         CameraRetention share = CoreConfiguration.DefaultRetention with

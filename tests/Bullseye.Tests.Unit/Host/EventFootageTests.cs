@@ -379,6 +379,69 @@ public sealed class EventFootageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_range_that_leaves_the_set_keeps_an_events_only_cameras_footage_for_one_hold_window_more()
+    {
+        // The gate is in Events only with a ten-minute hold, the yard records Always. A set that comes empty, as one sent just after the
+        // control plane started might, is followed by the cut only once a hold window has passed without the ranges.
+        static CoreCamera Camera(string id, CameraRetention retention) =>
+            new(id, null, null, [new CoreStream(StreamRole.Main, new Uri($"rtsp://192.0.2.1/{id}"), TimeSpan.FromSeconds(20), true)], retention);
+        CoreConfiguration configuration = CoreConfiguration.Empty with
+        {
+            Version = 1,
+            Cameras = [Camera("gate", CoreConfiguration.DefaultRetention with { EventsOnlyHold = TimeSpan.FromMinutes(10) }), Camera("yard", CoreConfiguration.DefaultRetention)],
+        };
+        await using var core = new MediaCore(Path.Combine(_directory.Path, "held"), configuration, _store, new RecordedLogFactory(_log), _time, static () => 0, new MediaCoreOptions { Sessions = Silent });
+        DateTimeOffset at = _time.GetUtcNow().AddHours(-1);
+        EventFootageSet full = WireMapping.ToCore(Set("full", Ranges("gate", (at, at.AddMinutes(1))), Ranges("yard", (at, at.AddMinutes(1)))), out _)!;
+        core.HoldEventFootage(full);
+
+        core.HoldEventFootage(EventFootageSet.None);
+        IReadOnlyList<RecordedEvent> soon = core.RetainedEvents();
+        _time.Advance(TimeSpan.FromMinutes(10));
+        IReadOnlyList<RecordedEvent> later = core.RetainedEvents();
+
+        Assert.Equal(["gate"], soon.Select(e => e.CameraId));
+        Assert.Empty(later);
+    }
+
+    [Fact]
+    public async Task The_ranges_that_left_the_set_are_saved_with_it_and_a_restart_inside_their_window_keeps_them()
+    {
+        static CoreCamera Camera(string id) =>
+            new(id, null, null, [new CoreStream(StreamRole.Main, new Uri($"rtsp://192.0.2.1/{id}"), TimeSpan.FromSeconds(20), true)], CoreConfiguration.DefaultRetention with { EventsOnlyHold = TimeSpan.FromMinutes(10) });
+        CoreConfiguration configuration = CoreConfiguration.Empty with { Version = 1, Cameras = [Camera("gate")] };
+        DateTimeOffset at = _time.GetUtcNow().AddHours(-1);
+        await using (var core = new MediaCore(Path.Combine(_directory.Path, "first"), configuration, _store, new RecordedLogFactory(_log), _time, static () => 0, new MediaCoreOptions { Sessions = Silent }))
+        {
+            core.HoldEventFootage(WireMapping.ToCore(Set("full", Ranges("gate", (at, at.AddMinutes(1)))), out _)!);
+            core.HoldEventFootage(EventFootageSet.None);
+            new EventFootageFile(FootageFile).Save(core.EventFootage, core.DroppedEventFootage());
+        }
+
+        EventFootageSet loaded = new EventFootageFile(FootageFile).Load(out bool unreadable, out IReadOnlyList<DroppedRange> dropped);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await using var restarted = new MediaCore(Path.Combine(_directory.Path, "second"), configuration, _store, new RecordedLogFactory(_log), _time, static () => 0,
+            new MediaCoreOptions { Sessions = Silent, StartEventFootage = loaded, StartDroppedEventFootage = dropped });
+
+        Assert.False(unreadable);
+        Assert.Equal([new RecordedEvent("gate", at, at.AddMinutes(1), true, TimeSpan.Zero, TimeSpan.Zero)], restarted.RetainedEvents());
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Empty(restarted.RetainedEvents());
+    }
+
+    [Fact]
+    public async Task A_core_that_started_without_a_saved_set_knows_the_kept_events_only_once_one_is_sent()
+    {
+        // Events only cuts nothing at its hold window until then (RetentionMarks.EventsKnown).
+        await using var core = new MediaCore(Path.Combine(_directory.Path, "recordings"), CoreConfiguration.Empty, _store, new RecordedLogFactory(_log), _time, static () => 0, new MediaCoreOptions { Sessions = Silent, StartEventFootageKnown = false });
+
+        Assert.False(core.EventFootageKnown);
+        core.HoldEventFootage(EventFootageSet.None);
+        Assert.True(core.EventFootageKnown);
+        Assert.True(_core.EventFootageKnown);
+    }
+
+    [Fact]
     public void A_file_without_an_open_range_field_loads_its_ranges()
     {
         File.WriteAllText(FootageFile, "{\"Format\":1,\"Digest\":\"YQ==\",\"Cameras\":[{\"CameraId\":\"gate\",\"StartsMs\":[1],\"EndsMs\":[2]}]}");

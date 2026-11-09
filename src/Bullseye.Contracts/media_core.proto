@@ -216,6 +216,12 @@ message RetentionSettings {
   // With event_quality_own: the part of the share, in percent, that is the main stream's, 10 to 90.
   // Absent: 30. Outside the range is then an invalid policy.
   optional int32 event_hq_percent = 17;
+  // recording.mode Events only, with events.hold_window resolved: regular footage, footage that no range of
+  // CameraEventFootage overlaps, is kept this many seconds from its end and no longer, under both strategies.
+  // Footage a range overlaps is kept as the fields above say. Absent: the camera records Always (or Never),
+  // which is what a media core that predates the field does with it, keeping more, never less. 0 or more;
+  // below 0 is an invalid policy.
+  optional int32 hold_seconds = 18;
 }
 
 // How event footage is kept (retention.event_mode).
