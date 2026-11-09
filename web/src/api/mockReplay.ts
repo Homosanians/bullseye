@@ -13,7 +13,7 @@
  *   looked for. A second person under the new-track score never starts a track; boxes under
  *   the least score extend track 1 or stay unmatched. A weak person (weak track 1001) ends merged
  *   into track 1.
- * - 10 to 12 s: no footage.
+ * - 10 to 12 s: no footage (its record at the last frame before, 9.9 s, 2.1 s long).
  * - 12 to 20 s: a camera event wakes it (trigger), the PTZ camera moves (ptz) and a vehicle
  *   (track 2) is held in an exclude zone, seen away from home, ended by the move, then a parked
  *   vehicle (track 3) is remembered. A reported track keeps its 1 fps floor.
@@ -225,7 +225,7 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
 
 /**
  * The canned trace as the socket's messages, from `fromMs`: the start, one message per second of
- * footage (a gap from 10 to 12 s), and the end.
+ * footage (a gap from 9.9 to 12 s), and the end.
  */
 export function mockReplayMessages(
   replayId: string,
@@ -247,12 +247,15 @@ export function mockReplayMessages(
   ];
   for (let second = 0; second < MOCK_REPLAY_SECONDS; second += 1) {
     const records: TraceRecord[] = [];
-    if (second === 10) records.push({ atMs: fromMs + 10_000, stage: 'gap', code: 'no_footage' });
     if (second < 10 || second >= 12) {
       for (let tenth = 0; tenth < 10; tenth += 1) {
         const index = second * 10 + tenth;
         records.push(...frameRecords(index, fromMs + index * FRAME_MS, values.minScore));
       }
+    }
+    // The gap's record sits at the last frame before it, its length in seconds.
+    if (second === 9) {
+      records.push({ atMs: fromMs + 9_900, stage: 'gap', code: 'no_footage', value: 2.1 });
     }
     messages.push({
       type: 'replayTrace',

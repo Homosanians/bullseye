@@ -1,7 +1,7 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, NetworkError } from '../../api/client';
 import { useApi } from '../../api/context';
-import { isReplayTraceMessage } from '../../api/shapes';
+import { readReplayTraceMessage } from '../../api/shapes';
 import {
   PROBLEM_AI_UNAVAILABLE,
   PROBLEM_FORBIDDEN,
@@ -32,6 +32,8 @@ export const REPLAY_REFUSALS = [
   'replay_busy',
   'ai_unavailable',
   'no_recording',
+  // "Main stream at full size" asked, and the main stream was not recorded for the span.
+  'none',
   'validation',
   'forbidden',
   'network',
@@ -60,7 +62,13 @@ export interface Replay {
   info?: ReplayStartInfo;
   /** How it ended, as the box said. */
   end?: ReplayEndInfo;
+  /**
+   * Why it did not start, did not finish, or finished without reading all of the span: a done
+   * replay with a reason (footage gone, not written, busy being read) keeps that reason here.
+   */
   error: ReplayError | null;
+  /** Done, but part of the span could not be read (`error` says why): never a clean finish. */
+  partlyRead: boolean;
   /** The records so far; a new trace for each replay. */
   trace: ReplayTrace;
   /** Grows with every batch, so a screen redraws. */
@@ -92,6 +100,7 @@ export function refusalOf(error: unknown): ReplayError {
     case PROBLEM_FORBIDDEN:
       return { reason: 'forbidden' };
     default:
+      if (problem.reason === 'none') return { reason: 'none' };
       return { reason: error.status === 404 ? 'no_recording' : 'unknown' };
   }
 }
@@ -105,6 +114,8 @@ interface Active {
 }
 
 interface View {
+  /** The camera the replay is of: another camera's view reads as idle. */
+  cameraId: string;
   state: ReplayState;
   started?: ReplayStarted;
   info?: ReplayStartInfo;
@@ -114,12 +125,21 @@ interface View {
   version: number;
 }
 
-const idle = (): View => ({ state: 'idle', error: null, trace: new ReplayTrace(), version: 0 });
+const idle = (cameraId: string): View => ({
+  cameraId,
+  state: 'idle',
+  error: null,
+  trace: new ReplayTrace(),
+  version: 0,
+});
+
+/** A done replay's end with a reason: a part of the span was not read. */
+const partly = (end: ReplayEndInfo | undefined) => end?.state === 'done' && end.reason !== '';
 
 export function useReplay(cameraId: string): Replay {
   const api = useApi();
   const factory = useContext(LiveSocketContext);
-  const [view, setView] = useState<View>(idle);
+  const [view, setView] = useState<View>(() => idle(cameraId));
   const active = useRef<Active | null>(null);
   const generation = useRef(0);
 
@@ -149,7 +169,7 @@ export function useReplay(cameraId: string): Replay {
       };
       active.current = mine;
       const current = () => active.current === mine && generation.current === mine.generation;
-      setView({ state: 'starting', error: null, trace: new ReplayTrace(), version: 0 });
+      setView({ cameraId, state: 'starting', error: null, trace: new ReplayTrace(), version: 0 });
 
       api.startReplay(cameraId, request).then(
         (started) => {
@@ -160,7 +180,7 @@ export function useReplay(cameraId: string): Replay {
           }
           mine.replayId = started.replayId;
           const trace = new ReplayTrace(started.stream, started.offsetMs);
-          setView({ state: 'running', started, error: null, trace, version: 0 });
+          setView({ cameraId, state: 'running', started, error: null, trace, version: 0 });
 
           const create = factory ?? ((address: string) => new WebSocket(address) as WebSocketLike);
           const socket = create(api.replaySocketUrl(started.replayId));
@@ -174,8 +194,9 @@ export function useReplay(cameraId: string): Replay {
               return;
             }
             // Only this replay's messages; any other type is not for this socket.
-            if (!isReplayTraceMessage(parsed) || parsed.replayId !== started.replayId) return;
-            const { start: info, records, reachedMs, end } = parsed;
+            const read = readReplayTraceMessage(parsed);
+            if (read?.replayId !== started.replayId) return;
+            const { start: info, records, reachedMs, end } = read;
             if (records !== undefined || reachedMs !== undefined)
               trace.add(records ?? [], reachedMs);
             if (end !== undefined) {
@@ -191,7 +212,7 @@ export function useReplay(cameraId: string): Replay {
                     end,
                     state: end.state === 'done' || end.state === 'cancelled' ? end.state : 'failed',
                     error:
-                      end.state === 'done' || end.state === 'cancelled'
+                      end.state === 'cancelled' || (end.state === 'done' && end.reason === '')
                         ? null
                         : { reason: end.reason },
                   }
@@ -228,9 +249,14 @@ export function useReplay(cameraId: string): Replay {
   // mount, so StrictMode's extra unmount and mount changes nothing.
   useEffect(() => () => void stop(), [stop]);
 
+  // Another camera: its replay starts from nothing, never with the last camera's trace.
+  const fresh = useMemo(() => idle(cameraId), [cameraId]);
+  const shown = view.cameraId === cameraId ? view : fresh;
+
   return {
-    ...view,
-    busy: view.state === 'starting' || view.state === 'running',
+    ...shown,
+    busy: shown.state === 'starting' || shown.state === 'running',
+    partlyRead: partly(shown.end),
     start,
     cancel,
   };

@@ -236,9 +236,7 @@ import {
   type SavedFilterList,
   type SubscriptionActivity,
   type SubscriptionTest,
-  type ReplayEndInfo,
   type ReplayStarted,
-  type ReplayStartInfo,
   type ReplayTraceMessage,
   type ReplayValues,
   type TraceBox,
@@ -2702,52 +2700,133 @@ const isAbsentOr =
   (value: unknown): value is Value | undefined =>
     value === undefined || isValue(value);
 
-const isTraceBox = (value: unknown): value is TraceBox =>
-  isRecord(value) &&
-  isNumber(value.x1) &&
-  isNumber(value.y1) &&
-  isNumber(value.x2) &&
-  isNumber(value.y2) &&
-  isNumber(value.score) &&
-  isString(value.label) &&
-  isString(value.code) &&
-  isNumber(value.track);
+/*
+ * The replay's messages are forwarded from the AI host's proto3 batches, whose JSON leaves out a
+ * field holding its default: an empty string, a zero, false. Such a field is read as that default
+ * here, never as a reason to drop the message (one record would drop a whole batch, end included).
+ */
+const isNumberOrDefault = isAbsentOr(isNumber);
+const isStringOrDefault = isAbsentOr(isString);
 
-const isTraceRecord = (value: unknown): value is TraceRecord =>
+const isLooseTraceBox = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) &&
+  isNumberOrDefault(value.x1) &&
+  isNumberOrDefault(value.y1) &&
+  isNumberOrDefault(value.x2) &&
+  isNumberOrDefault(value.y2) &&
+  isNumberOrDefault(value.score) &&
+  isStringOrDefault(value.label) &&
+  isStringOrDefault(value.code) &&
+  isNumberOrDefault(value.track);
+
+const isLooseTraceRecord = (value: unknown): value is Record<string, unknown> =>
   isRecord(value) &&
   isNumber(value.atMs) &&
   isString(value.stage) &&
-  isString(value.code) &&
-  isAbsentOr(isNumber)(value.value) &&
-  isAbsentOr(isNumber)(value.line) &&
-  (value.boxes === undefined || (Array.isArray(value.boxes) && value.boxes.every(isTraceBox))) &&
-  isAbsentOr(isNumber)(value.track) &&
-  isAbsentOr(isString)(value.zoneId) &&
-  isAbsentOr(isString)(value.cells) &&
+  isStringOrDefault(value.code) &&
+  isNumberOrDefault(value.value) &&
+  isNumberOrDefault(value.line) &&
+  (value.boxes === undefined ||
+    (Array.isArray(value.boxes) && value.boxes.every(isLooseTraceBox))) &&
+  isNumberOrDefault(value.track) &&
+  isStringOrDefault(value.zoneId) &&
+  isStringOrDefault(value.cells) &&
   (value.weak === undefined || typeof value.weak === 'boolean') &&
-  isAbsentOr(isString)(value.hold);
+  isStringOrDefault(value.hold);
 
-const isReplayStartInfo = (value: unknown): value is ReplayStartInfo =>
+const isLooseStart = (value: unknown): value is Record<string, unknown> =>
   isRecord(value) &&
-  isString(value.stream) &&
-  isNumber(value.width) &&
-  isNumber(value.height) &&
-  isString(value.model) &&
-  isString(value.modelVersion);
+  isStringOrDefault(value.stream) &&
+  isNumberOrDefault(value.width) &&
+  isNumberOrDefault(value.height) &&
+  isStringOrDefault(value.model) &&
+  isStringOrDefault(value.modelVersion);
 
-const isReplayEndInfo = (value: unknown): value is ReplayEndInfo =>
+const isLooseEnd = (value: unknown): value is Record<string, unknown> =>
   isRecord(value) &&
-  isString(value.state) &&
-  isString(value.reason) &&
-  isNumber(value.fragmentsSkipped);
+  isStringOrDefault(value.state) &&
+  isStringOrDefault(value.reason) &&
+  isNumberOrDefault(value.fragmentsSkipped);
 
-/** A message of a replay's socket (`events/stream?replay=`). Anything else on it is not one, and is ignored. */
+const textOf = (value: unknown): string => (isString(value) ? value : '');
+const countOf = (value: unknown): number => (isNumber(value) ? value : 0);
+
+function traceBoxOf(box: Record<string, unknown>): TraceBox {
+  return {
+    x1: countOf(box.x1),
+    y1: countOf(box.y1),
+    x2: countOf(box.x2),
+    y2: countOf(box.y2),
+    score: countOf(box.score),
+    label: textOf(box.label),
+    code: textOf(box.code),
+    track: countOf(box.track),
+  };
+}
+
+/** The optional fields stay absent when left out: to the screens a missing `value` and a zero read alike. */
+function traceRecordOf(record: Record<string, unknown>): TraceRecord {
+  const read: TraceRecord = {
+    atMs: countOf(record.atMs),
+    stage: textOf(record.stage),
+    code: textOf(record.code),
+  };
+  if (isNumber(record.value)) read.value = record.value;
+  if (isNumber(record.line)) read.line = record.line;
+  if (Array.isArray(record.boxes)) {
+    read.boxes = record.boxes.filter(isLooseTraceBox).map(traceBoxOf);
+  }
+  if (isNumber(record.track)) read.track = record.track;
+  if (isString(record.zoneId)) read.zoneId = record.zoneId;
+  if (isString(record.cells)) read.cells = record.cells;
+  if (typeof record.weak === 'boolean') read.weak = record.weak;
+  if (isString(record.hold)) read.hold = record.hold;
+  return read;
+}
+
+/**
+ * A message of a replay's socket (`events/stream?replay=`), its left-out fields read as their
+ * defaults; null for anything else on it, which is ignored.
+ */
+export function readReplayTraceMessage(value: unknown): ReplayTraceMessage | null {
+  if (
+    !isRecord(value) ||
+    value.type !== 'replayTrace' ||
+    !isString(value.replayId) ||
+    !(value.start === undefined || isLooseStart(value.start)) ||
+    !(
+      value.records === undefined ||
+      (Array.isArray(value.records) && value.records.every(isLooseTraceRecord))
+    ) ||
+    !isNumberOrDefault(value.reachedMs) ||
+    !(value.end === undefined || isLooseEnd(value.end))
+  ) {
+    return null;
+  }
+  const message: ReplayTraceMessage = { type: 'replayTrace', replayId: value.replayId };
+  if (isLooseStart(value.start)) {
+    message.start = {
+      stream: textOf(value.start.stream),
+      width: countOf(value.start.width),
+      height: countOf(value.start.height),
+      model: textOf(value.start.model),
+      modelVersion: textOf(value.start.modelVersion),
+    };
+  }
+  if (Array.isArray(value.records)) {
+    message.records = value.records.filter(isLooseTraceRecord).map(traceRecordOf);
+  }
+  if (isNumber(value.reachedMs)) message.reachedMs = value.reachedMs;
+  if (isLooseEnd(value.end)) {
+    message.end = {
+      state: textOf(value.end.state),
+      reason: textOf(value.end.reason),
+      fragmentsSkipped: countOf(value.end.fragmentsSkipped),
+    };
+  }
+  return message;
+}
+
+/** Whether a value is a message of a replay's socket, as `readReplayTraceMessage` reads it. */
 export const isReplayTraceMessage = (value: unknown): value is ReplayTraceMessage =>
-  isRecord(value) &&
-  value.type === 'replayTrace' &&
-  isString(value.replayId) &&
-  isAbsentOr(isReplayStartInfo)(value.start) &&
-  (value.records === undefined ||
-    (Array.isArray(value.records) && value.records.every(isTraceRecord))) &&
-  isAbsentOr(isNumber)(value.reachedMs) &&
-  isAbsentOr(isReplayEndInfo)(value.end);
+  readReplayTraceMessage(value) !== null;

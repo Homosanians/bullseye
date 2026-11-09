@@ -45,7 +45,10 @@ function setUp(answers: Record<string, unknown> = {}) {
       <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
     </ApiContext>
   );
-  const hook = renderHook(() => useReplay('gate'), { wrapper });
+  const hook = renderHook(({ camera }) => useReplay(camera), {
+    wrapper,
+    initialProps: { camera: 'gate' },
+  });
   return { ...hook, requests, sockets };
 }
 
@@ -212,6 +215,83 @@ test('replaying again cancels the one running first', async () => {
   });
   expect(deletes(requests)).toEqual(['/api/v1/devices/gate/replay/r1']);
   expect(requests.filter((one) => one.method === 'POST')).toHaveLength(2);
+});
+
+test('fields proto3 leaves out at their defaults are read as them, and the message is kept', async () => {
+  const { result, socket } = await started();
+  act(() => {
+    // No `code` on the decode record, no `code`, `track` or `x1` (0) on a box, no `modelVersion`;
+    // an end with no reason and no skipped fragments.
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      start: { stream: 'sub', width: 640, height: 360, model: 'm' },
+      records: [
+        { atMs: T0, stage: 'decode' },
+        {
+          atMs: T0,
+          stage: 'detector',
+          code: 'detected',
+          value: 0.7,
+          boxes: [{ y1: 0.1, x2: 0.2, y2: 0.4, score: 0.7, label: 'person' }],
+        },
+      ],
+      reachedMs: T0 + 1000,
+    });
+    socket.text({ type: 'replayTrace', replayId: 'r1', end: { state: 'done' } });
+  });
+  expect(result.current.info?.modelVersion).toBe('');
+  const frame = result.current.trace.at(T0, 'sub');
+  expect(frame?.records[0]?.code).toBe('');
+  expect(frame?.detector?.boxes?.[0]).toEqual({
+    x1: 0,
+    y1: 0.1,
+    x2: 0.2,
+    y2: 0.4,
+    score: 0.7,
+    label: 'person',
+    code: '',
+    track: 0,
+  });
+  expect(result.current.end).toEqual({ state: 'done', reason: '', fragmentsSkipped: 0 });
+  expect(result.current.state).toBe('done');
+  expect(result.current.partlyRead).toBe(false);
+  expect(result.current.error).toBeNull();
+});
+
+test('a done replay with a reason read only part of the span, and says why', async () => {
+  const { result, socket } = await started();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      end: { state: 'done', reason: 'read_busy', fragmentsSkipped: 3 },
+    });
+  });
+  expect(result.current.state).toBe('done');
+  expect(result.current.partlyRead).toBe(true);
+  expect(result.current.error).toEqual({ reason: 'read_busy' });
+});
+
+test('another camera starts from an empty trace, and its replay is stopped', async () => {
+  const { result, socket, rerender, requests } = await started();
+  act(() => {
+    socket.text({
+      type: 'replayTrace',
+      replayId: 'r1',
+      records: [{ atMs: T0, stage: 'decode', code: 'decoded' }],
+      reachedMs: T0 + 1000,
+    });
+  });
+  expect(result.current.trace.allFrames()).toHaveLength(1);
+  rerender({ camera: 'yard' });
+  expect(result.current.state).toBe('idle');
+  expect(result.current.trace.allFrames()).toHaveLength(0);
+  expect(result.current.started).toBeUndefined();
+  expect(socket.closed).toBe(true);
+  await waitFor(() => {
+    expect(deletes(requests)).toEqual(['/api/v1/devices/gate/replay/r1']);
+  });
 });
 
 test('cancel stops the replay and frees the box', async () => {

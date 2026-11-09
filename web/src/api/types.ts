@@ -4665,7 +4665,10 @@ export const TRACE_ZONE_CODES = ['entered', 'left'] as const;
 export const TRACE_MOTION_CODES = ['active', 'settling', 'quiet'] as const;
 /** `detector`: the detector ran on the frame (its boxes and best score are the record's). */
 export const TRACE_DETECTOR_CODES = ['detected'] as const;
-/** `gap`: no footage from the record's time to the next record (a reboot, or footage removed by retention). */
+/**
+ * `gap`: no footage (a reboot, or footage removed by retention). The record sits at the last frame
+ * before the gap, and its `value` is the gap's length in seconds.
+ */
 export const TRACE_GAP_CODES = ['no_footage'] as const;
 
 /** A box in frame fractions, with its score, label, the verdict on it (a code of its record's stage) and its track (0: none). */
@@ -4682,8 +4685,8 @@ export interface TraceBox {
 
 /**
  * One verdict. `atMs` is the frame's own time on the stream read, in Unix ms. `stage` and `code`
- * are strings, so a newer box's codes pass and read as "Other". `value` is motion's changed share
- * or the detector's best score; `line` motion's wake share or the least score; `cells` the motion
+ * are strings, so a newer box's codes pass and read as "Other". `value` is motion's changed share,
+ * the detector's best score, or a gap's length in seconds; `line` motion's wake share or the least score; `cells` the motion
  * sample's 16 by 9 changed cells, 18 bytes in base64; `track` the replay's own track number (from 1).
  * `hold` is a `track` record's `TRACE_HOLD_CODES` (what held it back or ended it): the trace's
  * `Track` hook gives two codes, and the proto's `TraceRecord` has room for one, so the web asks
@@ -4712,21 +4715,26 @@ export interface ReplayStartInfo {
   modelVersion: string;
 }
 
-/** How a replay ended. */
+/** How a replay ended. `done` with a reason read only part of the span (the reason says why). */
 export const REPLAY_END_STATES = ['done', 'cancelled', 'failed'] as const;
-/** Why it failed: the footage's and the analysis service's reasons, and `connection` when the socket dropped. */
+/**
+ * Why it failed, or why a done replay read only part of the span: the footage's and the analysis
+ * service's reasons, `read_busy` when recordings are busy being read, and `connection` when the
+ * socket dropped.
+ */
 export const REPLAY_END_REASONS = [
   'gone',
   'start_gone',
   'not_written',
   'not_allowed',
+  'read_busy',
   'busy',
   'decoder',
   'unavailable',
   'connection',
 ] as const;
 
-/** The last message. `reason` is empty when done; `fragmentsSkipped` counts footage the reader could not use. */
+/** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */
 export interface ReplayEndInfo {
   state: string;
   reason: string;

@@ -148,7 +148,7 @@ function gapWords(t: TFunction, code: string): string | null {
 
 type Family = (t: TFunction, code: string) => string | null;
 
-/** Each stage's own words; a stage this build does not know tries every family. */
+/** Each stage's own words. */
 const FAMILIES: Record<string, Family> = {
   decode: decodeWords,
   motion: motionWords,
@@ -162,31 +162,27 @@ const FAMILIES: Record<string, Family> = {
   gap: gapWords,
 };
 
-const ALL_FAMILIES: Family[] = [
-  gateWords,
-  decodeWords,
-  motionWords,
-  detectorWords,
-  dropWords,
-  associationWords,
-  trackWords,
-  holdCodeWords,
-  zoneWords,
-  gapWords,
-];
-
 /**
- * A record's code in words: by its stage first (`motion` is a stage, a motion state and a gate
- * cause), then by any family that knows it, then "Other".
+ * A record's code in words, by its stage's own words only (`motion` is a stage, a motion state and
+ * a gate cause, each said differently). A code its stage does not know, or a stage this build does
+ * not know, is "Other".
  */
 export function codeWords(t: TFunction, stage: string, code: string): string {
   const own = Object.hasOwn(FAMILIES, stage) ? FAMILIES[stage]?.(t, code) : null;
-  if (own !== null && own !== undefined) return own;
-  for (const family of ALL_FAMILIES) {
-    const words = family(t, code);
-    if (words !== null) return words;
-  }
+  return own ?? t('analysisReplay.other');
+}
+
+/** How a replay ended: done, cancelled or failed. A done replay with a reason also says `partlyReadWords`. */
+export function stateWords(t: TFunction, state: string): string {
+  if (state === 'done') return t('analysisReplay.state.done');
+  if (state === 'cancelled') return t('analysisReplay.state.cancelled');
+  if (state === 'failed') return t('analysisReplay.state.failed');
   return t('analysisReplay.other');
+}
+
+/** The note of a done replay that read only part of its span; its reason goes beside it (`errorWords`). */
+export function partlyReadWords(t: TFunction): string {
+  return t('analysisReplay.note.partlyRead');
 }
 
 /** What held a track back or ended it, or "Other". */
@@ -199,6 +195,8 @@ export function streamWords(t: TFunction, stream: string): string {
   if (stream === 'sub') return t('analysisReplay.stream.sub');
   if (stream === 'main_scaled') return t('analysisReplay.stream.mainScaled');
   if (stream === 'main_full') return t('analysisReplay.stream.mainFull');
+  // "Main stream at full size" asked, and the main stream was not recorded for the span.
+  if (stream === 'none') return t('analysisReplay.refusal.mainNotRecorded');
   return t('analysisReplay.other');
 }
 
@@ -257,6 +255,10 @@ export function errorWords(
       return t('analysisReplay.end.notWritten');
     case 'not_allowed':
       return t('analysisReplay.end.notAllowed');
+    case 'read_busy':
+      return t('analysisReplay.end.readBusy');
+    case 'none':
+      return t('analysisReplay.refusal.mainNotRecorded');
     case 'busy':
       return t('analysisReplay.end.busy');
     case 'decoder':

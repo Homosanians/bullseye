@@ -2,6 +2,7 @@ import i18next from 'i18next';
 import { expect, test } from 'vitest';
 import {
   REPLAY_END_REASONS,
+  REPLAY_END_STATES,
   REPLAY_NOTES,
   REPLAY_STREAMS,
   TRACE_ASSOCIATION_CODES,
@@ -22,7 +23,9 @@ import {
   errorWords,
   holdWords,
   noteWords,
+  partlyReadWords,
   stageWords,
+  stateWords,
   streamWords,
 } from './replayWords';
 
@@ -64,15 +67,31 @@ test('a code is worded by its stage first: motion the stage, the state and the g
   );
 });
 
-test('unknown codes read as Other, a known code under an unknown stage by its own words', () => {
+test('unknown codes read as Other, and a code is never worded by another stage', () => {
   expect(codeWords(t, 'gate', 'sunrise')).toBe('Other');
   expect(codeWords(t, 'plates', 'read')).toBe('Other');
   expect(stageWords(t, 'plates')).toBe('Other');
   expect(holdWords(t, 'parked_forever')).toBe('Other');
   expect(streamWords(t, 'third')).toBe('Other');
   expect(noteWords(t, 'new_note')).toBe('Other');
-  expect(codeWords(t, 'plates', 'merged_into_live')).toBe(holdWords(t, 'merged_into_live'));
-  expect(codeWords(t, 'plates', 'entered')).toBe('Entered the zone');
+  expect(stateWords(t, 'paused')).toBe('Other');
+  // Known codes, of other stages.
+  expect(codeWords(t, 'gate', 'entered')).toBe('Other');
+  expect(codeWords(t, 'track', 'matched_high')).toBe('Other');
+  expect(codeWords(t, 'plates', 'merged_into_live')).toBe('Other');
+});
+
+test('the end states, a partly read span, a busy reader and a main stream not recorded have words', () => {
+  for (const state of REPLAY_END_STATES) expect(stateWords(t, state)).not.toBe('Other');
+  expect(partlyReadWords(t)).toBe('Only part of this span was read');
+  expect(errorWords(t, { reason: 'read_busy' })).toBe(
+    'Recordings are busy being read; try again in a minute',
+  );
+  expect(errorWords(t, { reason: 'none' })).toBe('The main stream was not recorded for this span');
+  expect(streamWords(t, 'none')).toBe('The main stream was not recorded for this span');
+  expect(codeWords(t, 'motion', 'settling')).toBe(
+    'A sudden change of light (a floodlight, or the camera switching day and night)',
+  );
 });
 
 test('refusals and end reasons are said in words, with who and how long', () => {

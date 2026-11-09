@@ -84,6 +84,6 @@ test('the facts of the canned trace: tracks confirmed, reported, held, and the g
   expect(facts.zonesLeft).toBe(1);
   expect(facts.skipped).toBe(20);
   expect(facts.gaps).toBe(1);
-  expect(facts.gapMs).toBe(2000);
+  expect(facts.gapMs).toBe(2100);
   expect(facts.sightings.map((one) => one.label)).toContain('person');
 });

@@ -119,10 +119,11 @@ test('the strip series fills in as batches arrive', () => {
     },
   ]);
 
-  // The second second: a gap, then frames again; the track is reported and ends.
+  // A gap of 2.1 s after the last frame (its record sits there), then frames again; the track is
+  // reported and ends.
   trace.add(
     [
-      { atMs: T0 + 1000, stage: 'gap', code: 'no_footage' },
+      { atMs: T0 + 900, stage: 'gap', code: 'no_footage', value: 2.1 },
       ...frames(T0 + 3000, 10),
       { atMs: T0 + 3100, stage: 'track', code: 'reported', track: 1, hold: 'none' },
       { atMs: T0 + 3500, stage: 'track', code: 'ended', track: 1, hold: 'none' },
@@ -132,7 +133,9 @@ test('the strip series fills in as batches arrive', () => {
   const second = trace.series();
   expect(second).not.toBe(first);
   expect(second.reachedMs).toBe(T0 + 4000);
-  expect(second.gaps).toEqual([{ fromMs: T0 + 1000, toMs: T0 + 3000 }]);
+  expect(second.gaps).toEqual([{ fromMs: T0 + 900, toMs: T0 + 3000 }]);
+  // The last frame before the gap is still that frame.
+  expect(trace.at(T0 + 900, 'sub')?.decoded).toBe(true);
   expect(second.gate.length).toBeGreaterThan(first.gate.length);
   expect(second.tracks[0]).toMatchObject({
     reportedMs: T0 + 3100,
@@ -143,7 +146,16 @@ test('the strip series fills in as batches arrive', () => {
   expect(trace.series()).toBe(second);
 });
 
-test('a gap at the end runs to how far the replay reached', () => {
+test('a gap is as long as its record says, from the last frame before it', () => {
+  const trace = new ReplayTrace('sub', 0);
+  trace.add(
+    [...frames(T0, 3), { atMs: T0 + 200, stage: 'gap', code: 'no_footage', value: 5 }],
+    T0 + 9000,
+  );
+  expect(trace.gaps()).toEqual([{ fromMs: T0 + 200, toMs: T0 + 5200 }]);
+});
+
+test('a gap without its length runs to how far the replay reached', () => {
   const trace = new ReplayTrace('sub', 0);
   trace.add([...frames(T0, 3), { atMs: T0 + 300, stage: 'gap', code: 'no_footage' }], T0 + 2000);
   expect(trace.gaps()).toEqual([{ fromMs: T0 + 300, toMs: T0 + 2000 }]);

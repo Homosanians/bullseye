@@ -303,7 +303,7 @@ export const english = {
       },
       motion: {
         active: 'Motion over the wake line',
-        settling: 'Settling after a change of light or a camera move',
+        settling: 'A sudden change of light (a floodlight, or the camera switching day and night)',
         quiet: 'Motion under the wake line',
       },
       gate: {
@@ -365,6 +365,7 @@ export const english = {
         mainFullNotLive: 'Main stream at full size: live does not work this way',
         offsetUnmeasured: 'Streams not yet aligned: boxes may lead or trail by up to a second',
         valuesTried: 'Other values tried: nothing is saved',
+        partlyRead: 'Only part of this span was read',
       },
       refusal: {
         replayTooLong: 'A replay takes at most {seconds, plural, one {# second} other {# seconds}}',
@@ -375,17 +376,24 @@ export const english = {
         forbidden: 'Only an administrator who may watch this camera can replay it',
         network: 'The box could not be reached',
         unknown: 'The replay did not start',
+        mainNotRecorded: 'The main stream was not recorded for this span',
       },
       end: {
         gone: 'The footage of this span is gone',
         startGone: 'The start of this span is no longer recorded',
         notWritten: 'This span was not recorded',
         notAllowed: 'The replay may not read this footage',
+        readBusy: 'Recordings are busy being read; try again in a minute',
         busy: 'Another replay is running',
         decoder: 'The footage could not be decoded',
         unavailable: 'The analysis service stopped answering',
         connection: 'The connection to the box was lost',
         unknown: 'The replay stopped',
+      },
+      state: {
+        done: 'Done',
+        cancelled: 'Cancelled',
+        failed: 'Failed',
       },
     },
   },

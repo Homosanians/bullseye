@@ -62,7 +62,11 @@ export interface FrameTrace {
   zones: TraceRecord[];
 }
 
-/** A span with no footage, in trace time: from its `gap` record to the next frame, or to how far the replay reached. */
+/**
+ * A span with no footage, in trace time. Its `gap` record sits at the last frame before it, and its
+ * `value` is the gap's length in seconds; a record without one runs to the next frame, or to how
+ * far the replay reached.
+ */
 export interface TraceGap {
   fromMs: number;
   toMs: number;
@@ -174,7 +178,8 @@ export class ReplayTrace {
   readonly offsetMs: number | null;
   private readonly frames = new Map<number, FrameTrace>();
   private readonly times: number[] = [];
-  private readonly gapStarts: number[] = [];
+  /** Each gap record: where it sits (the last frame before the gap) and its length in seconds, when given. */
+  private readonly gapStarts: { fromMs: number; seconds: number | null }[] = [];
   private reached: number | null = null;
   private frameMs = DEFAULT_FRAME_MS;
   private changes = 0;
@@ -198,7 +203,7 @@ export class ReplayTrace {
   add(records: readonly TraceRecord[], reachedMs?: number): void {
     for (const record of records) {
       if (record.stage === 'gap') {
-        this.gapStarts.push(record.atMs);
+        this.gapStarts.push({ fromMs: record.atMs, seconds: record.value ?? null });
         continue;
       }
       let frame = this.frames.get(record.atMs);
@@ -210,7 +215,7 @@ export class ReplayTrace {
       file(frame, record);
     }
     if (reachedMs !== undefined) this.reached = Math.max(this.reached ?? reachedMs, reachedMs);
-    this.gapStarts.sort((a, b) => a - b);
+    this.gapStarts.sort((a, b) => a.fromMs - b.fromMs);
     this.frameMs = this.typicalFrameMs();
     this.changes += 1;
   }
@@ -222,7 +227,9 @@ export class ReplayTrace {
 
   /** The spans with no footage, in trace time. */
   gaps(): TraceGap[] {
-    return this.gapStarts.map((fromMs) => {
+    return this.gapStarts.map(({ fromMs, seconds }) => {
+      if (seconds !== null) return { fromMs, toMs: fromMs + seconds * 1000 };
+      // A gap record without its length: to the next frame after it, or as far as the replay got.
       const next = this.times[lowerBound(this.times, fromMs + 1)];
       return { fromMs, toMs: next ?? this.reached ?? fromMs };
     });
