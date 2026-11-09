@@ -81,6 +81,7 @@ public sealed class ReplayTraceRecorder : IPipelineTrace
         }
 
         record.Stage = TraceCodes.Stage.Motion;
+        record.Code = TraceCodes.Motion(sample);
         record.Value = sample.ChangedShare;
         record.Line = sample.WakeShare;
         if (!sample.Cells.IsEmpty)

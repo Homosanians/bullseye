@@ -35,16 +35,16 @@ public class ReplayJobTests
 
     [Fact]
     public Task A_replay_of_a_span_gives_the_same_tracks_as_live_analysis_of_the_same_frames() =>
-        SameAsLiveAsync(RuntimeRig.Camera("gate", rateFps: 5, motionSource: "server"), Walking, [(0, 20)], []);
+        SameAsLiveAsync(RuntimeRig.Camera("gate", rateFps: 5, motionSource: "server"), Walking, [(0, 20)], [], serverMotion: true);
 
     [Fact]
     public Task A_replay_of_a_camera_event_span_gives_the_same_tracks_as_live_analysis_of_the_same_frames() =>
         // Each wake comes in the middle of a group of pictures (keyframes each second): live and replay seek back to its keyframe.
-        SameAsLiveAsync(RuntimeRig.Camera("gate", rateFps: 2, motionSource: "camera"), EventScene, [(0, 3.4), (3.4, 15), (15, 30)], [(3.35, 8), (14.95, 22)]);
+        SameAsLiveAsync(RuntimeRig.Camera("gate", rateFps: 2, motionSource: "camera"), EventScene, [(0, 3.4), (3.4, 15), (15, 30)], [(3.35, 8), (14.95, 22)], serverMotion: false);
 
     // The same units, settings and wakes through the live runner (fed so that each frame's detections are back before the next
     // unit) and through the replay: the same track changes and motion changes, track numbers by order of appearance, no picture.
-    private static async Task SameAsLiveAsync(CameraAnalysis camera, Func<double, Box[]> scene, (double From, double To)[] segments, (double At, double Until)[] wakes)
+    private static async Task SameAsLiveAsync(CameraAnalysis camera, Func<double, Box[]> scene, (double From, double To)[] segments, (double At, double Until)[] wakes, bool serverMotion)
     {
         var time = new ManualTimeProvider(RuntimeRig.Start);
         List<string> liveTracks, liveMotions;
@@ -87,6 +87,7 @@ public class ReplayJobTests
         List<string> replayTracks = Normalised([.. rig.Sink.Tracks.Select(report => CameraRunner.ToWire(report, "replay"))]);
         List<string> replayMotions = [.. rig.Sink.Motions.Select(change => new WireMotionChange { CameraId = "gate", Started = change.Started, AtUnixMs = change.At.ToUnixTimeMilliseconds() }.ToString())];
         Assert.NotEmpty(liveTracks);
+        Assert.Equal(serverMotion, liveMotions.Count > 0);
         Assert.Equal(liveTracks, replayTracks);
         Assert.Equal(liveMotions, replayMotions);
     }
@@ -425,5 +426,24 @@ public class ReplayJobTests
         List<ReplayBatch> batches = [.. recorder.TakeAll()];
         Assert.Equal([ReplayTraceRecorder.MaxRecordsPerBatch, 10, 1], batches.Select(b => b.Records.Count));
         Assert.Equal([ReplayRig.Ms(1), ReplayRig.Ms(1), ReplayRig.Ms(2)], batches.Select(b => b.ReachedUnixMs));
+    }
+
+    [Fact]
+    public void A_motion_record_says_whether_the_picture_was_settling_active_or_quiet()
+    {
+        var recorder = new ReplayTraceRecorder(ReplayRig.At(0), ReplayRig.At(1), 0.5f);
+        byte[] cells = [1, 2, 3];
+        recorder.Motion(ReplayRig.At(0.1), new Bullseye.Ai.Domain.Motion.MotionSample(0.2f, 0.01f, Active: true, Settling: true, cells));
+        recorder.Motion(ReplayRig.At(0.2), new Bullseye.Ai.Domain.Motion.MotionSample(0.2f, 0.01f, Active: true, Settling: false, cells));
+        recorder.Motion(ReplayRig.At(0.3), new Bullseye.Ai.Domain.Motion.MotionSample(0.001f, 0.01f, Active: false, Settling: false, ReadOnlyMemory<byte>.Empty));
+
+        // The detector's buffer is reused: the record keeps its own copy.
+        cells[0] = 9;
+
+        List<TraceRecord> records = [.. recorder.TakeAll().SelectMany(b => b.Records)];
+        Assert.Equal(["settling", "active", "quiet"], records.Select(r => r.Code));
+        Assert.Equal([1, 2, 3], records[0].Cells.ToByteArray());
+        Assert.True(records[2].Cells.IsEmpty);
+        Assert.Equal((0.2f, 0.01f), (records[1].Value, records[1].Line));
     }
 }

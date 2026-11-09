@@ -1,3 +1,4 @@
+using Bullseye.Ai.Domain.Motion;
 using Bullseye.Ai.Domain.Tracking;
 
 namespace Bullseye.Ai.Domain.Pipeline;
@@ -29,6 +30,12 @@ public static class TraceCodes
     public static string Decode(bool decoded) => decoded ? "decoded" : "skipped";
 
     public static string Zone(bool entered) => entered ? "entered" : "left";
+
+    /// <summary>
+    /// A motion sample's verdict: the picture is settling after a whole-frame change (a floodlight, the IR cut filter), so a share
+    /// over the line wakes nothing; motion is active; or the picture is quiet.
+    /// </summary>
+    public static string Motion(in MotionSample sample) => sample.Settling ? "settling" : sample.Active ? "active" : "quiet";
 
     public static string Of(GateCause cause) => cause switch
     {

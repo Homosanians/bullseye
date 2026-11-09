@@ -149,17 +149,17 @@ public sealed class ReplayJob : IDisposable
             _slot.Dispose();
         }
 
-        if (writeFailed is not null)
-        {
-            throw writeFailed;
-        }
-
         if (cancellation.IsCancellationRequested)
         {
-            // The caller is gone with the call: there is no one to tell.
+            // The caller is gone with the call (a write it cut short included): there is no one to tell.
             double seconds = (reached - _from.ToUnixTimeMilliseconds()) / 1000.0;
             AiLog.ReplayEnded(_logger, _request.ReplayId, _request.Camera.CameraId, ReplayStates.Cancelled, string.Empty, seconds, _request.Stream);
             return;
+        }
+
+        if (writeFailed is not null)
+        {
+            throw writeFailed;
         }
 
         (string state, string reason) = End();
