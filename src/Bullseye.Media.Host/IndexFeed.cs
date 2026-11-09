@@ -396,6 +396,13 @@ internal sealed class IndexUpkeep : IDisposable
         long? lastEnded = null;
         try
         {
+            // What a crash left half-named is put right before the first reconcile lists the volume, and beside the recording:
+            // its listing of the whole volume took minutes on a full one, all of them before anything recorded, when it ran at the start.
+            if (_store is FileSegmentStore files)
+            {
+                await Task.Factory.StartNew(() => RecoverVolume(files, stopping), stopping, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            }
+
             while (!stopping.IsCancellationRequested)
             {
                 if (Interlocked.Exchange(ref _verifyWanted, 0) == 1)
@@ -434,6 +441,46 @@ internal sealed class IndexUpkeep : IDisposable
         {
             // The core is stopping.
         }
+    }
+
+    /// <summary>
+    /// The partial files a crash or a power failure left, given their final name or removed (<see cref="FileSegmentStore.RecoverPartialFiles"/>),
+    /// while the recorders write: a partial file one of them is beginning is left to it. A failure is told and the recording goes on.
+    /// </summary>
+    private void RecoverVolume(FileSegmentStore files, CancellationToken stopping)
+    {
+        long begun = _time.GetTimestamp();
+        PartialFileRecovery recovery;
+        try
+        {
+            recovery = files.RecoverPartialFiles(stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // A recovery that cannot run is told; the recording goes on and the files stay for the next start.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            IndexFeed.Quietly(() => HostLog.VolumeRecoveryFailed(_logger, error));
+            return;
+        }
+
+        double seconds = _time.GetElapsedTime(begun).TotalSeconds;
+        IndexFeed.Quietly(() =>
+        {
+            HostLog.VolumeLookedOver(_logger, seconds);
+            if (recovery.Restored.Count + recovery.Removed.Count + recovery.Failed.Count > 0)
+            {
+                HostLog.VolumeRecovered(_logger, recovery.Restored.Count, recovery.Removed.Count, recovery.Failed.Count);
+            }
+
+            foreach (string file in recovery.Failed)
+            {
+                HostLog.PartialFileLeft(_logger, file);
+            }
+        });
     }
 
     private void Check()

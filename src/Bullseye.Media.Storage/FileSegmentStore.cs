@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.IO.Enumeration;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
 using Microsoft.Win32.SafeHandles;
@@ -84,6 +85,9 @@ public sealed class FileSegmentStore : ISegmentStore
 
     /// <summary>Test seam: punches a range out of a file in the place of <see cref="HolePunch.TryPunch"/>; false is a refusal.</summary>
     internal Func<SafeFileHandle, long, long, bool>? Punch { get; init; }
+
+    /// <summary>Test seam: called once as <see cref="RecoverPartialFiles"/> begins, before it lists anything.</summary>
+    internal Action? RecoveryBegins { get; init; }
 
     /// <summary>Test seam: called with how many free box headers an audio expiry has written so far, after each one; what it throws stops the expiry there.</summary>
     internal Action<int>? AfterFreeHeader { get; init; }
@@ -777,24 +781,29 @@ public sealed class FileSegmentStore : ISegmentStore
     }
 
     /// <summary>
-    /// Deals with the <c>.mp4.part</c> files a crash or a power failure left under the root. Meant
-    /// to run once, before anything records. A partial file in which a reader finds a header and at
-    /// least one whole fragment is footage: it gets its final name, unless a file of that name
-    /// exists, in which case both are left as they are and the partial file is reported. A partial
-    /// file without a whole fragment is removed. Only files at a segment's path are looked at.
-    /// Never throws for a file it cannot handle: that file is reported and the rest are still done.
+    /// Deals with the <c>.mp4.part</c> files a crash or a power failure left under the root. It lists
+    /// the whole volume, which on a full one takes minutes, so the media core runs it beside the
+    /// recording, before its first reconcile (never on the start path). A partial file in which a
+    /// reader finds a header and at least one whole fragment is footage: it gets its final name, unless
+    /// a file of that name exists, in which case both are left as they are and the partial file is
+    /// reported. A partial file without a whole fragment is removed. Only files at a segment's path are
+    /// looked at. Each is handled under the segment's open mark, taken in one step with the check as
+    /// <see cref="Begin"/> takes it: a partial file that a <see cref="Begin"/> of this store is writing
+    /// (its header, before the rename) is left alone, and no <see cref="Begin"/> can take the segment
+    /// while its old partial file is handled. Never throws for a file it cannot handle: that file is
+    /// reported and the rest are still done. <paramref name="stopping"/> ends the listing at its next entry.
     /// </summary>
-    public PartialFileRecovery RecoverPartialFiles()
+    /// <exception cref="OperationCanceledException"><paramref name="stopping"/> was cancelled.</exception>
+    public PartialFileRecovery RecoverPartialFiles(CancellationToken stopping = default)
     {
         var restored = new List<string>();
         var removed = new List<string>();
         var failed = new List<string>();
+        RecoveryBegins?.Invoke();
         string[] partials;
         try
         {
-            partials = Directory.Exists(Root)
-                ? [.. Directory.EnumerateFiles(Root, "*" + SegmentExtension + PartialSuffix, SearchOption.AllDirectories).Order(StringComparer.Ordinal)]
-                : [];
+            partials = Directory.Exists(Root) ? [.. ListPartialFiles(stopping).Order(StringComparer.Ordinal)] : [];
         }
         catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
         {
@@ -803,15 +812,29 @@ public sealed class FileSegmentStore : ISegmentStore
 
         foreach (string partial in partials)
         {
+            stopping.ThrowIfCancellationRequested();
             string name = Path.GetRelativePath(Root, partial).Replace('\\', '/');
             string finalName = name[..^PartialSuffix.Length];
-            if (!SegmentPath.TryParse(finalName, out _))
+            if (!SegmentPath.TryParse(finalName, out SegmentId id))
+            {
+                continue;
+            }
+
+            // Being begun by this store, header and all: not a trace of a crash. Its Begin renames it in a moment.
+            string mark = SegmentPath.For(id);
+            if (!_open.TryAdd(mark, 0))
             {
                 continue;
             }
 
             try
             {
+                if (!File.Exists(partial))
+                {
+                    // Renamed by a Begin that finished between the listing and the mark.
+                    continue;
+                }
+
                 string path = partial[..^PartialSuffix.Length];
                 if (HoldsWholeFragment(partial))
                 {
@@ -834,9 +857,28 @@ public sealed class FileSegmentStore : ISegmentStore
             {
                 failed.Add(name);
             }
+            finally
+            {
+                _open.TryRemove(mark, out _);
+            }
         }
 
         return new PartialFileRecovery(restored, removed, failed);
+    }
+
+    /// <summary>Every <c>.mp4.part</c> file under the root, as full paths; <paramref name="stopping"/> is looked at for every entry, matching or not.</summary>
+    private FileSystemEnumerable<string> ListPartialFiles(CancellationToken stopping)
+    {
+        const string Suffix = SegmentExtension + PartialSuffix;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 };
+        return new FileSystemEnumerable<string>(Root, (ref FileSystemEntry entry) => entry.ToFullPath(), options)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+            {
+                stopping.ThrowIfCancellationRequested();
+                return !entry.IsDirectory && entry.FileName.EndsWith(Suffix, StringComparison.Ordinal);
+            },
+        };
     }
 
     private static bool HoldsWholeFragment(string file)
