@@ -62,6 +62,9 @@ test('Bullseye_detections_have_a_look_of_their_own_told_apart_from_the_camera_by
   expect(kindLook('server_analytics', 'person').icon).toBe(
     kindLook('onvif_profile_m', 'person').icon,
   );
+  for (const kind of ['plate', 'face']) {
+    expect(kindLook('server_analytics', kind).icon).toBe(kindLook('onvif_profile_m', kind).icon);
+  }
   expect(kindLook('onvif_profile_m', 'person').fill).toBe('filled');
   expect(kindLook('onvif_profile_t', 'motion').fill).toBe('outlined');
 });

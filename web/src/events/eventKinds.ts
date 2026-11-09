@@ -82,6 +82,9 @@ const LOOKS: Readonly<Record<string, Readonly<Record<string, Look>>>> = {
     person: { icon: 'person', tone: 'accent' },
     vehicle: { icon: 'vehicle', tone: 'series3' },
     animal: { icon: 'animal', tone: 'series2' },
+    // Tier-2 reads (plates, faces) take the camera's pictogram for the same kind.
+    plate: { icon: 'plate', tone: 'warning' },
+    face: { icon: 'face', tone: 'series2' },
   },
 };
 
