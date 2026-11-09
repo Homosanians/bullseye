@@ -42,6 +42,7 @@ public sealed class PlateIngestTests : IDisposable
     private readonly ListStore _lists;
     private readonly IdentityStore _people;
     private bool _rulesOn;
+    private bool _modelsPresent = true;
 
     public PlateIngestTests()
     {
@@ -53,7 +54,7 @@ public sealed class PlateIngestTests : IDisposable
         _enrichments = new EnrichmentStore(_harness.Database, _harness.Time, _crops);
         _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
         ModuleRegistry registry = ModuleRegistry.Builtin();
-        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn };
+        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn, ModelsPresent = _ => _modelsPresent };
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
         {
@@ -92,9 +93,9 @@ public sealed class PlateIngestTests : IDisposable
         _enqueuer.ProcessPending();
     }
 
-    private static TrackChange Car(string phase, bool weak = false, string label = DetectorLabels.Vehicle, DateTimeOffset? end = null)
+    private static TrackChange Car(string phase, bool weak = false, string label = DetectorLabels.Vehicle, DateTimeOffset? end = null, int track = 1)
     {
-        TrackChange change = AnalysisResultsIngestTests.Track(phase, label: label, start: B, end: end, jpeg: [0xFF, 0xD8, 1]);
+        TrackChange change = AnalysisResultsIngestTests.Track(phase, trackId: $"0123456789abcdef:{AnalysisResultsIngestTests.S1}:{track}", label: label, start: B, end: end, jpeg: [0xFF, 0xD8, 1]);
         change.Weak = weak;
         return change;
     }
@@ -157,6 +158,22 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal(_harness.Time.GetUtcNow() + TimeSpan.FromSeconds(1), job.To);
         Assert.Empty(job.Moments);
         Assert.NotNull(_objects.Find(job.ObjectId!));
+    }
+
+    [Fact]
+    public void A_module_without_its_models_queues_nothing_says_so_once_and_queues_again_once_they_come()
+    {
+        _modelsPresent = false;
+        Apply(Car("confirmed"));
+        Apply(Car("ended", end: B.AddSeconds(5)));
+        Apply(Car("confirmed", track: 2));
+
+        Assert.Empty(Jobs());
+        Assert.Single(_harness.Logs.Lines, line => line.Message.Contains("lacks its models", StringComparison.Ordinal));
+
+        _modelsPresent = true;
+        Apply(Car("confirmed", track: 3));
+        Assert.Equal("plates", Assert.Single(Jobs()).Module);
     }
 
     [Fact]
@@ -314,7 +331,7 @@ public sealed class PlateIngestTests : IDisposable
     public void A_better_second_pass_updates_the_one_plate_event()
     {
         Tier2QueuedJob first = ConfirmedCar();
-        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.6)));
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.55)));
         _jobs.Complete(first.Id);
         Apply(Car("ended", end: B.AddSeconds(8)));
         Tier2QueuedJob second = Assert.Single(Jobs());
@@ -352,7 +369,7 @@ public sealed class PlateIngestTests : IDisposable
     {
         (string banned, _) = Listed(Plate);
         Tier2QueuedJob first = ConfirmedCar();
-        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.6)));
+        _plates.Accept(first, Reply(first, ("QX7KZ98", 0.55)));
         Assert.Empty(ListMatchCondition.Matched(Assert.Single(PlateEvents()).Data));
         _jobs.Complete(first.Id);
         Apply(Car("ended", end: B.AddSeconds(8)));
@@ -394,7 +411,7 @@ public sealed class PlateIngestTests : IDisposable
     {
         Tier2QueuedJob job = ConfirmedCar();
 
-        _plates.Accept(job, Reply(job, (Plate, 0.89)));
+        _plates.Accept(job, Reply(job, (Plate, 0.55)));
 
         StoredEnrichment read = Assert.Single(_enrichments.ForObject(job.ObjectId!, "plates"));
         Assert.True(JsonDocument.Parse(read.Value).RootElement.GetProperty("low").GetBoolean());

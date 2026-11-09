@@ -118,4 +118,8 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 39, Level = LogLevel.Warning, Message = "Analysis replay {ReplayId} failed on {Kind}: {Message}")]
     public static partial void ReplayFailed(ILogger logger, string replayId, string kind, string message);
+
+    /// <summary>The module's models could not be loaded, with the loader's own words: model names, files and hashes, never a finding.</summary>
+    [LoggerMessage(EventId = 40, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module}: its models could not be loaded: {Why}")]
+    public static partial void Tier2ModelsNotLoaded(ILogger logger, string jobId, string module, string why);
 }

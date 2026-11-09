@@ -1,0 +1,31 @@
+namespace Bullseye.Ai.Domain.Plates;
+
+/// <summary>
+/// The licence-plate module's names and the numbers its AI side works with (1f Task 1's picks, the 1f spike notes).
+/// The core names no module: only the plates code reads these.
+/// </summary>
+public static class PlateModule
+{
+    /// <summary>Its manifest id.</summary>
+    public const string Id = "plates";
+
+    /// <summary>Its enrichments' kind (the manifest's <c>tier2.kind</c>).</summary>
+    public const string Kind = "plate";
+
+    /// <summary>The setting of the least plate height, in the main frame's pixels of the detector's box (<c>plates.min_height</c>).</summary>
+    public const string MinHeightSetting = "plates.min_height";
+
+    /// <summary>The model tasks of its catalogue entries (the manifest's <c>models</c>).</summary>
+    public const string DetectTask = "plate_detect";
+
+    public const string ReadTask = "plate_ocr";
+
+    /// <summary>The plate detector's square input: oim-v9t-384's, the pick.</summary>
+    public const int DetectorInput = 384;
+
+    /// <summary>
+    /// The largest cut-out the plate detector is handed (Task 1): its recall falls from 0.92 at 640 px to 0.74 at 1280 px, and to 7 of
+    /// 95 for plates under 20 px.
+    /// </summary>
+    public const int MaxCutOut = 800;
+}

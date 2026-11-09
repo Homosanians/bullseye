@@ -33,13 +33,42 @@ public interface ITier2Models : IDisposable
 
     /// <summary>What it finds in one frame's cut-out. A throw fails the job, and the models are loaded afresh for the next one.</summary>
     IReadOnlyList<Tier2Finding> Run(Tier2Frame frame, CancellationToken cancellation);
+
+    /// <summary>
+    /// What the job answers with, once its last frame is run: the module's own reduction of everything it found across the frames (the
+    /// plates' per-character vote). Each conclusion keeps the picture and moment of one finding. By default every finding as it was.
+    /// </summary>
+    /// <param name="found">The job's findings, in the order found.</param>
+    IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        return [.. found.Select((finding, index) => new Tier2Conclusion(index, finding.ValueJson, finding.Confidence))];
+    }
 }
+
+/// <summary>One thing a job answers with (<see cref="ITier2Models.Conclude"/>).</summary>
+/// <param name="Finding">The index, in the job's findings, of the one whose kind, picture and moment it keeps.</param>
+/// <param name="ValueJson">Its value.</param>
+public sealed record Tier2Conclusion(int Finding, string ValueJson, double Confidence);
 
 /// <summary>A full-resolution main-stream frame and where in it to look.</summary>
 /// <param name="Frame">The frame, valid only during the call.</param>
 /// <param name="Area">The cut-out (<see cref="CutOut.Around"/>).</param>
 /// <param name="At">The moment on the sub stream's timeline the frame stands for.</param>
-public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOffset At);
+public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOffset At)
+{
+    /// <summary>
+    /// The module's own settings for the job's camera, by path, as the control host resolved them (the job's <c>settings</c>): what a
+    /// family needs of its settings, such as the least plate height. Empty when the control host sent none.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The track's own box in the frame's pixels, the one the cut-out is centred on: what a family prefers over others the cut-out also
+    /// shows (a neighbour's plate). Null when the job has no box path and the whole frame is searched.
+    /// </summary>
+    public PixelRect? Target { get; init; }
+}
 
 /// <summary>One thing a family found.</summary>
 /// <param name="Kind">The enrichment's kind: <c>plate</c>, <c>face</c>.</param>

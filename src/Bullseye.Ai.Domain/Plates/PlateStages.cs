@@ -1,0 +1,36 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Tier2;
+
+namespace Bullseye.Ai.Domain.Plates;
+
+/// <summary>A plate the finder found: where, in the frame's own pixels, and its score.</summary>
+public readonly record struct PlateBox(PixelRect Rect, double Score);
+
+/// <summary>A loaded model that finds plates (the plate detector). One call at a time; disposing it unloads it.</summary>
+public interface IPlateFinder : IDisposable
+{
+    string Model { get; }
+
+    string ModelVersion { get; }
+
+    string Device { get; }
+
+    /// <summary>The plates in the cut-out <paramref name="area"/> of the frame, in the frame's pixels, best first.</summary>
+    IReadOnlyList<PlateBox> Find(DecodedFrame frame, CutOutArea area, CancellationToken cancellation);
+}
+
+/// <summary>A loaded model that reads a plate (the fixed-slot OCR). One call at a time; disposing it unloads it.</summary>
+public interface IPlateReader : IDisposable
+{
+    string Model { get; }
+
+    string ModelVersion { get; }
+
+    string Device { get; }
+
+    /// <summary>Reads the plate at <paramref name="plate"/> (the frame's pixels).</summary>
+    PlateRead Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
+}
+
+/// <summary>The plates' two models, loaded together.</summary>
+public sealed record PlateStages(IPlateFinder Finder, IPlateReader Reader);

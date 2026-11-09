@@ -51,6 +51,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
+    /// <summary>
+    /// A module's own settings resolved for a camera (camera, module), by path in invariant text: sent with each of its jobs, for its
+    /// family on the AI host (1f Task 11: the plates' least height). None: the jobs carry none.
+    /// </summary>
+    public Func<string, string, IReadOnlyDictionary<string, string>>? ModuleSettings { get; init; }
+
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
 
@@ -279,6 +285,14 @@ public sealed class Tier2Dispatcher : BackgroundService
             PathStartUnixMs = job.From.ToUnixTimeMilliseconds(),
         };
         wire.MomentsUnixMs.AddRange(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds()));
+        if (ModuleSettings is { } settings && job.Klass != Tier2Classes.Offset)
+        {
+            foreach ((string path, string value) in settings(job.CameraId, job.Module))
+            {
+                wire.Settings[path] = value;
+            }
+        }
+
         if (_offsets is not null && job.Klass != Tier2Classes.Offset)
         {
             Tier2Window window = _offsets.Window(job.CameraId, job.From, job.To);

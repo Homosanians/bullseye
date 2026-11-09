@@ -31,6 +31,9 @@ namespace Bullseye.Ai.Domain.Detection;
 /// What the model does: <c>detect</c> for the detector <c>detection.model</c> names, or a module's task such as a plate
 /// reader's. Null reads as <c>detect</c>. The detector's registry takes only <c>detect</c> entries.
 /// </param>
+/// <param name="Alphabet">A fixed-slot reader's characters, in the order of its output (1f Task 11: the plate OCR's); null for other models.</param>
+/// <param name="Slots">A fixed-slot reader's slot count; 0 for other models.</param>
+/// <param name="Pad">The character of <see cref="Alphabet"/> that marks an empty slot; null for other models.</param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -41,7 +44,10 @@ public sealed record ModelEntry(
     string Licence, string? LicenceUrl, string TrainingData,
     IReadOnlyList<string> Runtimes,
     string? SizeInput = null,
-    string? Task = null)
+    string? Task = null,
+    string? Alphabet = null,
+    int Slots = 0,
+    string? Pad = null)
 {
     /// <summary>The task of the detector, and of an entry that names none.</summary>
     public const string DetectTask = "detect";
