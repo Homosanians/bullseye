@@ -76,7 +76,8 @@ public enum TrackEvent
 
 /// <summary>
 /// What holds a track back or marks it: it has not moved enough, it is in an exclude zone, it was seen with the PTZ camera away from
-/// home (reported, but zones do not apply), or a PTZ move ended it.
+/// home (reported, but zones do not apply), a PTZ move ended it, or (F7) a weak track ended because it lay over a live track of its
+/// label, the same object seen less surely.
 /// </summary>
 public enum TrackHold
 {
@@ -85,4 +86,5 @@ public enum TrackHold
     Excluded,
     PtzAway,
     EndedByPtz,
+    MergedIntoLive,
 }

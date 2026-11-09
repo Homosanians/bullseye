@@ -46,12 +46,16 @@ public sealed record CameraSettings(
 /// <summary>The model that found a frame's detections, recorded on every track it made (the model-and-version rule).</summary>
 public readonly record struct DetectorIdentity(string Model, string Version);
 
-/// <summary>D11's order: the worker serves a camera with a track in an alert zone first, then one with a confirmed track, then one where only tier 0 fired.</summary>
+/// <summary>
+/// D11's order: the worker serves a camera with a track in an alert zone first, then one with a confirmed track, then one where only
+/// tier 0 fired. An analysis replay's frame comes after all of them (its own value below zero, so a default priority stays tier 0).
+/// </summary>
 public enum DetectionPriority
 {
-    TierZero,
-    ConfirmedTrack,
-    AlertZoneTrack,
+    Replay = -1,
+    TierZero = 0,
+    ConfirmedTrack = 1,
+    AlertZoneTrack = 2,
 }
 
 /// <summary>Whether a decoded frame is due for the detector, and its place in the worker's order.</summary>

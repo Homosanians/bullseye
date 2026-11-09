@@ -66,13 +66,22 @@ public sealed class InferenceWorker : IDisposable
     public WorkerStatus Status => Volatile.Read(ref _status);
 
     /// <summary>Serves <paramref name="slot"/>; <paramref name="deliver"/> gets each frame taken from it with its detections, on the worker's thread.</summary>
-    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver)
+    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver) =>
+        Add(slot, deliver, dropped: null, measured: true);
+
+    /// <summary>
+    /// Serves <paramref name="slot"/> as the other overload does. <paramref name="dropped"/> gets the order of a frame the worker
+    /// took but could not infer (no model, or the detector failed), once its buffer is back in the slot. With
+    /// <paramref name="measured"/> false, the slot's inferences stay out of the camera's inference series (an analysis replay
+    /// stores no metric).
+    /// </summary>
+    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver, Action<long>? dropped, bool measured)
     {
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(deliver);
         lock (_gate)
         {
-            _clients.Add(new Client(slot, deliver));
+            _clients.Add(new Client(slot, deliver, dropped, measured));
         }
     }
 
@@ -199,7 +208,7 @@ public sealed class InferenceWorker : IDisposable
         if (_detector is not { } detector)
         {
             // No model to run: the frame is dropped, as one the worker could not reach.
-            next.Slot.Return(frame);
+            Drop(next, frame);
             return true;
         }
 
@@ -211,16 +220,28 @@ public sealed class InferenceWorker : IDisposable
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            next.Slot.Return(frame);
+            Drop(next, frame);
             Failed(next.Slot.CameraId, error);
             return true;
         }
 
         TimeSpan elapsed = _time.GetElapsedTime(started);
         _lastUse = _time.GetTimestamp();
-        _metrics?.RecordInference(next.Slot.CameraId, elapsed);
+        if (next.Measured)
+        {
+            _metrics?.RecordInference(next.Slot.CameraId, elapsed);
+        }
+
         next.Deliver(frame, detections, new DetectorIdentity(detector.Model, detector.ModelVersion), elapsed);
         return true;
+    }
+
+    private static void Drop(Client client, SlotFrame frame)
+    {
+        // The order is read before the buffer goes back: once back, the slot may fill it again.
+        long order = frame.Order;
+        client.Slot.Return(frame);
+        client.Dropped?.Invoke(order);
     }
 
     private void Run()
@@ -416,7 +437,11 @@ public sealed class InferenceWorker : IDisposable
             _refusedReason));
     }
 
-    private sealed record Client(LatestFrameSlot Slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> Deliver);
+    private sealed record Client(
+        LatestFrameSlot Slot,
+        Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> Deliver,
+        Action<long>? Dropped,
+        bool Measured);
 
     private sealed class ModelRequest(string name, Action? beforeSwitch)
     {

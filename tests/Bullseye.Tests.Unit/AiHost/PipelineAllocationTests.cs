@@ -3,6 +3,7 @@ using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Frames;
 using Bullseye.Ai.Domain.Motion;
 using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Domain.Tracking;
 using Bullseye.Ai.Host;
 using Bullseye.Ai.Testing;
 using Bullseye.Tests.Unit.Ai;
@@ -21,10 +22,10 @@ public class PipelineAllocationTests(ITestOutputHelper output)
     private const int KnownBytesPerFrame = 320;
 
     /// <summary>
-    /// The same scene measured just before the trace's hooks went in (2026-11-09): 228 bytes a frame. With no trace each hook is a
-    /// null check; a new allocation of 24 bytes or more per detection or per motion sample (every other frame) adds 12 a frame.
+    /// A new allocation of 24 bytes or more per detection or per motion sample (every other frame) adds 12 a frame: the margin
+    /// between two measures of the same scene in the same run.
     /// </summary>
-    private const int BytesPerFrameBeforeTheTrace = 228;
+    private const int NewAllocationPerFrame = 12;
 
     private const int Positions = 20;
 
@@ -33,21 +34,27 @@ public class PipelineAllocationTests(ITestOutputHelper output)
     [Fact]
     public void A_steady_state_frame_allocates_nothing_beyond_the_known_figure()
     {
-        long bytes = MeasureLiveFrames();
+        long bytes = MeasureLiveFrames(trace: null);
 
         Assert.True(bytes / Measured <= KnownBytesPerFrame, $"{bytes / Measured} bytes a frame");
     }
 
+    /// <summary>
+    /// The baseline is this run's own: the same scene with a trace that keeps nothing, so a runtime's update moves both alike. The
+    /// trace-off pipeline allocates no more than it: no hook builds anything for a trace that is not there. (An allocation made
+    /// before a hook's null check would land in both measures alike; the known figure above is the bound on that.)
+    /// </summary>
     [Fact]
     public void A_frame_with_no_trace_allocates_nothing_new()
     {
-        long bytes = MeasureLiveFrames();
+        long traced = MeasureLiveFrames(new DiscardingTrace());
+        long live = MeasureLiveFrames(trace: null);
 
-        Assert.True(bytes / Measured < BytesPerFrameBeforeTheTrace + 12, $"{bytes / Measured} bytes a frame");
+        Assert.True(live / Measured < (traced / Measured) + NewAllocationPerFrame, $"{live / Measured} bytes a frame, {traced / Measured} traced");
     }
 
-    /// <summary>The bytes a live pipeline (no trace) allocates over <see cref="Measured"/> frames of the steady state.</summary>
-    private long MeasureLiveFrames()
+    /// <summary>The bytes a pipeline allocates over <see cref="Measured"/> frames of the steady state.</summary>
+    private long MeasureLiveFrames(IPipelineTrace? trace)
     {
         // Everything a decoder and a detector would hand over is made first: 20 pictures of a walker pacing to and fro, their
         // detections, and a frame wrapper per time (a decoder allocates that wrapper, not the pipeline).
@@ -71,7 +78,7 @@ public class PipelineAllocationTests(ITestOutputHelper output)
 
         var sink = new CountingSink();
         long numbers = 0;
-        var pipeline = new CameraPipeline(PipelineRig.Settings(), () => ++numbers, sink, trace: null);
+        var pipeline = new CameraPipeline(PipelineRig.Settings(), () => ++numbers, sink, trace);
         var slot = new LatestFrameSlot("cam");
         int due = 0;
         void Run(int i)
@@ -111,6 +118,42 @@ public class PipelineAllocationTests(ITestOutputHelper output)
         Assert.InRange(due - dueBefore, 450, 550);
         Assert.InRange(sink.Reports - reportsBefore, 45, 55);
         return bytes;
+    }
+
+    /// <summary>A trace that keeps nothing: what the hooks cost to call, and nothing of its own.</summary>
+    private sealed class DiscardingTrace : IPipelineTrace
+    {
+        public void Decode(DateTimeOffset at, bool decoded)
+        {
+        }
+
+        public void Motion(DateTimeOffset at, in MotionSample sample)
+        {
+        }
+
+        public void Gate(DateTimeOffset at, GateCause cause, bool due)
+        {
+        }
+
+        public void Detected(DateTimeOffset at, ReadOnlySpan<Detection> raw)
+        {
+        }
+
+        public void Dropped(DateTimeOffset at, in Detection detection, DropReason reason)
+        {
+        }
+
+        public void Associated(DateTimeOffset at, in Detection detection, Association outcome, long track, bool weak)
+        {
+        }
+
+        public void Track(DateTimeOffset at, long track, TrackEvent change, TrackHold hold, bool weak)
+        {
+        }
+
+        public void Zone(DateTimeOffset at, long track, string zoneId, bool entered)
+        {
+        }
     }
 
     private sealed class CountingSink : IPipelineSink
