@@ -45,6 +45,8 @@ The model:
 ## The Notifications tab (`#/events/notifications`)
 
 - **What notifies me:** "System" first (Camera offline, Camera back online, Recorder unreachable, Storage problem, Bullseye offline), then my filters' subscriptions, each a link to its filter and editable in place with the same `SubscriptionForm`.
+- **A row's panel has an address**, `#/events/notifications?filter=<id>`: the tab opens with that row's panel open (a camera's Notifications tab links each row there).
+- **A camera's Notifications tab** ([devices.md](devices.md)) lists the same rows for one camera, from the box's answer (`GET filters/notifying?camera=`: the dispatcher's own reading, a system filter by its trigger, any other by its camera conditions, an OR group's included). The web never matches filters to cameras itself.
 - **Subscriptions of others** (administrators): a user, their subscriptions each "Their own" or "Set by admin", "Subscribe them to" a public filter. A change keeps who set it and its policy (the server's own rule).
 - **A result of a saved filter** says why in one plain sentence, commas only: "Matches Gate: camera Gate, person, in its zone." (never a chain of semicolons), and offers "Pause notifications 1 h" when the filter notifies me.
 - **Notices sent:** mine, everyone's for an administrator ("To"): Sent, Filter, Revision, Channel, Level, Result.

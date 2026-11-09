@@ -5,7 +5,7 @@ import type { Device } from '../../api/types';
 import { TabPanel, Tabs } from '../../components/Tabs';
 import { navigate } from '../../navigation';
 import type { ScreenProps } from '../areas';
-import { EVENTS_HREF, NOTIFICATIONS_HREF } from './eventsAddress';
+import { EVENTS_HREF, NOTIFICATIONS_HREF, notificationFilterOf } from './eventsAddress';
 import { EventsBrowser } from './EventsBrowser';
 import { NoticeLogCard, NotificationsList, OthersSubscriptionsCard } from './NotificationsTab';
 import styles from './events.module.css';
@@ -71,7 +71,7 @@ export function Events({ path }: ScreenProps) {
       ) : (
         <TabPanel idBase={idBase} value="notifications" className={styles.eventsRules}>
           <div className={styles.eventsNotifications}>
-            <NotificationsList devices={devices} />
+            <NotificationsList devices={devices} openFilterId={notificationFilterOf(path)} />
             {isAdmin && <OthersSubscriptionsCard />}
             <NoticeLogCard />
           </div>

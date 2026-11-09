@@ -83,6 +83,29 @@ export interface FiltersEnv {
 }
 
 const DAY_MS = 86_400_000;
+
+/**
+ * The mock's stand-in for the box's `CameraNoticeReach` (`GET filters/notifying`), kept to its
+ * cases: a system filter by its trigger (camera offline, back online and a camera event's own
+ * row are about a camera), any other by its camera conditions, an OR group's when any group lets
+ * the camera through. Screens never match: they read the route.
+ */
+function mockNotifiesAbout(filter: SavedFilter, cameraId: string): boolean {
+  if (filter.builtIn?.startsWith(FILTER_SYSTEM_PREFIX) === true) {
+    const trigger = filter.builtIn.slice(FILTER_SYSTEM_PREFIX.length);
+    return trigger === 'camera_offline' || trigger === 'camera_online' || trigger.includes('.');
+  }
+  const passes = (group: readonly FilterCondition[]): boolean =>
+    group.every((condition) =>
+      condition.kind === 'camera'
+        ? (condition.include.length === 0 || condition.include.includes(cameraId)) &&
+          !condition.leaveOut.includes(cameraId)
+        : condition.kind === 'any_of'
+          ? condition.groups.some(passes)
+          : true,
+    );
+  return filter.conditions !== null && passes(filter.conditions.all);
+}
 /** The stateful kinds: the server counts them at the time and never re-checks them. */
 const isFactKind = (kind: FilterCondition['kind']) =>
   ['dwell', 'moving', 'first_step', 'count', 'line'].includes(kind);
@@ -878,6 +901,20 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           };
         }),
       );
+    },
+
+    'GET filters/notifying': (_request, _id, query) => {
+      const camera = query.get('camera') ?? '';
+      if (camera === '' || !env.maySeeCamera(camera)) return notFound('The camera was not found');
+      const filterIds = all()
+        .filter((filter) => usable(filter) && mockNotifiesAbout(filter, camera))
+        .map((filter) => filter.id);
+      if (!env.isAdmin()) return ok(200, { cameraId: camera, filterIds });
+      const others: Record<string, number> = {};
+      for (const one of subscriptions.values())
+        if (one.userId !== env.userId() && filterIds.includes(one.filterId))
+          others[one.filterId] = (others[one.filterId] ?? 0) + 1;
+      return ok(200, { cameraId: camera, filterIds, others });
     },
 
     'GET subscriptions': (_request, _id, query) => {

@@ -6,6 +6,8 @@ import {
   filterHref,
   isListAsIs,
   legacyEventsHref,
+  notificationFilterOf,
+  notificationHref,
   parseEvents,
 } from './eventsAddress';
 
@@ -74,4 +76,13 @@ test('a list as it is has no conditions in its address, and a search keeps them'
   expect(parseEvents('').list).toBeNull();
   // Every camera cleared is a condition too.
   expect(isListAsIs(parseEvents('?show=all&camera=').conditions)).toBe(false);
+});
+
+test("a row's panel on the Notifications tab has an address, read back as its filter", () => {
+  expect(notificationHref('f 1')).toBe('#/events/notifications?filter=f+1');
+  expect(notificationFilterOf('notifications?filter=f+1')).toBe('f 1');
+  expect(notificationFilterOf('notifications')).toBeNull();
+  expect(notificationFilterOf('notifications?filter=')).toBeNull();
+  // The Events tab's own `?filter=` is a list, never a panel.
+  expect(notificationFilterOf('?filter=f1')).toBeNull();
 });

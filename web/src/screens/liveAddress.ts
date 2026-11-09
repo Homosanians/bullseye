@@ -57,7 +57,7 @@ export function atIn(path: string): number | null {
 }
 
 /** The tabs of a camera's panel that an address can open (`CameraPanelTab`). */
-const PANEL_TABS = ['overview', 'settings', 'streams', 'zones'] as const;
+const PANEL_TABS = ['overview', 'settings', 'streams', 'zones', 'notifications'] as const;
 export type LivePanelTab = (typeof PANEL_TABS)[number];
 
 /**

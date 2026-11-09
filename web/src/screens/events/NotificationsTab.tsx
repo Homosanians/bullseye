@@ -1,4 +1,4 @@
-import { BellOff, HardDrive, PowerOff, Search, ServerCrash, Video, VideoOff } from 'lucide-react';
+import { BellOff, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -8,93 +8,34 @@ import type {
   FilterSubscriptionDraft,
   NoticeLogRow,
   SavedFilter,
-  SubscriptionActivity,
   UserSummary,
 } from '../../api/types';
 import { PHONE_QUERY } from '../../breakpoints';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
-import { IconTile, type IconTileTone } from '../../components/IconTile';
 import { SearchField } from '../../components/SearchField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { SettingGroup } from '../../components/SettingRow';
 import { useMediaQuery } from '../../components/useMediaQuery';
-import { useSaveFailures } from '../../components/saveFailure';
-import { SwitchRow } from '../../filters/SettingRows';
 import {
   CHANNEL_WORDS,
   LEVEL_WORDS,
-  MAY_NOT_LEAVE,
   SubscriptionForm,
   subscriptionWords,
 } from '../../filters/SubscriptionForm';
-import { refusalWords } from '../../filters/problems';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
 import { filterHref } from './eventsAddress';
 import { NotificationPanel } from './NotificationPanel';
-import {
-  groupsByCamera,
-  groupsByKind,
-  lastFiredText,
-  noticeRows,
-  searched,
-  valueText,
-  type BoxTrigger,
-  type NoticeRow,
-} from './notificationRows';
+import { NoticeGroups, useMyNotices } from './NoticeGroups';
+import { groupsByCamera, groupsByKind, noticeRows, searched } from './notificationRows';
 import styles from '../settings/notifications.module.css';
 import tab from './notificationsTab.module.css';
 
 /** Search shows past this many rows: a short list is read at a glance. */
 export const SEARCH_FROM_ROWS = 10;
-
-/** The box's own notices' tiles (approved): the only rows with an icon. */
-const BOX_TILES: Readonly<Record<BoxTrigger, { icon: typeof Video; tone: IconTileTone }>> = {
-  camera_offline: { icon: VideoOff, tone: 'danger' },
-  camera_online: { icon: Video, tone: 'success' },
-  recorder_unreachable: { icon: ServerCrash, tone: 'warning' },
-  bullseye_offline: { icon: PowerOff, tone: 'danger' },
-  storage_problem: { icon: HardDrive, tone: 'warning' },
-};
-
-/** My subscriptions and my notices per filter, read once and kept as the tab changes them. */
-function useMyNotices() {
-  const api = useApi();
-  const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription> | null>(null);
-  const [activity, setActivity] = useState<ReadonlyMap<string, SubscriptionActivity>>(new Map());
-  useEffect(() => {
-    let live = true;
-    api.listMySubscriptions().then(
-      (list) => {
-        if (live) setMine(new Map(list.map((one) => [one.filterId, one])));
-      },
-      () => {
-        if (live) setMine(new Map());
-      },
-    );
-    api.getMySubscriptionActivity().then(
-      (list) => {
-        if (live) setActivity(new Map(list.map((one) => [one.filterId, one])));
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [api]);
-  const put = useCallback((filterId: string, subscription: FilterSubscription | null) => {
-    setMine((was) => {
-      const next = new Map(was ?? []);
-      if (subscription === null) next.delete(filterId);
-      else next.set(filterId, subscription);
-      return next;
-    });
-  }, []);
-  return { mine, activity, put };
-}
 
 type View = 'filters' | 'cameras';
 
@@ -105,16 +46,29 @@ type View = 'filters' | 'cameras';
  * override's channels) under it, when it last fired and a switch; a row that is off is quieter.
  * A press on a row opens its panel. Search shows once the list is long.
  */
-export function NotificationsList({ devices }: { devices: readonly Device[] | null }) {
+export function NotificationsList({
+  devices,
+  openFilterId = null,
+}: {
+  devices: readonly Device[] | null;
+  /** The row whose panel opens with the tab (`#/events/notifications?filter=<id>`). */
+  openFilterId?: string | null;
+}) {
   const api = useApi();
   const { me } = usePermissions();
   const filters = useFilters();
-  const { mine, activity, put } = useMyNotices();
-  const failures = useSaveFailures();
+  const notices = useMyNotices();
+  const { mine, activity, put, flip, failures } = notices;
   const [view, setView] = useState<View>('filters');
   const [searching, setSearching] = useState(false);
   const [words, setWords] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(openFilterId);
+  // A new address with a filter opens its panel, as the first one did.
+  const [asked, setAsked] = useState(openFilterId);
+  if (openFilterId !== asked) {
+    setAsked(openFilterId);
+    if (openFilterId !== null) setOpenId(openFilterId);
+  }
   const [now] = useState(() => Date.now());
   const phone = useMediaQuery(PHONE_QUERY);
 
@@ -132,27 +86,6 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
 
   const save = async (filter: SavedFilter, draft: FilterSubscriptionDraft) => {
     put(filter.id, await api.putMyFilterSubscription(filter.id, draft));
-  };
-
-  const flip = (row: NoticeRow, on: boolean) => {
-    const was = row.subscription;
-    const id = row.filter.id;
-    const done = on
-      ? api.putMyFilterSubscription(id, { channels: null, nudge: 0 }).then((made) => {
-          put(id, made);
-        })
-      : api.leaveMyFilterSubscription(id).then(() => {
-          put(id, null);
-        });
-    done.then(
-      () => {
-        failures.succeed(id);
-      },
-      (failure: unknown) => {
-        put(id, was);
-        failures.fail(id, row.name, refusalWords(failure));
-      },
-    );
   };
 
   return (
@@ -212,43 +145,14 @@ export function NotificationsList({ devices }: { devices: readonly Device[] | nu
             : 'Nothing can notify you yet'}
         </EmptyState>
       )}
-      {shown.map((group) => (
-        <div key={group.key} className={tab.group}>
-          <h3 className={tab.groupTitle}>{group.label}</h3>
-          <ul className={tab.list} aria-label={group.label}>
-            {group.rows.map((row) => {
-              const tile = row.box === null ? null : BOX_TILES[row.box];
-              const subscription = row.subscription;
-              const locked = subscription !== null && !subscription.mayLeave;
-              return (
-                <li key={`${group.key}:${row.filter.id}`} className={tab.item}>
-                  <SwitchRow
-                    label={row.name}
-                    detail={
-                      valueText(subscription, now) + (locked ? ', set by an administrator' : '')
-                    }
-                    meta={lastFiredText(row.activity?.lastAt, now)}
-                    leading={
-                      tile === null ? undefined : <IconTile icon={tile.icon} tone={tile.tone} />
-                    }
-                    quiet={subscription === null}
-                    checked={subscription !== null}
-                    disabled={locked}
-                    title={locked ? MAY_NOT_LEAVE : undefined}
-                    saveFailure={failures.of(row.filter.id)}
-                    onOpen={() => {
-                      setOpenId(row.filter.id);
-                    }}
-                    onChange={(on) => {
-                      flip(row, on);
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      <NoticeGroups
+        groups={shown}
+        now={now}
+        notices={notices}
+        onOpen={(row) => {
+          setOpenId(row.filter.id);
+        }}
+      />
       {failures.announcer}
       {open !== null && (
         <NotificationPanel

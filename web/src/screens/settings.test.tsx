@@ -1505,11 +1505,17 @@ test('in the camera panel an inherited row says nothing; an override says so and
   });
 });
 
-test('the break row writes the camera override and reset returns to inherited', async () => {
+test("the break row is on the camera's Notifications tab: it writes the override and reset returns to inherited", async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
   const { calls } = renderSettings();
-  const { panel, form } = await openCamera(user, 'Gate');
+  const { panel, form: settings } = await openCamera(user, 'Gate');
+  // Not on Settings: one place for it.
+  expect(
+    within(settings).queryByRole('spinbutton', { name: 'Break between pushes' }),
+  ).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('tab', { name: 'Notifications' }));
+  const form = await within(panel).findByRole('form', { name: 'Gate notifications' });
   const label = 'Break between pushes';
   const field = within(form).getByRole('spinbutton', { name: label });
   expect(field).toHaveAccessibleDescription(
@@ -1522,7 +1528,14 @@ test('the break row writes the camera override and reset returns to inherited', 
   expect(calls).toContain(
     'PATCH api/v1/devices/gate/settings {"values":{"notifications.break_time":300},"revision":1}',
   );
-  expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
+  // The rows' own announcer is a status too: the save bar's is the one that says it.
+  await waitFor(() => {
+    expect(
+      within(panel)
+        .getAllByRole('status')
+        .some((one) => /^Saved for this camera at /.test(one.textContent)),
+    ).toBe(true);
+  });
 
   await user.click(
     getResetButton(form, label, 'Use the global value for Break between pushes: 1 min'),

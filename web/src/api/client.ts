@@ -110,6 +110,7 @@ import {
   isFilterRuleList,
   isFilterAudience,
   isFilterSummaryList,
+  isCameraFilters,
   isFilterSubscription,
   isFilterSubscriptionList,
   isMyFilterSubscription,
@@ -286,6 +287,7 @@ import type {
   SubscriptionTest,
   FilterSubscriptionDraft,
   FilterSummary,
+  CameraFilters,
   NoticeLogPage,
   SavedFilter,
   SavedFilterDraft,
@@ -740,6 +742,8 @@ export interface ApiClient {
   listMySubscriptions(): Promise<FilterSubscription[]>;
   /** The list's rules, bells and 24 h counts in one read (E2 review). */
   getFilterSummary(): Promise<FilterSummary[]>;
+  /** The filters that can notify me about one camera, as the box's dispatcher reads them. */
+  listCameraFilters(cameraId: string): Promise<CameraFilters>;
   getFilterPlaces(): Promise<FilterPlace[]>;
   putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
   /** Null when I have none. */
@@ -999,6 +1003,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET subscriptions': isFilterSubscriptionList,
   'GET subscriptions/mine': isFilterSubscriptionList,
   'GET filters/summary': isFilterSummaryList,
+  'GET filters/notifying': isCameraFilters,
   'POST subscriptions': isFilterSubscription,
   'DELETE subscriptions/{id}': null,
   'GET filters/{id}/audience': isFilterAudience,
@@ -1993,6 +1998,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getFilterSummary() {
       return call('GET filters/summary', null, undefined);
+    },
+    listCameraFilters(cameraId) {
+      return call('GET filters/notifying', null, undefined, { camera: cameraId });
     },
     getFilterPlaces() {
       return call('GET filters/places', null, undefined);

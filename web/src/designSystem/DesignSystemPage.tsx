@@ -2586,6 +2586,45 @@ function NotificationsTabPattern() {
           why: 'No flat list of raw names with "Push, normal" on every row and Change or Notify me links.',
         }}
       />
+      <h3 className={styles.sub}>A camera&rsquo;s Notifications tab</h3>
+      <DoDont
+        good={{
+          example: (
+            <ul className={notificationsTabStyles.list} aria-label="A camera's rows, a specimen">
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Camera offline"
+                  detail="Critical, 2 other people subscribed"
+                  meta="22:14"
+                  leading={<IconTile icon={VideoOff} tone="danger" />}
+                  checked={on.offline === true}
+                  quiet={on.offline !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('offline')}
+                />
+              </li>
+              <li className={notificationsTabStyles.item}>
+                <SwitchRow
+                  label="Gate cars"
+                  detail="Off"
+                  checked={on.cars === true}
+                  quiet={on.cars !== true}
+                  onOpen={() => undefined}
+                  onChange={flip('cars')}
+                />
+              </li>
+            </ul>
+          ),
+          why: 'The same rows, only those the box says can notify about this camera; a press opens the row’s panel on Events › Notifications, where its filter is edited. An administrator reads how many others each one notifies.',
+        }}
+        bad={{
+          example: old([
+            <span key="a">Gate cars Normal Edit filter | Notifications</span>,
+            <span key="b">Break between pushes, here and again under Settings</span>,
+          ]),
+          why: 'No links on a row, no second matcher of which filters reach the camera, and the camera’s break between pushes in one place only.',
+        }}
+      />
     </Block>
   );
 }
