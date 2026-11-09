@@ -19,6 +19,21 @@ public sealed class EnrichmentTextTests
     }
 
     [Fact]
+    public void A_russian_plate_in_cyrillic_and_in_latin_is_one_text_and_one_key()
+    {
+        // Synthetic, in the Russian shape: letter, three digits, two letters, region.
+        const string Cyrillic = "А123ВЕ77";
+        const string Latin = "A123BE77";
+
+        Assert.Equal(Latin, EnrichmentText.Normalize(Cyrillic));
+        Assert.Equal(EnrichmentText.Fold(Latin), EnrichmentText.Fold(Cyrillic));
+        Assert.Equal("KMHOPCTYX", EnrichmentText.Normalize("кмнорстух"));
+        Assert.True(EnrichmentText.Matches("а12?ве77", Latin));
+        Assert.True(EnrichmentText.Matches("A12?BE77", Cyrillic));
+        Assert.Equal("A1***77", EnrichmentText.Redact(Cyrillic));
+    }
+
+    [Fact]
     public void Normalizing_keeps_letters_and_digits_upper_case()
     {
         Assert.Equal("QX7KZ93", EnrichmentText.Normalize(" qx7-kz.93 "));
@@ -98,10 +113,8 @@ public sealed class EnrichmentTextTests
     public void The_module_event_kinds_are_the_built_in_manifests()
     {
         string[] fromManifests = [.. ModuleRegistry.Builtin().All
-            .SelectMany(module => module.EventKinds)
-            .Where(kind => kind.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal))
-            .Select(kind => kind[(AnalysisSources.ServerAnalytics.Length + 1)..])
-            .Where(kind => !DetectorLabels.IsKnown(kind))
+            .Where(module => module.Tier2?.EventParts.Source == AnalysisSources.ServerAnalytics)
+            .Select(module => module.Tier2!.EventParts.Kind)
             .Distinct()
             .Order(StringComparer.Ordinal)];
 

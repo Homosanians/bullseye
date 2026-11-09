@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
@@ -17,12 +18,15 @@ namespace Bullseye.Control.Host.Tier2;
 /// frame (D8, Task 1: accepted) and an alert can come seconds late.</item>
 /// <item>At <c>ended</c>, when none of the track's reads is at or above the module's confidence setting yet: up to its
 /// <see cref="ModuleTier2.Moments"/> best moments, the best-frame times the track held over its life (each one a new peak of the
-/// best-frame score), newest first; its stored best frame when this process saw none.</item>
+/// best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
+/// moment, so a car parked for hours never asks for (nor is granted) its whole stay.</item>
 /// </list>
+/// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
+/// order the changes came (<see cref="ProcessPending"/>, run by the service loop).
 /// The class is <c>alert</c> when the track is already an alert, or an active rule could fire on its read (<see cref="RulesOn"/>, Task
 /// 14's list matches); else <c>detection</c>. A queue that cannot be written is logged; the track's next pass asks again.
 /// </summary>
-public sealed class Tier2Enqueuer : ITrackListener
+public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 {
     /// <summary>How long a track's moments are held in memory without a change: a track whose end this process never sees is let go.</summary>
     public static readonly TimeSpan Forget = TimeSpan.FromHours(1);
@@ -36,6 +40,7 @@ public sealed class Tier2Enqueuer : ITrackListener
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Held> _held = new(StringComparer.Ordinal);
+    private readonly Channel<(ObjectRow Row, string Phase)> _pending = Channel.CreateUnbounded<(ObjectRow, string)>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <param name="modules">The modules to queue for: those of them that declare tier-2 work are used.</param>
     public Tier2Enqueuer(IEnumerable<ModuleManifest> modules, Tier2JobStore queue, EnrichmentStore enrichments, ObjectStore objects, SettingsStore settings,
@@ -60,9 +65,45 @@ public sealed class Tier2Enqueuer : ITrackListener
     /// <summary>Whether an active rule could fire on a module's read on a camera (Q3: a list match, Task 14), by camera and module id; none without it.</summary>
     public Func<string, string, bool>? RulesOn { get; init; }
 
+    /// <summary>Takes a stored object for the loop; never blocks and never throws, so the ingest's lock is held no longer for it.</summary>
     public void Stored(ObjectRow stored, string phase)
     {
         ArgumentNullException.ThrowIfNull(stored);
+        if (phase is "confirmed" or "updated" or "ended" && _modules.Any(module => Tier2Tracks.Wanted(module.Tier2!, stored.Label, stored.Weak)))
+        {
+            _pending.Writer.TryWrite((stored, phase));
+        }
+    }
+
+    /// <summary>Queues the jobs of every object handed over so far, in order; returns how many it looked at.</summary>
+    public int ProcessPending()
+    {
+        int done = 0;
+        while (_pending.Reader.TryRead(out (ObjectRow Row, string Phase) next))
+        {
+            Process(next.Row, next.Phase);
+            done++;
+        }
+
+        return done;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            while (await _pending.Reader.WaitToReadAsync(stoppingToken).ConfigureAwait(false))
+            {
+                ProcessPending();
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void Process(ObjectRow stored, string phase)
+    {
         ModuleManifest[] wanting = [.. _modules.Where(module => Tier2Tracks.Wanted(module.Tier2!, stored.Label, stored.Weak))];
         if (wanting.Length == 0)
         {
@@ -163,7 +204,11 @@ public sealed class Tier2Enqueuer : ITrackListener
             return;
         }
 
-        _queue.Enqueue(stored.Id, stored.CameraId, module.Id, Klass(stored, module), best.Min(), best.Max() + TimeSpan.FromMilliseconds(1), best);
+        string klass = Klass(stored, module);
+        foreach (DateTimeOffset moment in best)
+        {
+            _queue.Enqueue(stored.Id, stored.CameraId, module.Id, klass, moment, moment + TimeSpan.FromMilliseconds(1), [moment]);
+        }
     }
 
     private bool On(string camera, ModuleManifest module, EffectiveSettings settings) =>

@@ -37,6 +37,7 @@ public sealed class PlateIngestTests : IDisposable
     private readonly Tier2JobStore _jobs;
     private readonly AnalysisResultsIngest _ingest;
     private readonly EnrichmentIngest _plates;
+    private readonly Tier2Enqueuer _enqueuer;
     private bool _rulesOn;
 
     public PlateIngestTests()
@@ -49,11 +50,11 @@ public sealed class PlateIngestTests : IDisposable
         _enrichments = new EnrichmentStore(_harness.Database, _harness.Time, _crops);
         _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
         ModuleRegistry registry = ModuleRegistry.Builtin();
-        var enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn };
+        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn };
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
         {
-            Tracks = enqueuer,
+            Tracks = _enqueuer,
         };
         _plates = new EnrichmentIngest(registry.Find("plates")!, _enrichments, _crops, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers);
     }
@@ -66,7 +67,12 @@ public sealed class PlateIngestTests : IDisposable
         _harness.Dispose();
     }
 
-    private void Apply(TrackChange change) => _ingest.Apply(new AnalysisResult { Track = change });
+    /// <summary>A change through the ingest, then the enqueuer's loop: the queue is written off the ingest's lock.</summary>
+    private void Apply(TrackChange change)
+    {
+        _ingest.Apply(new AnalysisResult { Track = change });
+        _enqueuer.ProcessPending();
+    }
 
     private static TrackChange Car(string phase, bool weak = false, string label = DetectorLabels.Vehicle, DateTimeOffset? end = null)
     {
@@ -75,7 +81,17 @@ public sealed class PlateIngestTests : IDisposable
         return change;
     }
 
-    private Tier2QueuedJob[] Jobs() => [.. _jobs.Ready().Select(ready => _jobs.Claim(ready.Id)!)];
+    /// <summary>Every queued job, claimed: what the dispatcher would hand the AI host, one after another.</summary>
+    private Tier2QueuedJob[] Jobs()
+    {
+        var jobs = new List<Tier2QueuedJob>();
+        while (_jobs.Ready() is { Count: > 0 } ready)
+        {
+            jobs.AddRange(ready.Select(each => _jobs.Claim(each.Id)!));
+        }
+
+        return [.. jobs];
+    }
 
     private static Tier2Reply Reply(Tier2QueuedJob job, params (string Text, double Confidence)[] reads)
     {
@@ -173,6 +189,68 @@ public sealed class PlateIngestTests : IDisposable
         Tier2QueuedJob second = Assert.Single(Jobs());
         Assert.Equal([B.AddSeconds(1)], second.Moments);
         Assert.Equal(first.ObjectId, second.ObjectId);
+    }
+
+    [Fact]
+    public void Each_best_moment_is_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _jobs.Complete(first.Id);
+        TrackChange later = Car("updated");
+        later.BestFrameAtUnixMs = B.AddMinutes(25).ToUnixTimeMilliseconds();
+        Apply(later);
+
+        Apply(Car("ended", end: B.AddMinutes(29)));
+
+        Tier2QueuedJob[] second = Jobs();
+        Assert.Equal(2, second.Length);
+        Assert.All(second, job => Assert.Equal(job.Moments[0] + TimeSpan.FromMilliseconds(1), job.To));
+        Assert.Equal([B.AddSeconds(1), B.AddMinutes(25)], second.Select(job => job.From).Order());
+    }
+
+    [Fact]
+    public void A_job_tried_again_after_its_reads_were_stored_stores_nothing_twice()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Reply(job, (Plate, 0.95), ("QX7KZ98", 0.7));
+
+        _plates.Accept(job, reply);
+        _plates.Accept(job, reply);
+
+        Assert.Equal(2, _enrichments.ForObject(job.ObjectId!).Count);
+        Assert.Single(PlateEvents());
+        Assert.Equal(2, Directory.EnumerateFiles(Path.Combine(_crops.Folder, "plates"), "*.jpg", SearchOption.AllDirectories).Count(file => !file.EndsWith(EnrichmentCropStore.ContextSuffix, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Deleting_the_plates_data_takes_its_events_with_their_text_and_counts_them()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        _plates.Accept(job, Reply(job, (Plate, 0.95)));
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = ModuleRegistry.Builtin().Find("plates")!;
+
+        ModuleDataDeletion deletion = new ModuleData(_control, _harness.Database, _crops).Delete(plates);
+
+        Assert.Null(deletion.Failure);
+        Assert.Equal(1, deletion.Deleted["logs.events"]);
+        Assert.Equal(1, deletion.Deleted["logs.enrichments"]);
+        Assert.Empty(PlateEvents());
+        Assert.NotEmpty(_harness.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 100)));
+    }
+
+    [Fact]
+    public void Detection_s_delete_counts_the_plate_events_as_the_plates_module_s()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        _plates.Accept(job, Reply(job, (Plate, 0.95)));
+        var kinds = new Dictionary<string, string>(StringComparer.Ordinal) { ["plate"] = "plates" };
+
+        Assert.Contains(_harness.Events.DependentsOf(AnalysisSources.ServerAnalytics, kinds), dependent => dependent is { Module: "plates", Table: "events", Count: 1 });
+        SourceDeletion deletion = _harness.Events.DeleteSource(AnalysisSources.ServerAnalytics, moduleKinds: kinds);
+
+        Assert.Equal(1, deletion.Events);
+        Assert.Contains(deletion.Dependents, dependent => dependent is { Module: "plates", Table: "events", Count: 1 });
+        Assert.Empty(PlateEvents());
     }
 
     [Fact]

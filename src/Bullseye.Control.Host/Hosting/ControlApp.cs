@@ -672,7 +672,13 @@ public static class ControlApp
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
-        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>()));
+        builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>())
+        {
+            // 1f Task 12: the modules' events of our source (their tier2.event) go with ours, counted as theirs.
+            ModuleKinds = services.GetRequiredService<ModuleRegistry>().All
+                .Where(module => module.Tier2?.EventParts.Source == Domain.Analysis.AnalysisSources.ServerAnalytics)
+                .ToDictionary(module => module.Tier2!.EventParts.Kind, module => module.Id, StringComparer.Ordinal),
+        });
         builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
             services.GetServices<IModuleDataOwner>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -722,6 +728,7 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
         });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),

@@ -48,6 +48,7 @@ public sealed class EnrichmentIngest : ITier2Results
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly Lock _eventGate = new();
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
     /// <param name="module">A module whose manifest declares tier-2 work.</param>
@@ -81,6 +82,18 @@ public sealed class EnrichmentIngest : ITier2Results
         ArgumentException.ThrowIfNullOrEmpty(objectId);
         string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(moduleId + ":" + objectId)));
         string prefix = objectId.Length >= 12 ? objectId[..12] : objectId;
+        return prefix + digest[..(GlobalIds.Length - prefix.Length)];
+    }
+
+    /// <summary>
+    /// The id of a job's read: the job's time prefix and a digest of the job id and the read's place in the answer, so a job tried again
+    /// writes the same rows and crops, never a second copy.
+    /// </summary>
+    public static string ReadIdOf(string jobId, int index)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(jobId);
+        string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{jobId}:{index}"))));
+        string prefix = jobId.Length >= 12 ? jobId[..12] : jobId;
         return prefix + digest[..(GlobalIds.Length - prefix.Length)];
     }
 
@@ -124,7 +137,7 @@ public sealed class EnrichmentIngest : ITier2Results
             for (int i = 0; i < reads.Count; i++)
             {
                 (Wire.Enrichment read, string? text, string value) = reads[i];
-                string id = _enrichments.NewId();
+                string id = ReadIdOf(job.Id, i);
                 string? crop = read.CropJpeg.IsEmpty
                     ? null
                     : _crops.Write(_module.Id, row.CameraId, row.Start, id, read.CropJpeg.Span, i == best ? read.ContextJpeg.Span : default);
@@ -166,21 +179,23 @@ public sealed class EnrichmentIngest : ITier2Results
             return _objects.Find(objectId) is not null;
         }
 
-        for (int i = 0; i < rows.Count; i++)
-        {
-            if (!_enrichments.Add(rows[i]))
-            {
-                // The object went between the read above and this write: the rest are not written either.
-                _crops.Delete([.. rows.Skip(i + 1).Select(row => row.CropRef).OfType<string>()]);
-                return false;
-            }
-        }
-
-        return true;
+        // One transaction, rows already there left as they are: a job tried again stores nothing twice. The object gone: its crops go.
+        return _enrichments.AddAll(rows);
     }
 
-    /// <summary>Makes the track's event, or rewrites it when this read is better than the one it holds.</summary>
+    /// <summary>
+    /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
+    /// of two answers at once the better one stays.
+    /// </summary>
     private void Event(ObjectRow row, Enrichment read, string? text, bool low)
+    {
+        lock (_eventGate)
+        {
+            EventLocked(row, read, text, low);
+        }
+    }
+
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))

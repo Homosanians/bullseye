@@ -5,16 +5,18 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The one owner of <c>&lt;data&gt;/crops/</c> (VMS-1; 1f D12): the pictures the modules' enrichments name, plates now and faces next, each
-/// module in a folder of its own. A crop is <c>&lt;module&gt;/&lt;owner&gt;/&lt;yyyy-MM-dd&gt;/&lt;name&gt;.jpg</c> (the owner a camera id,
-/// or a module's own grouping, such as a gallery), and that path is the <c>crop_ref</c> a row keeps. A crop may have a context picture
+/// The one owner of <c>&lt;data&gt;/crops/</c> (VMS-1; 1f D12): the pictures the modules' enrichments name, each module in a folder of its
+/// own. A crop is <c>&lt;module&gt;/&lt;owner&gt;/&lt;yyyy-MM-dd&gt;/&lt;name&gt;.jpg</c> (the owner a camera id, or a module's own grouping,
+/// such as a gallery; the day the object's start), and that path is the <c>crop_ref</c> a row keeps. A crop may have a context picture
 /// beside it, <c>&lt;name&gt;.context.jpg</c> (a plate's vehicle), which goes wherever the crop goes. A ref is served or deleted only when
-/// it has exactly that shape and resolves inside the folder, so no ref can name a file outside it.
+/// it has exactly that shape, resolves inside the folder and passes through no link, so no ref can name a file outside it.
 /// <para>
-/// A module given a cap (<see cref="CapOf"/>) is held under it: past it its oldest day goes, on every owner, until it is under again;
-/// when its newest day alone is over, that day's oldest files go, never the one just written. A row whose file went that way keeps its
-/// ref, and its picture answers 404. A module without a cap (a gallery) is never thinned. Files that no row names (a crash between a
-/// commit and a file delete) are found by <see cref="Tier2.EnrichmentCropSweep"/>.
+/// A module given a cap (<see cref="CapOf"/>) is held under it by when its files were written, oldest first, whatever day they are filed
+/// under (a re-index writes into old days): down to <see cref="CapFloor"/> of the cap, so a full folder is not walked at every write.
+/// A file written within <see cref="Fresh"/> is never taken, nor the one being written: its row may not have committed yet, and a crop
+/// just stored is never deleted under it. A row whose file went to the cap keeps its ref, and its picture answers 404. A module without
+/// a cap (a gallery) is never thinned. Files that no row names (a crash between a commit and a file delete) and writes cut off half way
+/// (<c>.partial</c>) are taken by <see cref="Tier2.EnrichmentCropSweep"/>.
 /// </para>
 /// </summary>
 public sealed partial class EnrichmentCropStore : IEnrichmentCrops
@@ -25,6 +27,15 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     /// <summary>The ending of a context picture's name.</summary>
     public const string ContextSuffix = ".context.jpg";
 
+    /// <summary>The ending of a file being written, moved over its name when whole.</summary>
+    public const string PartialSuffix = ".partial";
+
+    /// <summary>How recent a file the cap leaves alone: longer than a write and its row's commit, like the sweep's grace.</summary>
+    public static readonly TimeSpan Fresh = TimeSpan.FromMinutes(10);
+
+    /// <summary>What share of its cap a module is brought down to once over it.</summary>
+    public const double CapFloor = 0.9;
+
     private const string Jpeg = ".jpg";
 
     private readonly Lock _gate = new();
@@ -32,7 +43,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     private readonly IReadOnlyDictionary<string, long> _caps;
     private readonly Dictionary<string, long> _bytes = new(StringComparer.Ordinal);
 
-    /// <param name="caps">The cap of each module that has one, in bytes (D12: plates 512 MiB).</param>
+    /// <param name="caps">The cap of each module that has one, in bytes (D12: plates 512 MiB, from its manifest).</param>
     public EnrichmentCropStore(string dataDirectory, ILoggerFactory loggers, IReadOnlyDictionary<string, long>? caps = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
@@ -60,7 +71,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     /// <exception cref="ArgumentException">The module, owner or name cannot be part of a path.</exception>
     public static string ReferenceOf(string module, string owner, DateTimeOffset day, string name)
     {
-        if (!SegmentShape().IsMatch(module ?? string.Empty) || !SegmentShape().IsMatch(owner ?? string.Empty) || !NameShape().IsMatch(name ?? string.Empty))
+        if (!SegmentShape().IsMatch(module ?? string.Empty) || !SegmentShape().IsMatch(owner ?? string.Empty) || !SegmentShape().IsMatch(name ?? string.Empty))
         {
             throw new ArgumentException("A crop is kept under a module id, an owner and a name of letters, digits, '-' and '_'.");
         }
@@ -85,17 +96,18 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
 
     /// <summary>Writes a crop, and its context picture when one is given, through files beside them that are moved over them.</summary>
     /// <returns>The crop's ref, for the row's <c>crop_ref</c>.</returns>
-    /// <exception cref="ArgumentException">The module, owner or name cannot be part of a path.</exception>
+    /// <exception cref="ArgumentException">The module, owner or name cannot be part of a path, or the path passes through a link.</exception>
     public string Write(string module, string owner, DateTimeOffset day, string name, ReadOnlySpan<byte> jpeg, ReadOnlySpan<byte> context = default)
     {
         string reference = ReferenceOf(module, owner, day, name);
-        string path = Resolve(reference)!;
         lock (_gate)
         {
+            string path = Resolve(reference) ?? throw new ArgumentException("The crop's folder passes through a link.", nameof(owner));
+            string contextPath = Resolve(ContextOf(reference)) ?? path;
             long added = WriteFile(path, jpeg);
             if (!context.IsEmpty)
             {
-                added += WriteFile(Resolve(ContextOf(reference))!, context);
+                added += WriteFile(contextPath, context);
             }
 
             if (_caps.TryGetValue(module, out long cap))
@@ -104,7 +116,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
                 _bytes[module] = before + added;
                 if (_bytes[module] > cap)
                 {
-                    KeepUnderCapLocked(module, cap, keep: path);
+                    KeepUnderCapLocked(module, cap, new HashSet<string>([path, contextPath], StringComparer.Ordinal));
                 }
             }
         }
@@ -112,11 +124,11 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return reference;
     }
 
-    /// <summary>The full path of a ref's file; null when the ref is not one this store makes, or its file is gone.</summary>
+    /// <summary>The full path of a ref's file; null when the ref is not one this store makes, passes through a link, or its file is gone.</summary>
     public string? PathOf(string reference)
     {
         string? path = Resolve(reference);
-        return path is not null && File.Exists(path) ? path : null;
+        return path is not null && File.Exists(path) && !IsLink(path) ? path : null;
     }
 
     /// <summary>
@@ -136,9 +148,9 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
                 }
 
                 DeleteFile(path);
-                if (IsCrop(reference))
+                if (IsCrop(reference) && Resolve(ContextOf(reference)) is { } context)
                 {
-                    DeleteFile(Resolve(ContextOf(reference))!);
+                    DeleteFile(context);
                 }
             }
 
@@ -154,41 +166,47 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     public IReadOnlyList<string> WrittenBefore(DateTimeOffset before)
     {
         var found = new List<string>();
-        if (!Directory.Exists(Folder))
+        foreach (FileInfo file in Files(Folder, "*" + Jpeg))
         {
-            return found;
-        }
-
-        try
-        {
-            foreach (string path in Directory.EnumerateFiles(Folder, "*" + Jpeg, SearchOption.AllDirectories))
+            string reference = Path.GetRelativePath(Folder, file.FullName).Replace('\\', '/');
+            if (!RefShape().IsMatch(reference) || file.LastWriteTimeUtc >= before.UtcDateTime)
             {
-                string reference = Path.GetRelativePath(Folder, path).Replace('\\', '/');
-                if (!RefShape().IsMatch(reference) || File.GetLastWriteTimeUtc(path) >= before.UtcDateTime)
-                {
-                    continue;
-                }
-
-                if (IsCrop(reference))
-                {
-                    found.Add(reference);
-                }
-                else if (!File.Exists(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileName(path)[..^ContextSuffix.Length] + Jpeg)))
-                {
-                    // A context picture whose crop is gone names nothing.
-                    found.Add(reference);
-                }
+                continue;
             }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            ControlLog.CropNotDeleted(_logger, error.GetType().Name);
+
+            if (IsCrop(reference))
+            {
+                found.Add(reference);
+            }
+            else if (!File.Exists(Path.Combine(file.DirectoryName!, file.Name[..^ContextSuffix.Length] + Jpeg)))
+            {
+                // A context picture whose crop is gone names nothing.
+                found.Add(reference);
+            }
         }
 
         return found;
     }
 
-    /// <summary>Measures each capped module again and takes its oldest days while it is over its cap.</summary>
+    /// <summary>Deletes the writes cut off half way (<c>.partial</c>) last touched before <paramref name="before"/>; returns how many went.</summary>
+    public int DeletePartialsBefore(DateTimeOffset before)
+    {
+        int deleted = 0;
+        lock (_gate)
+        {
+            foreach (FileInfo file in Files(Folder, "*" + PartialSuffix))
+            {
+                if (file.LastWriteTimeUtc < before.UtcDateTime && !IsLink(file.FullName) && DeleteFile(file.FullName))
+                {
+                    deleted++;
+                }
+            }
+        }
+
+        return deleted;
+    }
+
+    /// <summary>Measures each capped module again and takes its oldest files while it is over its cap.</summary>
     public void KeepUnderCap()
     {
         lock (_gate)
@@ -198,81 +216,56 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
                 _bytes[module] = Measure(module);
                 if (_bytes[module] > cap)
                 {
-                    KeepUnderCapLocked(module, cap, keep: null);
+                    KeepUnderCapLocked(module, cap, new HashSet<string>(StringComparer.Ordinal));
                 }
             }
         }
     }
 
     /// <summary>
-    /// The module's oldest days go first, on every owner. When its newest day alone is still over the cap, that day's oldest files go
-    /// (by when they were written), never <paramref name="keep"/>, the file just written, nor its context picture.
+    /// Takes the module's files oldest written first, crops with their context pictures, down to <see cref="CapFloor"/> of the cap; never
+    /// one of <paramref name="keep"/> (the write in hand) nor one written within <see cref="Fresh"/>.
     /// </summary>
-    private void KeepUnderCapLocked(string module, long cap, string? keep)
+    private void KeepUnderCapLocked(string module, long cap, HashSet<string> keep)
     {
-        string root = Path.Combine(Folder, module);
-        if (!Directory.Exists(root))
+        long floor = (long)(cap * CapFloor);
+        DateTime fresh = DateTime.UtcNow - Fresh;
+        foreach (FileInfo file in Files(Path.Combine(Folder, module), "*" + Jpeg).OrderBy(file => file.LastWriteTimeUtc))
         {
-            return;
-        }
-
-        try
-        {
-            IGrouping<string, string>[] days = [.. Directory.EnumerateDirectories(root)
-                .SelectMany(owner => Directory.EnumerateDirectories(owner))
-                .Where(day => DayShape().IsMatch(Path.GetFileName(day)))
-                .GroupBy(day => Path.GetFileName(day), StringComparer.Ordinal)
-                .OrderBy(day => day.Key, StringComparer.Ordinal)];
-            for (int n = 0; n < days.Length - 1 && _bytes[module] > cap; n++)
+            if (_bytes[module] <= floor || file.LastWriteTimeUtc >= fresh)
             {
-                foreach (string folder in days[n])
-                {
-                    _bytes[module] -= DeleteFolder(folder);
-                }
+                break;
             }
 
-            if (_bytes[module] <= cap || days.Length == 0)
+            if (keep.Contains(file.FullName))
             {
-                return;
+                continue;
             }
 
-            string? keepContext = keep is null ? null : string.Concat(keep.AsSpan(0, keep.Length - Jpeg.Length), ContextSuffix);
-            foreach (FileInfo file in days[^1].SelectMany(folder => new DirectoryInfo(folder).EnumerateFiles("*" + Jpeg)).OrderBy(file => file.LastWriteTimeUtc))
+            long length = file.Length;
+            if (DeleteFile(file.FullName))
             {
-                if (_bytes[module] <= cap)
-                {
-                    break;
-                }
-
-                if (string.Equals(file.FullName, keep, StringComparison.Ordinal) || string.Equals(file.FullName, keepContext, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                long length = file.Length;
-                if (DeleteFile(file.FullName))
-                {
-                    _bytes[module] -= length;
-                }
+                _bytes[module] -= length;
             }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            ControlLog.CropNotDeleted(_logger, error.GetType().Name);
         }
     }
 
-    private long Measure(string module)
+    /// <summary>The bytes of a module's whole files: half-written ones (<c>.partial</c>) are the sweep's, not counted.</summary>
+    private long Measure(string module) => Files(Path.Combine(Folder, module), "*" + Jpeg).Sum(file => file.Length);
+
+    /// <summary>The files under a folder matching a pattern, links left out; empty when it cannot be listed.</summary>
+    private List<FileInfo> Files(string root, string pattern)
     {
-        string root = Path.Combine(Folder, module);
         try
         {
-            return Directory.Exists(root) ? new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length) : 0;
+            return Directory.Exists(root) && !IsLink(root)
+                ? [.. new DirectoryInfo(root).EnumerateFiles(pattern, new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })]
+                : [];
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ControlLog.CropNotDeleted(_logger, error.GetType().Name);
-            return 0;
+            return [];
         }
     }
 
@@ -280,7 +273,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     {
         long replaced = File.Exists(path) ? new FileInfo(path).Length : 0;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string partial = path + ".partial";
+        string partial = path + PartialSuffix;
         using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             file.Write(bytes);
@@ -288,30 +281,6 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
 
         File.Move(partial, path, overwrite: true);
         return bytes.Length - replaced;
-    }
-
-    private long DeleteFolder(string folder)
-    {
-        long freed = 0;
-        try
-        {
-            foreach (FileInfo file in new DirectoryInfo(folder).EnumerateFiles())
-            {
-                long length = file.Length;
-                if (DeleteFile(file.FullName))
-                {
-                    freed += length;
-                }
-            }
-
-            Directory.Delete(folder, recursive: false);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            ControlLog.CropNotDeleted(_logger, error.GetType().Name);
-        }
-
-        return freed;
     }
 
     private bool DeleteFile(string path)
@@ -333,7 +302,10 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         }
     }
 
-    /// <summary>The full path of a ref of this store's shape inside the folder; null for any other.</summary>
+    /// <summary>
+    /// The full path of a ref of this store's shape inside the folder; null for any other, and for one whose folders under the store's
+    /// folder, or whose file, is a link (a link could point anywhere).
+    /// </summary>
     private string? Resolve(string? reference)
     {
         if (reference is null || !RefShape().IsMatch(reference))
@@ -342,17 +314,38 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         }
 
         string path = Path.GetFullPath(Path.Combine(Folder, reference));
-        return path.StartsWith(Folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? path : null;
+        if (!path.StartsWith(Folder + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        for (string? step = path; step is not null && step.Length > Folder.Length; step = Path.GetDirectoryName(step))
+        {
+            if (IsLink(step))
+            {
+                return null;
+            }
+        }
+
+        return path;
+    }
+
+    /// <summary>True when the path is there and is a link (a symbolic link or another reparse point).</summary>
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists || Directory.Exists(path) ? (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 : false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant)]
     private static partial Regex SegmentShape();
-
-    [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant)]
-    private static partial Regex NameShape();
-
-    [GeneratedRegex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", RegexOptions.CultureInvariant)]
-    private static partial Regex DayShape();
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}/[A-Za-z0-9_-]{1,64}/[0-9]{4}-[0-9]{2}-[0-9]{2}/[A-Za-z0-9_-]{1,64}(\.context)?\.jpg$", RegexOptions.CultureInvariant)]
     private static partial Regex RefShape();

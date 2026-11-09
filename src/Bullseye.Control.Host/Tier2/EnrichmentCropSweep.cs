@@ -39,7 +39,7 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
         }
     }
 
-    /// <summary>One sweep; returns how many files no row named were deleted. A database that cannot be read ends the sweep with nothing deleted.</summary>
+    /// <summary>One sweep; returns how many files no row named, and half-written files, were deleted. A database that cannot be read ends the sweep with nothing deleted.</summary>
     public int SweepOnce()
     {
         int deleted = 0;
@@ -55,6 +55,8 @@ public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase l
                 deleted = orphans.Length;
             }
 
+            // A write cut off half way (a crash between its write and its move) is never a crop.
+            deleted += crops.DeletePartialsBefore(time.GetUtcNow() - Grace);
             crops.KeepUnderCap();
         }
         catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)

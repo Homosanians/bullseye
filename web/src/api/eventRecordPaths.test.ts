@@ -4,9 +4,24 @@ import {
   eventRecordDefault,
   eventRecordPath,
   isEventRecordPath,
+  MODULE_EVENT_KINDS,
+  moduleEventKinds,
   parseEventRecordPath,
 } from './eventRecordPaths';
 import { settingDefault } from './settingDefaults';
+
+test("the modules' event kinds come from their manifests' tier2.event, not from a list here", () => {
+  expect(MODULE_EVENT_KINDS).toContain('plate');
+  expect(
+    moduleEventKinds([
+      { tier2: { event: 'server_analytics.b' } },
+      {},
+      { tier2: { event: 'onvif_profile_t.c' } },
+      { tier2: { event: 'server_analytics.a' } },
+      { tier2: { event: 'server_analytics.b' } },
+    ]),
+  ).toEqual(['a', 'b']);
+});
 
 test('a path names a camera source and a kind, and a vendor kind keeps its dots and slashes', () => {
   expect(parseEventRecordPath('events.record.onvif_profile_t.motion')).toEqual({

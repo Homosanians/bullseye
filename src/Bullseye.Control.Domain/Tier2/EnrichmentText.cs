@@ -6,7 +6,8 @@ namespace Bullseye.Control.Domain.Tier2;
 /// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates in 1f) as the box keeps, matches and
 /// logs it (1f Q4, D9):
 /// <list type="bullet">
-/// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped): what a read is stored as.</item>
+/// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped), the Cyrillic look-alikes of a
+/// Russian plate as their Latin twins: what a read is stored as.</item>
 /// <item><see cref="Fold"/>: the normalized text with the characters an OCR confuses folded to one (0/O/D/Q, 1/I/L, 2/Z, 5/S, 8/B,
 /// 6/G): the search key, and what alerts match on, never an edit distance (Q4).</item>
 /// <item><see cref="Matches"/>: a pattern with <c>?</c> (one character) and <c>*</c> (any run, none included), on the folded forms.</item>
@@ -118,7 +119,7 @@ public static class EnrichmentText
 
             if (char.IsLetterOrDigit(c))
             {
-                builder.Append(char.ToUpperInvariant(c));
+                builder.Append(Latin(char.ToUpperInvariant(c)));
             }
             else if (wildcards && (c == One || c == Any))
             {
@@ -150,6 +151,27 @@ public static class EnrichmentText
             }
         });
     }
+
+    /// <summary>
+    /// The Cyrillic capitals a plate shares with Latin (the twelve of Russian plates: А В Е К М Н О Р С Т У Х) as their Latin twins, so a
+    /// read in either script is one text.
+    /// </summary>
+    private static char Latin(char c) => c switch
+    {
+        'А' => 'A',
+        'В' => 'B',
+        'Е' => 'E',
+        'К' => 'K',
+        'М' => 'M',
+        'Н' => 'H',
+        'О' => 'O',
+        'Р' => 'P',
+        'С' => 'C',
+        'Т' => 'T',
+        'У' => 'Y',
+        'Х' => 'X',
+        _ => c,
+    };
 
     private static char FoldChar(char c) => c switch
     {

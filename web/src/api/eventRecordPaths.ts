@@ -22,11 +22,36 @@ export const SERVER_MOTION = 'server_motion';
 /** Bullseye's own detector: one kind per label. */
 export const SERVER_ANALYTICS = 'server_analytics';
 
+/** What a module's manifest says of the events its tier-2 work makes. */
+interface Tier2Manifest {
+  tier2?: { event?: string };
+}
+
 /**
  * The kinds of Bullseye's detections that its modules' reads make (1f D11), each a switch like a
- * label (`EventRecordPaths.ModuleKinds` on the server).
+ * label: the kind of each module manifest's `tier2.event` of Bullseye's detections, read from the
+ * manifests, as `EventRecordPaths.ModuleKinds` reads them on the server.
  */
-export const MODULE_EVENT_KINDS: readonly string[] = ['face', 'plate'];
+export function moduleEventKinds(manifests: readonly Tier2Manifest[]): readonly string[] {
+  const prefix = `${SERVER_ANALYTICS}.`;
+  return [
+    ...new Set(
+      manifests
+        .map((manifest) => manifest.tier2?.event)
+        .filter((event): event is string => event?.startsWith(prefix) === true)
+        .map((event) => event.slice(prefix.length)),
+    ),
+  ].sort();
+}
+
+export const MODULE_EVENT_KINDS: readonly string[] = moduleEventKinds(
+  Object.values(
+    import.meta.glob<Tier2Manifest>('../modules/*/manifest.json', {
+      eager: true,
+      import: 'default',
+    }),
+  ),
+);
 
 /** The sources whose event types can be switched off: the camera's own two and Bullseye's two. */
 export const EVENT_RECORD_SOURCES: readonly string[] = [

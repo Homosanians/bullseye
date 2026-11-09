@@ -17,6 +17,10 @@ public sealed class EnrichmentCropStoreTests : IDisposable
 
     private static byte[] Bytes(int count) => [.. Enumerable.Repeat((byte)0xAB, count)];
 
+    /// <summary>Makes a file look written <paramref name="ago"/>.</summary>
+    private static void Age(EnrichmentCropStore crops, string crop, TimeSpan ago) =>
+        File.SetLastWriteTimeUtc(crops.PathOf(crop)!, DateTime.UtcNow - ago);
+
     [Fact]
     public void A_crop_is_kept_under_its_module_owner_and_day_with_its_context_beside_it()
     {
@@ -35,27 +39,88 @@ public sealed class EnrichmentCropStoreTests : IDisposable
     }
 
     [Fact]
-    public void The_crop_folder_is_capped_oldest_day_first()
+    public void The_crop_folder_is_capped_oldest_written_first()
     {
         EnrichmentCropStore crops = Store(platesCap: 250);
-        string oldest = crops.Write("plates", "gate", Day.AddDays(-2), "a", Bytes(100));
-        string older = crops.Write("plates", "yard", Day.AddDays(-1), "b", Bytes(100));
+        string oldest = crops.Write("plates", "yard", Day, "a", Bytes(100));
+        string older = crops.Write("plates", "gate", Day.AddDays(-2), "b", Bytes(100));
         string faces = crops.Write("faces", "gallery", Day.AddDays(-9), "f", Bytes(500));
+        Age(crops, oldest, TimeSpan.FromHours(3));
+        Age(crops, older, TimeSpan.FromHours(2));
+        Age(crops, faces, TimeSpan.FromHours(9));
 
         string newest = crops.Write("plates", "gate", Day, "c", Bytes(100));
 
+        // By when it was written, not by the day it is filed under.
         Assert.Null(crops.PathOf(oldest));
         Assert.NotNull(crops.PathOf(older));
         Assert.NotNull(crops.PathOf(newest));
 
         // A module without a cap is never thinned.
         Assert.NotNull(crops.PathOf(faces));
+    }
 
-        // The newest day alone over the cap: its oldest files go, never the one just written.
-        string last = crops.Write("plates", "gate", Day, "d", Bytes(200));
-        Assert.Null(crops.PathOf(older));
-        Assert.Null(crops.PathOf(newest));
-        Assert.NotNull(crops.PathOf(last));
+    [Fact]
+    public void The_cap_never_takes_the_crop_being_written_nor_a_fresh_one_even_filed_under_an_old_day()
+    {
+        EnrichmentCropStore crops = Store(platesCap: 150);
+        string fresh = crops.Write("plates", "gate", Day, "fresh", Bytes(100));
+
+        // A re-index writes into the object's old day: the crop it writes, and the one written a moment ago, stay.
+        string reindexed = crops.Write("plates", "gate", Day.AddDays(-30), "reindexed", Bytes(100), Bytes(50));
+
+        Assert.NotNull(crops.PathOf(reindexed));
+        Assert.NotNull(crops.PathOf(EnrichmentCropStore.ContextOf(reindexed)));
+        Assert.NotNull(crops.PathOf(fresh));
+    }
+
+    [Fact]
+    public void Half_written_files_are_swept_and_never_counted_toward_the_cap()
+    {
+        using var control = ControlDatabase.Open(Path.Combine(_logs.Directory.Path, ControlDatabase.FileName));
+        EnrichmentCropStore crops = Store(platesCap: 150);
+        string folder = Path.Combine(crops.Folder, "plates", "gate", "2026-10-24");
+        Directory.CreateDirectory(folder);
+        string old = Path.Combine(folder, "cut.jpg" + EnrichmentCropStore.PartialSuffix);
+        string young = Path.Combine(folder, "writing.jpg" + EnrichmentCropStore.PartialSuffix);
+        File.WriteAllBytes(old, Bytes(1000));
+        File.WriteAllBytes(young, Bytes(1000));
+        File.SetLastWriteTimeUtc(old, _logs.Time.GetUtcNow().UtcDateTime - TimeSpan.FromHours(1));
+        File.SetLastWriteTimeUtc(young, _logs.Time.GetUtcNow().UtcDateTime);
+        string kept = crops.Write("plates", "gate", Day, "kept", Bytes(100));
+        Age(crops, kept, TimeSpan.FromHours(1));
+        crops.KeepUnderCap();
+        Assert.NotNull(crops.PathOf(kept));
+
+        int swept = new EnrichmentCropSweep(crops, _logs.Database, control, _logs.Time, _logs.Loggers).SweepOnce();
+
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(young));
+        Assert.True(swept >= 1);
+    }
+
+    [Fact]
+    public void A_ref_through_a_link_is_refused()
+    {
+        EnrichmentCropStore crops = Store();
+        string outside = Path.Combine(_logs.Directory.Path, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(outside, "2026-10-24"));
+        File.WriteAllBytes(Path.Combine(outside, "2026-10-24", "r1.jpg"), [1]);
+        Directory.CreateDirectory(Path.Combine(crops.Folder, "plates"));
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(crops.Folder, "plates", "gate"), outside);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Making a link needs a right this machine does not give (Windows without developer mode): nothing to check here.
+            return;
+        }
+
+        Assert.Null(crops.PathOf("plates/gate/2026-10-24/r1.jpg"));
+        crops.Delete(["plates/gate/2026-10-24/r1.jpg"]);
+        Assert.True(File.Exists(Path.Combine(outside, "2026-10-24", "r1.jpg")));
+        Assert.Throws<ArgumentException>(() => crops.Write("plates", "gate", Day, "r2", Bytes(1)));
     }
 
     [Theory]

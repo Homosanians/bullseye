@@ -590,10 +590,33 @@ public static class EventRecordPaths
         [.. Events.CameraEventSources.All, Analysis.AnalysisSources.ServerMotion, Analysis.AnalysisSources.ServerAnalytics];
 
     /// <summary>
-    /// The kinds of <c>server_analytics</c> that the modules' reads make (1f D11), each a switch like a label: every built-in manifest's
-    /// <c>eventKinds</c> of that source that is not a label (a test holds the two equal). A plugin's come with Phase 3.
+    /// The kinds of <c>server_analytics</c> that the modules' reads make (1f D11), each a switch like a label: the kind of every built-in
+    /// manifest's <c>tier2.event</c> of that source, read from the manifests this assembly embeds, so no module is named here. A plugin's
+    /// come with Phase 3.
     /// </summary>
-    public static IReadOnlyList<string> ModuleKinds { get; } = ["face", "plate"];
+    public static IReadOnlyList<string> ModuleKinds => ModuleKindsOfManifests.Value;
+
+    private static readonly Lazy<IReadOnlyList<string>> ModuleKindsOfManifests = new(ReadModuleKinds);
+
+    private static IReadOnlyList<string> ReadModuleKinds()
+    {
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        System.Reflection.Assembly assembly = typeof(EventRecordPaths).Assembly;
+        foreach (string name in assembly.GetManifestResourceNames().Where(name => name.StartsWith("modules/", StringComparison.Ordinal)))
+        {
+            using Stream stream = assembly.GetManifestResourceStream(name)!;
+            using var document = System.Text.Json.JsonDocument.Parse(stream);
+            if (document.RootElement.TryGetProperty("tier2", out System.Text.Json.JsonElement tier2)
+                && tier2.TryGetProperty("event", out System.Text.Json.JsonElement made)
+                && made.GetString() is { } sourceKind
+                && sourceKind.StartsWith(Analysis.AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal))
+            {
+                kinds.Add(sourceKind[(Analysis.AnalysisSources.ServerAnalytics.Length + 1)..]);
+            }
+        }
+
+        return [.. kinds];
+    }
 
     /// <summary>The path of our motion, which starts off (<see cref="DefaultOf(string, bool)"/>).</summary>
     public static string ServerMotion { get; } = Prefix + Analysis.AnalysisSources.ServerMotion + "." + Events.CameraEventKinds.Motion;

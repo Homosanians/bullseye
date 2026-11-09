@@ -61,6 +61,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
 
     private const string ModuleColumn = "module";
     private const string CropColumn = "crop_ref";
+    private const string Logs = "logs";
 
     /// <summary>The tables the module's data is in: its manifest's, then those its data owner deletes from.</summary>
     public IReadOnlyList<ModuleTable> TablesOf(ModuleManifest module)
@@ -119,13 +120,16 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             dependents.AddRange(done.Dependents);
         }
 
-        foreach (IGrouping<string, ModuleTable> database in module.Tables.GroupBy(table => table.Database, StringComparer.Ordinal))
+        // A module with tier-2 work also has its events in the log (its manifest's tier2.event, 1f D11): they go in the log's transaction.
+        string[] databases = [.. module.Tables.Select(table => table.Database).Concat(module.Tier2 is null ? [] : [Logs]).Distinct(StringComparer.Ordinal)];
+        foreach (string name in databases)
         {
-            Func<Func<SqliteConnection, SqliteTransaction, Dictionary<string, int>>, Dictionary<string, int>> write = database.Key switch
+            ModuleTable[] database = [.. module.Tables.Where(table => table.Database == name)];
+            Func<Func<SqliteConnection, SqliteTransaction, Dictionary<string, int>>, Dictionary<string, int>> write = name switch
             {
                 "control" => control.Write,
-                "logs" => logs.Write,
-                _ => throw new InvalidOperationException($"The module {module.Id} names the database {database.Key}, which is not known."),
+                Logs => logs.Write,
+                _ => throw new InvalidOperationException($"The module {module.Id} names the database {name}, which is not known."),
             };
             var files = new List<string>();
             try
@@ -133,19 +137,25 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
                 Dictionary<string, int> counts = write((connection, transaction) =>
                 {
                     files.Clear();
-                    return database.ToDictionary(
+                    Dictionary<string, int> rows = database.ToDictionary(
                         table => $"{table.Database}.{table.Table}",
                         table => DeleteFrom(connection, transaction, table, module.Id, files),
                         StringComparer.Ordinal);
+                    if (name == Logs && module.Tier2 is { } tier2)
+                    {
+                        rows[$"{Logs}.events"] = DeleteEvents(connection, transaction, tier2);
+                    }
+
+                    return rows;
                 });
-                foreach ((string name, int count) in counts)
+                foreach ((string table, int count) in counts)
                 {
-                    deleted[name] = count;
+                    deleted[table] = count;
                 }
             }
             catch (SqliteException failure)
             {
-                return new ModuleDataDeletion(deleted, database.Key, failure) { Dependents = dependents };
+                return new ModuleDataDeletion(deleted, name, failure) { Dependents = dependents };
             }
 
             if (files.Count > 0)
@@ -155,6 +165,18 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         }
 
         return new ModuleDataDeletion(deleted, null, null) { Dependents = dependents };
+    }
+
+    /// <summary>The module's tier-2 events (its manifest's <c>tier2.event</c>): a read's text goes with the module's data.</summary>
+    private static int DeleteEvents(SqliteConnection connection, SqliteTransaction transaction, ModuleTier2 tier2)
+    {
+        (string source, string kind) = tier2.EventParts;
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM events WHERE source = $source AND kind = $kind;";
+        command.Parameters.AddWithValue("$source", source);
+        command.Parameters.AddWithValue("$kind", kind);
+        return command.ExecuteNonQuery();
     }
 
     private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId, List<string> files)
