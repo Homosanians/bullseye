@@ -320,7 +320,7 @@ public sealed class ClipApiTests
     }
 
     [Fact]
-    public async Task Main_segments_that_are_listed_but_cannot_be_read_fall_back_to_the_sub_stream_unless_main_was_asked_for()
+    public async Task Main_segments_that_are_listed_but_cannot_be_read_fall_back_to_the_sub_stream_even_when_main_was_asked_for()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, role: Wire.StreamRole.Sub);
@@ -335,7 +335,22 @@ public sealed class ClipApiTests
 
         Assert.Equal(HttpStatusCode.OK, fallback.StatusCode);
         Assert.EndsWith("-sub.mp4", fallback.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.NotFound, explicitMain.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, explicitMain.StatusCode);
+        Assert.EndsWith("-sub.mp4", explicitMain.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Wire.StreamRole.Sub, "main")]
+    [InlineData(Wire.StreamRole.Main, "sub")]
+    public async Task A_quality_asked_for_that_kept_nothing_of_the_span_gives_the_one_that_was_kept(Wire.StreamRole kept, string asked)
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, role: kept);
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}&stream={asked}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(kept == Wire.StreamRole.Sub, response.Content.Headers.ContentDisposition?.FileName?.Trim('"').EndsWith("-sub.mp4", StringComparison.Ordinal));
     }
 
     /// <summary>The init of a segment with a copy of its trak put before it, as an audio track (id 2, handler soun).</summary>

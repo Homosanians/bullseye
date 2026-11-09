@@ -171,6 +171,47 @@ public sealed class CaseArchiveTests
     }
 
     [Fact]
+    public async Task A_main_clip_whose_main_footage_aged_out_is_written_from_the_sub_stream_and_says_so()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, "gate");
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> both = host.Media.Segments;
+        host.Media.Segments = request => request.Role == Wire.StreamRole.Sub ? both(request) : new Wire.SegmentsReply();
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 1, string.Empty));
+
+        byte[] bytes = await ArchiveAsync(host, found, clips);
+
+        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        string[] expected = ["clips/01-gate/20261013-120000Z-sub.mp4"];
+        using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
+        JsonElement clip = json.RootElement.GetProperty("clips")[0];
+        Assert.Equal(expected, clip.GetProperty("files").EnumerateArray().Select(file => file.GetString()));
+        Assert.Equal("sub", clip.GetProperty("stream").GetString());
+        Assert.Contains(archive.Entries, entry => entry.FullName == expected[0]);
+        string readme = Text(archive, "README.txt");
+        Assert.Contains("Clip 1: Front gate, sub stream", readme, StringComparison.Ordinal);
+        Assert.Contains("Only standard quality is kept for this clip.", readme, StringComparison.Ordinal);
+        Assert.DoesNotContain("No footage was found", readme, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_main_clip_whose_main_segments_are_listed_but_cannot_be_read_is_written_from_the_sub_stream()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, "gate");
+        host.Media.Segment = (_, stream, start, _) => stream == "sub"
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) }
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 1, string.Empty));
+
+        byte[] bytes = await ArchiveAsync(host, found, clips);
+
+        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        Assert.Equal(["README.txt", "case.json", "clips/01-gate/20261013-120000Z-sub.mp4"], archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal));
+        Assert.Contains("Only standard quality is kept for this clip.", Text(archive, "README.txt"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_clip_over_a_change_of_the_cameras_codec_is_one_file_each_side_of_it()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
