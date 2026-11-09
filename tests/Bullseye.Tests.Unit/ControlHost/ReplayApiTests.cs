@@ -440,7 +440,7 @@ public sealed class ReplayApiTests
     {
         await using ControlHostFixture host = await StartAsync();
         SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
-        settings.SaveCamera("gate", new SettingsLayer { DetectionMinScore = 0.5 });
+        settings.SaveCamera("gate", new SettingsLayer { DetectionMinScore = 0.5, MotionLookbackSeconds = 2 });
         StoredSettings before = settings.Snapshot();
 
         JsonElement started = await StartedAsync(host, new
@@ -458,6 +458,9 @@ public sealed class ReplayApiTests
         Assert.Equal("vehicle", Assert.Single(camera.Labels));
         Assert.True(camera.WeakFloor > 0);
         Assert.True(camera.Detector);
+
+        // A per-camera field live gets reaches the replay through the same wire mapping (PR 222's motion look-back).
+        Assert.Equal(2, camera.MotionLookbackSeconds, 6);
         JsonElement used = started.GetProperty("settings");
         Assert.Equal(0.7, used.GetProperty("minScore").GetDouble(), 6);
         Assert.True(used.GetProperty("keepWeak").GetBoolean());
