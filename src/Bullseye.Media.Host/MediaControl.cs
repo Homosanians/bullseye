@@ -219,7 +219,7 @@ public sealed class MediaControl
             HostLog.EventFootageHeld(_logger, set.Cameras.Count, set.Events.Count);
             try
             {
-                _eventFootageFile.Save(set);
+                _eventFootageFile.Save(set, _core.DroppedEventFootage());
             }
 #pragma warning disable CA1031 // The set holds whatever the save did: the answer is success, and the failure is told.
             catch (Exception error)

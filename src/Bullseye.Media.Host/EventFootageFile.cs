@@ -44,13 +44,20 @@ public sealed class EventFootageFile
 
     /// <exception cref="IOException">The file could not be written; the one before, if any, is as it was.</exception>
     /// <exception cref="UnauthorizedAccessException">The same.</exception>
-    public void Save(EventFootageSet set)
+    /// <param name="set">The set the core holds.</param>
+    /// <param name="dropped">The ranges that left it and still protect (<see cref="DroppedRanges"/>), so a restart inside their window keeps them.</param>
+    public void Save(EventFootageSet set, IReadOnlyList<DroppedRange>? dropped = null)
     {
         ArgumentNullException.ThrowIfNull(set);
         var model = new Model(
             Format,
             set.Digest.ToArray(),
-            [.. set.Cameras.Select(camera => new CameraModel(camera.CameraId, [.. camera.StartsMs], [.. camera.EndsMs], camera.OpenFromMs, camera.AlertStartsMs is null ? null : [.. camera.AlertStartsMs], camera.AlertEndsMs is null ? null : [.. camera.AlertEndsMs], camera.AlertOpenFromMs))]);
+            [.. set.Cameras.Select(camera => new CameraModel(camera.CameraId, [.. camera.StartsMs], [.. camera.EndsMs], camera.OpenFromMs, camera.AlertStartsMs is null ? null : [.. camera.AlertStartsMs], camera.AlertEndsMs is null ? null : [.. camera.AlertEndsMs], camera.AlertOpenFromMs))])
+        {
+            Dropped = dropped is { Count: > 0 }
+                ? [.. dropped.Select(range => new DroppedModel(range.CameraId, range.Start.UtcTicks, range.End?.UtcTicks, range.Until.UtcTicks))]
+                : null,
+        };
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(model, Json);
 
         string directory = Path.GetDirectoryName(_path)!;
@@ -81,9 +88,13 @@ public sealed class EventFootageFile
     /// the file is there and cannot be used (true): damaged, cut short, of another format, or a set the core would refuse.
     /// Never throws.
     /// </summary>
-    public EventFootageSet Load(out bool unreadable)
+    public EventFootageSet Load(out bool unreadable) => Load(out unreadable, out _);
+
+    /// <summary>As <see cref="Load(out bool)"/>, with the ranges that had left the set and still protected when it was saved; none when unreadable.</summary>
+    public EventFootageSet Load(out bool unreadable, out IReadOnlyList<DroppedRange> dropped)
     {
         unreadable = false;
+        dropped = [];
         try
         {
             if (!File.Exists(_path))
@@ -95,6 +106,15 @@ public sealed class EventFootageFile
                 && !cameras.Exists(camera => camera is null)
                 && EventFootageSet.Create(model.Digest ?? [], [.. cameras.Select(camera => new EventFootageCamera(camera.CameraId, camera.StartsMs, camera.EndsMs, camera.OpenFromMs, camera.AlertStartsMs, camera.AlertEndsMs, camera.AlertOpenFromMs))], out _) is { } set)
             {
+                // A held range that makes no sense is left out; it only ever adds protection, for a while.
+                dropped = [.. (model.Dropped ?? [])
+                    .Where(range => range is { CameraId.Length: > 0 } && range.StartTicks >= 0 && range.EndTicks is null or >= 0 && range.UntilTicks >= 0
+                        && range.StartTicks <= DateTimeOffset.MaxValue.UtcTicks && (range.EndTicks ?? 0) <= DateTimeOffset.MaxValue.UtcTicks && range.UntilTicks <= DateTimeOffset.MaxValue.UtcTicks)
+                    .Select(range => new DroppedRange(
+                        range.CameraId,
+                        new DateTimeOffset(range.StartTicks, TimeSpan.Zero),
+                        range.EndTicks is { } end ? new DateTimeOffset(end, TimeSpan.Zero) : null,
+                        new DateTimeOffset(range.UntilTicks, TimeSpan.Zero)))];
                 return set;
             }
         }
@@ -107,7 +127,13 @@ public sealed class EventFootageFile
         return EventFootageSet.None;
     }
 
-    private sealed record Model(int Format, byte[]? Digest, List<CameraModel> Cameras);
+    private sealed record Model(int Format, byte[]? Digest, List<CameraModel> Cameras)
+    {
+        /// <summary>Absent in a file saved before Events only, or with nothing held.</summary>
+        public List<DroppedModel>? Dropped { get; init; }
+    }
+
+    private sealed record DroppedModel(string CameraId, long StartTicks, long? EndTicks, long UntilTicks);
 
     // Absent and null both mean no open range.
     private sealed record CameraModel(

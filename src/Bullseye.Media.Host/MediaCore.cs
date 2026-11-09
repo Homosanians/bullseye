@@ -56,7 +56,8 @@ public sealed class MediaCore : IAsyncDisposable
     private EventFootageSet _eventFootage;
     private volatile bool _eventFootageKnown;
     private readonly object _replacedGate = new();
-    private readonly List<(EventFootageSet Set, DateTimeOffset Until)> _replaced = [];
+    private readonly DroppedRanges _dropped;
+    private (EventFootageSet? Set, IReadOnlyList<Bullseye.Media.Retention.RecordedEvent>? Dropped, IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> Events) _retained = (null, null, []);
 
     // Guards everything below. Held for bookkeeping only: never across a wait, a log line or the making of a pipeline.
     private readonly Lock _gate = new();
@@ -170,6 +171,7 @@ public sealed class MediaCore : IAsyncDisposable
         DiskWrites = new DiskWriteTiming(time);
         _recordedStore = new TimedSegmentStore(store, DiskWrites);
         _eventFootage = _options.StartEventFootage ?? EventFootageSet.None;
+        _dropped = new DroppedRanges(_options.StartDroppedEventFootage);
         _eventFootageKnown = _options.StartEventFootageKnown;
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
@@ -580,16 +582,11 @@ public sealed class MediaCore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(set);
         lock (_replacedGate)
         {
-            // The set it replaces still keeps the footage of Events-only cameras for their longest hold window (RetainedEvents).
+            // The ranges that leave the set still keep the footage of Events-only cameras for their longest hold window (RetainedEvents).
             DateTimeOffset now = _time.GetUtcNow();
-            EventFootageSet old = Volatile.Read(ref _eventFootage);
-            TimeSpan window = LongestHold(Volatile.Read(ref _configuration));
-            _replaced.RemoveAll(entry => entry.Until <= now);
-            if (window > TimeSpan.Zero && old.Events.Count > 0)
-            {
-                _replaced.Add((old, now + window));
-            }
-
+            CoreConfiguration configuration = Volatile.Read(ref _configuration);
+            HashSet<string> holding = Holding(configuration);
+            _dropped.Replaced(Volatile.Read(ref _eventFootage).Events, set.Events, holding.Contains, now, now + LongestHold(configuration));
             Volatile.Write(ref _eventFootage, set);
         }
 
@@ -597,30 +594,44 @@ public sealed class MediaCore : IAsyncDisposable
     }
 
     /// <summary>
-    /// The kept events retention reads (<see cref="RetentionMarks.Events"/>): the set that runs, and, for the cameras in Events only, every
-    /// set it replaced less than their longest hold window ago. A range that leaves the set (a set that shrank or came empty, as one sent
-    /// just after the control plane started might) so goes on keeping that footage until a whole hold window has passed without it, and
-    /// only then can the cut follow. For every other camera the set that runs is all there is.
+    /// The kept events retention reads (<see cref="RetentionMarks.Events"/>): the set that runs and, for the cameras in Events only, the
+    /// ranges that left it less than their longest hold window ago (<see cref="DroppedRanges"/>). A range that leaves the set (one that
+    /// shrank or came empty, as one sent just after the control plane started might) so goes on keeping that footage until a whole hold
+    /// window has passed without it, and only then can the cut follow. For every other camera the set that runs is all there is. The list
+    /// is made again only when the set or the held ranges change.
     /// </summary>
     public IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> RetainedEvents()
     {
-        EventFootageSet current = EventFootage;
         DateTimeOffset now = _time.GetUtcNow();
-        List<EventFootageSet> replaced;
         lock (_replacedGate)
         {
-            _replaced.RemoveAll(entry => entry.Until <= now);
-            if (_replaced.Count == 0)
+            EventFootageSet current = Volatile.Read(ref _eventFootage);
+            IReadOnlyList<Bullseye.Media.Retention.RecordedEvent> dropped = _dropped.Live(now);
+            if (dropped.Count == 0)
             {
                 return current.Events;
             }
 
-            replaced = [.. _replaced.Select(entry => entry.Set)];
-        }
+            if (!ReferenceEquals(_retained.Set, current) || !ReferenceEquals(_retained.Dropped, dropped))
+            {
+                _retained = (current, dropped, [.. current.Events, .. dropped]);
+            }
 
-        HashSet<string> holding = [.. Configuration.Cameras.Where(camera => camera.Retention.EventsOnlyHold is not null).Select(camera => camera.Id)];
-        return [.. current.Events, .. replaced.SelectMany(set => set.Events).Where(e => holding.Contains(e.CameraId))];
+            return _retained.Events;
+        }
     }
+
+    /// <summary>What is held of the ranges that left the set, for saving beside it (<see cref="EventFootageFile"/>).</summary>
+    public IReadOnlyList<DroppedRange> DroppedEventFootage()
+    {
+        lock (_replacedGate)
+        {
+            return _dropped.Snapshot();
+        }
+    }
+
+    private static HashSet<string> Holding(CoreConfiguration configuration) =>
+        [.. configuration.Cameras.Where(camera => camera.Retention.EventsOnlyHold is not null).Select(camera => camera.Id)];
 
     private static TimeSpan LongestHold(CoreConfiguration configuration) =>
         configuration.Cameras.Select(camera => camera.Retention.EventsOnlyHold ?? TimeSpan.Zero).DefaultIfEmpty(TimeSpan.Zero).Max();
@@ -2120,6 +2131,9 @@ public sealed class MediaCoreOptions
     /// Then <see cref="MediaCore.EventFootageKnown"/> is false until a set is sent.
     /// </summary>
     public bool StartEventFootageKnown { get; init; } = true;
+
+    /// <summary>The ranges that had left the set and still protected when it was saved (<see cref="DroppedRanges"/>); none when null.</summary>
+    public IReadOnlyList<DroppedRange>? StartDroppedEventFootage { get; init; }
 
     /// <summary>
     /// The memory the live viewers of every stream share, previews included (<see cref="LiveMemoryBudget"/>): frames
