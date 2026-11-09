@@ -97,7 +97,7 @@ update() {
   local up="up --build"
   if [[ "${BULLSEYE_LAN_BUILD:-local}" != "remote" ]]; then
     echo "lan: building ${sha:0:7} here"
-    docker build --tag bullseye:lan --label "bullseye.commit=$sha" "$src"
+    docker build --tag bullseye:lan --label "bullseye.commit=$sha" --build-arg "BULLSEYE_COMMIT=$sha" "$src"
     echo "lan: sending the image to the machine"
     docker save bullseye:lan | gzip -1 | remote "gunzip | $docker_cmd load"
     # The build this one replaced is now untagged here; only images labelled as ours are removed, never a prune.

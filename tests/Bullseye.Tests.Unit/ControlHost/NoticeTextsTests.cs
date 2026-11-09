@@ -51,7 +51,7 @@ public sealed class NoticeTextsTests
 
     [Theory]
     [InlineData("lost_power", null, "13:05–13:11: lost power.")]
-    [InlineData("updated", "1.0.0+bbb", "13:05–13:11: updated to 1.0.0+bbb.")]
+    [InlineData("updated", "1.0.0+bbb", "13:05–13:11: updated.")]
     [InlineData("stopped", null, "13:05–13:11: stopped.")]
     [InlineData("stopped_unexpectedly", null, "13:05–13:11: stopped unexpectedly.")]
     public void The_outage_notice_says_when_and_why(string reason, string? version, string body)

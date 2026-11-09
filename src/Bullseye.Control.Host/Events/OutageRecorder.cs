@@ -93,7 +93,8 @@ public sealed class OutageRecorder
     private static (string Reason, EventSeverity Severity, string Why) Describe(Wire.Outage outage) => outage.Reason switch
     {
         Wire.OutageReason.Stopped => (OutageData.Stopped, EventSeverity.Info, "stopped"),
-        Wire.OutageReason.Updated => (OutageData.Updated, EventSeverity.Info, $"updated to {outage.ToVersion}"),
+        // The version stays in the event's data; the words say only that it was an update.
+        Wire.OutageReason.Updated => (OutageData.Updated, EventSeverity.Info, "updated"),
         Wire.OutageReason.LostPower => (OutageData.LostPower, EventSeverity.Error, "lost power"),
 
         // A reason this reader does not know is not taken for a harmless one.

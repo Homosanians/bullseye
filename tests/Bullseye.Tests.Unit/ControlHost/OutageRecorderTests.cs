@@ -56,7 +56,7 @@ public sealed class OutageRecorderTests
         BoxEvent e = Assert.Single(rig.Outages());
         Assert.Equal(EventSeverity.Info, e.Severity);
         Assert.Equal(OutageData.Updated, e.Data[OutageData.Reason]);
-        Assert.Equal($"Bullseye was down from {rig.Clock(down)} to {rig.Clock(Start)}: updated to 1.0.0+bbb.", e.Message);
+        Assert.Equal($"Bullseye was down from {rig.Clock(down)} to {rig.Clock(Start)}: updated.", e.Message);
         Assert.Equal("1.0.0+bbb", e.Data[OutageData.ToVersion]);
     }
 
@@ -140,7 +140,7 @@ public sealed class OutageRecorderTests
 
         BoxEvent e = Assert.Single(rig.Outages());
         Assert.Equal("1.0.0+ccc", e.Data[OutageData.ToVersion]);
-        Assert.EndsWith("updated to 1.0.0+ccc.", e.Message, StringComparison.Ordinal);
+        Assert.EndsWith("updated.", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]
