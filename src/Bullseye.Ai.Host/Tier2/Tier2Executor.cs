@@ -328,6 +328,12 @@ public sealed class Tier2Executor
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
+                    // A loader's refusal says what to do (install the model, a hash that differs) in words that carry no finding.
+                    if (error is DetectorLoadException refused)
+                    {
+                        AiLog.Tier2ModelsNotLoaded(owner._logger, job.JobId, job.Module, refused.Message);
+                    }
+
                     AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Model, error.GetType().Name);
                     return new Outcome(Tier2States.Failed, Tier2Reasons.Model, [], TimeSpan.Zero, ModuleFault: true);
                 }
@@ -533,14 +539,16 @@ public sealed class Tier2Executor
         {
             _frames++;
             ITier2Family family = lease.Family;
-            Box box = CutOut.At(_path, _pathStart, subMoment) ?? new Box(0f, 0f, 1f, 1f);
+            Box? tracked = CutOut.At(_path, _pathStart, subMoment);
+            Box box = tracked ?? new Box(0f, 0f, 1f, 1f);
             Box mapped = CutOut.Map(box, job.SubWidth, job.SubHeight, frame.Width, frame.Height);
+            PixelRect? target = tracked is null ? null : Pixels(mapped, frame.Width, frame.Height);
             CutOutArea area = CutOut.Around(mapped, frame.Width, frame.Height, family.InputSize, family.MaxCutOutSide);
             IReadOnlyList<Tier2Finding> findings;
             long started = owner._time.GetTimestamp();
             try
             {
-                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings }, cancellation);
+                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target }, cancellation);
             }
             catch (OperationCanceledException)
             {
@@ -582,6 +590,14 @@ public sealed class Tier2Executor
                 _enrichments.Add(enrichment);
             }
         }
+    }
+
+    /// <summary>A box in fractions of a frame as whole pixels of it.</summary>
+    private static PixelRect Pixels(Box box, int width, int height)
+    {
+        int x1 = (int)MathF.Floor(box.X1 * width), y1 = (int)MathF.Floor(box.Y1 * height);
+        int x2 = (int)MathF.Ceiling(box.X2 * width), y2 = (int)MathF.Ceiling(box.Y2 * height);
+        return new PixelRect(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
 
     /// <summary>The module's models threw: the job fails and the module is restarted.</summary>

@@ -62,6 +62,12 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// family needs of its settings, such as the least plate height. Empty when the control host sent none.
     /// </summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The track's own box in the frame's pixels, the one the cut-out is centred on: what a family prefers over others the cut-out also
+    /// shows (a neighbour's plate). Null when the job has no box path and the whole frame is searched.
+    /// </summary>
+    public PixelRect? Target { get; init; }
 }
 
 /// <summary>One thing a family found.</summary>

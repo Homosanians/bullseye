@@ -35,13 +35,19 @@ public sealed class PlateVoteTests
     }
 
     [Fact]
-    public void A_character_the_reads_disagree_on_loses_the_dissenters_share()
+    public void A_character_the_reads_disagree_on_loses_the_dissenters_share_of_the_weight()
     {
         PlateRead agreed = PlateVote.Of([Read("AB1", 0.9), Read("AB1", 0.9), Read("AB1", 0.9)])!;
-        PlateRead split = PlateVote.Of([Read("AB1", 0.9), Read("AB1", 0.9), Read("A81", 0.9)])!;
+        PlateRead sureDissent = PlateVote.Of([Read("AB1", 0.95), Read("AB1", 0.95), Read("A81", 0.95)])!;
+        PlateRead doubtfulDissent = PlateVote.Of([Read("AB1", 0.95), Read("AB1", 0.95), Read("A81", 0.1)])!;
 
+        // Agreement keeps the reader's own confidence: the per-read calibration holds.
         Assert.Equal(0.9, agreed.Confidence, 6);
-        Assert.Equal(0.6, split.Confidence, 6);
+
+        // A sure frame that disagrees costs a third; a doubtful one costs little, in its own slot and in those it agrees on.
+        Assert.Equal(2.0 / 3 * 0.95, sureDissent.Confidence, 6);
+        Assert.Equal(1.9 / 2.0 * 0.95, doubtfulDissent.Confidence, 6);
+        Assert.True(doubtfulDissent.Confidence >= 0.90);
     }
 
     [Fact]

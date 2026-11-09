@@ -45,6 +45,7 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
         using ITier2Models models = family.Load(default);
 
         int exact = 0, folded = 0;
+        var reads = new List<(double Confidence, bool Right)>();
         for (int i = 0; i < Count; i++)
         {
             int plateHeight = MinPlate + (int)Math.Round((MaxPlate - MinPlate) * (i / (double)(Count - 1)));
@@ -54,12 +55,29 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
             // Task 1 handed the whole picture to the detector and read every plate, whatever its height.
             var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
             IReadOnlyList<Tier2Finding> found = models.Run(new Tier2Frame(frame, area, frame.At), default);
-            string text = models.Conclude(found) is [{ } read] ? Text(read.ValueJson) : string.Empty;
+            IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
+            string text = concluded is [{ } read] ? Text(read.ValueJson) : string.Empty;
+            if (concluded is [{ } kept])
+            {
+                reads.Add((kept.Confidence, text == sample.Text));
+            }
+
             exact += text == sample.Text ? 1 : 0;
             folded += EnrichmentText.Fold(text) == EnrichmentText.Fold(sample.Text) ? 1 : 0;
         }
 
         output.WriteLine($"exact {exact}/{Count} (Task 1: {Task1Exact}), folded {folded}/{Count} (Task 1: {Task1Folded}) on {models.Device}");
+
+        // plates.min_confidence against the read's confidence (the lowest character's), beside Task 1's on the mean character's:
+        // >= 0.80 kept 424 (82 % right), >= 0.90 kept 408 (85 %), >= 0.95 kept 377 (88 %). Measured here (2026-11-10, CPU) on the lowest:
+        // 0.50 kept 417 (83 %), 0.60 kept 395 (86 %), 0.70 kept 375 (88 %), 0.80 kept 356 (89 %), 0.90 kept 330 (91 %), 0.95 kept 302 (92 %).
+        // So 0.90 keeps fewer and surer reads than Task 1's 0.90 did; about 0.60 keeps what it kept. The default is the owner's call.
+        foreach (double threshold in new[] { 0.50, 0.60, 0.70, 0.80, 0.90, 0.95 })
+        {
+            (double Confidence, bool Right)[] kept = [.. reads.Where(read => read.Confidence >= threshold)];
+            output.WriteLine($">= {threshold:0.00}: kept {kept.Length}, right {kept.Count(read => read.Right)} ({(kept.Length == 0 ? 0 : 100.0 * kept.Count(read => read.Right) / kept.Length):0}%)");
+        }
+
         Assert.True(folded >= Task1Folded - Tolerance, $"Folded {folded}/{Count}, Task 1 measured {Task1Folded}.");
         Assert.True(exact >= Task1Exact - Tolerance, $"Exact {exact}/{Count}, Task 1 measured {Task1Exact}.");
     }

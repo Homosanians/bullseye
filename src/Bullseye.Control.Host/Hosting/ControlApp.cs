@@ -784,6 +784,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>())
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+            ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
@@ -1410,6 +1411,13 @@ public static class ControlApp
     }
 
     /// <summary>The control host's word on whether a module is on for a camera: its switch, and not failed; the core always.</summary>
+    /// <summary>Whether the library has a present model of every task the module's manifest names (1f: its jobs need them on the AI host).</summary>
+    internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
+    {
+        IReadOnlyList<Library.LibraryEntry> entries = library.List();
+        return module.Models.All(task => entries.Any(entry => entry.Present && entry.Model.Task == task));
+    }
+
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
     {
         if (module == Domain.Modules.ModuleTableRules.Core)

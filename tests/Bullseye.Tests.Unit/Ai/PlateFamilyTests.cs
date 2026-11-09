@@ -50,7 +50,35 @@ public sealed class PlateFamilyTests
 
         Assert.Equal("""{"text":"AB12CD3"}""", conclusion.ValueJson);
         Assert.Equal(2, conclusion.Finding);
-        Assert.Equal((0.9 + 0.95) / 3, conclusion.Confidence, 6);
+        // The second slot: 'B' (0.9 and 0.95) against '8' (0.7): their squares over the slot's whole weight.
+        Assert.Equal(((0.9 * 0.9) + (0.95 * 0.95)) / 2.55, conclusion.Confidence, 6);
+    }
+
+    [Fact]
+    public void The_track_s_plate_is_read_before_a_neighbour_s_that_scores_higher_outside_its_box()
+    {
+        var own = new PixelRect(700, 700, 120, 30);
+        var neighbour = new PixelRect(1100, 300, 120, 30);
+        var stages = new PlateStages(new TwoPlates([new PlateBox(neighbour, 0.95), new PlateBox(own, 0.6)]), new ReadsWhere());
+        using ITier2Models models = new PlateTier2Family(_ => stages).Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24") with { Target = new PixelRect(600, 450, 400, 330) }, default));
+        Tier2Finding anywhere = Assert.Single(models.Run(Frame(minHeight: "24"), default));
+
+        Assert.Equal(own, read.Crop);
+        Assert.Equal(neighbour, anywhere.Crop);
+    }
+
+    [Fact]
+    public void Outside_the_box_the_plate_overlapping_it_most_wins()
+    {
+        var box = new PixelRect(0, 0, 100, 100);
+        var half = new PlateBox(new PixelRect(80, 50, 40, 10), 0.5);
+        var far = new PlateBox(new PixelRect(300, 300, 40, 10), 0.99);
+
+        Assert.Equal(half, PlateTier2Family.Pick([far, half], box));
+        Assert.Equal(far, PlateTier2Family.Pick([far, half], null));
+        Assert.Null(PlateTier2Family.Pick([], box));
     }
 
     [Fact]
@@ -126,5 +154,37 @@ public sealed class PlateFamilyTests
         {
             Settings = new Dictionary<string, string> { [SettingPaths.PlateMinHeight] = minHeight },
         };
+    }
+
+    /// <summary>Finds the plates it was made with.</summary>
+    private sealed class TwoPlates(IReadOnlyList<PlateBox> plates) : IPlateFinder
+    {
+        public string Model => "two";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public IReadOnlyList<PlateBox> Find(DecodedFrame frame, CutOutArea area, CancellationToken cancellation) => plates;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Reads any plate as one synthetic text.</summary>
+    private sealed class ReadsWhere : IPlateReader
+    {
+        public string Model => "where";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public PlateRead Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => PlateVoteTests.Read("XY12", 0.9);
+
+        public void Dispose()
+        {
+        }
     }
 }

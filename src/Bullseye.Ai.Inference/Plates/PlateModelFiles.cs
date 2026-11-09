@@ -78,8 +78,20 @@ public static class PlateModelFiles
             return [];
         }
 
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(list), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        if (!document.RootElement.TryGetProperty("models", out JsonElement models) || models.ValueKind != JsonValueKind.Array)
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllText(list), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
+        catch (JsonException error)
+        {
+            throw new DetectorLoadException(
+                $"The AI host's list of sent models ({ModelRegistry.FileName}) cannot be read, so its plate models cannot be found: {error.Message} Send the models again from the model library.",
+                error);
+        }
+
+        using JsonDocument owned = document;
+        if (!owned.RootElement.TryGetProperty("models", out JsonElement models) || models.ValueKind != JsonValueKind.Array)
         {
             return [];
         }

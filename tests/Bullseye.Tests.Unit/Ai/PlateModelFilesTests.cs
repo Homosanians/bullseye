@@ -48,6 +48,16 @@ public sealed class PlateModelFilesTests : IDisposable
         Assert.Contains("install it in the model library", none.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_list_that_cannot_be_read_fails_the_load_in_plain_words()
+    {
+        System.IO.File.WriteAllText(Path.Combine(_cache, "models.json"), "{ \"models\": [ { \"name\": ");
+
+        DetectorLoadException broken = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
+
+        Assert.Contains("Send the models again from the model library", broken.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A model file named by its hash, as the AI host's cache keeps it; returns the hash.</summary>
     private string File(string content)
     {
