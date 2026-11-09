@@ -5,7 +5,7 @@ import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { BoxEventModel, EventHit, EventKind } from '../../api/types';
-import { chooseOption } from '../../test/chooseOption';
+import { chooseTime, timeField } from '../../test/chooseTime';
 import { LiveSocketContext } from '../../video/context';
 import { FakeSocket } from '../../video/fakes';
 import { RecordedPlayer } from '../../video/recordedPlayer';
@@ -138,7 +138,7 @@ test('the screen opens on the last twenty four hours of events newest first unde
   const first = sent[0];
   expect(first?.searchParams.get('from')).toBe(new Date(NOW - 86_400_000).toISOString());
   expect(first?.searchParams.get('to')).toBe(new Date(NOW).toISOString());
-  expect(screen.getByRole('combobox', { name: 'Time' })).toHaveTextContent('Last 24 hours');
+  expect(timeField()).toHaveTextContent('Last 24 hours');
 
   const headings = screen
     .getAllByRole('heading', { level: 3 })
@@ -418,10 +418,26 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
   });
 });
 
+test('days are picked in the time menu: a from-day and a to-day search those whole days', async () => {
+  const { user, sent } = renderSearch();
+  await loaded();
+  await user.click(timeField());
+  const menu = screen.getByRole('dialog', { name: 'Time' });
+  await user.click(within(menu).getByRole('button', { name: /October 20,/ }));
+  await user.click(within(menu).getByRole('button', { name: /October 22,/ }));
+  await user.click(within(menu).getByRole('button', { name: 'Show these days' }));
+  await waitFor(() => {
+    expect(last(sent).searchParams.get('from')).toBe('2026-10-20T00:00:00.000Z');
+  });
+  expect(last(sent).searchParams.get('to')).toBe('2026-10-23T00:00:00.000Z');
+  expect(timeField()).toHaveTextContent(/^20 to 22 Oct$|^Oct 20 to 22$/);
+  expect(window.location.hash).toContain('range=custom');
+});
+
 test('filters are kept in the address and the address restores them', async () => {
   const first = renderSearch();
   await loaded();
-  await chooseOption('Time', 'Yesterday', first.user);
+  await chooseTime('Yesterday', first.user);
   const sheet = await openFilters(first.user);
   // Every camera is ticked: clearing them all and ticking Gate shows the gate's alone.
   await first.user.click(within(sheet).getByRole('checkbox', { name: 'All cameras' }));
@@ -433,7 +449,7 @@ test('filters are kept in the address and the address restores them', async () =
 
   const again = renderSearch({ path: '?tab=events&range=yesterday&camera=gate' });
   await loaded();
-  expect(screen.getByRole('combobox', { name: 'Time' })).toHaveTextContent('Yesterday');
+  expect(timeField()).toHaveTextContent('Yesterday');
   expect(screen.getByRole('button', { name: 'Remove Gate' })).toBeInTheDocument();
   expect(last(again.sent).searchParams.getAll('camera')).toEqual(['gate']);
   const { from, to } = Object.fromEntries(last(again.sent).searchParams);
@@ -939,7 +955,7 @@ test('the last results stay, dimmed and busy, while a new search loads, and are 
   expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 
   holding = true;
-  await chooseOption('Time', 'Last hour', user);
+  await chooseTime('Last hour', user);
   await waitFor(() => {
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });

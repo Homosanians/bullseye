@@ -164,15 +164,6 @@
   max-width: 100%;
 }
 
-.eventsRangeWords {
-  margin: var(--space-row) 0 0;
-  color: var(--color-text-secondary);
-}
-
-.eventsColumns:not([data-layout='wide']) .eventsRangeWords {
-  margin: 0 0 var(--space-3);
-}
-
 /* ---------- The results' header ---------- */
 .eventsHeader {
   display: flex;

@@ -9,8 +9,8 @@ import { MeContext } from '../../api/permissions';
 import type { Me } from '../../api/types';
 import { FAKE_ALL, FAKE_DETECTIONS, FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
 import { hitOfRow } from '../search/useEventSearch';
-import { chooseOption } from '../../test/chooseOption';
 import { stubViewportWidth } from '../../test/viewport';
+import { chooseTime } from '../../test/chooseTime';
 import { LiveSocketContext } from '../../video/context';
 import { RecordedPlayer } from '../../video/recordedPlayer';
 import { fakeSockets } from '../../video/fakes';
@@ -151,7 +151,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   expect(within(filtersNav()).queryByText('Editing')).toBeNull();
   // While editing, the search's own conditions are put away (one camera list on screen); the list
   // ends with + New filter.
-  expect(screen.queryByRole('combobox', { name: 'Time' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Time:/ })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
   expect(within(filtersNav()).getByRole('button', { name: 'New filter' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
@@ -191,7 +191,7 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   await screen.findByText(/results?$/);
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   expect(searched).toHaveLength(0);
-  await chooseOption('Time', 'Last 7 days', user);
+  await chooseTime('Last 7 days', user);
   await waitFor(() => {
     expect(searched.length).toBeGreaterThan(0);
   });
@@ -213,7 +213,7 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   );
 
   // Any time again: the list as it is.
-  await chooseOption('Time', 'Any time', user);
+  await chooseTime('Any time', user);
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=detections');
   });
@@ -298,7 +298,7 @@ test('a saved filter reads the feed under it, and its search passes it too', asy
   });
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   expect(screen.getByRole('heading', { name: 'Front door people' })).toBeInTheDocument();
-  await chooseOption('Time', 'Last 7 days', user);
+  await chooseTime('Last 7 days', user);
   await waitFor(() => {
     expect(searched.at(-1)?.searchParams.get('filter')).toBe('rule-door');
   });
@@ -418,12 +418,12 @@ test('a search after the feed starts fresh, and nothing is selected while result
   });
   await screen.findByText(/results?$/);
   // A search, its first answer.
-  await chooseOption('Time', 'Last 7 days', user);
+  await chooseTime('Last 7 days', user);
   await waitFor(() => {
     expect(document.querySelector('li[data-event-id^="1-"]')).not.toBeNull();
   });
   // Another condition: the last results stay dimmed, and none of them is selected meanwhile.
-  await chooseOption('Time', 'Last 30 days', user);
+  await chooseTime('Last 30 days', user);
   await waitFor(() => {
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
@@ -434,11 +434,11 @@ test('a search after the feed starts fresh, and nothing is selected while result
   });
 
   // Back to the list as it is, then a search again: the old search never comes back.
-  await chooseOption('Time', 'Any time', user);
+  await chooseTime('Any time', user);
   await waitFor(() => {
     expect(document.querySelector('li[data-event-id^="2-"]')).toBeNull();
   });
-  await chooseOption('Time', 'Last hour', user);
+  await chooseTime('Last hour', user);
   expect(document.querySelector('li[data-event-id^="2-"]')).toBeNull();
   expect(screen.getByRole('group', { name: 'Results' })).toHaveAttribute('aria-busy', 'true');
   release3();
