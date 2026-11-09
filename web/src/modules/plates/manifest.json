@@ -50,6 +50,7 @@
         "order": 100,
         "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height"]
       }
-    ]
+    ],
+    "filterConditions": ["list_match"]
   }
 }

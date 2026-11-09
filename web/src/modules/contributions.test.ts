@@ -8,6 +8,7 @@ import {
   contributedPaths,
   contributedPlaces,
   contributionsAt,
+  filterConditionsOn,
   sectionContributedPaths,
 } from './contributions';
 import { fieldOf, specsByModule } from './fieldSpecs';
@@ -63,6 +64,11 @@ test('a module that is off contributes nothing, and its rows join no page', () =
   expect(contributionsAt([plates(false), demo(50, false)], 'intelligence')).toEqual([]);
   expect(sectionContributedPaths([plates(false)], 'intelligence')).toEqual([]);
   expect(cameraContributedPaths([plates(false)])).toEqual([]);
+});
+
+test('the list_match condition is offered only while plates are on', () => {
+  expect(filterConditionsOn([plates(true), demo(50)])).toEqual(['list_match']);
+  expect(filterConditionsOn([plates(false), demo(50)])).toEqual([]);
 });
 
 test("a page's paths are its own plus what each module that is on contributes, and only rows a spec draws", () => {

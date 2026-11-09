@@ -137,6 +137,9 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
                 Dictionary<string, int> counts = write((connection, transaction) =>
                 {
                     files.Clear();
+
+                    // The filters born with its lists (1f Q1) go first, with their subscriptions: they matched only those lists.
+                    int born = name == "control" && database.Any(table => table.Table == "lists") ? DeleteBornFilters(connection, transaction, module.Id) : 0;
                     Dictionary<string, int> rows = database.ToDictionary(
                         table => $"{table.Database}.{table.Table}",
                         table => DeleteFrom(connection, transaction, table, module.Id, files),
@@ -144,6 +147,11 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
                     if (name == Logs && module.Tier2 is { } tier2)
                     {
                         rows[$"{Logs}.events"] = DeleteEvents(connection, transaction, tier2);
+                    }
+
+                    if (born > 0)
+                    {
+                        rows["control.filters"] = born;
                     }
 
                     return rows;
@@ -165,6 +173,37 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
         }
 
         return new ModuleDataDeletion(deleted, null, null) { Dependents = dependents };
+    }
+
+    /// <summary>The filters born with the module's lists (their <c>rule_id</c>), with their places and subscriptions; how many went.</summary>
+    private static int DeleteBornFilters(SqliteConnection connection, SqliteTransaction transaction, string moduleId)
+    {
+        if (Columns(connection, transaction, "lists").Length == 0)
+        {
+            return 0;
+        }
+
+        var ids = new List<string>();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT rule_id FROM lists WHERE module = $module AND rule_id IS NOT NULL;";
+            command.Parameters.AddWithValue("$module", moduleId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetString(0));
+            }
+        }
+
+        int deleted = 0;
+        foreach (string id in ids.Where(id => FilterStore.Find(connection, transaction, id) is { BuiltIn: null }))
+        {
+            FilterStore.Delete(connection, transaction, id);
+            deleted++;
+        }
+
+        return deleted;
     }
 
     /// <summary>The module's tier-2 events (its manifest's <c>tier2.event</c>): a read's text goes with the module's data.</summary>

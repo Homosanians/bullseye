@@ -190,6 +190,12 @@
               "rows": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" } }
             }
           }
+        },
+        "filterConditions": {
+          "description": "Filter condition kinds the module adds (list_match for a module with identities and lists): offered, and accepted in a filter that is written, only while a module that adds it is on.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
         }
       }
     }

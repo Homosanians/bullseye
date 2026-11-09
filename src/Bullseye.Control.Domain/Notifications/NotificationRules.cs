@@ -62,8 +62,32 @@ public static class NotificationTriggers
     /// <summary>The group of the alert rules' rows.</summary>
     public const string AlertRulesGroup = "alert_rules";
 
-    /// <summary>True for a trigger about one camera: the first two, every camera-event trigger and every alert rule's row.</summary>
-    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger) || IsAlertRule(trigger);
+    /// <summary>The group of the list matches' notices (1f Task 14).</summary>
+    public const string ListMatchesGroup = "list_matches";
+
+    /// <summary>
+    /// The start of a list match's trigger, <c>list_match.&lt;list id&gt;</c> (1f Task 14): a read on a module's list, told through a filter
+    /// with that list's <c>list_match</c> condition.
+    /// </summary>
+    public const string ListMatchPrefix = Filters.ListMatchCondition.Name + ".";
+
+    /// <summary>True for a trigger about one camera: the first two, every camera-event trigger, every alert rule's row and every list match.</summary>
+    public static bool IsAboutACamera(string trigger) =>
+        trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger) || IsAlertRule(trigger) || IsListMatch(trigger);
+
+    /// <summary>True for a list match's trigger, <c>list_match.&lt;list id&gt;</c>.</summary>
+    public static bool IsListMatch(string? trigger) =>
+        trigger is not null && trigger.Length > ListMatchPrefix.Length && trigger.StartsWith(ListMatchPrefix, StringComparison.Ordinal);
+
+    /// <summary>The trigger of a match of the list of this id.</summary>
+    public static string ForListMatch(string listId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(listId);
+        return ListMatchPrefix + listId;
+    }
+
+    /// <summary>The id of the list a list match's trigger is of; null for any other trigger.</summary>
+    public static string? ListOf(string trigger) => IsListMatch(trigger) ? trigger[ListMatchPrefix.Length..] : null;
 
     /// <summary>True for an alert rule's row, <c>alert_rule.&lt;id&gt;</c>.</summary>
     public static bool IsAlertRule(string? trigger) =>
@@ -83,7 +107,8 @@ public static class NotificationTriggers
 
     /// <summary>
     /// True for a trigger the break between pushes about one camera holds (<c>notifications.break_time</c>): every camera event, our
-    /// detector's alerts included, except tamper. The box's own notices (a camera offline, storage, the recorder) are never held.
+    /// detector's alerts included, except tamper. The box's own notices (a camera offline, storage, the recorder) are never held, nor is a
+    /// list match, which its list's own cooldown holds (1f D14).
     /// </summary>
     public static bool IsHeldByTheBreak(string trigger) => (IsCameraEvent(trigger) || IsAlertRule(trigger)) && !IsTamper(trigger);
 
@@ -104,6 +129,11 @@ public static class NotificationTriggers
         if (IsAlertRule(trigger))
         {
             return AlertRulesGroup;
+        }
+
+        if (IsListMatch(trigger))
+        {
+            return ListMatchesGroup;
         }
 
         if (IsDetectorAlert(trigger))
@@ -270,6 +300,10 @@ public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summa
 /// break holds is not counted again by the window or the cap. Triggers the break never holds neither start it nor carry its count.
 /// A held count waits in memory until the next push about that camera goes to the user, or until a restart, which forgets it.
 /// </para>
+/// <para>
+/// A list match (1f D14) is held by neither the break nor the window: its list's own cooldown, per list, identity and camera, holds it before
+/// the coalescer is asked, so two cars of one list a minute apart are two pushes. It counts towards the hourly cap with the camera events.
+/// </para>
 /// </summary>
 public sealed class NoticeCoalescer
 {
@@ -334,14 +368,15 @@ public sealed class NoticeCoalescer
                 _slots[key] = slot;
             }
 
-            string bucket = userId + (NotificationTriggers.IsCameraEvent(trigger) || NotificationTriggers.IsAlertRule(trigger) ? "\u0001events" : "\u0001box");
+            string bucket = userId + (NotificationTriggers.IsCameraEvent(trigger) || NotificationTriggers.IsAlertRule(trigger) || NotificationTriggers.IsListMatch(trigger)
+                ? "\u0001events" : "\u0001box");
             Queue<DateTimeOffset> sent = SentBy(bucket);
             while (sent.Count > 0 && now - sent.Peek() >= Hour)
             {
                 sent.Dequeue();
             }
 
-            bool windowOpen = slot.LastSent is not { } last || now - last >= Window || now < last;
+            bool windowOpen = NotificationTriggers.IsListMatch(trigger) || slot.LastSent is not { } last || now - last >= Window || now < last;
             if (!windowOpen)
             {
                 slot.Held++;

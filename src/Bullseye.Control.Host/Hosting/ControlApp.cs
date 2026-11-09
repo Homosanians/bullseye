@@ -538,6 +538,11 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>(),
             !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
         builder.Services.AddHostedService(services => services.GetRequiredService<UrgencyMigration>());
+
+        // 1f Task 14: the lists made before their filters get one at start, every admin subscribed; idempotent.
+        builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
+            services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Modules.ListFilterBackfill>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
@@ -695,6 +700,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new IdentityStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ListCooldowns(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new TextReadStore(services.GetRequiredService<LogDatabase>()));
         // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -725,7 +731,11 @@ public static class ControlApp
                 services.GetRequiredService<OpenEvents>(),
                 services.GetRequiredService<SettingsStore>(),
                 services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILoggerFactory>())),
+                services.GetRequiredService<ILoggerFactory>())
+            {
+                // 1f Task 14: a module with identities matches its reads against its lists.
+                Lists = module.Identities is not null ? services.GetRequiredService<ListStore>() : null,
+            }),
         ]);
         builder.Services.AddSingleton(services => new Tier2.Tier2Enqueuer(
             services.GetRequiredService<ModuleRegistry>().All,
@@ -898,7 +908,13 @@ public static class ControlApp
             services.GetRequiredService<FilterCache>(),
             services.GetRequiredService<EventRules>(),
             services.GetRequiredService<DeliverySettingsStore>(),
-            services.GetRequiredService<DeliveryPipeline>()));
+            services.GetRequiredService<DeliveryPipeline>())
+        {
+            // 1f Task 14: a read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
+            Lists = services.GetRequiredService<ListStore>(),
+            Cooldowns = services.GetRequiredService<ListCooldowns>(),
+            Registry = services.GetRequiredService<ModuleRegistry>(),
+        });
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.

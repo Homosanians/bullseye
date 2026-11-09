@@ -19,7 +19,7 @@ public sealed record ModuleNamedRef(string Id, string Name);
 
 /// <summary>
 /// A list of a module ("Blacklist", "VIP", "Staff"). <paramref name="RuleId"/> is the filter born with it that alerts for it (Q1, decisions
-/// 76 and 79): null until the list-match alert is wired (1f Task 14), so a list alerts nobody yet.
+/// 76 and 79; 1f Task 14): its one condition is the list's list_match, and its creator's subscription is on. Null for a list made before.
 /// </summary>
 public sealed record ModuleListModel(string Id, string Name, int MemberCount, string? RuleId);
 
@@ -291,7 +291,10 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        if (lists.Create(module.Id, name) is not { } list)
+        // The list's filter is made with it (Q1); its maker's subscription too, unless an API token made it.
+        string? creator = context.SignedInUser()?.Id;
+        if (lists.Create(module.Id, name, born: (connection, transaction, made) =>
+                ListFilters.Make(connection, transaction, made, creator, creator is null ? [] : [creator])) is not { } list)
         {
             return Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
@@ -319,7 +322,10 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        if (!lists.Update(id, name, list.Cooldown, list.RuleId))
+        // Its filter's name follows it while it still bears the old one (1f Task 14), in the same transaction.
+        DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (!lists.Update(id, name, list.Cooldown, list.RuleId, (connection, transaction, before) =>
+                ListFilters.Rename(connection, transaction, before.RuleId, before.Name, name, now)))
         {
             return lists.Get(id) is null ? Problems.Missing("The list") : Problems.Invalid(new FieldError("name", "A list of that name is there already."));
         }
@@ -340,7 +346,8 @@ public static class ModuleListsApi
         }
 
         int members = lists.Members(id).Count;
-        if (!lists.Delete(id))
+        // The filter born with it (Q1) goes in the same transaction, with its subscriptions: it matched this list only.
+        if (!lists.Delete(id, (connection, transaction, before) => ListFilters.Delete(connection, transaction, before.RuleId)))
         {
             return Problems.Missing("The list");
         }
@@ -593,13 +600,23 @@ public static class ModuleListsApi
         return Results.Ok(new ModuleReadsPage(items, next));
     }
 
+    /// <summary>The address of a read's crop, relative to the app (<c>api/v1/&lt;module&gt;/reads/{id}/crop</c>): the reads' and a list match's push.</summary>
+    public static string CropPath(ModuleManifest module, string readId) => ReadPath(module, readId) + "/crop";
+
+    private static string ReadPath(ModuleManifest module, string readId)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(readId);
+        return module.ApiPrefix.TrimStart('/') + "/reads/" + Uri.EscapeDataString(readId);
+    }
+
     private static ModuleReadModel ReadModel(ModuleManifest module, TextRead row, IReadOnlyList<ModuleNamedRef> lists, Known? identity, EnrichmentCropStore crops)
     {
-        string url = module.ApiPrefix.TrimStart('/') + "/reads/" + Uri.EscapeDataString(row.Id);
+        string url = ReadPath(module, row.Id);
         bool cropKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(row.CropRef!) is not null;
         bool contextKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(EnrichmentCropStore.ContextOf(row.CropRef!)) is not null;
         ModuleNamedRef? vehicle = identity is null ? null : new ModuleNamedRef(identity.Identity.Id, identity.Identity.Name ?? (identity.Texts.Count > 0 ? identity.Texts[0] : string.Empty));
-        return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, url + "/crop", url + "/context",
+        return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, CropPath(module, row.Id), url + "/context",
             cropKept, contextKept);
     }
 

@@ -13,7 +13,16 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// <summary>A module that contributes nothing: every schema 1 manifest.</summary>
     public static ModuleContributions None { get; } = new([]);
 
-    public bool IsEmpty => Settings.Count == 0;
+    /// <summary>
+    /// The filter condition kinds a module may contribute (1f Task 14): a condition of one of these is offered, and accepted in a filter that
+    /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists.
+    /// </summary>
+    public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal) { Filters.ListMatchCondition.Name };
+
+    /// <summary>The filter condition kinds the module adds (schema 2): its lists' <c>list_match</c>. Empty for most modules.</summary>
+    public IReadOnlyList<string> FilterConditions { get; init; } = [];
+
+    public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0;
 }
 
 /// <summary>
@@ -114,6 +123,18 @@ public static class ModuleContributionRules
         foreach (IGrouping<string, ModuleSettingsContribution> twice in manifest.Contributes.Settings.GroupBy(contribution => contribution.Target, StringComparer.Ordinal).Where(group => group.Count() > 1))
         {
             yield return $"{who} contributes to {twice.Key} twice.";
+        }
+
+        foreach (string kind in manifest.Contributes.FilterConditions)
+        {
+            if (!ModuleContributions.FilterConditionKinds.Contains(kind))
+            {
+                yield return $"{who} contributes the filter condition {kind}, which is not one a module may contribute.";
+            }
+            else if (kind == Filters.ListMatchCondition.Name && manifest.Identities is null)
+            {
+                yield return $"{who} contributes the filter condition {kind} but declares no identities, so it has no lists.";
+            }
         }
     }
 }

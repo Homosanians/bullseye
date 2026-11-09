@@ -3909,6 +3909,12 @@ export interface ModuleSettingsContribution {
 
 export interface ModuleContributes {
   settings: ModuleSettingsContribution[];
+  /**
+   * The filter condition kinds it adds (1f Task 14: `list_match` for a module with lists): the
+   * filter editor offers one only while a module that adds it is on, and the server refuses it in
+   * a filter that is written while none is.
+   */
+  filterConditions?: string[];
 }
 
 export type ModulePermissionLevel = 'normal' | 'sensitive' | 'privileged';

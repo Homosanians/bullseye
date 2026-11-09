@@ -505,6 +505,13 @@ public sealed partial class NotificationDispatcher : BackgroundService
     {
         string cameraName = CameraName(e.CameraId);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
+        if (NotificationTriggers.ListOf(trigger) is { } listId)
+        {
+            // 1f Task 14: the plate, the list and the camera; the read's crop, fetched by the device, never in the payload.
+            string listName = Lists?.Get(listId)?.Name ?? "a list";
+            return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, CropOf(e));
+        }
+
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0);
         if (NotificationTriggers.IsDetectorAlert(trigger))
         {
@@ -526,6 +533,13 @@ public sealed partial class NotificationDispatcher : BackgroundService
         bool ready = first == asked && asked.IsCompletedSuccessfully && asked.Result;
         return NoticeTexts.WithStill(notice, e, ready);
     }
+
+    /// <summary>The address of a list match's crop, relative to the app: the module whose event it is serves its reads' crops; null for none.</summary>
+    private string? CropOf(BoxEvent e) =>
+        e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.EnrichmentData) is { Length: > 0 } readId
+        && Registry?.All.FirstOrDefault(module => module.Tier2 is { } tier2 && tier2.EventParts == (e.Source, e.Kind)) is { } owner
+            ? Bullseye.Control.Host.Modules.ModuleListsApi.CropPath(owner, readId)
+            : null;
 
     /// <summary>The camera's display name for a notice; empty for the box's own.</summary>
     private string CameraName(string? cameraId) => cameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;

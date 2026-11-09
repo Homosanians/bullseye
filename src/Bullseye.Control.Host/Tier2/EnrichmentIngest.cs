@@ -24,8 +24,10 @@ namespace Bullseye.Control.Host.Tier2;
 /// and its folded form is the search key (<see cref="EnrichmentText"/>). Its crop is a file of the crop store; the job's best read also
 /// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
-/// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (filled by Task 14),
-/// <c>enrichmentId</c>, <c>objectId</c>, and <c>low</c> when low. Its kind is a decision-67 switch like every kind: off, the reads are
+/// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
+/// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
+/// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
+/// <c>low</c> when low. A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
 /// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention (Q5).</item>
 /// </list>
@@ -35,7 +37,8 @@ public sealed class EnrichmentIngest : ITier2Results
 {
     /// <summary>The names of the track event's data.</summary>
     public const string TextData = "text", ConfidenceData = "confidence", ListsData = Domain.Filters.ListMatchCondition.DataKey, EnrichmentData = "enrichmentId",
-        ObjectData = "objectId", LowData = "low", ModelData = "model", ModelVersionData = "modelVersion";
+        ObjectData = "objectId", LowData = "low", ModelData = "model", ModelVersionData = "modelVersion",
+        ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey;
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -68,6 +71,9 @@ public sealed class EnrichmentIngest : ITier2Results
     }
 
     public string ModuleId => _module.Id;
+
+    /// <summary>The module's lists a read is matched against (1f Task 14); null: no read is on a list.</summary>
+    public ListStore? Lists { get; init; }
 
     /// <summary>The event's message: a read's text is in its data, never in a message.</summary>
     public string Message => $"{_module.Name}: read";
@@ -166,7 +172,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, replace: job.Klass == Tier2Classes.Reindex);
+        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex);
     }
 
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
@@ -185,17 +191,18 @@ public sealed class EnrichmentIngest : ITier2Results
 
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
-    /// of two answers at once the better one stays. A re-index (<paramref name="replace"/>) always rewrites it: the read it named is gone.
+    /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
+    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool replace)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, replace);
+            EventLocked(row, read, text, low, reindex);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool replace)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -203,10 +210,11 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
+        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
-            [ListsData] = "[]",
+            [ListsData] = JsonSerializer.Serialize(matched.Select(match => match.ListId)),
             [EnrichmentData] = read.Id,
             [ObjectData] = row.Id,
             [ModelData] = read.Model,
@@ -215,6 +223,15 @@ public sealed class EnrichmentIngest : ITier2Results
         if (text is not null)
         {
             data[TextData] = text;
+        }
+
+        if (matched.Count > 0)
+        {
+            data[ListIdentitiesData] = JsonSerializer.Serialize(matched.ToDictionary(match => match.ListId, match => match.IdentityId, StringComparer.Ordinal));
+            if (reindex)
+            {
+                data[ListsQuietData] = "true";
+            }
         }
 
         if (low)
@@ -233,14 +250,9 @@ public sealed class EnrichmentIngest : ITier2Results
 
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-        if (replace || (read.Confidence ?? 0) > heldConfidence)
+        if (reindex || (read.Confidence ?? 0) > heldConfidence)
         {
-            // The lists Task 14 matched stay until it matches the better text again.
-            if (held.Data.TryGetValue(ListsData, out string? lists))
-            {
-                data[ListsData] = lists;
-            }
-
+            // The better text is matched again: its lists replace the held ones.
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
         }
     }
