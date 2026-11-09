@@ -249,6 +249,8 @@ export interface AddToCaseButtonProps {
    * opens the dialog), instead of opening the dialog around the playhead.
    */
   onSelect?: () => void;
+  /** A span already chosen (an event's clip in the Events player): the dialog opens on it. */
+  range?: ClipRange;
 }
 
 /** The toast after a clip was added, with a link to its case; in the page's corner. */
@@ -289,6 +291,7 @@ export function AddToCaseButton({
   stream,
   className,
   onSelect,
+  range,
 }: AddToCaseButtonProps) {
   const { has } = usePermissions();
   const [asking, setAsking] = useState<number | null>(null);
@@ -315,6 +318,7 @@ export function AddToCaseButton({
           cameraId={cameraId}
           cameraName={cameraName}
           playheadMs={asking}
+          {...(range === undefined ? {} : { range })}
           stream={stream}
           onClose={() => {
             setAsking(null);

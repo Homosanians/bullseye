@@ -76,6 +76,10 @@ export interface ProblemDetails {
   turnOn?: boolean;
   /** A calibration step is still turning the camera: the 409 leaves the session going. */
   moving?: boolean;
+  /** Extension member of `PROBLEM_REPLAY_TOO_LONG`: the longest span an analysis replay takes (`analysis.replay_max_seconds`). */
+  maxSeconds?: number;
+  /** Extension member of `PROBLEM_REPLAY_BUSY`: the name of the user whose analysis replay runs now. */
+  replayingUser?: string;
 }
 
 /**
@@ -273,6 +277,10 @@ export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable
 export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
+/** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
+export const PROBLEM_REPLAY_TOO_LONG = 'urn:bullseye:problem:replay-too-long';
+/** 409: an analysis replay runs on the box already, one at a time (`replayingUser` names whose). */
+export const PROBLEM_REPLAY_BUSY = 'urn:bullseye:problem:replay-busy';
 /** 409: deleting the data of a failed module whose manifest names another module's (its id, an own table). */
 export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shared';
 /**
@@ -285,7 +293,10 @@ export const PROBLEM_MODULE_DATA_DEPENDENTS = 'urn:bullseye:problem:module-data-
  * its own words.
  */
 export const PROBLEM_MODEL_LIBRARY = 'urn:bullseye:problem:model-library';
-/** 503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now. */
+/**
+ * 503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run (it did not
+ * start within 60 s).
+ */
 export const PROBLEM_AI_UNAVAILABLE = 'urn:bullseye:problem:ai-unavailable';
 
 // ---------- Session ----------
@@ -3841,6 +3852,15 @@ export interface ApiRoutes {
   'GET subscriptions/mine/activity': Route<undefined, SubscriptionActivity[]>;
   /** One notice of my own subscription, marked as a test, to me only. Audited; 404 anyone else's; 429 too soon. */
   'POST subscriptions/{id}/test': Route<undefined, SubscriptionTest>;
+  /**
+   * Analysis replay. An admin (`ChangeSystemSettings`) who may watch the camera's recordings. 201 with the replay;
+   * 422 `PROBLEM_REPLAY_TOO_LONG` (`maxSeconds`) or `PROBLEM_VALIDATION`; 404 with no recording of the span;
+   * 409 `PROBLEM_REPLAY_BUSY` (`replayingUser`); 503 `PROBLEM_AI_UNAVAILABLE`. Its records come on
+   * `events/stream?replay=<replayId>`, which the starting session binds within 10 s.
+   */
+  'POST devices/{id}/replay': Route<ReplayRequest, ReplayStarted>;
+  /** 204: the replay stops and frees the box. The same guards, and the replay must be this camera's. */
+  'DELETE devices/{id}/replay/{replayId}': Route<undefined, undefined>;
 }
 
 /**
@@ -3869,6 +3889,12 @@ export interface SubscriptionTest {
   failed: number;
   problem: string | null;
 }
+
+/** The analysis replay's routes (its records come on the events socket, `events/stream?replay=`). */
+export const REPLAY_ROUTES = [
+  'POST devices/{id}/replay',
+  'DELETE devices/{id}/replay/{replayId}',
+] as const satisfies readonly RouteKey[];
 
 /** The filters routes (F5a). */
 export const FILTERS_ROUTES = [
@@ -3913,6 +3939,7 @@ export const ROUTES = [
   ...PHASE_1F_ROUTES,
   ...PHASE_1H_ROUTES,
   ...FILTERS_ROUTES,
+  ...REPLAY_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -3945,6 +3972,7 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/talk',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   // The socket sends {"type":"event","event":BoxEventModel} and {"type":"recording","recording":RecordingChange}.
+  // With `?replay=<replayId>` it is bound to that analysis replay and sends only `ReplayTraceMessage`s.
   'GET events/stream',
   'GET cases/{caseId}/download',
   // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
@@ -4515,4 +4543,214 @@ export interface FaceCalibration {
   proposed: number | null;
   current: number;
   calibrated: boolean;
+}
+
+/*
+ * Analysis replay: a span of one camera's recording run through its tier 0 and tier 1 pipeline on
+ * demand, every stage's verdict sent back as a coded record (the codes are worded at
+ * display, `analysisReplay` in the core catalog). Nothing of it is stored.
+ */
+
+/** What the panel asks for: `auto` reads the stream live analysed (the sub stream, or the main one scaled down to it). */
+export type ReplayStreamAsk = 'auto' | 'main_full';
+
+/** The stream a replay read: the sub stream, the main one scaled to the sub stream's size, or main at its own size. */
+export const REPLAY_STREAMS = ['sub', 'main_scaled', 'main_full'] as const;
+export type ReplayStream = (typeof REPLAY_STREAMS)[number];
+
+/** The settings a replay runs with: the camera's own, or the ones tried in the panel. Never saved. */
+export interface ReplayValues {
+  minScore: number;
+  minBoxHeight: number;
+  motionSensitivity: number;
+  rateFps: number;
+  labels: string[];
+  keepWeak: boolean;
+}
+
+/** `POST devices/{id}/replay`: the span (ISO times), the stream and the values to try, each left out for the camera's own. */
+export interface ReplayRequest {
+  from: string;
+  to: string;
+  stream?: ReplayStreamAsk;
+  values?: Partial<ReplayValues>;
+}
+
+/** The notes the box adds to a replay, as codes. */
+export const REPLAY_NOTES = [
+  'detection_off',
+  'main_scaled',
+  'main_full_not_live',
+  'offset_unmeasured',
+  'values_tried',
+] as const;
+
+/**
+ * The 201: the replay's id, the stream it reads (a `REPLAY_STREAMS` code; a string, so a newer
+ * box's passes), the camera's sub-to-main offset (main = sub + offset; null while unmeasured), the
+ * notes (`REPLAY_NOTES`) and the values it runs with.
+ */
+export interface ReplayStarted {
+  replayId: string;
+  stream: string;
+  offsetMs: number | null;
+  notes: string[];
+  settings: ReplayValues;
+}
+
+/** The stage a trace record comes from (`TraceCodes.Stage`). */
+export const TRACE_STAGES = [
+  'decode',
+  'motion',
+  'gate',
+  'detector',
+  'filter',
+  'tracker',
+  'weak_tracker',
+  'track',
+  'zone',
+  'gap',
+] as const;
+export type TraceStage = (typeof TRACE_STAGES)[number];
+
+/** `decode`: a unit the decode gate let through, or one decoded only for the decoder's references. */
+export const TRACE_DECODE_CODES = ['decoded', 'skipped'] as const;
+/** `gate`: why a frame was due for the detector (`TRACE_GATE_DUE`), or why not (`rate`, `asleep`). */
+export const TRACE_GATE_CODES = [
+  'always',
+  'motion',
+  'trigger',
+  'ptz',
+  'floor',
+  'rate',
+  'asleep',
+] as const;
+/** The gate's causes that send a frame to the detector. */
+export const TRACE_GATE_DUE: readonly string[] = ['always', 'motion', 'trigger', 'ptz', 'floor'];
+/** `filter`: why a detection never reached the tracker. */
+export const TRACE_DROP_CODES = ['label_not_looked_for', 'too_small', 'stationary'] as const;
+/** `tracker` and `weak_tracker`: what the tracker did with a detection. */
+export const TRACE_ASSOCIATION_CODES = [
+  'matched_high',
+  'matched_low',
+  'started',
+  'under_new_track',
+  'unmatched_low',
+  'below_floor',
+] as const;
+/** `track`: a track's change. */
+export const TRACE_TRACK_CODES = [
+  'confirmed',
+  'held',
+  'reported',
+  'updated',
+  'ended',
+  'remembered',
+] as const;
+/** What held a track back or ended it (`none` when nothing did). */
+export const TRACE_HOLD_CODES = [
+  'none',
+  'not_moved',
+  'excluded',
+  'ptz_away',
+  'ended_by_ptz',
+  'merged_into_live',
+] as const;
+/** `zone`: a track entered or left a zone. */
+export const TRACE_ZONE_CODES = ['entered', 'left'] as const;
+/**
+ * `motion`: the sample's state against the wake line: over it, settling after a change of light or
+ * a camera move, or under it. The plan's contract named no code for these; this is the web's ask.
+ */
+export const TRACE_MOTION_CODES = ['active', 'settling', 'quiet'] as const;
+/** `detector`: the detector ran on the frame (its boxes and best score are the record's). */
+export const TRACE_DETECTOR_CODES = ['detected'] as const;
+/**
+ * `gap`: no footage (a reboot, or footage removed by retention). The record sits at the last frame
+ * before the gap, and its `value` is the gap's length in seconds.
+ */
+export const TRACE_GAP_CODES = ['no_footage'] as const;
+
+/** A box in frame fractions, with its score, label, the verdict on it (a code of its record's stage) and its track (0: none). */
+export interface TraceBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  score: number;
+  label: string;
+  code: string;
+  track: number;
+}
+
+/**
+ * One verdict. `atMs` is the frame's own time on the stream read, in Unix ms. `stage` and `code`
+ * are strings, so a newer box's codes pass and read as "Other". `value` is motion's changed share,
+ * the detector's best score, or a gap's length in seconds; `line` motion's wake share or the least score; `cells` the motion
+ * sample's 16 by 9 changed cells, 18 bytes in base64; `track` the replay's own track number (from 1).
+ * `hold` is a `track` record's `TRACE_HOLD_CODES` (what held it back or ended it): the trace's
+ * `Track` hook gives two codes, and the proto's `TraceRecord` has room for one, so the web asks
+ * for `hold` beside `code`.
+ */
+export interface TraceRecord {
+  atMs: number;
+  stage: string;
+  code: string;
+  value?: number;
+  line?: number;
+  boxes?: TraceBox[];
+  track?: number;
+  zoneId?: string;
+  cells?: string;
+  weak?: boolean;
+  hold?: string;
+}
+
+/** The first message: the stream read and its decoded size, and the model. */
+export interface ReplayStartInfo {
+  stream: string;
+  width: number;
+  height: number;
+  model: string;
+  modelVersion: string;
+}
+
+/** How a replay ended. `done` with a reason read only part of the span (the reason says why). */
+export const REPLAY_END_STATES = ['done', 'cancelled', 'failed'] as const;
+/**
+ * Why it failed, or why a done replay read only part of the span: the footage's and the analysis
+ * service's reasons, `read_busy` when recordings are busy being read, and `connection` when the
+ * socket dropped.
+ */
+export const REPLAY_END_REASONS = [
+  'gone',
+  'start_gone',
+  'not_written',
+  'not_allowed',
+  'read_busy',
+  'busy',
+  'decoder',
+  'unavailable',
+  'connection',
+] as const;
+
+/** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */
+export interface ReplayEndInfo {
+  state: string;
+  reason: string;
+  fragmentsSkipped: number;
+}
+
+/**
+ * A message of the replay's socket, `events/stream?replay=<replayId>`, one per second of footage.
+ * The first carries `start`, each `records` and `reachedMs` (the footage time done so far), the
+ * last `end`.
+ */
+export interface ReplayTraceMessage {
+  type: 'replayTrace';
+  replayId: string;
+  start?: ReplayStartInfo;
+  records?: TraceRecord[];
+  reachedMs?: number;
+  end?: ReplayEndInfo;
 }

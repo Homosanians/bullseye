@@ -112,4 +112,10 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 37, Level = LogLevel.Error, Message = "A tier-2 job of module {Module} outlived its {Seconds} s limit and its work has not returned; the module is off until it does")]
     public static partial void Tier2Stuck(ILogger logger, string module, double seconds);
+
+    [LoggerMessage(EventId = 38, Level = LogLevel.Information, Message = "Analysis replay {ReplayId} of camera {Camera} ended {State} {Reason} after {Seconds} s of footage on the {Stream} stream")]
+    public static partial void ReplayEnded(ILogger logger, string replayId, string camera, string state, string reason, double seconds, string stream);
+
+    [LoggerMessage(EventId = 39, Level = LogLevel.Warning, Message = "Analysis replay {ReplayId} failed on {Kind}: {Message}")]
+    public static partial void ReplayFailed(ILogger logger, string replayId, string kind, string message);
 }
