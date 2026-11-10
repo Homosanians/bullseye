@@ -63,6 +63,8 @@ export interface SelectProps {
    * its tooltip and description (`useSaveFailures`).
    */
   saveFailure?: SaveFailure | null;
+  /** Muted words on the field while the value is none of the options (a choice made elsewhere, such as days picked in the time menu). */
+  placeholder?: string;
   value?: string;
   defaultValue?: string;
   onChange?: (event: SelectChangeEvent) => void;
@@ -115,6 +117,7 @@ export function Select({
   invalid = false,
   describedBy,
   saveFailure = null,
+  placeholder,
   value,
   defaultValue,
   onChange,
@@ -344,7 +347,8 @@ export function Select({
         .filter((option) => values.includes(option.value))
         .map((option) => option.label)
         .join(', ')
-    : (options[selectedIndex]?.label ?? '');
+    : (options[selectedIndex]?.label ??
+      (placeholder === undefined ? '' : <span className={styles.placeholder}>{placeholder}</span>));
   const listStyle: CSSProperties | undefined = placement
     ? {
         left: placement.left,

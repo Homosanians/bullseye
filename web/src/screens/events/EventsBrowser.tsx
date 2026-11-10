@@ -19,7 +19,6 @@ import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { Select } from '../../components/Select';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../../breakpoints';
 import { classesOf, isCameraStatus } from '../../events/eventWords';
@@ -31,16 +30,15 @@ import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterCo
 import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
-import { formatClock, formatDateWords } from '../../time/boxTime';
 import { useNow } from '../useNow';
 import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
 import { neighboursOf } from '../search/clipWindow';
-import { CustomRange } from '../search/CustomRange';
+import { TimeMenu } from '../search/TimeMenu';
 import { EventResults, daysOf, type ResultsView } from '../search/EventResults';
 import { QuickPlayer } from '../search/QuickPlayer';
 import { SearchFilters } from '../search/SearchFilters';
-import { searchesNothing, type EventSearchState, type RangePreset } from '../search/searchAddress';
+import { searchesNothing, type EventSearchState } from '../search/searchAddress';
 import {
   kindGroupWords,
   kindTag,
@@ -49,6 +47,7 @@ import {
   withoutDiagnostics,
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
+import { useBoxFormat } from '../../time/boxTime';
 import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
@@ -70,17 +69,6 @@ export function useEventsLayout(): EventsLayout {
   const mid = useMediaQuery(TABLET_QUERY);
   return wide ? 'wide' : mid ? 'mid' : 'narrow';
 }
-
-const RANGE_OPTIONS: readonly { value: RangePreset | 'any' | 'custom'; label: string }[] = [
-  { value: 'any', label: 'Any time' },
-  { value: '1h', label: 'Last hour' },
-  { value: '24h', label: 'Last 24 hours' },
-  { value: 'today', label: 'Today' },
-  { value: 'yesterday', label: 'Yesterday' },
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: 'custom', label: 'Custom…' },
-];
 
 /** The camera kinds the contract names, for a server that cannot say which it holds (D16). */
 const KNOWN_KINDS: readonly EventKind[] = [
@@ -167,7 +155,8 @@ export function EventsBrowser({
   const permissions = usePermissions();
   const mayPlay = permissions.has('playback');
   const api = useApi();
-  const zone = searchZone();
+  // The box's zone: every day of the search (Today, the days of the time menu, the day headings) is its day.
+  const zone = useBoxFormat()?.zone ?? searchZone();
   const clock = useZoneClock();
   const now = useNow(60_000);
   const layout = useEventsLayout();
@@ -294,7 +283,6 @@ export function EventsBrowser({
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   // A phone edits in a full-screen sheet of its own, not inside Filters.
   const [phoneEditing, setPhoneEditing] = useState(false);
-  const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
@@ -358,27 +346,15 @@ export function EventsBrowser({
     });
   };
 
-  const customRange = typeof conditions.range === 'string' ? null : conditions.range;
-  const rangeWords = customRange
-    ? `${formatDateWords(customRange.from, { timeZone: zone, year: false })}, ${formatClock(customRange.from, { timeZone: zone })} to ${formatDateWords(customRange.to, { timeZone: zone, year: false })}, ${formatClock(customRange.to, { timeZone: zone })}`
-    : null;
-
   const timeSelect = (
-    <Select
-      label="Time"
+    <TimeMenu
+      zone={zone}
+      now={now}
+      range={conditions.range}
       hideLabel={layout !== 'wide'}
       className={styles.eventsTime}
-      options={RANGE_OPTIONS}
-      value={typeof conditions.range === 'string' ? conditions.range : 'custom'}
-      onChange={(event) => {
-        if (event.target.value === 'custom') {
-          setChoosingRange(true);
-        } else {
-          setConditions({
-            ...conditions,
-            range: event.target.value as RangePreset | 'any',
-          });
-        }
+      onChange={(range) => {
+        setConditions({ ...conditions, range });
       }}
     />
   );
@@ -462,21 +438,6 @@ export function EventsBrowser({
     layout !== 'wide' ? null : (drafting ?? (selected?.id === editingId ? selected : null));
   const editingHere = edited !== null;
 
-  const rangeLine = rangeWords !== null && (
-    <p className={styles.eventsRangeWords}>
-      {rangeWords}{' '}
-      <Button
-        variant="link"
-        className={styles.eventsTouch}
-        onClick={() => {
-          setChoosingRange(true);
-        }}
-      >
-        Change
-      </Button>
-    </p>
-  );
-
   return (
     <>
       <ResultsColumns
@@ -542,7 +503,6 @@ export function EventsBrowser({
                   <div className={styles.eventsColumnTop}>
                     {lists}
                     {timeSelect}
-                    {rangeLine}
                   </div>,
                 )
               : null
@@ -590,7 +550,6 @@ export function EventsBrowser({
         }
         chips={
           <>
-            {layout !== 'wide' && rangeLine}
             {chips.length > 0 && (
               <ul className={styles.eventsChips} aria-label="Active filters">
                 {chips.map((chip) => (
@@ -675,20 +634,6 @@ export function EventsBrowser({
             }}
           />
         </Modal>
-      )}
-      {choosingRange && (
-        <CustomRange
-          zone={zone}
-          now={now}
-          initial={customRange}
-          onCancel={() => {
-            setChoosingRange(false);
-          }}
-          onApply={(range) => {
-            setChoosingRange(false);
-            setConditions({ ...conditions, range });
-          }}
-        />
       )}
     </>
   );

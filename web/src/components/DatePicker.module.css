@@ -139,6 +139,11 @@
   background: var(--color-surface-hover);
 }
 
+/* The days between a range's ends (`span`): the selected row's fill, under the ends' accent. */
+.dateDay[data-between] {
+  background: var(--color-surface-selected);
+}
+
 .dateDay[data-today],
 .dateMonthCell[data-today] {
   border-color: var(--color-accent);
