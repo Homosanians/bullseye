@@ -20,8 +20,11 @@ public sealed record Tier2BacklogRowModel(
     double? CapSeconds,
     IReadOnlyDictionary<string, int> Held);
 
-/// <summary>The rolling hour's use of the box's cap.</summary>
-public sealed record Tier2HourModel(double UsedSeconds, double CapSeconds);
+/// <summary>
+/// The rolling hour's use of the box's cap, and when the work it holds may run again (null when it holds nothing now): the hour having
+/// room, or the next night, whichever comes first (add-only, 1f Task 19).
+/// </summary>
+public sealed record Tier2HourModel(double UsedSeconds, double CapSeconds, DateTimeOffset? ResumesAt = null);
 
 /// <summary>Tonight's window (box-local HH:MM) and its extra budget.</summary>
 public sealed record Tier2TonightModel(string From, string To, double BudgetSeconds, double UsedSeconds);
@@ -93,7 +96,7 @@ public static class Tier2Api
         EffectiveSettings global = settings.ResolveGlobal().Settings;
         return new Tier2BacklogModel(
             rows,
-            new Tier2HourModel(dispatcher.Budget.UsedInHour(now).TotalSeconds, global.Tier2HourlySeconds),
+            new Tier2HourModel(dispatcher.Budget.UsedInHour(now).TotalSeconds, global.Tier2HourlySeconds, dispatcher.Budget.ResumesAt(now, budget)),
             new Tier2TonightModel(global.OvernightFrom, global.OvernightTo, global.OvernightSeconds, dispatcher.Budget.UsedTonight(now, budget).TotalSeconds));
     }
 }

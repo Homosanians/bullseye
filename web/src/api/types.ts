@@ -4175,7 +4175,12 @@ export interface Tier2BacklogRow {
  */
 export interface Tier2Backlog {
   rows: Tier2BacklogRow[];
-  hour: { usedSeconds: number; capSeconds: number };
+  /**
+   * `resumesAt` (add-only, 1f Task 19): when the work the box's cap holds may run again, the hour
+   * having room or the next night, whichever is first; null when it holds nothing now. Absent from
+   * an older box.
+   */
+  hour: { usedSeconds: number; capSeconds: number; resumesAt?: string | null };
   /** Box-local times (`analysis.overnight_from`, `analysis.overnight_to`) and the night's seconds. */
   tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
 }

@@ -11,6 +11,7 @@ import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { DetectionCard, IntelligenceModelCard } from '../Intelligence';
+import { BudgetCard } from '../ModulesBudget';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { ModuleSettings } from '../../../modules/ModuleSettings';
@@ -215,6 +216,8 @@ export function CardView({
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
+    case 'intelligence.budget':
+      return <BudgetCard scope={scope} backlog={null} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.email':

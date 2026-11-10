@@ -28827,6 +28827,13 @@
               "string"
             ],
             "format": "double"
+          },
+          "resumesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

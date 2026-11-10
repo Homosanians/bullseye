@@ -89,6 +89,7 @@ export const CARD_IDS = [
   'cameras.wanted',
   'intelligence.model',
   'intelligence.detection',
+  'intelligence.budget',
   'events.types',
   'time.box',
   'time.cameras',
@@ -219,6 +220,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     page: ['Intelligence'],
     title: 'Detection',
     href: `${settings}/intelligence`,
+  },
+  'intelligence.budget': {
+    id: 'intelligence.budget',
+    page: ['Intelligence'],
+    title: english.core.tier2.budget.title,
+    href: `${settings}/intelligence`,
+    adminOnly: true,
   },
   'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
@@ -1117,6 +1125,36 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: FACE_INFO,
     keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
     module: 'faces',
+  },
+  // The analysis budget (1f D6): drawn and found while the plates module is on, the one module of
+  // recorded footage in 1f.
+  {
+    key: 'analysis.tier2_hourly_seconds',
+    card: 'intelligence.budget',
+    module: 'plates',
+    label: english.core.tier2.budget.hourly,
+    keywords: ['budget', 'analysis budget', 'cap', 'backlog', 'plates', 'load', 'per hour'],
+  },
+  {
+    key: 'analysis.overnight_from',
+    card: 'intelligence.budget',
+    module: 'plates',
+    label: english.core.tier2.budget.nightFrom,
+    keywords: ['night', 'overnight', 'catch up', 'backlog', 'budget'],
+  },
+  {
+    key: 'analysis.overnight_to',
+    card: 'intelligence.budget',
+    module: 'plates',
+    label: english.core.tier2.budget.nightTo,
+    keywords: ['night', 'overnight', 'morning', 'backlog', 'budget'],
+  },
+  {
+    key: 'analysis.overnight_seconds',
+    card: 'intelligence.budget',
+    module: 'plates',
+    label: english.core.tier2.budget.night,
+    keywords: ['night', 'overnight', 'catch up', 'backlog', 'budget'],
   },
   // ---------- Events ----------
   {

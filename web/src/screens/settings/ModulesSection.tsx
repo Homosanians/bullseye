@@ -49,7 +49,7 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
 };
 
 /** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
-const stateWords = (
+export const stateWords = (
   t: TFunction,
 ): Partial<Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>> => ({
   failed: { text: 'Failed', tone: 'danger' },
@@ -140,7 +140,7 @@ function CamerasCell({
 }
 
 /** Where it runs: the worker it is placed on, this box (a null worker), or no worker (1f D17). */
-const runsOn = (t: TFunction, module: ModuleInfo) =>
+export const runsOn = (t: TFunction, module: ModuleInfo) =>
   module.state === 'no_worker'
     ? t('modulePlacement.noWorker')
     : (module.worker ?? t('modulePlacement.thisBox'));

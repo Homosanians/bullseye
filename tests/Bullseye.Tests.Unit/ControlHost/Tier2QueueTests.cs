@@ -95,6 +95,41 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
+    public async Task A_spent_cap_says_when_held_work_resumes()
+    {
+        // A cap of 30 s, the night 01:00-06:00 UTC; it is 08:00. Two jobs of 20 s, ten minutes apart, spend the hour.
+        Global(new SettingsLayer { TimeZone = "Etc/UTC", Tier2HourlySeconds = 30, OvernightFrom = "01:00", OvernightTo = "06:00", OvernightSeconds = 3600 });
+        _runner.Wall = 20;
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        Assert.Null(Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow()).Hour.ResumesAt);
+
+        _logs.Time.Advance(TimeSpan.FromMinutes(10));
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+        Enqueue(Tier2Classes.Detection);
+        await PassAsync();
+
+        // The first job's 20 s leave the hour at 09:00, and 20 s is under the cap: before the night.
+        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
+        Assert.Equal(1, backlog.Rows.Single().Held[Tier2Classes.Detection]);
+        Assert.Equal(Start.AddHours(1), backlog.Hour.ResumesAt);
+    }
+
+    [Fact]
+    public void With_no_hourly_room_held_work_resumes_at_the_next_night()
+    {
+        var settings = new Tier2BudgetSettings(TimeSpan.Zero, _ => TimeSpan.Zero, new TimeOnly(1, 0), new TimeOnly(6, 0), TimeSpan.FromHours(1), TimeZoneInfo.Utc);
+        var budget = new Tier2Budget();
+        DateTimeOffset now = new(2026, 11, 9, 8, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(new DateTimeOffset(2026, 11, 10, 1, 0, 0, TimeSpan.Zero), budget.ResumesAt(now, settings));
+        // In the night with its budget left nothing is held; with no night and no cap it never resumes.
+        Assert.Null(budget.ResumesAt(new DateTimeOffset(2026, 11, 9, 2, 0, 0, TimeSpan.Zero), settings));
+        Assert.Null(budget.ResumesAt(now, settings with { NightBudget = TimeSpan.Zero }));
+    }
+
+    [Fact]
     public async Task A_cameras_own_cap_holds_its_work_and_not_another_cameras()
     {
         new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), _logs.Time).Add(
