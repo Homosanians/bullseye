@@ -51,3 +51,11 @@
 .invalid {
   border-color: var(--color-status-danger);
 }
+
+/* Why the field was refused, under it: TextInput's field error. */
+.error {
+  margin: 0;
+  font-size: var(--font-size-helper);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-danger);
+}

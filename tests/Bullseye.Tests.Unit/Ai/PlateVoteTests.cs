@@ -51,6 +51,59 @@ public sealed class PlateVoteTests
     }
 
     [Fact]
+    public void A_frame_that_missed_the_first_character_does_not_shift_the_others()
+    {
+        // The reader puts its characters left-aligned in its slots: a frame that misses the first one holds every later one a slot
+        // early. Voted slot by slot, these reads made a text none of them read, at about half the confidence.
+        PlateRead voted = PlateVote.Of([Read("ZZ42QQB", 0.9), Read("Z42QQB", 0.9), Read("ZZ42QQB", 0.9)])!;
+
+        Assert.Equal("ZZ42QQB", voted.Text);
+
+        // Only the missed character loses the dissenter's share; the rest keep the reader's confidence.
+        Assert.Equal(2.0 / 3 * 0.9, voted.Confidence, 6);
+    }
+
+    [Fact]
+    public void Frames_that_each_missed_a_different_character_vote_to_the_whole_text()
+    {
+        PlateRead voted = PlateVote.Of([Read("TW73KQ", 0.8), Read("W73KQ", 0.9), Read("TW7KQ", 0.9), Read("TW73Q", 0.9)])!;
+
+        Assert.Equal("TW73KQ", voted.Text);
+
+        // At each character one frame of four missed it: its weight is the dissent.
+        Assert.Equal(((0.8 * 0.8) + (2 * 0.9 * 0.9)) / 3.5, voted.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_frame_that_read_one_character_twice_is_aligned_too()
+    {
+        PlateRead voted = PlateVote.Of([Read("PL5591", 0.9), Read("PL55591", 0.9), Read("PL5591", 0.9)])!;
+
+        Assert.Equal("PL5591", voted.Text);
+        Assert.Equal(0.9, voted.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_character_most_frames_missed_is_dropped()
+    {
+        PlateRead voted = PlateVote.Of([Read("RT88Z", 0.9), Read("RT8Z", 0.9), Read("RT8Z", 0.9), Read("RT8Z", 0.9)])!;
+
+        Assert.Equal("RT8Z", voted.Text);
+        Assert.Equal(0.9, voted.Confidence, 6);
+    }
+
+    [Fact]
+    public void Reads_without_a_character_take_no_part()
+    {
+        PlateRead voted = PlateVote.Of([Read(string.Empty, 0.9), Read("GH12", 0.8)])!;
+        PlateRead nothing = PlateVote.Of([Read(string.Empty, 0.9)])!;
+
+        Assert.Equal("GH12", voted.Text);
+        Assert.Equal(0.8, voted.Confidence, 6);
+        Assert.Equal(string.Empty, nothing.Text);
+    }
+
+    [Fact]
     public void One_read_votes_to_itself_and_none_to_nothing()
     {
         PlateRead one = Read("XY987", 0.8);

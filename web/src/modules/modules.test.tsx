@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../api/client';
@@ -12,8 +12,8 @@ import { ModuleGate } from './ModuleGate';
 /*
  * The  UI rule: a module's screens, menu entries, search filters and settings exist only
  * while it is on. Its switch is a setting, in its panel on Settings › Modules; saving it brings
- * the rest at once, with no reload: its contributed card on Intelligence among them. The search filter stands in here (`ModuleGate`) until
- * the Plates filter of 1f Task 18 is drawn inside one.
+ * the rest at once, with no reload: its menu entry (its screen, 1f Task 17) and its contributed card on Intelligence among them.
+ * The search filter stands in here (`ModuleGate`) until the Plates filter of 1f Task 18 is drawn inside one.
  */
 
 afterEach(() => {
@@ -42,15 +42,14 @@ const railLinks = async () =>
     .getAllByRole('link')
     .map((link) => link.getAttribute('aria-label') ?? link.textContent);
 
-test('the plates menu entry is absent while plates are off', async () => {
+test('the plates menu entry is absent while plates are off, and its address is a page that is not there', async () => {
   renderApp('#/plates');
-  // Its screen is not built yet (1f), so its address is unknown and opens Live, as any unknown one.
-  expect(screen.queryByText(/not built yet/)).toBeNull();
   expect(await railLinks()).not.toContain('Plates');
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   expect(screen.queryByText('Plate filter')).toBeNull();
 });
 
-test('switching plates on in its panel adds the filter and its card on Intelligence; the menu entry waits for its screen (1f)', async () => {
+test('switching plates on in its panel adds the menu entry, the filter and its card on Intelligence', async () => {
   const user = userEvent.setup();
   renderApp('#/settings/modules/plates');
   const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
@@ -59,9 +58,14 @@ test('switching plates on in its panel adds the filter and its card on Intellige
   await user.click(plates);
   await user.click(await screen.findByRole('button', { name: 'Save' }));
 
-  // An area whose screen is not built is never shown, the module on or not.
   expect(await screen.findByText('Plate filter')).toBeInTheDocument();
-  expect(await railLinks()).not.toContain('Plates');
+  await waitFor(async () => {
+    expect(await railLinks()).toContain('Plates');
+  });
+  const entry = within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', {
+    name: 'Plates',
+  });
+  expect(entry).toHaveAttribute('href', '#/plates');
 
   window.location.hash = '#/settings/intelligence';
   const card = await screen.findByRole('region', { name: 'Licence plates' });

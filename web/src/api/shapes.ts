@@ -181,7 +181,9 @@ import {
   type PlateListMembersResponse,
   type PlateListRef,
   type PlateListsResponse,
+  PLATE_READ_MATCHES,
   type PlateRead,
+  type PlateReadMatch,
   type PlateReadsPage,
   type ReindexJob,
   type ReindexJobsResponse,
@@ -2227,7 +2229,11 @@ function isPlateRead(value: unknown): value is PlateRead {
     value.lists.every(isNamedRef) &&
     isNullable(isNamedRef)(value.vehicle) &&
     isString(value.cropUrl) &&
-    isString(value.contextUrl)
+    isString(value.contextUrl) &&
+    (value.low === undefined || typeof value.low === 'boolean') &&
+    (value.match === undefined ||
+      value.match === null ||
+      PLATE_READ_MATCHES.includes(value.match as PlateReadMatch))
   );
 }
 

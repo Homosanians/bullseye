@@ -38,6 +38,11 @@ export interface StillImageProps {
    * picture, the still staying under it until its first frame. Only over a picture.
    */
   preview?: PreviewClip | null;
+  /**
+   * The slot's shape: a frame's 16:9 by default. A cut-out of a frame that is not a frame's shape
+   * (a plate read's crop, `4 / 1`) gives its own, so it is never cut; a list of them still never jumps.
+   */
+  aspect?: string;
   className?: string;
 }
 
@@ -67,11 +72,12 @@ export function StillImage({
   minuteWords,
   timeChip = true,
   preview = null,
+  aspect = STILL_ASPECT_RATIO,
   className,
 }: StillImageProps) {
   const slot = useRef<HTMLSpanElement>(null);
   const result = useStill(still?.url ?? null, slot);
-  const style = { aspectRatio: STILL_ASPECT_RATIO };
+  const style = { aspectRatio: aspect };
 
   if (result?.kind === 'picture' && still) {
     const said = words ?? clockWords;

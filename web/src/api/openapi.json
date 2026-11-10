@@ -25057,7 +25057,9 @@
           "cropUrl",
           "contextUrl",
           "cropKept",
-          "contextKept"
+          "contextKept",
+          "low",
+          "match"
         ],
         "type": "object",
         "properties": {
@@ -25112,6 +25114,15 @@
           },
           "contextKept": {
             "type": "boolean"
+          },
+          "low": {
+            "type": "boolean"
+          },
+          "match": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
