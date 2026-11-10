@@ -10,6 +10,6 @@ import type { TFunction } from 'i18next';
 export const KEYFRAME_CEILING_SECONDS = 2;
 
 /** The quiet hint for the cameras over it, each with its gap ("Gate (4 s)"). */
-export function keyframeHint(t: TFunction<'core'>, cameras: readonly string[]): string {
+export function keyframeHint(t: TFunction, cameras: readonly string[]): string {
   return t('plates.keyframeHint', { cameras: cameras.join(', ') });
 }

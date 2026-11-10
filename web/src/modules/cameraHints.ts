@@ -8,12 +8,12 @@ import type { TFunction } from 'i18next';
  */
 interface CameraHintModule {
   KEYFRAME_CEILING_SECONDS?: number;
-  keyframeHint?: (t: TFunction<'core'>, cameras: readonly string[]) => string;
+  keyframeHint?: (t: TFunction, cameras: readonly string[]) => string;
 }
 
 export interface KeyframeHint {
   ceilingSeconds: number;
-  words: (t: TFunction<'core'>, cameras: readonly string[]) => string;
+  words: (t: TFunction, cameras: readonly string[]) => string;
 }
 
 const HINTS: Readonly<Record<string, KeyframeHint>> = Object.fromEntries(

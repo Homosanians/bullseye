@@ -34,7 +34,7 @@ const waiting = (row: Tier2BacklogRow) =>
 
 /** Jobs the budget holds now in a backlog row, of every class. */
 const held = (row: Tier2BacklogRow) =>
-  Object.values(row.held ?? {}).reduce((sum, count) => sum + (count ?? 0), 0);
+  Object.values(row.held ?? {}).reduce((sum, count) => sum + count, 0);
 
 /** Reads the budget and the backlog, and the hours of older model versions, while the page shows. */
 export function useTier2(enabled: boolean): {

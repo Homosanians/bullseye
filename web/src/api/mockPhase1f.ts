@@ -373,6 +373,10 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
    * 25 minutes old, and 12 s of the hour used. With the cap (`analysis.tier2_hourly_seconds`) at or
    * under that, the waiting jobs are held and resume in 40 minutes, as the box says (1f Task 19).
    */
+  const clock = (path: string, fallback: string) => {
+    const value = env.globalValue(path);
+    return typeof value === 'string' ? value : fallback;
+  };
   const backlog = (): Tier2Backlog => {
     const used = 12;
     const cap = Number(env.globalValue('analysis.tier2_hourly_seconds') ?? 600);
@@ -393,8 +397,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         })),
       hour: { usedSeconds: used, capSeconds: cap, resumesAt: spent ? iso(40 * 60_000) : null },
       tonight: {
-        from: String(env.globalValue('analysis.overnight_from') ?? '01:00'),
-        to: String(env.globalValue('analysis.overnight_to') ?? '06:00'),
+        from: clock('analysis.overnight_from', '01:00'),
+        to: clock('analysis.overnight_to', '06:00'),
         budgetSeconds: Number(env.globalValue('analysis.overnight_seconds') ?? 3600),
         usedSeconds: 0,
       },

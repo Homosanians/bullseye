@@ -35,7 +35,7 @@ import styles from './intelligence.module.css';
  * cancelled. The box takes one camera or all of them per run: some cameras start a run each.
  */
 
-type T = TFunction<'core'>;
+type T = TFunction;
 
 const ALL_CAMERAS = 'reindex:all-cameras';
 const HOUR_MS = 3_600_000;
