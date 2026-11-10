@@ -638,7 +638,7 @@ export const english = {
     reindex: {
       title: 'Re-analyse footage',
       info: "Runs a module's current model over recorded footage again, such as after a model update. Older results of the same tracks are replaced.",
-      open: 'Re-analyse footage',
+      open: 'Re-analyse',
       dialogTitle: 'Re-analyse footage',
       module: 'Module',
       cameras: 'Cameras',

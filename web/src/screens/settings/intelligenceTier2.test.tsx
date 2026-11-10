@@ -120,7 +120,7 @@ test("the backlog shows the oldest item's age", async () => {
 async function openDialog() {
   const user = userEvent.setup();
   const card = await screen.findByRole('region', { name: 'Re-analyse footage' });
-  await user.click(within(card).getByRole('button', { name: 'Re-analyse footage' }));
+  await user.click(within(card).getByRole('button', { name: 'Re-analyse' }));
   const dialog = await screen.findByRole('dialog', { name: 'Re-analyse footage' });
   return { user, card, dialog };
 }

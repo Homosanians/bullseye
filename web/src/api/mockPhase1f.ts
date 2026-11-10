@@ -370,31 +370,32 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
-   * 25 minutes old, and 12 s of the hour used. With the cap (`analysis.tier2_hourly_seconds`) at or
-   * under that, the waiting jobs are held and resume in 40 minutes, as the box says (1f Task 19).
+   * 25 minutes old, and 54 s of the hour used by each. With the cap
+   * (`analysis.tier2_hourly_seconds`) at or under the hour's use, the waiting jobs are held and
+   * resume in 40 minutes, as the box says (1f Task 19).
    */
   const clock = (path: string, fallback: string) => {
     const value = env.globalValue(path);
     return typeof value === 'string' ? value : fallback;
   };
   const backlog = (): Tier2Backlog => {
-    const used = 12;
+    const cameras = env
+      .cameraIds()
+      .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)));
+    const used = 54 * cameras.length;
     const cap = Number(env.globalValue('analysis.tier2_hourly_seconds') ?? 600);
     const spent = used >= cap;
     return {
-      rows: env
-        .cameraIds()
-        .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)))
-        .map((camera) => ({
-          camera,
-          module: 'plates',
-          queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
-          oldestAt: iso(-25 * 60_000),
-          skippedFootageGone: 1,
-          usedSeconds: used,
-          capSeconds: null,
-          held: { detection: spent ? 2 : 0 },
-        })),
+      rows: cameras.map((camera) => ({
+        camera,
+        module: 'plates',
+        queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
+        oldestAt: iso(-25 * 60_000),
+        skippedFootageGone: 1,
+        usedSeconds: 54,
+        capSeconds: null,
+        held: { detection: spent ? 2 : 0 },
+      })),
       hour: { usedSeconds: used, capSeconds: cap, resumesAt: spent ? iso(40 * 60_000) : null },
       tonight: {
         from: clock('analysis.overnight_from', '01:00'),

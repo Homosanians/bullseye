@@ -390,8 +390,10 @@ function ModulePanel({
                   label={module.name}
                   badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
                   disabled={blocked}
-                  note={why ?? download}
+                  note={why}
                 />
+                {/* At the card's width: the switch's column is too narrow for a sentence. */}
+                {why === null && download !== null && <SettingNote>{download}</SettingNote>}
               </SettingGroup>
             )}
             {perCamera && !blocked && (

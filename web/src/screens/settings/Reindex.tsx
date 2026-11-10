@@ -15,7 +15,7 @@ import { Button } from '../../components/Button';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { SettingGroup } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Select } from '../../components/Select';
 import { Table, type TableColumn } from '../../components/Table';
@@ -424,12 +424,11 @@ function ReindexDialog({
               }}
             />
           )}
-          <SettingRow
-            label={t('reindex.cameras')}
-            labelFor="group"
-            wide
-            error={cameraError ?? undefined}
-          >
+          {/* A dialog's field: its label over it and its refusal under it, never a settings row. */}
+          <div className={fieldStyles.field}>
+            <span className={fieldStyles.label} aria-hidden="true">
+              {t('reindex.cameras')}
+            </span>
             <CheckboxTree
               label={t('reindex.cameras')}
               tickParents
@@ -447,7 +446,12 @@ function ReindexDialog({
                 setCameraError(null);
               }}
             />
-          </SettingRow>
+            {cameraError !== null && (
+              <span className={fieldStyles.error} role="alert">
+                {cameraError}
+              </span>
+            )}
+          </div>
           <div>
             <TimeMenu
               zone={zone}
