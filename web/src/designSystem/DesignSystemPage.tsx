@@ -120,6 +120,7 @@ import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
+import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -425,6 +426,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
       ['case-clips', "A case's clips"],
+      ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
       ['alert-rules', 'Alert rules'],
@@ -767,6 +769,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <LiveStepPattern />
         <CaseClipsPattern />
+        <InfoBesidePattern />
         <PictureSwapPattern />
         <TrickPlayPattern />
         <TalkPattern />
@@ -2679,6 +2682,18 @@ function StreamFallbackPattern() {
       rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On a phone held upright “⋯” carries the same dot and says why in its name (“More controls, main stream couldn't start”), and its tray has the reason as one short muted line directly under LQ/HQ: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
     >
       <StreamFallbackSpecimen />
+    </Block>
+  );
+}
+
+function InfoBesidePattern() {
+  return (
+    <Block
+      id="info-beside"
+      title="An (i) beside what it explains"
+      rule="An InfoTip follows its field, label or title at --space-2 in the same row. The box that holds a field is as wide as the field (a SearchField keeps its 248 px layout width), never stretched so that the (i) is pushed past an empty stretch of the row."
+    >
+      <InfoBesideSpecimen />
     </Block>
   );
 }
