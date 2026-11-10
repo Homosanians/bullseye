@@ -82,6 +82,53 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
+    public void A_plate_off_the_track_s_box_is_never_the_track_s()
+    {
+        // Gravel or paint the detector takes for a plate, beside the car: with a box, it is no one's plate.
+        var box = new PixelRect(100, 100, 400, 200);
+        var gravel = new PlateBox(new PixelRect(700, 450, 60, 20), 0.9);
+        var justOutside = new PlateBox(new PixelRect(520, 250, 60, 20), 0.4);
+
+        Assert.Null(PlateTier2Family.Pick([gravel], box));
+
+        // The box is widened by a quarter of its size on each side (100 px here): a plate just past its edge still counts.
+        Assert.Equal(justOutside, PlateTier2Family.Pick([gravel, justOutside], box));
+        Assert.Equal(0.25, PlateTier2Family.TargetMargin);
+
+        // Without a box, as before: the highest score.
+        Assert.Equal(gravel, PlateTier2Family.Pick([gravel, justOutside], null));
+    }
+
+    [Theory]
+    [InlineData("ZZ42QQB", true)]
+    [InlineData("QX7K", true)]
+    [InlineData("ZZ9", false)]
+    [InlineData("000000", false)]
+    [InlineData("088888", false)]
+    // Two thirds one character passes: a prized plate of nine may hold one digit six times. Noise like this one is left to the formats.
+    [InlineData("O30000", true)]
+    [InlineData("1Q1Z11K11", true)]
+    [InlineData("Q1111111", false)]
+    [InlineData("", false)]
+    public void A_read_must_look_like_a_plate(string text, bool plausible)
+    {
+        Assert.Equal(plausible, PlateTier2Family.Plausible(text));
+    }
+
+    [Fact]
+    public void A_read_that_cannot_be_a_plate_is_dropped_before_the_vote()
+    {
+        var family = new FakePlateFamily { Reads = [("000000", 0.9), ("ZZ9", 0.95), ("ZZ42QQB", 0.8)] };
+        using ITier2Models models = family.Load(default);
+
+        Assert.Empty(models.Run(Frame(minHeight: "24"), default));
+        Assert.Empty(models.Run(Frame(minHeight: "24"), default));
+        Tier2Finding kept = Assert.Single(models.Run(Frame(minHeight: "24"), default));
+
+        Assert.Equal("""{"text":"ZZ42QQB"}""", kept.ValueJson);
+    }
+
+    [Fact]
     public void A_job_that_read_nothing_concludes_nothing()
     {
         using ITier2Models models = new FakePlateFamily().Load(default);
