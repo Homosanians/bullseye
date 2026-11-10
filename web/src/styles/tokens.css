@@ -195,6 +195,8 @@
   --size-event-facts: 220px;              /* the least width of an event's facts beside its picture in the events dialog: narrower, they go under it */
   --size-phone-scale: 72px;               /* the least width of the standing scale on a phone held upright: it is as wide as its widest time label, the track and the marks; the pictures take the rest */
   --size-phone-picture: 160px;            /* the widest an event picture of the standing scale is on a phone held upright (16:9, 90 px high): three or four show at once */
+  --size-case-picture: 160px;             /* a clip's picture beside its row on a case's line (16:9, 90 px high) */
+  --size-case-card: 260px;                /* the least width of a clip's card in a case's grid */
   --shell-bottom: 0px;                    /* what the bar takes of the screen area: 0 where there is a rail */
   --size-control: 32px;                   /* inputs, buttons, selects, segmented controls, nav items */
   --size-control-sm: 28px;                /* selected pill inside a segmented track; compact button (estimate) */

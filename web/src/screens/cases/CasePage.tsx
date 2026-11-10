@@ -1,4 +1,4 @@
-import { Cctv, Download, Film, LoaderCircle, Trash2, X } from 'lucide-react';
+import { Cctv, Download, Film, LayoutGrid, List, LoaderCircle, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
@@ -20,8 +20,13 @@ import { Collapsible } from '../../components/Collapsible';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { Status } from '../../components/Status';
 import { navigate } from '../../navigation';
+import { StillImage } from '../../search/StillImage';
+import { useEventStill } from '../../search/useStill';
+import { formatClock } from '../../time/boxTime';
 import { AREAS, areaHref } from '../areas';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
@@ -58,8 +63,62 @@ function clipTooLong(clip: CaseClip): boolean {
   return Date.parse(clip.end) - Date.parse(clip.start) > MAX_CLIP_MS;
 }
 
-function ClipRow({
+/** How a case's clips are shown: a line of rows, or a grid of cards. */
+export type ClipsView = 'list' | 'grid';
+
+const VIEW_KEY = 'bullseye.cases.view';
+
+/** The view this browser chose last, the list at first. Storage may be missing or full. */
+function readView(): ClipsView {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+function writeView(view: ClipsView): void {
+  try {
+    window.localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Not remembered; it still holds for this visit.
+  }
+}
+
+/**
+ * The clip's picture, as Events shows an event's: the box's still of the clip, with its time chip.
+ * A click plays the clip; the row's Play button is the same action for the keyboard and a screen
+ * reader, so the picture is not a second stop.
+ */
+function ClipPicture({ clip, onPlay }: { clip: CaseClip; onPlay: (clip: CaseClip) => void }) {
+  const still = useEventStill({ cameraId: clip.cameraId, start: clip.start, end: clip.end });
+  return (
+    <button
+      type="button"
+      className={styles.clipPicture}
+      tabIndex={-1}
+      aria-hidden="true"
+      data-clip-picture=""
+      // A click takes no focus: the player hands it back to the row's Play, never to this hidden button.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      onClick={() => {
+        onPlay(clip);
+      }}
+    >
+      <StillImage
+        cameraName={clip.cameraName}
+        time={formatClock(Date.parse(clip.start), { seconds: true })}
+        still={still}
+      />
+    </button>
+  );
+}
+
+export function ClipRow({
   clip,
+  view,
   choice,
   mayDownload,
   downloading,
@@ -69,6 +128,8 @@ function ClipRow({
   onRemove,
 }: {
   clip: CaseClip;
+  /** A row on the case's line, or a card of the grid. */
+  view: ClipsView;
   /**
    * The quality kept of the clip's span: its own where it covers it, else the one that does; a
    * null stream when the recorder kept none of it.
@@ -93,8 +154,9 @@ function ClipRow({
       ? 'A clip over 30 minutes is downloaded with the case: use Download beside the summary.'
       : 'Download this clip as MP4';
   return (
-    <li className={styles.clip}>
-      <span className={styles.clipDot} aria-hidden="true" />
+    <li className={view === 'grid' ? styles.clipCard : styles.clip}>
+      {view === 'list' && <span className={styles.clipDot} aria-hidden="true" />}
+      <ClipPicture clip={clip} onPlay={onPlay} />
       <div className={styles.clipBody}>
         <div className={styles.clipHead}>
           <div className={styles.clipTime}>
@@ -185,6 +247,11 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const download = useClipDownload();
   const { has } = usePermissions();
+  const { t } = useTranslation();
+  const [chosenView, setChosenView] = useState<ClipsView>(readView);
+  // A phone shows the list: the grid is a wider screen's, as on Events.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const view: ClipsView = phone ? 'list' : chosenView;
   // The qualities the recorder still has of each clip's span (retention by space keeps HQ less).
   const keptOfClip = useClipKept(api, data?.clips ?? null);
   const choiceOf = (clip: CaseClip) => chooseQuality(clip.stream, keptOfClip(clip));
@@ -346,46 +413,73 @@ export function CasePage({ caseId }: { caseId: string }) {
               No clips yet
             </EmptyState>
           ) : (
-            <ol className={styles.clipList}>
-              {data.clips.map((clip) => (
-                <ClipRow
-                  key={clip.id}
-                  clip={clip}
-                  choice={choiceOf(clip)}
-                  mayDownload={has('playbackDownload')}
-                  downloading={download.state.kind === 'busy' && downloadingId === clip.id}
-                  onPlay={(each) => {
-                    setPlaying(each.id);
-                  }}
-                  onDownload={(each) => {
-                    if (download.state.kind === 'busy') return;
-                    setDownloadingId(each.id);
-                    download.start({
-                      cameraId: each.cameraId,
-                      fromMs: Date.parse(each.start),
-                      toMs: Date.parse(each.end),
-                      stream: choiceOf(each).stream ?? each.stream,
-                    });
-                  }}
-                  onNote={async (each, note) => {
-                    const updated = await api.updateClip(caseId, each.id, { note });
-                    setData((was) =>
-                      was === null
-                        ? was
-                        : {
-                            ...was,
-                            clips: was.clips.map((item) =>
-                              item.id === updated.id ? { ...item, note: updated.note } : item,
-                            ),
-                          },
-                    );
-                  }}
-                  onRemove={(each) => {
-                    setRemoving(each);
-                  }}
-                />
-              ))}
-            </ol>
+            <>
+              {!phone && (
+                <div className={styles.clipsHeader}>
+                  <SegmentedControl
+                    label={t('cases.viewLabel')}
+                    options={[
+                      {
+                        value: 'grid',
+                        label: <Icon icon={LayoutGrid} />,
+                        ariaLabel: t('cases.viewGrid'),
+                      },
+                      {
+                        value: 'list',
+                        label: <Icon icon={List} />,
+                        ariaLabel: t('cases.viewList'),
+                      },
+                    ]}
+                    value={chosenView}
+                    onChange={(next) => {
+                      setChosenView(next);
+                      writeView(next);
+                    }}
+                  />
+                </div>
+              )}
+              <ol className={view === 'grid' ? styles.clipGrid : styles.clipList} data-view={view}>
+                {data.clips.map((clip) => (
+                  <ClipRow
+                    key={clip.id}
+                    clip={clip}
+                    view={view}
+                    choice={choiceOf(clip)}
+                    mayDownload={has('playbackDownload')}
+                    downloading={download.state.kind === 'busy' && downloadingId === clip.id}
+                    onPlay={(each) => {
+                      setPlaying(each.id);
+                    }}
+                    onDownload={(each) => {
+                      if (download.state.kind === 'busy') return;
+                      setDownloadingId(each.id);
+                      download.start({
+                        cameraId: each.cameraId,
+                        fromMs: Date.parse(each.start),
+                        toMs: Date.parse(each.end),
+                        stream: choiceOf(each).stream ?? each.stream,
+                      });
+                    }}
+                    onNote={async (each, note) => {
+                      const updated = await api.updateClip(caseId, each.id, { note });
+                      setData((was) =>
+                        was === null
+                          ? was
+                          : {
+                              ...was,
+                              clips: was.clips.map((item) =>
+                                item.id === updated.id ? { ...item, note: updated.note } : item,
+                              ),
+                            },
+                      );
+                    }}
+                    onRemove={(each) => {
+                      setRemoving(each);
+                    }}
+                  />
+                ))}
+              </ol>
+            </>
           )}
           <Status className={styles.message}>{downloadNote(download.state)}</Status>
         </section>

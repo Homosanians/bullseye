@@ -19,6 +19,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 | Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
 | The System page, time charts, figures in tables | [patterns/system.md](patterns/system.md) |
 | The Events page (Search and the feed), its three columns, its player pane | [patterns/events.md](patterns/events.md) |
+| Cases: a case's clips, their line and grid | [patterns/cases.md](patterns/cases.md) |
 | Filters, the filter editor (Conditions, Notify, Rules), the Notifications tab, the notices sent, Do and Don't | [patterns/filters.md](patterns/filters.md) |
 | Words on screen: labels, buttons, messages | [writing.md](writing.md) |
 | Where a value was measured from | [history/reference-measurements.md](history/reference-measurements.md) (record only; not maintained) |
