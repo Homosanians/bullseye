@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DatePicker } from '../../components/DatePicker';
 import { Popover } from '../../components/Popover';
@@ -7,12 +8,13 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select, SelectField } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
 import fieldStyles from '../../components/TextInput.module.css';
-import { formatClock, formatDateWords } from '../../time/boxTime';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { formatClock, formatDateWords, useBoxFormat } from '../../time/boxTime';
 import { useDismiss } from '../useDismiss';
 import { ZoneClock } from '../zoneClock';
 import { rangeOf, type EventRange, type RangePreset } from './searchAddress';
 import { wallInstant } from './searchZone';
-import { daysOfRange, rangeOfDays, type DaysPick } from './timeRange';
+import { clockText, daysOfRange, parseClockText, rangeOfDays, type DaysPick } from './timeRange';
 import styles from './search.module.css';
 
 /** The presets, in the order the menu lists them. */
@@ -48,10 +50,15 @@ function presetWords(preset: RangePreset | 'any', t: Translate): string {
 
 type Edge = 'from' | 'to';
 
-/** The quick ranges' value while a range of days is chosen. */
-const DAYS = 'days';
+/** Whether the box writes its clock in 12 hours, as `formatClock` does (its fallback included). */
+function useTwelveHour(): boolean {
+  const box = useBoxFormat();
+  if (box !== null) return box.clockFormat === '12h';
+  return /[AP]M/i.test(formatClock(Date.UTC(2000, 0, 1, 20), { timeZone: 'UTC' }));
+}
 
 export interface TimeMenuProps {
+  /** The box's zone (`useBoxFormat`): every day edge and every word of the menu is in it. */
   zone: string;
   now: number;
   range: EventRange;
@@ -63,8 +70,9 @@ export interface TimeMenuProps {
 
 /**
  * The time of the Events page's search: a field with the range in words that opens the time menu
- * (a `Popover`). Days come first: a from-day and a to-day on one calendar, each with an optional
- * time, applied by "Show these days". The presets stay under them, in a `Select`, and apply at once.
+ * (a `Popover`, a `BottomSheet` on a phone, as `DatePickerPopover`). Days come first: a first and
+ * a last day on one calendar, each with an optional time on the box's clock, applied by "Show these
+ * days". The presets stay under them, in a `Select`, and apply at once.
  */
 export function TimeMenu({
   zone,
@@ -78,7 +86,7 @@ export function TimeMenu({
   const labelId = useId();
   const boxId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = useCallback(
@@ -88,12 +96,34 @@ export function TimeMenu({
     },
     [trigger],
   );
-  useDismiss(open, root, close);
-  useEffect(() => {
-    if (open) body.current?.focus();
-  }, [open]);
+  // The sheet keeps its own Escape and scrim; the popover is dismissed as any popup of the page.
+  useDismiss(open && !phone, root, close);
 
   const words = rangeWords(range, zone, t);
+  const menu: ReactNode = (
+    <div className={styles.timeMenuBody}>
+      <DaysPicker
+        zone={zone}
+        now={now}
+        range={range}
+        onApply={(picked) => {
+          onChange(picked);
+          close(true);
+        }}
+      />
+      <Select
+        label={t('searchTime.quick')}
+        options={PRESETS.map((value) => ({ value, label: presetWords(value, t) }))}
+        // A range of days is none of them: the field says so, and it is picked above.
+        placeholder={t('searchTime.daysAbove')}
+        value={typeof range === 'string' ? range : ''}
+        onChange={(event) => {
+          onChange(event.target.value as RangePreset | 'any');
+          close(true);
+        }}
+      />
+    </div>
+  );
   return (
     <div ref={root} className={`${fieldStyles.field} ${className ?? ''}`}>
       <span id={labelId} className={hideLabel ? 'sr-only' : fieldStyles.label}>
@@ -111,48 +141,31 @@ export function TimeMenu({
           setOpen((was) => !was);
         }}
       />
-      {open && (
-        <Popover
-          anchor={trigger}
-          id={boxId}
-          placement="bottom-start"
-          role="dialog"
-          aria-label={t('searchTime.label')}
-          className={styles.timeMenu}
-          onTabOut={() => {
-            close(true);
-          }}
-        >
-          <div ref={body} tabIndex={-1} className={styles.timeMenuBody}>
-            <DaysPicker
-              zone={zone}
-              now={now}
-              range={range}
-              onApply={(picked) => {
-                onChange(picked);
-                close(true);
-              }}
-            />
-            <Select
-              label={t('searchTime.quick')}
-              options={[
-                ...PRESETS.map((value) => ({ value, label: presetWords(value, t) })),
-                // A range of days is none of them: the field says so, and it is picked above.
-                ...(typeof range === 'string'
-                  ? []
-                  : [{ value: DAYS, label: t('searchTime.daysAbove'), disabled: true }]),
-              ]}
-              value={typeof range === 'string' ? range : DAYS}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === DAYS) return;
-                onChange(value as RangePreset | 'any');
-                close(true);
-              }}
-            />
-          </div>
-        </Popover>
-      )}
+      {open &&
+        (phone ? (
+          <BottomSheet
+            title={t('searchTime.label')}
+            onClose={() => {
+              close(true);
+            }}
+          >
+            {menu}
+          </BottomSheet>
+        ) : (
+          <Popover
+            anchor={trigger}
+            id={boxId}
+            placement="bottom-start"
+            role="dialog"
+            aria-label={t('searchTime.label')}
+            className={styles.timeMenu}
+            onTabOut={() => {
+              close(true);
+            }}
+          >
+            {menu}
+          </Popover>
+        ))}
     </div>
   );
 }
@@ -171,17 +184,47 @@ function DaysPicker({
 }) {
   const { t } = useTranslation('core');
   const headingId = useId();
+  const twelve = useTwelveHour();
   const clock = new ZoneClock(zone);
-  const [pick, setPick] = useState<DaysPick>(() => {
+  const [days, setDays] = useState<Pick<DaysPick, 'fromDay' | 'toDay'>>(() => {
     const instants = rangeOf(range, now, zone);
     // A preset starts the days from its own: "Last 24 hours" from yesterday to today, whole days.
-    const days = daysOfRange(range === 'any' ? { from: now, to: now + 1 } : instants, zone);
-    return typeof range === 'string' ? { ...days, fromTime: '', toTime: '' } : days;
+    return daysOfRange(range === 'any' ? { from: now, to: now + 1 } : instants, zone);
+  });
+  // The times as typed, on the box's clock; a preset has none.
+  const [times, setTimes] = useState(() => {
+    const given = typeof range === 'string' ? null : daysOfRange(range, zone);
+    return {
+      from: clockText(given?.fromTime ?? '', twelve),
+      to: clockText(given?.toTime ?? '', twelve),
+    };
   });
   const [edge, setEdge] = useState<Edge>('from');
-  const picked = rangeOfDays(pick, zone);
-  const skipped = (day: string, time: string) =>
-    time !== '' && day !== '' && wallInstant(zone, day, time) === null;
+  // On open the focus is on the first day; then each change of the end being picked brings it back.
+  const [focusRequest, setFocusRequest] = useState(1);
+  const chooseEdge = (next: Edge) => {
+    setEdge(next);
+    setFocusRequest((count) => count + 1);
+  };
+  const fromTime = parseClockText(times.from);
+  const toTime = parseClockText(times.to);
+  const pick: DaysPick | null =
+    fromTime === null || toTime === null ? null : { ...days, fromTime, toTime };
+  const picked = pick === null ? null : rangeOfDays(pick, zone);
+  const example = clockText('20:00', twelve);
+  /** Why a time cannot be used, on its own field; none when it can. */
+  const refusal = (time: string | null, day: string): string | undefined => {
+    if (time === null) return t('searchTime.notATime', { example });
+    if (time !== '' && wallInstant(zone, day, time) === null) return t('searchTime.skipped');
+    return undefined;
+  };
+  const fromRefusal = refusal(fromTime, days.fromDay);
+  // Both times usable and still no range: the end is not after the start, said on the end.
+  const toRefusal =
+    refusal(toTime, days.toDay) ??
+    (pick !== null && picked === null && fromRefusal === undefined
+      ? t('searchTime.endAfterStart')
+      : undefined);
   const dayWords = (day: string) => {
     const at = clock.dayOfDateValue(day);
     return at === null ? '' : formatDateWords(at.fromMs, { timeZone: zone, year: false });
@@ -196,43 +239,45 @@ function DaysPicker({
         label={t('searchTime.pickedEdge')}
         fill
         options={[
-          { value: 'from', label: t('searchTime.from', { day: dayWords(pick.fromDay) }) },
-          { value: 'to', label: t('searchTime.to', { day: dayWords(pick.toDay) }) },
+          { value: 'from', label: t('searchTime.from', { day: dayWords(days.fromDay) }) },
+          { value: 'to', label: t('searchTime.to', { day: dayWords(days.toDay) }) },
         ]}
         value={edge}
-        onChange={setEdge}
+        onChange={chooseEdge}
       />
       <DatePicker
-        key={edge}
-        value={edge === 'from' ? pick.fromDay : pick.toDay}
+        label={edge === 'from' ? t('searchTime.pickFirst') : t('searchTime.pickLast')}
+        value={edge === 'from' ? days.fromDay : days.toDay}
+        span={{ from: days.fromDay, to: days.toDay }}
+        focusRequest={focusRequest}
         today={clock.dateValue(now)}
         onPick={(day) => {
           if (edge === 'from') {
-            // The to-day follows a from-day picked after it; the to-day is picked next.
-            setPick({ ...pick, fromDay: day, toDay: day > pick.toDay ? day : pick.toDay });
-            setEdge('to');
+            // The last day follows a first day picked after it; the last day is picked next.
+            setDays({ fromDay: day, toDay: day > days.toDay ? day : days.toDay });
+            chooseEdge('to');
           } else {
-            setPick({ ...pick, toDay: day, fromDay: day < pick.fromDay ? day : pick.fromDay });
+            setDays({ toDay: day, fromDay: day < days.fromDay ? day : days.fromDay });
           }
         }}
       />
       <div className={styles.timeMenuTimes}>
         <TextInput
           label={t('searchTime.startTime')}
-          type="time"
-          value={pick.fromTime}
-          error={skipped(pick.fromDay, pick.fromTime) ? t('searchTime.skipped') : undefined}
+          placeholder={example}
+          value={times.from}
+          error={fromRefusal}
           onChange={(event) => {
-            setPick({ ...pick, fromTime: event.target.value });
+            setTimes({ ...times, from: event.target.value });
           }}
         />
         <TextInput
           label={t('searchTime.endTime')}
-          type="time"
-          value={pick.toTime}
-          error={skipped(pick.toDay, pick.toTime) ? t('searchTime.skipped') : undefined}
+          placeholder={example}
+          value={times.to}
+          error={toRefusal}
           onChange={(event) => {
-            setPick({ ...pick, toTime: event.target.value });
+            setTimes({ ...times, to: event.target.value });
           }}
         />
       </div>
@@ -262,12 +307,14 @@ export function rangeWords(range: EventRange, zone: string, t: Translate): strin
   }
   const clock = new ZoneClock(zone);
   const pick = daysOfRange(range, zone);
-  const date = (ms: number) => formatDateWords(ms, { timeZone: zone, year: false });
   const lastMs = pick.toTime === '' ? range.to - 1 : range.to;
+  const first = clock.parts(range.from);
+  const last = clock.parts(lastMs);
+  // A range across a new year says both years.
+  const year = first.year !== last.year;
+  const date = (ms: number) => formatDateWords(ms, { timeZone: zone, year });
   if (pick.fromTime === '' && pick.toTime === '') {
     if (pick.fromDay === pick.toDay) return date(range.from);
-    const first = clock.parts(range.from);
-    const last = clock.parts(lastMs);
     let from = date(range.from);
     let to = date(lastMs);
     // One month: its name once ("5 to 10 Nov", "Nov 5 to 10").

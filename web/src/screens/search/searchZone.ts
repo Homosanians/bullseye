@@ -1,11 +1,13 @@
+import { boxFormat } from '../../time/boxTime';
 import { ZoneClock, browserZone } from '../zoneClock';
 
 /**
- * The zone the Search screen tells its days in. The browser's until the box's zone is wired in
- * (Task 10 switches this one function); every day boundary of the screen goes through it.
+ * The zone the Events page tells its days in: the box's (`time.zone`), so a day is the box's day
+ * whatever the browser's zone; the browser's only until the box has said its own. A component
+ * reads it through `useBoxFormat()?.zone` so that it follows a change.
  */
 export function searchZone(): string {
-  return browserZone();
+  return boxFormat()?.zone ?? browserZone();
 }
 
 const DAY_MS = 86_400_000;

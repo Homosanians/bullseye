@@ -3211,6 +3211,15 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">[ Last 24 hours ▾ ] … Custom…</span>])}
       />
       <FilterDoDont
+        title="A range keeps the keyboard in the calendar"
+        why="Picking the first day remounted the calendar and the focus fell to the page; the days were the browser's, not the box's (review, 2026-11-10)."
+        good={bad([
+          <span key="a">Pick the first day: 5 Nov, then the focus is on the last day</span>,
+          <span key="b">6 to 9 Nov marked as in the range, the box's days</span>,
+        ])}
+        bad={bad([<span key="a">Pick 5 Nov, and the focus is lost</span>])}
+      />
+      <FilterDoDont
         title="Highlights apart"
         why="The selected row and a hovered neighbour merged into one block."
         good={bad([

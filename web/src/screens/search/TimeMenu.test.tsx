@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { stubViewportWidth } from '../../test/viewport';
 import { chooseOption } from '../../test/chooseOption';
 import type { EventRange } from './searchAddress';
 import { TimeMenu } from './TimeMenu';
@@ -128,4 +129,85 @@ test('Escape closes the menu and gives the focus back to the field', async () =>
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog', { name: 'Time' })).toBeNull();
   expect(field()).toHaveFocus();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test('the keyboard stays in the calendar: open on the first day, pick it, go on to the last day', async () => {
+  const { user } = renderMenu({
+    from: Date.parse('2026-11-04T23:00:00Z'),
+    to: Date.parse('2026-11-06T23:00:00Z'),
+  });
+  await user.click(field());
+  const first = within(menu()).getByRole('grid', { name: /^Pick the first day, November 2026/ });
+  expect(document.activeElement).toBe(within(first).getByRole('button', { name: /November 5,/ }));
+  await user.keyboard('{ArrowRight}{Enter}');
+  // The 6th is the first day now; the grid asks for the last one and holds the focus.
+  const last = within(menu()).getByRole('grid', { name: /^Pick the last day/ });
+  expect(last).toContainElement(document.activeElement as HTMLElement);
+  expect(within(menu()).getByRole('radio', { name: 'From Nov 6' })).toBeInTheDocument();
+});
+
+test('the days between the ends are marked and said', async () => {
+  const { user } = renderMenu({
+    from: Date.parse('2026-11-04T23:00:00Z'),
+    to: Date.parse('2026-11-09T23:00:00Z'),
+  });
+  await user.click(field());
+  const between = within(menu()).getByRole('button', { name: /November 7, 2026, in the range/ });
+  expect(between).toHaveAttribute('data-between');
+  expect(within(menu()).getByRole('button', { name: /November 5, 2026$/ })).not.toHaveAttribute(
+    'data-between',
+  );
+});
+
+test('an end before the start keeps the button off and says why on the end time', async () => {
+  const { user } = renderMenu({
+    from: Date.parse('2026-11-04T23:00:00Z'),
+    to: Date.parse('2026-11-05T23:00:00Z'),
+  });
+  await user.click(field());
+  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+    target: { value: '12:00' },
+  });
+  fireEvent.change(within(menu()).getByLabelText('End time (optional)'), {
+    target: { value: '11:00' },
+  });
+  expect(within(menu()).getByRole('button', { name: 'Show these days' })).toBeDisabled();
+  expect(within(menu()).getByText('The end must be after the start.')).toBeInTheDocument();
+});
+
+test('times are typed on the box clock, 12-hour words too', async () => {
+  const { onChange, user } = renderMenu({
+    from: Date.parse('2026-11-04T23:00:00Z'),
+    to: Date.parse('2026-11-05T23:00:00Z'),
+  });
+  await user.click(field());
+  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+    target: { value: '8:00 PM' },
+  });
+  await user.click(within(menu()).getByRole('button', { name: 'Show these days' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    from: Date.parse('2026-11-05T19:00:00Z'),
+    to: Date.parse('2026-11-05T23:00:00Z'),
+  });
+});
+
+test('a range across a new year says both years', () => {
+  renderMenu({
+    from: Date.parse('2026-12-29T23:00:00Z'),
+    to: Date.parse('2027-01-02T23:00:00Z'),
+  });
+  expect(field()).toHaveTextContent(/2026.*2027/);
+});
+
+test('on a phone the time menu is a bottom sheet', async () => {
+  stubViewportWidth(375);
+  const { user } = renderMenu();
+  await user.click(field());
+  expect(document.querySelector('[data-popover]')).toBeNull();
+  expect(menu()).toBeInTheDocument();
+  expect(within(menu()).getByRole('button', { name: 'Show these days' })).toBeInTheDocument();
 });

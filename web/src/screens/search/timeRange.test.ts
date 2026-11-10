@@ -1,5 +1,18 @@
 import { expect, test } from 'vitest';
-import { daysOfRange, rangeOfDays } from './timeRange';
+import { clockText, daysOfRange, parseClockText, rangeOfDays } from './timeRange';
+
+test('a time is typed on the box clock, 24 or 12 hours, and written back the same way', () => {
+  expect(parseClockText('20:00')).toBe('20:00');
+  expect(parseClockText('8:00 PM')).toBe('20:00');
+  expect(parseClockText('8 pm')).toBe('20:00');
+  expect(parseClockText('12:30 am')).toBe('00:30');
+  expect(parseClockText('0830')).toBe('08:30');
+  expect(parseClockText('')).toBe('');
+  for (const bad of ['25:00', '8:75', '13 pm', 'soon']) expect(parseClockText(bad)).toBeNull();
+  expect(clockText('20:00', true)).toBe('8:00 PM');
+  expect(clockText('00:30', true)).toBe('12:30 AM');
+  expect(clockText('20:00', false)).toBe('20:00');
+});
 
 const ZONE = 'Europe/Berlin';
 

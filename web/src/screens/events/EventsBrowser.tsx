@@ -47,6 +47,7 @@ import {
   withoutDiagnostics,
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
+import { useBoxFormat } from '../../time/boxTime';
 import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
@@ -155,7 +156,8 @@ export function EventsBrowser({
   const permissions = usePermissions();
   const mayPlay = permissions.has('playback');
   const api = useApi();
-  const zone = searchZone();
+  // The box's zone: every day of the search (Today, the days of the time menu, the day headings) is its day.
+  const zone = useBoxFormat()?.zone ?? searchZone();
   const clock = useZoneClock();
   const now = useNow(60_000);
   const layout = useEventsLayout();

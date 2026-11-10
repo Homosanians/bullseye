@@ -485,6 +485,10 @@ export const english = {
       span: '{from} to {to}',
       dayAt: '{day}, {time}',
       daysAbove: 'The days above',
+      pickFirst: 'Pick the first day',
+      pickLast: 'Pick the last day',
+      endAfterStart: 'The end must be after the start.',
+      notATime: 'Enter a time such as {example}.',
     },
   },
 } as const;
