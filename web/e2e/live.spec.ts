@@ -90,8 +90,9 @@ test('ten cameras on Auto at 1440 px fill the grid in whole rows, touching (seam
   const last = boxes.at(-1);
   if (!first || !second || !below || !last || !area) throw new Error('fewer tiles than expected');
 
-  // Every camera on one screen, the tiles 16:9, the rows their height and touching, the block
-  // centred in the grid's height (no row may look skipped).
+  // Every camera on one screen, the tiles 16:9, the rows their height and touching (owner,
+  // 2026-11-03: no row may look skipped), the block at the grid's top left, filled row by row
+  //.
   const rowHeight = parseFloat(
     await grid.evaluate((list) => getComputedStyle(list).getPropertyValue('--live-row-height')),
   );
@@ -99,8 +100,10 @@ test('ten cameras on Auto at 1440 px fill the grid in whole rows, touching (seam
   for (const box of boxes) expect(box.height).toBeCloseTo((box.width * 9) / 16, 0);
   expect(rowHeight).toBeCloseTo(first.height, 0);
   const above = first.y - area.y;
-  const under = area.y + area.height - (last.y + last.height);
-  expect(Math.abs(above - under)).toBeLessThanOrEqual(1);
+  expect(above).toBeCloseTo(0, 0);
+  expect(first.x).toBeCloseTo(area.x, 0);
+  // The room left is under the last row, never above the first.
+  expect(area.y + area.height).toBeGreaterThanOrEqual(last.y + last.height - 1);
   expect(second.x - (first.x + first.width)).toBeCloseTo(0, 0);
   expect(below.y - first.y).toBeCloseTo(rowHeight, 0);
 });
