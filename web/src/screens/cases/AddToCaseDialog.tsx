@@ -1,6 +1,7 @@
 import { FolderPlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { CaseSummary, StreamRole } from '../../api/types';
@@ -17,8 +18,19 @@ import { useZoneClock } from '../useZoneClock';
 import { browserZone } from '../zoneClock';
 import { AROUND_MS, type ClipRange } from '../timeline/rangeSelect';
 import styles from './cases.module.css';
+import { chooseQuality, qualityWords, readKept, type Kept } from './clipQualities';
 
 const NEW_CASE = 'new';
+
+/** How long an edit of the times waits before the recorder is asked what it kept of them. */
+const COVERAGE_WAIT_MS = 400;
+
+/** What the recorder kept of one span; `found` null when it did not say. */
+interface KeptSpan {
+  fromMs: number;
+  toMs: number;
+  found: Kept | null;
+}
 const TOAST_MS = 8000;
 
 export interface AddToCaseDialogProps {
@@ -51,6 +63,7 @@ export function AddToCaseDialog({
   onAdded,
 }: AddToCaseDialogProps) {
   const api = useApi();
+  const { t } = useTranslation();
   const [open, setOpen] = useState<CaseSummary[] | null>(null);
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string>(NEW_CASE);
@@ -67,6 +80,34 @@ export function AddToCaseDialog({
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The qualities the recorder still has of the span in the fields: retention by space keeps HQ
+  // fewer days than LQ, so a span seen in HQ may have only LQ left, and the clip takes that.
+  const spanFromMs = fromZoneInput(start, clock);
+  const spanToMs = fromZoneInput(end, clock);
+  const [kept, setKept] = useState<KeptSpan | null>(null);
+  // The span as the dialog opened is asked at once; an edit waits until the typing stops.
+  const edited = useRef(false);
+  useEffect(() => {
+    if (Number.isNaN(spanFromMs) || Number.isNaN(spanToMs) || spanToMs <= spanFromMs) return;
+    const controller = new AbortController();
+    const ask = () => {
+      void readKept(api, cameraId, spanFromMs, spanToMs, controller.signal).then((found) => {
+        if (!controller.signal.aborted) setKept({ fromMs: spanFromMs, toMs: spanToMs, found });
+      });
+    };
+    const timer = edited.current ? setTimeout(ask, COVERAGE_WAIT_MS) : undefined;
+    if (!edited.current) ask();
+    edited.current = true;
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, cameraId, spanFromMs, spanToMs]);
+  const keptNow =
+    kept !== null && kept.fromMs === spanFromMs && kept.toMs === spanToMs ? kept.found : null;
+  const shown = chooseQuality(stream, keptNow);
+  const shownStream = shown.stream ?? stream;
 
   useEffect(() => {
     let alive = true;
@@ -126,9 +167,11 @@ export function AddToCaseDialog({
         ]);
         setCaseId(made.id);
       }
+      // The quality kept of the very span added; asked again if the fields moved since.
+      const found = keptNow ?? (await readKept(api, cameraId, startMs, endMs));
       await api.addClip(target, {
         cameraId,
-        stream,
+        stream: chooseQuality(stream, found).stream ?? stream,
         start: new Date(startMs).toISOString(),
         end: new Date(endMs).toISOString(),
         ...(note.trim() === '' ? {} : { note: note.trim() }),
@@ -158,7 +201,10 @@ export function AddToCaseDialog({
         }}
       >
         <p className={styles.hint}>
-          {cameraName}, {stream === 'main' ? 'HQ' : 'LQ'}. {KEPT_LINE}
+          {cameraName}, {shownStream === 'main' ? 'HQ' : 'LQ'}.{' '}
+          {shown.reason !== 'own' &&
+            `${qualityWords(t, shownStream, shown.reason === 'partial' ? 'spanWhole' : 'spanOnly')} `}
+          {KEPT_LINE}
         </p>
         <div className={styles.timesRow}>
           <TextInput

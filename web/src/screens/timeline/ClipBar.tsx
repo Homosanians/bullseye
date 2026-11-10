@@ -4,7 +4,7 @@ import type { StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
 import { AddToCaseDialog } from '../cases/AddToCaseDialog';
 import { formatLength } from '../cases/caseText';
-import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
+import { downloadNote, MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { aMenuIsOpen } from '../stageKeys';
 import { useNow } from '../useNow';
 import type { ZoneClock } from '../zoneClock';
@@ -150,7 +150,7 @@ export function ClipBar({
     : tooLong
       ? 'An export is at most 30 minutes long. Add a longer clip to a case and download the case.'
       : 'Download the clip as MP4';
-  const note = download.state.kind === 'failed' ? download.state.words : session.note;
+  const note = downloadNote(download.state) ?? session.note;
   const words = rangeWords(range, clock, now);
   return (
     <>

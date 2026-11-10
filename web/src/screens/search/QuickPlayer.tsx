@@ -48,7 +48,7 @@ import { StageMenuButton } from '../StageMenuButton';
 import { pictureLabel, useStageZoom } from '../useStageZoom';
 import { useZoneClock } from '../useZoneClock';
 import { ZoomBadge, ZoomControl } from '../ZoomControl';
-import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
+import { downloadNote, MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import { AddToCaseButton } from '../cases/AddToCaseDialog';
 import {
   CLIP_SPEEDS,
@@ -874,9 +874,7 @@ function PlayerBody({
           </>,
           header,
         )}
-      <Status className={styles.message}>
-        {download.state.kind === 'failed' ? download.state.words : null}
-      </Status>
+      <Status className={styles.message}>{downloadNote(download.state)}</Status>
       {access === 'live-only' && cameraId !== null && (
         <div className={styles.playerLinks}>
           <a className={styles.playerLink} href={liveHref(cameraId)}>

@@ -55,9 +55,12 @@ public static class CaseArchiveWriter
 
         ClipRecord[] ordered = [.. clips.OrderBy(clip => clip.StartUtc).ThenBy(clip => clip.EndUtc).ThenBy(clip => clip.Id, StringComparer.Ordinal)];
         var listed = new IReadOnlyList<Wire.Segment>[ordered.Length];
+        var streams = new string[ordered.Length];
+        var fallbacks = new StreamFallback[ordered.Length];
         for (int index = 0; index < ordered.Length; index++)
         {
             ClipRecord clip = ordered[index];
+            streams[index] = clip.Stream;
 
             // The camera was deleted: nothing is asked of the media core for it, and the clip is listed with no files.
             if (!cameraExists(clip.CameraId))
@@ -66,7 +69,11 @@ public static class CaseArchiveWriter
                 continue;
             }
 
-            listed[index] = await segments.ListAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+            // Retention by space keeps main fewer days than sub: a clip whose stream kept less of the span than the other takes the other.
+            StreamChoice choice = await segments.ChooseAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+            streams[index] = choice.Stream;
+            listed[index] = choice.Segments;
+            fallbacks[index] = choice.Fallback;
         }
 
         DateTimeOffset exported = time.GetUtcNow();
@@ -77,45 +84,33 @@ public static class CaseArchiveWriter
             for (int index = 0; index < ordered.Length; index++)
             {
                 ClipRecord clip = ordered[index];
-                written[index] = [];
-                IReadOnlyList<Wire.Segment> rest = listed[index];
+                written[index] = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation).ConfigureAwait(false);
 
-                // One file for the clip; another from each place the camera's resolution or codec changed.
-                while (rest.Count > 0)
+                // The stream's segments are listed, but none could be read: the other stream is tried, and taken only if it gave a file.
+                if (written[index].Count == 0 && listed[index].Count > 0 && streams[index] == clip.Stream)
                 {
-                    int number = index + 1;
-                    string? name = null;
-                    ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(
-                        clip.CameraId,
-                        clip.Stream,
-                        rest,
-                        clip.StartUtc,
-                        clip.EndUtc,
-                        segments,
-                        async (started, token) =>
-                        {
-                            name = forShare ? SharedFileName(number, cameraName(clip.CameraId), clip, started) : FileName(number, clip, started);
-                            return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
-                        },
-                        cancellation).ConfigureAwait(false);
-                    if (name is not null)
+                    string other = SegmentReader.OtherStream(clip.Stream);
+                    IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(clip.CameraId, other, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+                    List<string> files = theirs.Count == 0 ? [] : await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                    if (files.Count > 0)
                     {
-                        await zip.EndEntryAsync(cancellation).ConfigureAwait(false);
-                        written[index].Add(name);
+                        streams[index] = other;
+                        fallbacks[index] = StreamFallback.Missing;
+                        written[index] = files;
                     }
+                }
 
-                    // Nothing more was taken: what is left cannot be read as footage of this clip.
-                    if (result.Rest.Count == rest.Count)
-                    {
-                        break;
-                    }
-
-                    rest = result.Rest;
+                // Nothing of the clip was written: no stream is named for it.
+                if (written[index].Count == 0)
+                {
+                    streams[index] = clip.Stream;
+                    fallbacks[index] = StreamFallback.None;
                 }
             }
 
-            await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, written, cameraName, exported) : ManifestJson(@case, ordered, written, cameraName, exported)), cancellation).ConfigureAwait(false);
-            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
+            string?[] named = [.. streams.Select((stream, index) => written[index].Count == 0 ? null : stream)];
+            await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, named, written, cameraName, exported) : ManifestJson(@case, ordered, named, written, cameraName, exported)), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, named, fallbacks, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
             await zip.FinishAsync(cancellation).ConfigureAwait(false);
         }
         catch
@@ -130,18 +125,60 @@ public static class CaseArchiveWriter
     }
 
     /// <summary>
-    /// The path of a clip's file in the archive, from the time of its first frame:
-    /// <c>clips/&lt;nn&gt;-&lt;camera id&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.
+    /// Writes one clip of <paramref name="stream"/> from <paramref name="listed"/>: one file for the clip, another from each place the
+    /// camera's resolution or codec changed. Answers the names of the files written; none when nothing could be read.
     /// </summary>
-    internal static string FileName(int number, ClipRecord clip, DateTimeOffset start) =>
-        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{clip.CameraId}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+    private static async Task<List<string>> WriteClipAsync(StoredZipWriter zip, int number, ClipRecord clip, string stream, IReadOnlyList<Wire.Segment> listed, Func<string, string> cameraName, SegmentReader segments, bool forShare, CancellationToken cancellation)
+    {
+        List<string> written = [];
+        IReadOnlyList<Wire.Segment> rest = listed;
+        while (rest.Count > 0)
+        {
+            string? name = null;
+            ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(
+                clip.CameraId,
+                stream,
+                rest,
+                clip.StartUtc,
+                clip.EndUtc,
+                segments,
+                async (started, token) =>
+                {
+                    name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, started) : FileName(number, clip.CameraId, stream, started);
+                    return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
+                },
+                cancellation).ConfigureAwait(false);
+            if (name is not null)
+            {
+                await zip.EndEntryAsync(cancellation).ConfigureAwait(false);
+                written.Add(name);
+            }
+
+            // Nothing more was taken: what is left cannot be read as footage of this clip.
+            if (result.Rest.Count == rest.Count)
+            {
+                break;
+            }
+
+            rest = result.Rest;
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// The path of a clip's file in the archive, from the time of its first frame:
+    /// <c>clips/&lt;nn&gt;-&lt;camera id&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>, the stream being the one the file holds.
+    /// </summary>
+    internal static string FileName(int number, string cameraId, string stream, DateTimeOffset start) =>
+        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{cameraId}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{stream}.mp4");
 
     /// <summary>
     /// The path of a clip's file in a shared archive: <c>clips/&lt;nn&gt;-&lt;camera label&gt;/&lt;yyyyMMdd-HHmmss&gt;Z-&lt;stream&gt;.mp4</c>.
     /// The label keeps its letters and digits, spaces included; anything a path or a file system would read otherwise becomes a dash.
     /// </summary>
-    internal static string SharedFileName(int number, string label, ClipRecord clip, DateTimeOffset start) =>
-        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{Label(label)}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{clip.Stream}.mp4");
+    internal static string SharedFileName(int number, string label, string stream, DateTimeOffset start) =>
+        string.Create(CultureInfo.InvariantCulture, $"clips/{number:00}-{Label(label)}/{start.UtcDateTime:yyyyMMdd-HHmmss}Z-{stream}.mp4");
 
     /// <summary>A camera label as one path segment: at most 60 characters, no separator, dot run or control character; "camera" when nothing is left.</summary>
     internal static string Label(string label)
@@ -177,7 +214,7 @@ public static class CaseArchiveWriter
 
     private static string Utc(DateTimeOffset moment) => moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static string ManifestJson(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    private static string ManifestJson(CaseRecord @case, ClipRecord[] clips, string?[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
     {
         var manifest = new
         {
@@ -188,7 +225,7 @@ public static class CaseArchiveWriter
             {
                 camera = cameraName(clip.CameraId),
                 cameraId = clip.CameraId,
-                stream = clip.Stream,
+                stream = streams[index],
                 start = Utc(clip.StartUtc),
                 end = Utc(clip.EndUtc),
                 note = clip.Note,
@@ -199,7 +236,7 @@ public static class CaseArchiveWriter
     }
 
     /// <summary>The manifest of a shared archive: the fields of the shared case's answer, so no camera id, user name or address.</summary>
-    private static string SharedManifestJson(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    private static string SharedManifestJson(CaseRecord @case, ClipRecord[] clips, string?[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
     {
         var manifest = new
         {
@@ -210,7 +247,7 @@ public static class CaseArchiveWriter
             {
                 id = clip.Id,
                 cameraName = cameraName(clip.CameraId),
-                stream = clip.Stream,
+                stream = streams[index],
                 start = Utc(clip.StartUtc),
                 end = Utc(clip.EndUtc),
                 note = clip.Note,
@@ -220,7 +257,7 @@ public static class CaseArchiveWriter
         return JsonSerializer.Serialize(manifest, Json) + "\n";
     }
 
-    private static string Readme(CaseRecord @case, ClipRecord[] clips, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, string?[] streams, StreamFallback[] fallbacks, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
     {
         var text = new StringBuilder();
         text.Append("Case: ").Append(@case.Title).Append('\n');
@@ -241,7 +278,10 @@ public static class CaseArchiveWriter
         {
             ClipRecord clip = clips[index];
             text.Append('\n');
-            text.Append("Clip ").Append((index + 1).ToString(CultureInfo.InvariantCulture)).Append(": ").Append(cameraName(clip.CameraId)).Append(", ").Append(clip.Stream).Append(" stream\n");
+            text.Append("Clip ").Append((index + 1).ToString(CultureInfo.InvariantCulture)).Append(": ").Append(cameraName(clip.CameraId));
+
+            // A clip with no file names no stream: it has none in the archive.
+            text.Append(streams[index] is { } stream ? $", {stream} stream\n" : "\n");
             text.Append("  From: ").Append(Both(clip.StartUtc, zone)).Append('\n');
             text.Append("  To:   ").Append(Both(clip.EndUtc, zone)).Append('\n');
             if (clip.Note.Length > 0)
@@ -253,6 +293,14 @@ public static class CaseArchiveWriter
             {
                 text.Append("  No footage was found for this clip.\n");
                 continue;
+            }
+
+            if (fallbacks[index] != StreamFallback.None)
+            {
+                // The clip was added in the other quality, which retention removed for all or part of this span.
+                string quality = streams[index] == "sub" ? "standard" : "high";
+                string reach = fallbacks[index] == StreamFallback.Partial ? "the whole clip" : "this clip";
+                text.Append("  Only ").Append(quality).Append(" quality is kept for ").Append(reach).Append(".\n");
             }
 
             text.Append("  Files:\n");

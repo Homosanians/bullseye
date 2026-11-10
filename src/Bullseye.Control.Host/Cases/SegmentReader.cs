@@ -83,6 +83,57 @@ public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
         }
     }
 
+    /// <summary>How much less of a span a stream may cover and still count as covering it whole: the gaps between segments.</summary>
+    public static readonly TimeSpan WholeSlack = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The stream a clip, a download or an archive takes of <paramref name="from"/> to <paramref name="to"/>, and its segments:
+    /// <paramref name="asked"/> where it covers the span as well as the other stream does, else the other stream, which covers
+    /// more of it (retention by space keeps main fewer days than sub). Neither kept anything: <paramref name="asked"/> with no segments.
+    /// </summary>
+    /// <exception cref="MediaUnavailableException">The media core does not answer, or its index is still being rebuilt.</exception>
+    /// <exception cref="MediaRefusedException">The media core cannot use the request.</exception>
+    public async Task<StreamChoice> ChooseAsync(string cameraId, string asked, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellation)
+    {
+        IReadOnlyList<Wire.Segment> own = await ListAsync(cameraId, asked, from, to, cancellation).ConfigureAwait(false);
+        long span = (to - from).Ticks / TimeSpan.TicksPerMillisecond;
+        long slack = (long)WholeSlack.TotalMilliseconds;
+        long ownCovered = Covered(own, from, to);
+        if (ownCovered >= span - slack)
+        {
+            return new StreamChoice(asked, own, StreamFallback.None);
+        }
+
+        string other = OtherStream(asked);
+        IReadOnlyList<Wire.Segment> theirs = await ListAsync(cameraId, other, from, to, cancellation).ConfigureAwait(false);
+        long otherCovered = Covered(theirs, from, to);
+        return otherCovered > ownCovered + slack || (ownCovered == 0 && otherCovered > 0)
+            ? new StreamChoice(other, theirs, ownCovered == 0 ? StreamFallback.Missing : StreamFallback.Partial)
+            : new StreamChoice(asked, own, StreamFallback.None);
+    }
+
+    /// <summary>The milliseconds of <paramref name="from"/> to <paramref name="to"/> that the segments hold.</summary>
+    internal static long Covered(IReadOnlyList<Wire.Segment> segments, DateTimeOffset from, DateTimeOffset to)
+    {
+        long start = from.ToUnixTimeMilliseconds();
+        long end = to.ToUnixTimeMilliseconds();
+        long covered = 0;
+        foreach (Wire.Segment segment in segments)
+        {
+            long first = Math.Max(start, segment.StartUnixMs);
+            long last = Math.Min(end, segment.StartUnixMs + Math.Max(segment.DurationMs, 1));
+            covered += Math.Max(0, last - first);
+        }
+
+        return covered;
+    }
+
+    /// <summary>
+    /// The other stream of a camera: what a clip, a download or an archive takes where the one asked for kept nothing of the span
+    /// (retention by space keeps main fewer days than sub).
+    /// </summary>
+    public static string OtherStream(string stream) => stream == "sub" ? "main" : "sub";
+
     private static Wire.StreamRole RoleOf(string stream) => stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main;
 
     /// <summary>A read-only stream that disposes the response its body belongs to.</summary>
@@ -139,3 +190,14 @@ public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
         }
     }
 }
+
+/// <summary>Why a stream other than the one asked for was taken: none, the one asked for kept nothing of the span, or only part of it.</summary>
+public enum StreamFallback
+{
+    None,
+    Missing,
+    Partial,
+}
+
+/// <summary>The stream <see cref="SegmentReader.ChooseAsync"/> took, its segments of the span, and why.</summary>
+public sealed record StreamChoice(string Stream, IReadOnlyList<Wire.Segment> Segments, StreamFallback Fallback);
