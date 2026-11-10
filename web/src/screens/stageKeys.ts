@@ -76,8 +76,9 @@ export function stageKeyAction(
   const playback = mode === 'playback';
   const arrow = key === 'ArrowLeft' || key === 'ArrowRight';
   if (arrow) {
-    if (!playback) return null;
     const direction: Direction = key === 'ArrowLeft' ? 'back' : 'forward';
+    // Live has nothing later: only the left arrow, a step back into Playback.
+    if (!playback && direction === 'forward') return null;
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
   // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.

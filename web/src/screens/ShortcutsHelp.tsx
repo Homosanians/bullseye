@@ -17,6 +17,8 @@ export function shortcutsOf(mode: StageMode): readonly Shortcut[] {
     return [
       { keys: ['Space'], does: 'Pause or resume' },
       { keys: ['L'], does: 'Resume live after a pause' },
+      { keys: ['←'], does: 'Step back into Playback by the button’s step' },
+      { keys: ['Shift', '←'], does: 'Step back 1 min' },
       { keys: ['Shift', 'D'], does: 'Debug' },
       { keys: ['Esc'], does: 'Back to all cameras' },
     ];
