@@ -489,7 +489,7 @@
     "search": "Search plates",
     "searchHint": "Plate text, ? for one character, * for any",
     "kept": "Reads are kept as long as their events and recordings. In a search, ? stands for one character and * for any run; without them, plates one character off are found too.",
-    "noReads": "No plates read yet",
+    "noReads": "No plate read on these cameras",
     "noMatch": "No plate like {text}",
     "showMore": "Show more",
     "where": "{camera}, {time}",
@@ -523,12 +523,12 @@
     "save": "Save",
     "newList": "New list",
     "create": "Create",
-    "noLists": "No lists yet",
+    "noLists": "No plate lists",
     "editNamed": "Edit {name}",
     "newVehicle": "New vehicle",
     "plates": "Plates",
     "edit": "Edit",
     "deleteVehicle": "It comes off every list it is on.",
-    "noVehicles": "No known vehicles yet"
+    "noVehicles": "No known vehicles"
   }
 }

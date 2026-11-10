@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import { Modal, ModalActions } from './Modal';
@@ -48,8 +48,7 @@ export function AddToListDialog({ subject, lists, onAdd, onClose }: AddToListDia
   const [busy, setBusy] = useState(false);
   const making = choice === NEW_LIST;
 
-  async function add(event: FormEvent) {
-    event.preventDefault();
+  async function add() {
     if (busy) return;
     if (making && name.trim() === '') {
       setNameError(t('addToList.nameIt'));
@@ -74,7 +73,8 @@ export function AddToListDialog({ subject, lists, onAdd, onClose }: AddToListDia
         className={styles.form}
         aria-label={t('addToList.title', { subject })}
         onSubmit={(event) => {
-          void add(event);
+          event.preventDefault();
+          void add();
         }}
       >
         <Select

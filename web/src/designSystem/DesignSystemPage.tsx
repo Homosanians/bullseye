@@ -368,6 +368,21 @@ const LAYERS = [
 const MOTIONS = ['--motion-fast', '--motion-base', '--motion-slow'] as const;
 const TOKENS = [...ALL_COLOURS, ...SPACES, ...SIZES, ...RADII, ...SHADOWS, ...LAYERS, ...MOTIONS];
 
+/** A module's specimen block (`web/src/modules/<id>/specimens.ts`): its anchor, title, rule and drawing. */
+interface ModuleSpecimen {
+  id: string;
+  title: string;
+  rule: string;
+  draw: () => ReactNode;
+}
+
+/** The modules' own specimens (their screens' rows and dialogs), found by file: the core names no module. */
+const MODULE_SPECIMENS: readonly ModuleSpecimen[] = Object.values(
+  import.meta.glob<{ SPECIMENS: readonly ModuleSpecimen[] }>('../modules/*/specimens.ts', {
+    eager: true,
+  }),
+).flatMap((module) => module.SPECIMENS);
+
 const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
   {
     group: 'Foundations',
@@ -403,6 +418,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['stream-fallback', 'Stream fallback'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
+      ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
     ],
   },
 ];
@@ -454,6 +470,20 @@ function KindSpecimen() {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The modules' specimens, each its block, their pictures from the demo box's stills. */
+function ModuleSpecimens() {
+  const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
+  return (
+    <StillLoaderContext value={loader}>
+      {MODULE_SPECIMENS.map((specimen) => (
+        <Block key={specimen.id} id={specimen.id} title={specimen.title} rule={specimen.rule}>
+          {specimen.draw()}
+        </Block>
+      ))}
+    </StillLoaderContext>
   );
 }
 
@@ -725,6 +755,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <TalkPattern />
         <FeedbackPattern />
+        <ModuleSpecimens />
       </main>
     </div>
   );
