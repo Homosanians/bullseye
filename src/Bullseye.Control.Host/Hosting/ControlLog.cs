@@ -1030,4 +1030,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The module {Module} queues no tier-2 jobs: the model library lacks its models ({Tasks}); install them and its jobs resume")]
     public static partial void Tier2ModelsMissing(ILogger logger, string module, string tasks);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Tier-2 job {JobId} of module {Module} on {Camera} goes without its track's path ({Reason}): the AI host searches the whole frame")]
+    public static partial void Tier2JobWithoutPath(ILogger logger, string jobId, string module, string camera, string reason);
 }

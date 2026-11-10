@@ -83,6 +83,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public ReindexJobs? Reindex { get; init; }
     private readonly ILogger _logger;
+    private long _withoutPath;
     private readonly Tier2Budget _budget = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Task> _inFlight = new(StringComparer.Ordinal);
@@ -300,17 +301,11 @@ public sealed class Tier2Dispatcher : BackgroundService
         };
         wire.MomentsUnixMs.AddRange(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds()));
 
-        // The track's box path counts from its start, never from the job's window: a second-pass job's window starts at its moment.
-        if (job.ObjectId is { Length: > 0 } objectId && job.Klass != Tier2Classes.Offset && Objects?.Invoke(objectId) is { BoxPath: { Length: > 0 } boxPath } stored)
+        if (job.ObjectId is { Length: > 0 } objectId && job.Klass != Tier2Classes.Offset && Objects is not null)
         {
-            wire.BoxPath = Google.Protobuf.ByteString.CopyFrom(boxPath);
-            wire.PathStartUnixMs = stored.Start.ToUnixTimeMilliseconds();
-            if (SubSize?.Invoke(job.CameraId) is { Width: > 0, Height: > 0 } size)
-            {
-                wire.SubWidth = size.Width;
-                wire.SubHeight = size.Height;
-            }
+            Track(wire, objectId);
         }
+
         if (ModuleSettings is { } settings && job.Klass != Tier2Classes.Offset)
         {
             foreach ((string path, string value) in settings(job.CameraId, job.Module))
@@ -332,6 +327,51 @@ public sealed class Tier2Dispatcher : BackgroundService
         // one whose run is gone (cancelled meanwhile) gets the narrowest, a job grant.
         wire.ReadGrant = (job.ReindexId is not null ? Reindex?.GrantFor(job) : null) ?? _grants.ForJob(wire);
         return wire;
+    }
+
+    /// <summary>Jobs of a track sent without its path (the object gone, its path empty, or the lookup failed), since the dispatcher was made.</summary>
+    public long WithoutPath => Interlocked.Read(ref _withoutPath);
+
+    /// <summary>
+    /// The track's box path, counted from the track's start (never from the job's window: a second-pass job's window starts at its
+    /// moment), and the sub stream's size. A lookup that throws sends the job without them rather than leaving it running.
+    /// </summary>
+    private void Track(Wire.Tier2Job wire, string objectId)
+    {
+        string? missing;
+        try
+        {
+            if (Objects!(objectId) is not { } stored)
+            {
+                missing = "object gone";
+            }
+            else if (stored.BoxPath is not { Length: > 1 } boxPath)
+            {
+                missing = "empty path";
+            }
+            else
+            {
+                (int Width, int Height)? size = SubSize?.Invoke(wire.CameraId);
+                wire.BoxPath = Google.Protobuf.ByteString.CopyFrom(boxPath);
+                wire.PathStartUnixMs = stored.Start.ToUnixTimeMilliseconds();
+                if (size is { Width: > 0, Height: > 0 } sub)
+                {
+                    wire.SubWidth = sub.Width;
+                    wire.SubHeight = sub.Height;
+                }
+
+                return;
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            wire.BoxPath = Google.Protobuf.ByteString.Empty;
+            wire.PathStartUnixMs = wire.FromUnixMs;
+            missing = "lookup failed: " + error.GetType().Name;
+        }
+
+        Interlocked.Increment(ref _withoutPath);
+        ControlLog.Tier2JobWithoutPath(_logger, wire.JobId, wire.Module, wire.CameraId, missing);
     }
 
     private async Task RunAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)

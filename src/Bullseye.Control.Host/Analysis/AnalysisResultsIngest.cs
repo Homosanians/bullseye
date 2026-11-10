@@ -1027,18 +1027,31 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// The path with the tail after it; the same path when the tail is empty, is already its end (an update seen twice), or is its start
-    /// (a confirmed change, whose whole path it is, seen twice).
+    /// The path with the tail's records after it. Both are D8's encoding, a version byte and then records, so the tail's version byte is
+    /// left out: a path is one version byte and its records, or every record past the first update reads shifted. The same path when
+    /// the tail holds no record, its records are already the path's end (an update seen twice), it is the path's start (a confirmed
+    /// change, whose whole path it is, seen twice), or it is of another version than the path. A path still empty takes the tail whole.
     /// </summary>
-    private static byte[] Append(byte[]? path, ReadOnlySpan<byte> tail)
+    public static byte[] Append(byte[]? path, ReadOnlySpan<byte> tail)
     {
         byte[] head = path ?? [];
-        if (tail.IsEmpty || head.AsSpan().EndsWith(tail) || head.AsSpan().StartsWith(tail))
+        if (tail.Length <= 1)
         {
             return head;
         }
 
-        return [.. head, .. tail];
+        if (head.Length == 0)
+        {
+            return tail.ToArray();
+        }
+
+        ReadOnlySpan<byte> records = tail[1..];
+        if (head[0] != tail[0] || head.AsSpan().StartsWith(tail) || head.AsSpan(1).EndsWith(records))
+        {
+            return head;
+        }
+
+        return [.. head, .. records];
     }
 
     private static bool Same(ObjectRow a, ObjectRow b) =>

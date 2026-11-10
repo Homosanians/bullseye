@@ -143,7 +143,7 @@ public sealed class Tier2Executor
         {
             // The work finished as the time ran out: its own outcome stands, and where its time went is said all the same.
             (TimeSpan load, TimeSpan waited, int decoded, int ran, TimeSpan inModels) = run.Progress;
-            AiLog.Tier2JobTimedOut(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
+            AiLog.Tier2JobAtLimit(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
             outcome = await work.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -511,7 +511,8 @@ public sealed class Tier2Executor
 
             if (last is not null)
             {
-                RunModels(last, moment, cancellation);
+                // The frame's own time on the sub timeline: the box looked up matches its pixels, even when the moment's unit gave no frame.
+                RunModels(last, last.At - _offset, cancellation);
             }
         }
 
