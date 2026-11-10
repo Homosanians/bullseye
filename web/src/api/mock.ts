@@ -457,6 +457,7 @@ function clipResponse(deviceId: string, target: string): Response {
       'Content-Type': 'video/mp4',
       // As the server names it: a clip of the sub stream says so.
       'Content-Disposition': `attachment; filename="${deviceId}-${at}${query.get('stream') === 'sub' ? '-sub' : ''}.mp4"`,
+      'X-Bullseye-Stream': query.get('stream') === 'sub' ? 'sub' : 'main',
     },
   });
 }

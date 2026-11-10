@@ -469,6 +469,14 @@ export const english = {
       clipOnlyHigh: 'Only high quality is kept for this clip.',
       spanOnlyStandard: 'Only standard quality is kept for this span.',
       spanOnlyHigh: 'Only high quality is kept for this span.',
+      clipWholeStandard: 'Only standard quality is kept for the whole clip.',
+      clipWholeHigh: 'Only high quality is kept for the whole clip.',
+      spanWholeStandard: 'Only standard quality is kept for the whole span.',
+      spanWholeHigh: 'Only high quality is kept for the whole span.',
+    },
+    clipDownload: {
+      gotStandard: 'Downloaded in standard quality: high quality is not kept for this clip.',
+      gotHigh: 'Downloaded in high quality: standard quality is not kept for this clip.',
     },
   },
 } as const;

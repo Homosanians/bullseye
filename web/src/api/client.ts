@@ -359,7 +359,11 @@ export interface ApiClient {
   replaceDeviceLogin(deviceId: string, request: ReplaceLoginRequest): Promise<void>;
   /** Trusts the certificate the camera presented instead of its trusted one, as the box saw it. */
   trustDeviceCertificate(deviceId: string, request: TrustCertificateRequest): Promise<Device>;
-  getCoverage(deviceId: string, range: { from: string; to: string }): Promise<Coverage>;
+  getCoverage(
+    deviceId: string,
+    range: { from: string; to: string },
+    signal?: AbortSignal,
+  ): Promise<Coverage>;
   /**
    * Where footage of the stream is next from `after` on, as ranges oldest first (one unless
    * `count`, 1 to 10, asks for more); empty when there is none. One search of the box's index.
@@ -592,15 +596,16 @@ export interface ApiClient {
   caseDownloadUrl(caseId: string): string;
   /**
    * A span of a camera's footage as one MP4 (`GET devices/{id}/clip`, at most 30 minutes): the
-   * file and the name the server gave it. Without `stream` the server takes the main stream, and
-   * the sub stream where main kept nothing of the span. ApiError 403 without the Playback download
+   * file, the name the server gave it and the stream it holds (`X-Bullseye-Stream`). Without
+   * `stream` the server takes the main stream; it takes the other stream wherever that one covers
+   * more of the span than the one asked for. ApiError 403 without the Playback download
    * permission, 404 when nothing was kept of the span, 422 for a span the server will not make.
    */
   downloadClip(
     deviceId: string,
     range: { from: string; to: string; stream?: StreamRole },
     signal?: AbortSignal,
-  ): Promise<{ blob: Blob; fileName: string }>;
+  ): Promise<{ blob: Blob; fileName: string; stream?: StreamRole }>;
   /** The link in the answer is shown once. */
   createShare(caseId: string, expiresIn: ShareDuration, maxViewers: number): Promise<ShareCreated>;
   revokeShare(caseId: string, shareId: string): Promise<void>;
@@ -1298,8 +1303,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     trustDeviceCertificate(deviceId, body) {
       return call('POST devices/{id}/certificate', deviceId, body).then(knownKind);
     },
-    getCoverage(deviceId, range) {
-      return call('GET devices/{id}/coverage', deviceId, undefined, range);
+    getCoverage(deviceId, range, signal) {
+      return call('GET devices/{id}/coverage', deviceId, undefined, range, undefined, signal);
     },
     async nextFootage(deviceId, { stream, after, count }) {
       const query: Record<string, string> = { stream, after };
@@ -1713,7 +1718,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const named = /filename="?([^";]+)"?/.exec(
         response.headers.get('Content-Disposition') ?? '',
       )?.[1];
-      return { blob: await response.blob(), fileName: named ?? 'clip.mp4' };
+      // The stream the file holds: the box takes the other where the one asked for is not kept.
+      const held = response.headers.get('X-Bullseye-Stream');
+      return {
+        blob: await response.blob(),
+        fileName: named ?? 'clip.mp4',
+        ...(held === 'main' || held === 'sub' ? { stream: held } : {}),
+      };
     },
     createShare(caseId, expiresIn, maxViewers) {
       return call('POST cases/{caseId}/shares', caseId, { expiresIn, maxViewers });

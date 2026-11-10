@@ -1,5 +1,5 @@
 import { FolderPlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -18,15 +18,18 @@ import { useZoneClock } from '../useZoneClock';
 import { browserZone } from '../zoneClock';
 import { AROUND_MS, type ClipRange } from '../timeline/rangeSelect';
 import styles from './cases.module.css';
-import { keptStream, readKept } from './clipQualities';
+import { chooseQuality, qualityWords, readKept, type Kept } from './clipQualities';
 
 const NEW_CASE = 'new';
 
-/** The qualities kept of one span; `roles` null when the recorder did not say. */
+/** How long an edit of the times waits before the recorder is asked what it kept of them. */
+const COVERAGE_WAIT_MS = 400;
+
+/** What the recorder kept of one span; `found` null when it did not say. */
 interface KeptSpan {
   fromMs: number;
   toMs: number;
-  roles: StreamRole[] | null;
+  found: Kept | null;
 }
 const TOAST_MS = 8000;
 
@@ -83,19 +86,28 @@ export function AddToCaseDialog({
   const spanFromMs = fromZoneInput(start, clock);
   const spanToMs = fromZoneInput(end, clock);
   const [kept, setKept] = useState<KeptSpan | null>(null);
+  // The span as the dialog opened is asked at once; an edit waits until the typing stops.
+  const edited = useRef(false);
   useEffect(() => {
     if (Number.isNaN(spanFromMs) || Number.isNaN(spanToMs) || spanToMs <= spanFromMs) return;
-    let alive = true;
-    void readKept(api, cameraId, spanFromMs, spanToMs).then((roles) => {
-      if (alive) setKept({ fromMs: spanFromMs, toMs: spanToMs, roles });
-    });
+    const controller = new AbortController();
+    const ask = () => {
+      void readKept(api, cameraId, spanFromMs, spanToMs, controller.signal).then((found) => {
+        if (!controller.signal.aborted) setKept({ fromMs: spanFromMs, toMs: spanToMs, found });
+      });
+    };
+    const timer = edited.current ? setTimeout(ask, COVERAGE_WAIT_MS) : undefined;
+    if (!edited.current) ask();
+    edited.current = true;
     return () => {
-      alive = false;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [api, cameraId, spanFromMs, spanToMs]);
   const keptNow =
-    kept !== null && kept.fromMs === spanFromMs && kept.toMs === spanToMs ? kept.roles : null;
-  const shownStream = keptStream(stream, keptNow);
+    kept !== null && kept.fromMs === spanFromMs && kept.toMs === spanToMs ? kept.found : null;
+  const shown = chooseQuality(stream, keptNow);
+  const shownStream = shown.stream ?? stream;
 
   useEffect(() => {
     let alive = true;
@@ -156,10 +168,10 @@ export function AddToCaseDialog({
         setCaseId(made.id);
       }
       // The quality kept of the very span added; asked again if the fields moved since.
-      const roles = keptNow ?? (await readKept(api, cameraId, startMs, endMs));
+      const found = keptNow ?? (await readKept(api, cameraId, startMs, endMs));
       await api.addClip(target, {
         cameraId,
-        stream: keptStream(stream, roles),
+        stream: chooseQuality(stream, found).stream ?? stream,
         start: new Date(startMs).toISOString(),
         end: new Date(endMs).toISOString(),
         ...(note.trim() === '' ? {} : { note: note.trim() }),
@@ -190,8 +202,8 @@ export function AddToCaseDialog({
       >
         <p className={styles.hint}>
           {cameraName}, {shownStream === 'main' ? 'HQ' : 'LQ'}.{' '}
-          {shownStream !== stream &&
-            `${shownStream === 'sub' ? t('caseQuality.spanOnlyStandard') : t('caseQuality.spanOnlyHigh')} `}
+          {shown.reason !== 'own' &&
+            `${qualityWords(t, shownStream, shown.reason === 'partial' ? 'spanWhole' : 'spanOnly')} `}
           {KEPT_LINE}
         </p>
         <div className={styles.timesRow}>
