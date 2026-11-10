@@ -59,6 +59,13 @@ export function useBoxFormat(): BoxFormat | null {
   return useSyncExternalStore(subscribe, () => current);
 }
 
+/** Whether the box writes its clock in 12 hours, as `formatClock` does (its fallback included). */
+export function useTwelveHour(): boolean {
+  const box = useBoxFormat();
+  if (box !== null) return box.clockFormat === '12h';
+  return /[AP]M/i.test(formatClock(Date.UTC(2000, 0, 1, 20), { timeZone: 'UTC' }));
+}
+
 /** The formats now in force, for code that is not a component. */
 export function boxFormat(): BoxFormat | null {
   return current;

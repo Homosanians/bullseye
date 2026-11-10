@@ -73,10 +73,20 @@ function progressText(t: T, run: ReindexJob): string | null {
   return t('reindex.progress', { done: Math.min(done, run.objectsTotal), total: run.objectsTotal });
 }
 
-/** The runs, read now and every few seconds while one is waiting or running. */
-function useRuns() {
+/**
+ * The runs, read now and every few seconds while one is waiting or running. A read that was asked
+ * before a run was changed here (a cancel) is dropped: it would put the old state back. A run seen
+ * going and then done calls `onDone`.
+ */
+function useRuns(onDone: () => void) {
   const api = useApi();
   const [runs, setRuns] = useState<ReindexJob[] | null>(null);
+  const changed = useRef(0);
+  const seen = useRef<readonly ReindexJob[]>([]);
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -85,9 +95,17 @@ function useRuns() {
     };
   }, []);
   const refresh = useCallback(() => {
+    const asked = changed.current;
     api.listReindex().then(
       (next) => {
-        if (mounted.current) setRuns(next);
+        if (!mounted.current || asked !== changed.current) return;
+        const finished = next.some(
+          (run) =>
+            run.state === 'done' && seen.current.some((was) => was.id === run.id && running(was)),
+        );
+        seen.current = next;
+        setRuns(next);
+        if (finished) done.current();
       },
       () => undefined,
     );
@@ -106,6 +124,8 @@ function useRuns() {
     };
   }, [going, refresh]);
   const replace = (run: ReindexJob) => {
+    changed.current += 1;
+    seen.current = seen.current.map((one) => (one.id === run.id ? run : one));
     setRuns((was) => (was ?? []).map((one) => (one.id === run.id ? run : one)));
   };
   return { runs, refresh, replace };
@@ -120,16 +140,19 @@ export function ReindexCard({
   names,
   stale,
   phone,
+  onRunDone,
 }: {
   modules: readonly ModuleInfo[];
   names: ReadonlyMap<string, string>;
   stale: readonly ReindexStale[];
   phone: boolean;
+  /** A run finished: the hours of older versions are read again. */
+  onRunDone: () => void;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const zone = useBoxFormat()?.zone ?? searchZone();
-  const { runs, refresh, replace } = useRuns();
+  const { runs, refresh, replace } = useRuns(onRunDone);
   const [open, setOpen] = useState(false);
   const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
   const failures = useSaveFailures();
@@ -157,7 +180,7 @@ export function ReindexCard({
   const cancelButton = (run: ReindexJob) =>
     running(run) ? (
       <Button
-        variant="text"
+        variant="link"
         busy={cancelling.has(run.id)}
         saveFailure={failures.of(run.id)}
         aria-label={t('reindex.cancelNamed', {
@@ -210,6 +233,15 @@ export function ReindexCard({
     <SettingGroup
       title={t('reindex.title')}
       info={t('reindex.info')}
+      description={
+        older.length === 0
+          ? undefined
+          : older
+              .map((one) =>
+                t('reindex.staleLine', { module: moduleName(one.module), count: one.hours }),
+              )
+              .join(' ')
+      }
       action={
         <Button
           variant="secondary"
@@ -222,15 +254,6 @@ export function ReindexCard({
         </Button>
       }
     >
-      {older.length > 0 && (
-        <KeyValueList
-          items={older.map((one) => ({
-            key: one.module,
-            label: moduleName(one.module),
-            value: t('reindex.staleHours', { count: one.hours }),
-          }))}
-        />
-      )}
       {runs !== null &&
         runs.length > 0 &&
         (phone ? (
@@ -380,19 +403,31 @@ function ReindexDialog({
     }
     const { error } = refusal;
     const field = fieldOf(error);
+    const refused = refusal.camera === null ? t('reindex.allCameras') : name(refusal.camera);
+    // Some cameras started before one was refused: said with the refusal, at the cameras, and the
+    // ones left are what Start asks for next.
+    const partly =
+      started.length === 0
+        ? ''
+        : `${t('reindex.partStarted', {
+            cameras: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+              started.map(name),
+            ),
+          })} `;
     if (error instanceof ApiError && error.problem.type === PROBLEM_MODULE_OFF) {
-      setCameraError(
-        t('reindex.moduleOff', {
-          module: module.name,
-          camera: refusal.camera === null ? t('reindex.allCameras') : name(refusal.camera),
-        }),
-      );
+      setCameraError(partly + t('reindex.moduleOff', { module: module.name, camera: refused }));
       setStep('pick');
     } else if (field?.field === 'camera') {
-      setCameraError(field.message);
+      setCameraError(partly + field.message);
       setStep('pick');
     } else if (field?.field === 'span') {
       setSpanError(field.message);
+      if (partly !== '') setCameraError(partly.trim());
+      setStep('pick');
+    } else if (partly !== '') {
+      setCameraError(
+        partly + t('reindex.partRefused', { camera: refused, reason: describeError(error).title }),
+      );
       setStep('pick');
     } else {
       failures.fail('start', t('reindex.start'), describeError(error).title);
@@ -481,14 +516,23 @@ function ReindexDialog({
         </form>
       ) : (
         <div className={styles.reindexForm}>
-          <p>
-            {t('reindex.confirmWhat', {
-              module: module?.name ?? '',
-              cameras: cameraWords,
-              span: rangeWords({ from: span.from, to }, zone, t),
-            })}
-          </p>
-          <p>{t('reindex.confirmAmount', { hours: hours * picked.length })}</p>
+          <p>{t('reindex.confirmLead', { module: module?.name ?? '' })}</p>
+          <KeyValueList
+            items={[
+              { key: 'cameras', label: t('reindex.cameras'), value: cameraWords },
+              {
+                key: 'time',
+                label: t('reindex.time'),
+                value: rangeWords({ from: span.from, to }, zone, t),
+              },
+              {
+                key: 'footage',
+                label: t('reindex.span'),
+                value: t('reindex.aboutHours', { hours: hours * picked.length }),
+              },
+            ]}
+          />
+          <p>{t('reindex.confirmBudget')}</p>
           <p>{t('reindex.confirmReplace')}</p>
           {failures.announcer}
           <ModalActions>

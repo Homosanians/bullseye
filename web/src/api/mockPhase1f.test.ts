@@ -27,7 +27,8 @@ test('plates are off until their switch is on, and on for one camera is on', asy
   expect(await plates(api)).toMatchObject({ on: false, state: 'off', onCameras: [] });
 
   await api.updateCameraSettings('gate', { values: { 'analysis.plates': true } });
-  expect(await plates(api)).toMatchObject({ on: true, state: 'on', onCameras: ['gate'] });
+  // On, and the demo box has no plate models yet (1f Q7): the box says it needs them.
+  expect(await plates(api)).toMatchObject({ on: true, state: 'needs_models', onCameras: ['gate'] });
 });
 
 test('switched on globally, plates are on', async () => {

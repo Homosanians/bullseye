@@ -83,6 +83,11 @@ export interface Phase1fEnv {
   cameraValue(cameraId: string, path: string): unknown;
   /** The signed-in user's name. */
   userName(): string;
+  /**
+   * Whether the model library has a model present for every task (1f Q7): a module that is on
+   * without them is `needs_models`, as the box says. Absent: every model is present.
+   */
+  modelsPresent?: (tasks: readonly string[]) => boolean;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
   /**
@@ -263,7 +268,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       ...base,
       on,
       onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
-      state: on && base.licensed ? 'on' : 'off',
+      state:
+        on && base.licensed
+          ? (env.modelsPresent?.(base.models) ?? true)
+            ? 'on'
+            : 'needs_models'
+          : 'off',
     };
   }
   const modules = () => [

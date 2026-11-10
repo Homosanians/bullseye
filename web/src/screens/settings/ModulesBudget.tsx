@@ -1,17 +1,22 @@
+import type { TFunction } from 'i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { ModuleInfo, ReindexStale, Tier2Backlog, Tier2BacklogRow } from '../../api/types';
+import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Table, type TableColumn } from '../../components/Table';
 import { BudgetMeter } from '../../components/UsageBar';
-import { formatClock } from '../../time/boxTime';
-import { useTwelveHour } from '../search/TimeMenu';
+import { formatClock, formatDateWords, useBoxFormat, useTwelveHour } from '../../time/boxTime';
+import { searchZone } from '../search/searchZone';
 import { clockText } from '../search/timeRange';
+import { ZoneClock } from '../zoneClock';
+import { cameraHref } from './CamerasSection';
 import { ClockSetting, DurationSetting } from './fields';
 import { spanWords } from './spanWords';
 import styles from './intelligence.module.css';
+import settingStyles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
@@ -25,7 +30,7 @@ import type { SettingsScope } from './useSettingsScope';
 export const TIER2_POLL_MS = 5000;
 
 /** The budget's bounds, as `SettingsValidator` takes them (`SettingLimits`). */
-const HOURLY_MAX_SECONDS = 3600;
+export const HOURLY_MAX_SECONDS = 3600;
 const NIGHT_MAX_SECONDS = 86_400;
 
 /** Jobs waiting in a backlog row, of every class. */
@@ -36,13 +41,20 @@ const waiting = (row: Tier2BacklogRow) =>
 const held = (row: Tier2BacklogRow) =>
   Object.values(row.held ?? {}).reduce((sum, count) => sum + count, 0);
 
-/** Reads the budget and the backlog, and the hours of older model versions, while the page shows. */
+/**
+ * Reads the budget and the backlog every few seconds while the page shows, with the time of each
+ * read (an age moves on with it). The hours of older model versions are a costly count on the box:
+ * read once, and again on `reloadStale` (a re-analysis that finished).
+ */
 export function useTier2(enabled: boolean): {
   backlog: Tier2Backlog | null;
+  readAt: number;
   stale: readonly ReindexStale[];
+  reloadStale: () => void;
 } {
   const api = useApi();
   const [backlog, setBacklog] = useState<Tier2Backlog | null>(null);
+  const [readAt, setReadAt] = useState(() => Date.now());
   const [stale, setStale] = useState<readonly ReindexStale[]>([]);
   const mounted = useRef(true);
   useEffect(() => {
@@ -55,17 +67,17 @@ export function useTier2(enabled: boolean): {
     // A read that fails keeps what was drawn; the next one tries again.
     api.getTier2Backlog().then(
       (next) => {
-        if (mounted.current) {
-          setBacklog((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
-        }
+        if (!mounted.current) return;
+        setBacklog((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
+        setReadAt(Date.now());
       },
       () => undefined,
     );
+  }, [api]);
+  const reloadStale = useCallback(() => {
     api.getReindexStale().then(
       (next) => {
-        if (mounted.current) {
-          setStale((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
-        }
+        if (mounted.current) setStale(next);
       },
       () => undefined,
     );
@@ -73,14 +85,20 @@ export function useTier2(enabled: boolean): {
   useEffect(() => {
     if (!enabled) return;
     refresh();
+    reloadStale();
     const timer = setInterval(() => {
       if (document.visibilityState !== 'hidden') refresh();
     }, TIER2_POLL_MS);
     return () => {
       clearInterval(timer);
     };
-  }, [enabled, refresh]);
-  return { backlog: enabled ? backlog : null, stale: enabled ? stale : [] };
+  }, [enabled, refresh, reloadStale]);
+  return {
+    backlog: enabled ? backlog : null,
+    readAt,
+    stale: enabled ? stale : [],
+    reloadStale,
+  };
 }
 
 /** A figure, or a dash read out as what it lacks. */
@@ -98,19 +116,44 @@ function Figure({ text, missing }: { text: string | null; missing: string }) {
 // ---------- The budget ----------
 
 /**
+ * When held work resumes, in the box's zone: "at 14:40" today, "tomorrow at 01:00", else with its
+ * date ("on 12 Nov at 01:00").
+ */
+export function resumeWords(t: TFunction, at: string, now: number, zone: string): string {
+  const ms = Date.parse(at);
+  const clock = new ZoneClock(zone);
+  const time = formatClock(ms, { timeZone: zone });
+  const day = clock.dateValue(ms);
+  if (day === clock.dateValue(now)) return t('tier2.budget.resumesToday', { time });
+  const today = clock.dayOfDateValue(clock.dateValue(now));
+  if (today !== null && day === clock.dateValue(today.toMs)) {
+    return t('tier2.budget.resumesTomorrow', { time });
+  }
+  return t('tier2.budget.resumesOn', {
+    date: formatDateWords(ms, { timeZone: zone, year: false }),
+    time,
+  });
+}
+
+/**
  * The analysis budget (1f D6): the rolling hour's use against the box's cap, with the jobs it holds
  * and when they run again; tonight's window against its budget; and the four settings. Inside the
- * page's form: its Save bar saves them.
+ * page's form: its Save bar saves them. Jobs held by a camera's own budget are said apart, with no
+ * time: the box's "resumes" is of its own cap.
  */
 export function BudgetCard({
   scope,
   backlog,
+  readAt = Date.now(),
 }: {
   scope: SettingsScope;
   backlog: Tier2Backlog | null;
+  /** When the backlog was read: what "today" is for the time work resumes. */
+  readAt?: number;
 }) {
   const { t } = useTranslation('core');
   const twelve = useTwelveHour();
+  const zone = useBoxFormat()?.zone ?? searchZone();
   const format = (seconds: number) => spanWords(t, seconds);
   const words = {
     used: t('tier2.budget.used'),
@@ -118,14 +161,25 @@ export function BudgetCard({
     over: t('tier2.budget.over'),
     cap: t('tier2.budget.cap'),
   };
-  const heldNow = backlog?.rows.reduce((sum, row) => sum + held(row), 0) ?? 0;
+  const rows = backlog?.rows ?? [];
+  const boxHeld = rows
+    .filter((row) => row.capSeconds === null)
+    .reduce((sum, row) => sum + held(row), 0);
+  const cameraHeld = rows
+    .filter((row) => row.capSeconds !== null)
+    .reduce((sum, row) => sum + held(row), 0);
   const resumes = backlog?.hour.resumesAt ?? null;
-  const heldNote =
-    heldNow === 0
-      ? undefined
+  const notes = [
+    boxHeld === 0
+      ? null
       : resumes === null
-        ? t('tier2.budget.held', { count: heldNow })
-        : t('tier2.budget.heldUntil', { count: heldNow, at: formatClock(resumes) });
+        ? t('tier2.budget.held', { count: boxHeld })
+        : t('tier2.budget.heldUntil', {
+            count: boxHeld,
+            when: resumeWords(t, resumes, readAt, zone),
+          }),
+    cameraHeld === 0 ? null : t('tier2.budget.heldByCamera', { count: cameraHeld }),
+  ].filter((note) => note !== null);
   return (
     <SettingGroup title={t('tier2.budget.title')} info={t('tier2.budget.info')}>
       {backlog !== null && (
@@ -133,7 +187,7 @@ export function BudgetCard({
           <BudgetMeter
             title={t('tier2.budget.hour')}
             label={t('tier2.budget.hourMeter')}
-            note={heldNote}
+            note={notes.length === 0 ? undefined : notes.join(' ')}
             used={backlog.hour.usedSeconds}
             cap={backlog.hour.capSeconds}
             format={format}
@@ -192,32 +246,41 @@ interface BacklogLine {
   module: string;
 }
 
+/** A module's backlog summed over its cameras, for the phone's summary. */
+interface ModuleBacklog {
+  id: string;
+  name: string;
+  lines: BacklogLine[];
+}
+
 /**
  * The backlog per camera and module: the jobs waiting and those the budget holds, the oldest one's
- * age, the jobs dropped because their footage went first, and the camera's hour against its own
- * cap (the box's when it has none). On a phone a card each.
+ * age (as of the last read), the jobs dropped because their footage went first, and the camera's
+ * hour against its own cap (the box's when it has none; the camera's own is set in its panel, where
+ * its name leads). On a phone a summary per module, its cameras in a collapsible list under it.
  */
 export function BacklogCard({
   backlog,
+  readAt,
   names,
   modules,
   phone,
 }: {
   backlog: Tier2Backlog | null;
+  readAt: number;
   names: ReadonlyMap<string, string>;
   modules: readonly ModuleInfo[];
   phone: boolean;
 }) {
   const { t } = useTranslation('core');
-  const [now] = useState(() => Date.now());
   if (backlog === null) return null;
   const lines: BacklogLine[] = backlog.rows.map((row) => ({
     row,
     camera: names.get(row.camera) ?? row.camera,
     module: modules.find((one) => one.id === row.module)?.name ?? row.module,
   }));
-  const age = (row: Tier2BacklogRow) =>
-    row.oldestAt === null ? null : spanWords(t, (now - Date.parse(row.oldestAt)) / 1000);
+  const ageOf = (oldestAt: string | null) =>
+    oldestAt === null ? null : spanWords(t, (readAt - Date.parse(oldestAt)) / 1000);
   const hour = (row: Tier2BacklogRow) =>
     row.capSeconds === null
       ? spanWords(t, row.usedSeconds)
@@ -234,34 +297,82 @@ export function BacklogCard({
     );
   }
   if (phone) {
+    const byModule: ModuleBacklog[] = [];
+    for (const line of lines) {
+      const group = byModule.find((one) => one.id === line.row.module);
+      if (group) group.lines.push(line);
+      else byModule.push({ id: line.row.module, name: line.module, lines: [line] });
+    }
+    const sum = (group: ModuleBacklog, of: (row: Tier2BacklogRow) => number) =>
+      group.lines.reduce((total, line) => total + of(line.row), 0);
+    const oldest = (group: ModuleBacklog) =>
+      group.lines
+        .map((line) => line.row.oldestAt)
+        .filter((at) => at !== null)
+        .sort()[0] ?? null;
     return (
-      <SettingGroup title={t('tier2.backlog.title')} variant="plain">
-        <div className={styles.cards}>
-          {lines.map((line) => (
-            <SettingGroup
-              key={`${line.row.camera}-${line.row.module}`}
-              title={t('tier2.backlog.cardTitle', { camera: line.camera, module: line.module })}
+      <SettingGroup title={t('tier2.backlog.title')} info={t('tier2.backlog.info')}>
+        {byModule.map((group) => (
+          <div key={group.id} className={styles.backlogModule}>
+            <h3 className={styles.backlogModuleName}>{group.name}</h3>
+            <KeyValueList
+              items={[
+                {
+                  key: 'waiting',
+                  label: t('tier2.backlog.waiting'),
+                  value: String(sum(group, waiting)),
+                },
+                { key: 'held', label: t('tier2.backlog.held'), value: String(sum(group, held)) },
+                {
+                  key: 'oldest',
+                  label: t('tier2.backlog.oldest'),
+                  value: ageOf(oldest(group)) ?? none,
+                },
+                {
+                  key: 'skipped',
+                  label: t('tier2.backlog.skipped'),
+                  value: String(sum(group, (row) => row.skippedFootageGone)),
+                },
+                {
+                  key: 'hour',
+                  label: t('tier2.backlog.hour'),
+                  value: spanWords(
+                    t,
+                    sum(group, (row) => row.usedSeconds),
+                  ),
+                },
+              ]}
+            />
+            <Collapsible
+              variant="link"
+              title={t('tier2.backlog.camerasOf', { count: group.lines.length })}
             >
-              <KeyValueList
-                items={[
-                  {
-                    key: 'waiting',
-                    label: t('tier2.backlog.waiting'),
-                    value: String(waiting(line.row)),
-                  },
-                  { key: 'held', label: t('tier2.backlog.held'), value: String(held(line.row)) },
-                  { key: 'oldest', label: t('tier2.backlog.oldest'), value: age(line.row) ?? none },
-                  {
-                    key: 'skipped',
-                    label: t('tier2.backlog.skipped'),
-                    value: String(line.row.skippedFootageGone),
-                  },
-                  { key: 'hour', label: t('tier2.backlog.hour'), value: hour(line.row) },
-                ]}
-              />
-            </SettingGroup>
-          ))}
-        </div>
+              <ul
+                className={styles.runs}
+                aria-label={t('tier2.backlog.camerasOf', { count: group.lines.length })}
+              >
+                {group.lines.map((line) => (
+                  <li key={line.row.camera} className={styles.run}>
+                    <a
+                      className={settingStyles.link}
+                      href={cameraHref(line.row.camera, 'settings')}
+                    >
+                      {line.camera}
+                    </a>
+                    <span className={styles.muted}>
+                      {t('tier2.backlog.cameraLine', {
+                        waiting: waiting(line.row),
+                        held: held(line.row),
+                        oldest: ageOf(line.row.oldestAt) ?? none,
+                        hour: hour(line.row),
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Collapsible>
+          </div>
+        ))}
       </SettingGroup>
     );
   }
@@ -270,7 +381,12 @@ export function BacklogCard({
       key: 'camera',
       header: t('tier2.backlog.camera'),
       minWidth: 96,
-      render: (line) => line.camera,
+      // Its name leads to its panel, where its own hourly budget is set.
+      render: (line) => (
+        <a className={settingStyles.link} href={cameraHref(line.row.camera, 'settings')}>
+          {line.camera}
+        </a>
+      ),
     },
     { key: 'module', header: t('tier2.backlog.module'), width: 140, render: (line) => line.module },
     {
@@ -290,7 +406,7 @@ export function BacklogCard({
       key: 'oldest',
       header: t('tier2.backlog.oldest'),
       width: 96,
-      render: (line) => <Figure text={age(line.row)} missing={none} />,
+      render: (line) => <Figure text={ageOf(line.row.oldestAt)} missing={none} />,
     },
     {
       key: 'skipped',

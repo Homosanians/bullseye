@@ -882,7 +882,7 @@ export function IntelligenceSection({
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;
-  const { backlog, stale } = useTier2(tier2 && admin);
+  const { backlog, readAt, stale, reloadStale } = useTier2(tier2 && admin);
   return (
     <div className={styles.page}>
       {(detecting || tier2) && (
@@ -897,13 +897,25 @@ export function IntelligenceSection({
         {(detecting || tier2) && <ModelLibrarySection scope={scope} detector={detecting} />}
         <DetectionCard scope={scope} />
         <ModuleSettings target="intelligence" scope={scope} />
-        {tier2 && admin && <BudgetCard scope={scope} backlog={backlog} />}
+        {tier2 && admin && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
       </SectionForm>
       {tier2 && admin && (
-        <BacklogCard backlog={backlog} names={names} modules={modules} phone={phone} />
+        <BacklogCard
+          backlog={backlog}
+          readAt={readAt}
+          names={names}
+          modules={modules}
+          phone={phone}
+        />
       )}
       {tier2 && admin && (
-        <ReindexCard modules={modules} names={names} stale={stale} phone={phone} />
+        <ReindexCard
+          modules={modules}
+          names={names}
+          stale={stale}
+          phone={phone}
+          onRunDone={reloadStale}
+        />
       )}
       {detecting && <LoadCard status={status} />}
       {detecting && rows.length === 0 && status !== null ? (

@@ -428,6 +428,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   feedEvent: (eventId: string) => FeedRow | undefined;
   /** A zone's name by its id, on any camera; the id when there is none. */
   zoneName: (zoneId: string) => string;
+  /** Whether the model library has a model present for every task (1f Q7). */
+  modelsPresent: (tasks: readonly string[]) => boolean;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -730,7 +732,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
   });
 
   const handlers: Phase1dHandlers = {
-    ...models,
+    ...models.handlers,
 
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
@@ -1254,5 +1256,12 @@ export function createMockPhase1d(env: Phase1dEnv): {
   };
 
   const feedEvent = (eventId: string) => feedRows.find((row) => row.eventId === eventId);
-  return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent, zoneName };
+  return {
+    handlers,
+    alertRules: () => rules,
+    feedViews: () => views,
+    feedEvent,
+    zoneName,
+    modelsPresent: models.present,
+  };
 }

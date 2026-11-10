@@ -4011,7 +4011,8 @@ export const MEDIA_ROUTES = [
 /**
  * A module's state: `on`, `off`, `failed` (its manifest did not pass, or a breaker
  * cut it off) and `no_worker` (no worker has the hardware its manifest requires, 1f D17);
- * `needs_models` comes with the model library (1f Tasks 11 and 19).
+ * `needs_models`: on, but the model library lacks a present model of a task its manifest names
+ * (1f Q7, Task 19); the box says it, never of a module that is off. It counts as on.
  */
 export type ModuleStateName = 'on' | 'off' | 'failed' | 'needs_models' | 'no_worker';
 export const MODULE_STATES: readonly ModuleStateName[] = [

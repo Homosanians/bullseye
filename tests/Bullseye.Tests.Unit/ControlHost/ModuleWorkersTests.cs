@@ -25,6 +25,24 @@ public class ModuleWorkersTests
         Runtimes = { "cpu", "openvino-cpu", "openvino-gpu" },
     };
 
+    private static readonly StoredSettingsView PlatesOn =
+        new(new StoredSettings(new SettingsLayer { Plates = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
+
+    [Fact]
+    public void A_module_on_without_its_models_needs_models_and_one_that_is_off_stays_off()
+    {
+        // 1f Q7: the box says it, from the model library; a module that is off is just off.
+        ModuleModel lacking = Assert.Single(ModulesApi.Build(ModuleRegistry.Builtin(), PlatesOn, ["gate"], _ => true, modelsPresent: _ => false), m => m.Id == "plates");
+        Assert.Equal(ModulesApi.StateNeedsModels, lacking.State);
+        Assert.True(lacking.On);
+
+        ModuleModel present = Assert.Single(ModulesApi.Build(ModuleRegistry.Builtin(), PlatesOn, ["gate"], _ => true, modelsPresent: _ => true), m => m.Id == "plates");
+        Assert.Equal(ModulesApi.StateOn, present.State);
+
+        ModuleModel off = Assert.Single(ModulesApi.Build(ModuleRegistry.Builtin(), Defaults, ["gate"], _ => true, modelsPresent: _ => false), m => m.Id == "plates");
+        Assert.Equal(ModulesApi.StateOff, off.State);
+    }
+
     private static void Seen(SystemFacts facts, AiStatusReply? ai) => facts.Set(new SystemFactsReading(null, null, ai, null, null, 1));
 
     [Fact]

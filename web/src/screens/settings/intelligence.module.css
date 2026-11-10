@@ -30,12 +30,21 @@
   padding-bottom: var(--space-row);
 }
 
-/* A module's state: its badge, and "Download" after it while it needs models (1f Q7). */
-.stateCell {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+/* The backlog on a phone: a summary per module, its cameras folded under it, a group apart. */
+.backlogModule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.backlogModule + .backlogModule {
+  margin-top: var(--space-group);
+}
+
+.backlogModuleName {
+  margin: 0;
+  font-size: inherit;
+  font-weight: var(--font-weight-bold);
 }
 
 /* The re-analysis dialog: its fields a group apart, its words a paragraph each. */

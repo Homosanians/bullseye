@@ -18,10 +18,8 @@ import { ApiError } from '../../api/client';
 import {
   PROBLEM_MODULE_DATA_DEPENDENTS,
   type Device,
-  type ModelLibrary,
   type ModuleDataDependent,
   type ModuleInfo,
-  type ModuleStateName,
 } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
@@ -42,7 +40,6 @@ import { describeError } from '../errors';
 import { CameraScopesProvider, LayersSaveBar, useCameraScopes } from './cameraScopes';
 import { current, OnOffSetting } from './fields';
 import { keyframeHintOf } from '../../modules/cameraHints';
-import { useModelLibrary } from './ModelLibrary';
 import { spanWords } from './spanWords';
 import { SectionForm } from './SectionForm';
 import { moduleSwitches, sectionPaths, settingPlaces } from './sectionPaths';
@@ -139,47 +136,18 @@ function reachText(
   return `${String(on.length)} ${on.length === 1 ? 'camera' : 'cameras'}`;
 }
 
-/**
- * Whether a module still lacks a model it needs (1f Q7): a task its manifest lists that no model
- * of the library has present and verified (installed, or built in). A download running or a model
- * not yet confirmed does not count. Null while the library is not read.
- */
-export function needsModels(module: ModuleInfo, library: ModelLibrary | null): boolean | null {
-  if (module.models.length === 0) return false;
-  if (library === null) return null;
-  return module.models.some(
-    (task) =>
-      !library.models.some(
-        (model) =>
-          model.task === task && (model.state === 'installed' || model.state === 'built_in'),
-      ),
-  );
-}
-
-/**
- * The state a module shows: the box's, or "Needs models" while a model it needs is not in the
- * library yet (1f Q7; the box does not report that state, the web reads it from the library).
- */
-export function shownState(module: ModuleInfo, library: ModelLibrary | null): ModuleStateName {
-  return (module.state === 'on' || module.state === 'off') && needsModels(module, library) === true
-    ? 'needs_models'
-    : module.state;
-}
-
 function CamerasCell({
   module,
   global,
   cameraIds,
-  library,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
   cameraIds: readonly string[];
-  library: ModelLibrary | null;
 }) {
   const on = useReach(module, global, cameraIds);
   const { t } = useTranslation('core');
-  const state = stateWords(t)[shownState(module, library)];
+  const state = stateWords(t)[module.state];
   if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
@@ -299,7 +267,6 @@ function ModulePanel({
   modal,
   footer,
   onClose,
-  library,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
@@ -308,8 +275,6 @@ function ModulePanel({
   /** The Save bar, when the panel is over the page (a phone). */
   footer?: ReactNode;
   onClose: () => void;
-  /** The model library, for "Needs models" (1f Q7); null while not read. */
-  library: ModelLibrary | null;
 }) {
   const api = useApi();
   const { t, i18n } = useTranslation('core');
@@ -323,17 +288,15 @@ function ModulePanel({
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
-  const shown = shownState(module, library);
-  const state = stateWords(t)[shown];
-  // Needs models (1f Q7): its models are in the library on Intelligence while it is on.
+  const state = stateWords(t)[module.state];
+  // Needs models (1f Q7; the box says it of a module that is on): its models are in the library on
+  // Intelligence.
   const download =
-    shown !== 'needs_models' ? null : module.on ? (
+    module.state === 'needs_models' ? (
       <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
         {t('tier2.modules.downloadModels')}
       </a>
-    ) : (
-      t('tier2.modules.downloadWhenOn')
-    );
+    ) : null;
 
   async function deleteData() {
     setDeleting(true);
@@ -685,8 +648,6 @@ export function ModulesSection({
 }: ModulesSectionProps) {
   const { t } = useTranslation('core');
   const modules = useModules();
-  // "Needs models" is read from the library (1f Q7): the box does not report it.
-  const { library } = useModelLibrary();
   const phone = useMediaQuery(PHONE_QUERY);
   const open = modules.find((module) => module.id === openId) ?? null;
   const cameraIds = useMemo(() => (devices ?? []).map((device) => device.id), [devices]);
@@ -725,9 +686,7 @@ export function ModulesSection({
       header: 'Cameras',
       width: 112,
       wrap: true,
-      render: (module) => (
-        <CamerasCell module={module} global={scope} cameraIds={cameraIds} library={library} />
-      ),
+      render: (module) => <CamerasCell module={module} global={scope} cameraIds={cameraIds} />,
     },
     {
       key: 'licence',
@@ -786,7 +745,6 @@ export function ModulesSection({
             module={open}
             global={scope}
             devices={devices ?? []}
-            library={library}
             modal={phone}
             footer={modalBar ? saveBar('panel') : undefined}
             onClose={() => {

@@ -649,9 +649,9 @@
   gap: var(--space-row);
 }
 
-/* A time of day (`ClockSetting`): wide enough for "12:30 AM", no wider. */
+/* A time of day (`ClockSetting`): as wide as a number field (`NumberField`), the other values' width. */
 .clock {
-  width: calc(3 * var(--size-control));
+  width: var(--number-field-width, 160px);
 }
 
 /* A setting in a table cell (`SettingCell`): the mark, the control and its reset on one line. */

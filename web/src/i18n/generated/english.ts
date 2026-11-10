@@ -581,7 +581,6 @@ export const english = {
         resources: 'Resources',
         keyframeGap: '{camera} ({seconds} s)',
         downloadModels: 'Download its models on Intelligence',
-        downloadWhenOn: 'Switch it on, then download its models on Intelligence.',
         memory: 'Memory',
         cpu: 'CPU',
         gpu: 'GPU time',
@@ -608,7 +607,13 @@ export const english = {
         cap: 'Budget',
         held: '{count, plural, one {# job waits} other {# jobs wait}} for the budget.',
         heldUntil:
-          '{count, plural, one {# job waits} other {# jobs wait}} for the budget. Work resumes at {at}.',
+          '{count, plural, one {# job waits} other {# jobs wait}} for the budget. Work resumes {when}.',
+        heldByCamera:
+          "{count, plural, one {# job waits} other {# jobs wait}} for a camera's own hourly budget.",
+        resumesToday: 'at {time}',
+        resumesTomorrow: 'tomorrow at {time}',
+        resumesOn: 'on {date} at {time}',
+        cameraHourly: 'Hourly budget',
         hourly: 'Hourly budget',
         nightFrom: 'Night starts',
         nightTo: 'Night ends',
@@ -620,7 +625,8 @@ export const english = {
         empty: 'Nothing is waiting.',
         camera: 'Camera',
         module: 'Module',
-        cardTitle: '{camera}, {module}',
+        camerasOf: '{count, plural, one {# camera} other {# cameras}}',
+        cameraLine: '{waiting} waiting, {held} held, oldest {oldest}, this hour {hour}',
         waiting: 'Waiting',
         held: 'Held',
         heldInfo: 'Of the waiting jobs, those the budget holds now.',
@@ -644,7 +650,11 @@ export const english = {
       cameras: 'Cameras',
       allCameras: 'All cameras',
       everyCamera:
-        '{count, plural, one {the one camera it is on for} other {all # cameras it is on for}}',
+        '{count, plural, one {The one camera it is on for} other {All # cameras it is on for}}',
+      time: 'Time',
+      aboutHours: 'About {hours, plural, one {# hour} other {# hours}}',
+      partStarted: 'Started for {cameras}.',
+      partRefused: '{camera} was refused: {reason}',
       span: 'Footage',
       progressHeader: 'Progress',
       stateHeader: 'State',
@@ -652,8 +662,8 @@ export const english = {
       nothing: 'No tracks in this time',
       runs: 'Re-analysis runs',
       runTitle: '{module} on {camera}',
-      staleHours:
-        '{count, plural, one {# hour holds} other {# hours hold}} results of an older model',
+      staleLine:
+        '{module}: {count, plural, one {# hour holds} other {# hours hold}} results of an older model.',
       state: {
         queued: 'Waiting',
         running: 'Running',
@@ -669,10 +679,9 @@ export const english = {
       next: 'Next',
       back: 'Back',
       start: 'Start',
-      confirmWhat:
-        '{module} reads the footage of {cameras} from {span} again with its current model.',
-      confirmAmount:
-        'That is about {hours, plural, one {# hour} other {# hours}} of footage. It runs after all other analysis, within the analysis budget, so it may take a while.',
+      confirmLead: '{module} will read this footage again with its current model.',
+      confirmBudget:
+        'It runs after all other analysis and within the analysis budget, so it may take a while.',
       confirmReplace:
         'Each track read again loses its older results of this module. Tracks whose footage is gone keep theirs.',
     },

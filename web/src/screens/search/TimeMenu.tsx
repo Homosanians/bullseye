@@ -9,7 +9,7 @@ import { Select, SelectField } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
 import fieldStyles from '../../components/TextInput.module.css';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
-import { formatClock, formatDateWords, useBoxFormat } from '../../time/boxTime';
+import { formatClock, formatDateWords, useTwelveHour } from '../../time/boxTime';
 import { useDismiss } from '../useDismiss';
 import { ZoneClock } from '../zoneClock';
 import { rangeOf, type EventRange, type RangePreset } from './searchAddress';
@@ -50,13 +50,6 @@ function presetWords(preset: RangePreset | 'any', t: Translate): string {
 }
 
 type Edge = 'from' | 'to';
-
-/** Whether the box writes its clock in 12 hours, as `formatClock` does (its fallback included). */
-export function useTwelveHour(): boolean {
-  const box = useBoxFormat();
-  if (box !== null) return box.clockFormat === '12h';
-  return /[AP]M/i.test(formatClock(Date.UTC(2000, 0, 1, 20), { timeZone: 'UTC' }));
-}
 
 /** What the time menu applies: the range, and the hours of each day over it (absent for any hour). */
 export interface TimeChoice {

@@ -7,7 +7,9 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { Tier2Backlog } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
+import i18n from 'i18next';
 import { formatClock } from '../../time/boxTime';
+import { resumeWords } from './ModulesBudget';
 import { Settings } from '../Settings';
 
 /*
@@ -90,9 +92,12 @@ test('a spent cap shows the held count and when work resumes', async () => {
         : undefined,
   });
   const budget = await screen.findByRole('region', { name: 'Analysis budget' });
+  // Today at its time, or "tomorrow at" when the forty minutes cross midnight.
   expect(
     await within(budget).findByText(
-      `2 jobs wait for the budget. Work resumes at ${formatClock(resumes)}.`,
+      new RegExp(
+        `^2 jobs wait for the budget\. Work resumes (tomorrow )?at ${formatClock(resumes)}\.$`,
+      ),
     ),
   ).toBeInTheDocument();
   // The meter names what went over the budget: alerts are never held, so use may pass the cap.
@@ -132,9 +137,10 @@ test('re-analysing footage says what will happen, starts a run and closes', asyn
   expect(within(dialog).getByRole('checkbox', { name: 'All cameras' })).toBeChecked();
   await user.click(within(dialog).getByRole('button', { name: 'Next' }));
   expect(
-    within(dialog).getByText(/Licence plates reads the footage of all \d+ cameras/),
+    within(dialog).getByText('Licence plates will read this footage again with its current model.'),
   ).toBeInTheDocument();
-  expect(within(dialog).getByText(/That is about \d+ hours of footage/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/^All \d+ cameras it is on for$/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/^About \d+ hours$/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Start' }));
 
   await waitFor(() => {
@@ -204,4 +210,43 @@ test('a camera the module is off for is refused at the cameras, and the dialog s
   await user.click(within(dialog).getByRole('button', { name: 'Start' }));
   expect(await within(dialog).findByText(/Licence plates is off for Dune/)).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Re-analyse footage' })).toBeInTheDocument();
+});
+
+test('a start that some cameras took before one was refused says which, and asks only for the rest', async () => {
+  // Plates on for the gate and the yard; the list offers the dune too, which the box refuses.
+  await renderPage({
+    cameras: ['gate', 'yard'],
+    read: (target, body) =>
+      target === 'modules'
+        ? (body as { id: string; onCameras: string[] }[]).map((module) =>
+            module.id === 'plates'
+              ? { ...module, onCameras: ['gate', 'dune', 'yard'] }
+              : module,
+          )
+        : undefined,
+  });
+  const { user, card, dialog } = await openDialog();
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Yard' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Start' }));
+
+  expect(
+    await within(dialog).findByText(/^Started for Gate\. Licence plates is off for Dune\./),
+  ).toBeInTheDocument();
+  // The gate started: what Start asks for next is the dune alone.
+  expect(within(dialog).getByRole('checkbox', { name: 'Gate' })).not.toBeChecked();
+  expect(within(dialog).getByRole('checkbox', { name: 'Dune' })).toBeChecked();
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
+  expect(within(runs).getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
+});
+
+test('when held work resumes is said today, tomorrow, or with its date', () => {
+  const t = i18n.getFixedT('en', 'core');
+  const now = Date.parse('2026-11-10T20:00:00Z');
+  expect(resumeWords(t, '2026-11-10T21:30:00Z', now, 'UTC')).toBe(
+    `at ${formatClock(Date.parse('2026-11-10T21:30:00Z'), { timeZone: 'UTC' })}`,
+  );
+  expect(resumeWords(t, '2026-11-11T01:00:00Z', now, 'UTC')).toMatch(/^tomorrow at /);
+  expect(resumeWords(t, '2026-11-12T01:00:00Z', now, 'UTC')).toMatch(/^on .+ at /);
 });

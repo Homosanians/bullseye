@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
-import type { Device, ModelLibrary, ModuleInfo, Settings } from '../../api/types';
+import type { Device, ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
 import { App } from '../../App';
 import { LiveSocketContext } from '../../video/context';
@@ -57,8 +57,8 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
   expect(within(table).getAllByText('Free')).toHaveLength(3);
   expect(await within(table).findByText('1 camera')).toBeInTheDocument();
-  // Plates and faces lack their models in the demo box's library (1f Q7): that is their state.
-  expect(await within(table).findAllByText('Needs models')).toHaveLength(2);
+  // Plates and faces are off: off, whatever models the library has (1f Q7 is of a module on).
+  expect(within(table).getAllByText('Off')).toHaveLength(2);
 });
 
 test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {
@@ -81,8 +81,8 @@ test("ticking some cameras turns the switch on for each of them, through the pag
   // Detection's (the demo box detects on its last camera); plates, on for the gate now, still
   // says it needs its models (1f Q7).
   const table = await screen.findByRole('table', { name: 'Modules' });
+  expect(await within(table).findAllByText('Needs models')).toHaveLength(1);
   expect(within(table).getAllByText('1 camera')).toHaveLength(1);
-  expect(within(table).getAllByText('Needs models').length).toBeGreaterThan(0);
   // The module is on now: its data cannot be deleted until it is off again.
   expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
 });
@@ -138,44 +138,31 @@ test('a module no worker can run says what it lacks, and is switched off but not
   expect(await within(panel).findByRole('switch', { name: 'Licence plates' })).toBeEnabled();
 });
 
-/** The Modules page with plates on, and the library's plate models installed as `names` says. */
-function renderWithModels(
+/**
+ * The Modules page on the mock with plates on, the library's models `names` downloaded through its
+ * API (the box then says whether plates need models), and the main streams' keyframe gaps `gop`.
+ */
+async function renderWithModels(
   names: readonly string[] = [],
   gop: Readonly<Record<string, number>> = {},
 ) {
   const box = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  for (const name of names) await api.downloadModel(name);
+  // The mock's downloads move on as the library is read.
+  for (let read = 0; read < 50; read++) {
+    const library = await api.getModelLibrary();
+    const done = library.models.every(
+      (model) => !names.includes(model.name) || model.state === 'installed',
+    );
+    if (done) break;
+  }
   const fetch: typeof box.fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
     const target = input.replace(/^api\/v1\//, '');
-    if (method === 'GET' && target === 'settings') {
-      const answer = await box.fetch(input, init);
-      const settings = (await answer.json()) as Settings;
-      return Response.json({
-        ...settings,
-        values: settings.values.map((value) =>
-          value.path === 'analysis.plates' ? { ...value, value: true, source: 'global' } : value,
-        ),
-      });
-    }
     const answer = await box.fetch(input, init);
     if (method !== 'GET') return answer;
-    if (target === 'modules') {
-      const modules = (await answer.json()) as ModuleInfo[];
-      return Response.json(
-        modules.map((module) =>
-          module.id === 'plates' ? { ...module, on: true, state: 'on' as const } : module,
-        ),
-      );
-    }
-    if (target === 'intelligence/models') {
-      const library = (await answer.json()) as ModelLibrary;
-      return Response.json({
-        ...library,
-        models: library.models.map((model) =>
-          names.includes(model.name) ? { ...model, state: 'installed' as const } : model,
-        ),
-      });
-    }
     if (target === 'devices') {
       const page = (await answer.json()) as { items: Device[] };
       return Response.json({
@@ -213,7 +200,7 @@ async function platesPlaces() {
 
 test('plates show needs models until both are present', async () => {
   // Neither plate model: "Needs models" in the table and beside the switch, with the way to them.
-  renderWithModels();
+  await renderWithModels();
   let { row, panel } = await platesPlaces();
   expect(await within(row).findByText('Needs models')).toBeInTheDocument();
   expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
@@ -225,13 +212,13 @@ test('plates show needs models until both are present', async () => {
   cleanup();
 
   // One of the two is not enough.
-  renderWithModels(['oim-v9t-384']);
+  await renderWithModels(['oim-v9t-384']);
   ({ row, panel } = await platesPlaces());
   expect(await within(row).findByText('Needs models')).toBeInTheDocument();
   cleanup();
 
   // Both: the reach again, and no badge.
-  renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1']);
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1']);
   ({ row, panel } = await platesPlaces());
   expect(await within(row).findByText('All')).toBeInTheDocument();
   expect(within(row).queryByText('Needs models')).toBeNull();
@@ -239,7 +226,7 @@ test('plates show needs models until both are present', async () => {
 });
 
 test('plates hint at a camera whose keyframes are over 2 s apart, as their reads come a gap late', async () => {
-  renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1'], { gate: 4 });
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1'], { gate: 4 });
   const { panel } = await platesPlaces();
   expect(
     await within(panel).findByText(

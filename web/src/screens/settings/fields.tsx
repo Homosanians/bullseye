@@ -31,7 +31,7 @@ import {
 } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import { TextInput } from '../../components/TextInput';
-import { useTwelveHour } from '../search/TimeMenu';
+import { useTwelveHour } from '../../time/boxTime';
 import { clockText, parseClockText } from '../search/timeRange';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';

@@ -41,7 +41,8 @@ public sealed record ModuleDataModel(IReadOnlyList<ModuleDataDependentModel> Dep
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
 /// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c>, <c>failed</c> (a manifest that does not
-/// pass) or <c>no_worker</c> (no worker has the hardware its manifest requires, 1f D17; later also <c>needs_models</c>).
+/// pass), <c>no_worker</c> (no worker has the hardware its manifest requires, 1f D17) or <c>needs_models</c> (on, but the model library
+/// lacks a present model of a task its manifest names, 1f Q7; never for a module that is off).
 /// <paramref name="Worker"/> is the worker it is placed on, null for the box itself (and for a module no worker can run), and
 /// <paramref name="Unmet"/> the requirements no worker meets (<c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>), empty when placed.
 /// <paramref name="Backlog"/> is its queued tier-2 jobs: null until the tier-2 queue exists.
@@ -88,19 +89,20 @@ public static class ModulesApi
     public const string StateOff = "off";
     public const string StateFailed = "failed";
     public const string StateNoWorker = "no_worker";
+    public const string StateNeedsModels = "needs_models";
 
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
 
         api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery,
-            ModuleWorkers workers, ModuleData data) =>
+            ModuleWorkers workers, ModuleData data, Library.ModelLibrary library) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
-                workers.Current(), data.TablesOf));
+                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module)));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -223,9 +225,11 @@ public static class ModulesApi
     /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
     /// <param name="workers">The workers to place the modules on; null for the box's own as known without its word, one CPU.</param>
     /// <param name="tablesOf">The tables a module's data is in (<see cref="ModuleData.TablesOf"/>); null for its manifest's alone.</param>
+    /// <param name="modelsPresent">Whether the model library has every model a module needs; null: all present.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
-        IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null) =>
+        IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null,
+        Func<ModuleManifest, bool>? modelsPresent = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -234,7 +238,9 @@ public static class ModulesApi
             ModulePlace place = ModulePlacement.Place(module.Placement, workers ?? [ModuleWorker.LocalCpu]);
             string state = failed?.Contains(module.Id) == true ? StateFailed
                 : place.Worker is null ? StateNoWorker
-                : on && licensed ? StateOn : StateOff;
+                : !(on && licensed) ? StateOff
+                : modelsPresent?.Invoke(module) == false ? StateNeedsModels
+                : StateOn;
             return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed, state, [])
                 with
                 {
