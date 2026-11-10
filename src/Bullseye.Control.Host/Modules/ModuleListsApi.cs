@@ -56,6 +56,9 @@ public sealed record SaveModuleIdentityRequest(string? Name, IReadOnlyList<strin
 /// <summary>
 /// One read of a module with text (1f D11): a track's best read. <paramref name="CropKept"/> and <paramref name="ContextKept"/> say whether its
 /// pictures are on the disk: a crop taken by the cap, or a context picture only the job's best read kept, is false, and its URL answers 404.
+/// <paramref name="Low"/> is the ingest's mark of a read below the module's confidence setting (kept, never alerts; 1f D10). With a text
+/// asked for, <paramref name="Match"/> says how the read matched it: <c>exact</c> as written, <c>similar</c> only with characters an OCR
+/// confuses folded alike (Q4), <c>near</c> one character off (D9); null without a text.
 /// </summary>
 public sealed record ModuleReadModel(
     string Id,
@@ -69,7 +72,9 @@ public sealed record ModuleReadModel(
     string CropUrl,
     string ContextUrl,
     bool CropKept,
-    bool ContextKept);
+    bool ContextKept,
+    bool Low,
+    string? Match);
 
 /// <summary>A page of reads, newest first; <paramref name="Next"/> is the cursor of the next page, null on the last.</summary>
 public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, string? Next);
@@ -588,7 +593,7 @@ public static class ModuleListsApi
                     break;
                 }
 
-                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(), crops));
+                items.Add(ReadModel(module, row, onLists, matched.FirstOrDefault(), crops) with { Match = MatchOf(text, row.Text) });
             }
 
             if (next is not null || rows.Count < batch)
@@ -617,8 +622,15 @@ public static class ModuleListsApi
         bool contextKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(EnrichmentCropStore.ContextOf(row.CropRef!)) is not null;
         ModuleNamedRef? vehicle = identity is null ? null : new ModuleNamedRef(identity.Identity.Id, identity.Identity.Name ?? (identity.Texts.Count > 0 ? identity.Texts[0] : string.Empty));
         return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, CropPath(module, row.Id), url + "/context",
-            cropKept, contextKept);
+            cropKept, contextKept, row.Low, null);
     }
+
+    /// <summary>How a read matched the text asked for: <c>exact</c>, <c>similar</c> or <c>near</c>; null without a text.</summary>
+    private static string? MatchOf(string? text, string read) =>
+        text is null ? null
+        : EnrichmentText.MatchesAsWritten(text, read) ? "exact"
+        : EnrichmentText.Distance(text, read) == 0 ? "similar"
+        : "near";
 
     /// <summary>
     /// The keys and <c>GLOB</c> patterns of every folded text within one edit of <paramref name="folded"/> (<see cref="EnrichmentText.Distance"/>):

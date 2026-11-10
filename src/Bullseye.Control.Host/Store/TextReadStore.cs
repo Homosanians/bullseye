@@ -5,9 +5,11 @@ namespace Bullseye.Control.Host.Store;
 
 /// <summary>
 /// One read of a module whose reads carry a text (its manifest's <c>tier2.text</c>): a track's best enrichment of the module's kind, with
-/// its object's camera. <see cref="At"/> is the moment of footage it was read at, else its object's start.
+/// its object's camera. <see cref="At"/> is the moment of footage it was read at, else its object's start. <see cref="Low"/> is the ingest's
+/// mark of a read below the module's confidence setting as it stood then (kept, never alerts).
 /// </summary>
-public sealed record TextRead(string Id, string ObjectId, string CameraId, DateTimeOffset At, string Text, double Confidence, string? SearchKey, string? CropRef);
+public sealed record TextRead(string Id, string ObjectId, string CameraId, DateTimeOffset At, string Text, double Confidence, string? SearchKey, string? CropRef,
+    bool Low = false);
 
 /// <summary>Where a page of reads goes on from: the last read given, by its moment and id.</summary>
 public sealed record TextReadCursor(long AtMs, string Id);
@@ -43,9 +45,9 @@ public sealed class TextReadStore(LogDatabase database)
         // Every filter but the cursor narrows the rows before the window, so the camera, time and search-key indexes do the work and a track's
         // best read is its best among the reads asked for.
         command.CommandText = """
-            SELECT r.id, r.object_id, r.camera_id, r.at_ms, r.text, r.confidence, r.search_key, r.crop_ref
+            SELECT r.id, r.object_id, r.camera_id, r.at_ms, r.text, r.confidence, r.search_key, r.crop_ref, r.low
             FROM (SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms) AS at_ms, json_extract(n.value, '$.text') AS text,
-                         n.confidence, n.search_key, n.crop_ref,
+                         n.confidence, n.search_key, n.crop_ref, json_extract(n.value, '$.low') AS low,
                          ROW_NUMBER() OVER (PARTITION BY n.object_id ORDER BY n.confidence DESC, n.id) AS rank
                   FROM enrichments n JOIN objects o ON o.id = n.object_id
                   WHERE n.module = $module AND n.kind = $kind
@@ -86,7 +88,8 @@ public sealed class TextReadStore(LogDatabase database)
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms), json_extract(n.value, '$.text'), n.confidence, n.search_key, n.crop_ref
+            SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms), json_extract(n.value, '$.text'), n.confidence, n.search_key, n.crop_ref,
+                   json_extract(n.value, '$.low')
             FROM enrichments n JOIN objects o ON o.id = n.object_id
             WHERE n.id = $id AND n.module = $module AND n.kind = $kind AND json_extract(n.value, '$.text') IS NOT NULL;
             """;
@@ -112,7 +115,8 @@ public sealed class TextReadStore(LogDatabase database)
                 reader.GetString(4),
                 reader.IsDBNull(5) ? 0 : reader.GetDouble(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7)));
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                !reader.IsDBNull(8) && reader.GetInt64(8) != 0));
         }
 
         return rows;

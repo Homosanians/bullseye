@@ -58,6 +58,16 @@ public static class EnrichmentText
     }
 
     /// <summary>
+    /// True when <paramref name="text"/> matches <paramref name="pattern"/> as written: on their normalized forms, nothing folded (<c>?</c> and
+    /// <c>*</c> as in <see cref="Matches"/>). A match that needs the fold is a read with similar characters.
+    /// </summary>
+    public static bool MatchesAsWritten(string? pattern, string? text)
+    {
+        string p = NormalizePattern(pattern);
+        return p.Length > 0 && Glob(p, Normalize(text));
+    }
+
+    /// <summary>
     /// How far a read is from a query, on their folded forms: 0 when it matches (with the query's wildcards), 1 when a query without a
     /// wildcard is one insertion, deletion or change away, null otherwise.
     /// </summary>
