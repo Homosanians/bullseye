@@ -96,7 +96,7 @@ test('a spent cap shows the held count and when work resumes', async () => {
   expect(
     await within(budget).findByText(
       new RegExp(
-        `^2 jobs wait for the budget\. Work resumes (tomorrow )?at ${formatClock(resumes)}\.$`,
+        `^2 jobs wait for the budget\\. Work resumes (tomorrow )?at ${formatClock(resumes)}\\.$`,
       ),
     ),
   ).toBeInTheDocument();

@@ -144,7 +144,7 @@ export function resumeWords(t: TFunction, at: string, now: number, zone: string)
 export function BudgetCard({
   scope,
   backlog,
-  readAt = Date.now(),
+  readAt = 0,
 }: {
   scope: SettingsScope;
   backlog: Tier2Backlog | null;

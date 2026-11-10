@@ -480,7 +480,7 @@ function ModulePanel({
  * marked estimated until they were measured on a box (1f D6b), and its restarts. A figure that is
  * not declared, or that the system does not report, says so.
  */
-function ModuleResources({ module }: { module: ModuleInfo }) {
+export function ModuleResources({ module }: { module: ModuleInfo }) {
   const { t } = useTranslation('core');
   const declared = (value: number, words: string) =>
     value <= 0
