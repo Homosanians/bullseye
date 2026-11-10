@@ -44,6 +44,7 @@ import type { Neighbours } from './stepping';
 import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { scrubStillShown } from './live/gridScrub';
+import { HeldPicture } from './HeldPicture';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { StatsOverlay } from './StatsOverlay';
 import { useStatsOpen } from './statsLogic';
@@ -1447,16 +1448,13 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
-          {stagedRecording && playback.view.keyframe != null && (
+          {stagedRecording && (
             // 32× and above: the keyframe of the walk, over the video, which is not played
             // (video/keyframeWalk.ts). Its picture is held on leaving, until the video has one.
-            <img
+            <HeldPicture
               className={`${styles.stageHold} ${styles.tileScrubStill}`}
-              data-held=""
-              data-testid="keyframe-picture"
-              src={playback.view.keyframe}
-              alt=""
-              aria-hidden="true"
+              testId="keyframe-picture"
+              src={playback.view.keyframe ?? null}
             />
           )}
           {(playback || gridShown) && (
@@ -1467,16 +1465,11 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
-          {scrubStill !== null && !scrubLanded && (
-            <img
-              className={`${styles.stageHold} ${styles.tileScrubStill}`}
-              data-held=""
-              data-testid="scrub-still"
-              src={scrubStill}
-              alt=""
-              aria-hidden="true"
-            />
-          )}
+          <HeldPicture
+            className={`${styles.stageHold} ${styles.tileScrubStill}`}
+            testId="scrub-still"
+            src={scrubLanded ? null : scrubStill}
+          />
           {stage && !recording && (
             <canvas
               ref={holdCanvas}
