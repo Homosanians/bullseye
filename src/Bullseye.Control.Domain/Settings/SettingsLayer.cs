@@ -832,7 +832,7 @@ public static class BuiltInDefaults
         // A minute between pushes about one camera, across its triggers.
         NotificationBreakTime = TimeSpan.FromSeconds(60),
 
-        // Licence plates (1f): off; the least confidence is the 1f spike's starting value. The least height (2026-11-11, the owner's dune clips:
+        // Licence plates (1f): off; the least confidence is the 1f spike's starting value. The least height (2026-11-10, the owner's dune clips:
         // every read of a plate box under 38 px high had 3 or more of its characters wrong, every read at 38 px or more 4 at most, most 1 or 2).
         Plates = false,
         PlateMinConfidence = 0.6,

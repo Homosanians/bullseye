@@ -43,6 +43,24 @@ public sealed class Tier2MomentsTests
     }
 
     [Fact]
+    public void Moments_keep_clear_of_the_window_the_first_pass_read()
+    {
+        // A leaving car: largest at its start, where the first pass read [-0.5 s, 1.5 s] and fell short.
+        byte[] path = PathCodec.WriteBoxes([
+            (0, new Box(0.20f, 0.30f, 0.80f, 0.95f)),
+            (1500, new Box(0.25f, 0.30f, 0.75f, 0.90f)),
+            (1900, new Box(0.30f, 0.30f, 0.70f, 0.85f)),
+            (2600, new Box(0.35f, 0.30f, 0.65f, 0.80f)),
+            (4000, new Box(0.40f, 0.30f, 0.60f, 0.70f)),
+        ]);
+
+        IReadOnlyList<DateTimeOffset> moments = Tier2Moments.Largest(path, Start, 3, (Start.AddMilliseconds(-500), Start.AddMilliseconds(1500)));
+
+        // 0 and 1.5 s lie in it, 1.9 s within one scan step of its end.
+        Assert.Equal([Start.AddMilliseconds(2600), Start.AddSeconds(4)], moments);
+    }
+
+    [Fact]
     public void A_path_with_no_box_inside_the_picture_gives_none()
     {
         byte[] cut = PathCodec.WriteBoxes([(0, new Box(0f, 0.2f, 0.5f, 0.6f)), (500, new Box(0.5f, 0.2f, 1f, 0.6f))]);

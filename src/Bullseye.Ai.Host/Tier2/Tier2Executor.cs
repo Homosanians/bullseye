@@ -25,6 +25,9 @@ public sealed class Tier2Executor
     /// <summary>The media core's longest wait for fragments still being written.</summary>
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
+    /// <summary>How many units up to a moment are decoded whole (the rest for their references only), so that one which gives no frame leaves the one before it.</summary>
+    private const int WholeAtMoment = 2;
+
     private readonly Tier2ModelPool _pool;
     private readonly IRecordedReader? _reader;
     private readonly Func<string, IDecoder>? _decoders;
@@ -138,7 +141,9 @@ public sealed class Tier2Executor
         }
         catch (TimeoutException)
         {
-            // The work finished as the time ran out: its own outcome stands.
+            // The work finished as the time ran out: its own outcome stands, and where its time went is said all the same.
+            (TimeSpan load, TimeSpan waited, int decoded, int ran, TimeSpan inModels) = run.Progress;
+            AiLog.Tier2JobTimedOut(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
             outcome = await work.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -484,7 +489,9 @@ public sealed class Tier2Executor
                 }
             }
 
-            // Every unit before the moment's is decoded for its references only: converting a full-resolution frame is paid once.
+            // The units before the last few are decoded for their references only, so a full-resolution frame is converted only near
+            // the moment. The last few are decoded whole and the latest frame out is run: the moment's own unit can give none (a unit
+            // that does not decode, or a picture the decoder still holds back for reordering).
             DecodedFrame? last = null;
             for (int i = 0; i < units.Count; i++)
             {
@@ -492,13 +499,13 @@ public sealed class Tier2Executor
                 (StreamFormat? format, EncodedUnit unit) = units[i];
                 Open(format);
                 _decoded++;
-                if (i < units.Count - 1)
+                if (i < units.Count - WholeAtMoment)
                 {
                     _decoder?.DecodeReference(unit);
                 }
                 else
                 {
-                    last = _decoder?.Decode(unit);
+                    last = _decoder?.Decode(unit) ?? last;
                 }
             }
 

@@ -23,11 +23,13 @@ public static class Tier2Moments
 
     /// <summary>
     /// Up to <paramref name="count"/> moments of the track, largest box first: the path's records whose box is off every edge, by area,
-    /// each at least <see cref="Spacing"/> from those taken. Empty when the path has no such record (none, or every box cut by an edge).
+    /// each at least <see cref="Spacing"/> from those taken, and none within <see cref="Spacing"/> of the window the first pass read
+    /// already (a leaving car is largest at its start, where the first pass read and fell short). Empty when the path has no such record.
     /// </summary>
     /// <param name="boxPath">The track's box path as stored (D8's encoding), or null.</param>
     /// <param name="start">The track's start, which the path's milliseconds count from.</param>
-    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count)
+    /// <param name="read">The first pass's window, when known.</param>
+    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count, (DateTimeOffset From, DateTimeOffset To)? read = null)
     {
         if (count <= 0)
         {
@@ -38,6 +40,11 @@ public static class Tier2Moments
         foreach ((int ms, float area) in Boxes(boxPath).Where(box => !Cut(box)).Select(box => (box.Ms, Area(box))).OrderByDescending(each => each.Item2).ThenBy(each => each.Ms))
         {
             DateTimeOffset at = start.AddMilliseconds(ms);
+            if (read is { } window && at > window.From - Spacing && at < window.To + Spacing)
+            {
+                continue;
+            }
+
             if (taken.All(other => (at - other).Duration() >= Spacing))
             {
                 taken.Add(at);
