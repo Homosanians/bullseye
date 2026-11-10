@@ -64,6 +64,62 @@ export interface UsageBarProps {
   className?: string;
 }
 
+export interface BudgetMeterProps {
+  /** Names the meter: "This hour's analysis". */
+  label: string;
+  /** The line over the bar: the budget's span ("This hour", "Tonight, 01:00 to 06:00"). */
+  title: string;
+  /** A line under the legend: what the budget holds now and until when. Nothing when it holds nothing. */
+  note?: ReactNode;
+  /** What was spent; it may pass the cap (work the cap never holds, such as alerts). */
+  used: number;
+  /** The budget. */
+  cap: number;
+  /** How a value is written: "10 min". */
+  format: (value: number) => string;
+  /** The legend's words: Used, Left, Over the cap, and the cap's line. */
+  words: { used: string; left: string; over: string; cap: string };
+}
+
+/**
+ * A budget meter (1f Task 19, design-system `patterns/settings.md`): a `UsageBar` of what was spent
+ * and what is left of a budget, both in its unit. Spent past the budget, the part over it is its
+ * own warning segment and a line marks the budget, so an overrun is never hidden as a full bar.
+ */
+export function BudgetMeter({ label, title, note, used, cap, format, words }: BudgetMeterProps) {
+  const spent = Math.max(0, used);
+  const budget = Math.max(0, cap);
+  const over = spent > budget;
+  const segments: UsageSegment[] = [
+    {
+      key: 'used',
+      label: words.used,
+      value: Math.min(spent, budget),
+      color: 'var(--color-usage-recordings)',
+    },
+    over
+      ? {
+          key: 'over',
+          label: words.over,
+          value: spent - budget,
+          color: 'var(--color-status-warning)',
+        }
+      : { key: 'left', label: words.left, value: budget - spent, color: 'var(--color-usage-free)' },
+  ];
+  return (
+    <div className={styles.meter}>
+      <div className={styles.meterTitle}>{title}</div>
+      <UsageBar
+        label={label}
+        segments={segments}
+        marker={over ? { value: budget, label: words.cap } : undefined}
+        format={format}
+      />
+      {note !== undefined && <p className={styles.meterNote}>{note}</p>}
+    </div>
+  );
+}
+
 /** How long the popover stays after the pointer leaves, so it can cross to the popover (WCAG 1.4.13). */
 const CLOSE_DELAY_MS = 200;
 

@@ -136,7 +136,7 @@ export function createMockModels(env: MockModelsEnv) {
   const admin = <Body>(answer: () => Answer<Body>): Answer<Body> =>
     env.mayManageSystem() ? answer() : forbidden();
 
-  return {
+  const handlers = {
     'GET intelligence/models': () => admin(() => ok(200, library())),
     'POST intelligence/models/{name}/download': (_request: undefined, name: string) =>
       admin<undefined>(() => {
@@ -253,4 +253,13 @@ export function createMockModels(env: MockModelsEnv) {
         });
       }),
   };
+  /** Whether every task has a model present (installed or built in), as `GET modules` asks for `needs_models` (1f Q7). */
+  const present = (tasks: readonly string[]) =>
+    tasks.every((task) =>
+      models.some(
+        (model) =>
+          model.task === task && (model.state === 'installed' || model.state === 'built_in'),
+      ),
+    );
+  return { handlers, present };
 }

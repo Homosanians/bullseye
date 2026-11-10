@@ -83,6 +83,11 @@ export interface Phase1fEnv {
   cameraValue(cameraId: string, path: string): unknown;
   /** The signed-in user's name. */
   userName(): string;
+  /**
+   * Whether the model library has a model present for every task (1f Q7): a module that is on
+   * without them is `needs_models`, as the box says. Absent: every model is present.
+   */
+  modelsPresent?: (tasks: readonly string[]) => boolean;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
   /**
@@ -278,7 +283,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       ...base,
       on,
       onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
-      state: on && base.licensed ? 'on' : 'off',
+      state:
+        on && base.licensed
+          ? (env.modelsPresent?.(base.models) ?? true)
+            ? 'on'
+            : 'needs_models'
+          : 'off',
     };
   }
   const modules = () => [
@@ -383,22 +393,57 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         ? 'similar'
         : null;
 
-  const backlog = (): Tier2Backlog => ({
-    rows: env
+  /**
+   * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
+   * 25 minutes old, and 54 s of the hour used by each. With the cap
+   * (`analysis.tier2_hourly_seconds`) at or under the hour's use, the waiting jobs are held and
+   * resume in 40 minutes, as the box says (1f Task 19).
+   */
+  const clock = (path: string, fallback: string) => {
+    const value = env.globalValue(path);
+    return typeof value === 'string' ? value : fallback;
+  };
+  const backlog = (): Tier2Backlog => {
+    const cameras = env
       .cameraIds()
-      .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)))
-      .map((camera) => ({
+      .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)));
+    const used = 54 * cameras.length;
+    const cap = Number(env.globalValue('analysis.tier2_hourly_seconds') ?? 600);
+    const spent = used >= cap;
+    return {
+      rows: cameras.map((camera) => ({
         camera,
         module: 'plates',
         queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
-        oldestAt: iso(-90_000),
-        skippedFootageGone: 0,
-        usedSeconds: 12,
+        oldestAt: iso(-25 * 60_000),
+        skippedFootageGone: 1,
+        usedSeconds: 54,
         capSeconds: null,
+        held: { detection: spent ? 2 : 0 },
       })),
-    hour: { usedSeconds: 12, capSeconds: 600 },
-    tonight: { from: '01:00', to: '06:00', budgetSeconds: 3600, usedSeconds: 0 },
-  });
+      hour: { usedSeconds: used, capSeconds: cap, resumesAt: spent ? iso(40 * 60_000) : null },
+      tonight: {
+        from: clock('analysis.overnight_from', '01:00'),
+        to: clock('analysis.overnight_to', '06:00'),
+        budgetSeconds: Number(env.globalValue('analysis.overnight_seconds') ?? 3600),
+        usedSeconds: 0,
+      },
+    };
+  };
+
+  /**
+   * A run moves on each time it is read, so a screen polling it sees progress: queued, then running
+   * over 40 tracks ten at a time, then done (the box's runs go at the queue's pace).
+   */
+  const advance = (job: ReindexJob) => {
+    if (job.state === 'queued') {
+      job.state = 'running';
+      job.objectsTotal = 40;
+    } else if (job.state === 'running') {
+      job.objectsDone = Math.min(job.objectsTotal, job.objectsDone + 10);
+      if (job.objectsDone === job.objectsTotal) job.state = 'done';
+    }
+  };
 
   const handlers: Phase1fHandlers & FacesHandlers = {
     ...faces.handlers,
@@ -612,6 +657,18 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       if (request.camera !== undefined && !env.cameraIds().includes(request.camera)) {
         return notFound('The camera was not found');
       }
+      const module = modules().find((one) => one.id === request.module);
+      if (
+        request.camera !== undefined &&
+        module !== undefined &&
+        module.switch !== '' &&
+        !isOn(env.cameraValue(request.camera, module.switch))
+      ) {
+        return problem(409, 'The module is off for this camera', {
+          type: PROBLEM_MODULE_OFF,
+          detail: `Switch ${module.name} on for this camera first.`,
+        });
+      }
       const job: ReindexJob = {
         id: newId('reindex'),
         camera: request.camera ?? null,
@@ -635,10 +692,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     'GET reindex/{id}': (_request, id) => {
       if (!env.isAdmin()) return forbidden();
       const job = jobs.get(id);
+      if (job) advance(job);
       return job ? ok(200, job) : notFound('The job was not found');
     },
 
-    'GET reindex': () => (env.isAdmin() ? ok(200, { items: [...jobs.values()] }) : forbidden()),
+    'GET reindex': () => {
+      if (!env.isAdmin()) return forbidden();
+      const items = [...jobs.values()].reverse();
+      items.forEach(advance);
+      return ok(200, { items });
+    },
 
     'POST reindex/{id}/cancel': (_request, id) => {
       if (!env.isAdmin()) return forbidden();
@@ -650,15 +713,22 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
     'GET reindex/stale': () => {
       if (!env.isAdmin()) return forbidden();
+      // The cameras with plates on hold three hours read by an older model each (1f D15).
       const items: ReindexStale[] = modules()
         .filter((module) => module.id === platesManifest.id)
-        .map((module) => ({
-          module: module.id,
-          model: null,
-          modelVersion: null,
-          hours: 0,
-          cameras: [],
-        }));
+        .map((module) => {
+          const cameras = env
+            .cameraIds()
+            .filter((camera) => isOn(env.cameraValue(camera, module.switch)))
+            .map((camera) => ({ camera, hours: 3, objects: 12 }));
+          return {
+            module: module.id,
+            model: 'fpo-cct-xs-v1',
+            modelVersion: '2026-11-04',
+            hours: cameras.reduce((sum, one) => sum + one.hours, 0),
+            cameras,
+          };
+        });
       return ok(200, { items });
     },
   };

@@ -4011,7 +4011,8 @@ export const MEDIA_ROUTES = [
 /**
  * A module's state: `on`, `off`, `failed` (its manifest did not pass, or a breaker
  * cut it off) and `no_worker` (no worker has the hardware its manifest requires, 1f D17);
- * `needs_models` comes with the model library (1f Tasks 11 and 19).
+ * `needs_models`: on, but the model library lacks a present model of a task its manifest names
+ * (1f Q7, Task 19); the box says it, never of a module that is off. It counts as on.
  */
 export type ModuleStateName = 'on' | 'off' | 'failed' | 'needs_models' | 'no_worker';
 export const MODULE_STATES: readonly ModuleStateName[] = [
@@ -4175,7 +4176,12 @@ export interface Tier2BacklogRow {
  */
 export interface Tier2Backlog {
   rows: Tier2BacklogRow[];
-  hour: { usedSeconds: number; capSeconds: number };
+  /**
+   * `resumesAt` (add-only, 1f Task 19): when the work the box's cap holds may run again, the hour
+   * having room or the next night, whichever is first; null when it holds nothing now. Absent from
+   * an older box.
+   */
+  hour: { usedSeconds: number; capSeconds: number; resumesAt?: string | null };
   /** Box-local times (`analysis.overnight_from`, `analysis.overnight_to`) and the night's seconds. */
   tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
 }

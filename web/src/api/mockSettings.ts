@@ -77,6 +77,12 @@ const oneOf = (allowed: readonly string[]) => (value: SettingData) =>
 
 const onOff = (value: SettingData) => (typeof value === 'boolean' ? null : 'Must be on or off.');
 
+/** A time of day, `HH:MM` on the 24-hour clock (`analysis.overnight_from`, `_to`). */
+const clockTime = (value: SettingData) =>
+  typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+    ? null
+    : 'Must be a time of day as HH:MM.';
+
 /** A number from `min` to `max`, whole when `whole` (the detection settings' limits, `SettingLimits`). */
 const between =
   (min: number, max: number, whole: boolean, unit = '') =>
@@ -867,6 +873,42 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description:
       "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.",
     check: between(8, 200, true),
+  },
+  // The analysis budget (1f D6), as `SettingCatalog` describes it.
+  {
+    path: 'analysis.tier2_hourly_seconds',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['analysis.tier2_hourly_seconds'] ?? null,
+    unit: 'seconds',
+    description:
+      "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally the box's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.",
+    check: between(0, 3600, true, ' seconds'),
+  },
+  {
+    path: 'analysis.overnight_from',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.overnight_from'] ?? null,
+    unit: 'HH:MM',
+    description: "When the night's catch-up budget starts, in the box's time zone.",
+    check: clockTime,
+  },
+  {
+    path: 'analysis.overnight_to',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.overnight_to'] ?? null,
+    unit: 'HH:MM',
+    description:
+      "When the night's catch-up budget ends, in the box's time zone; before the start means the next morning.",
+    check: clockTime,
+  },
+  {
+    path: 'analysis.overnight_seconds',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.overnight_seconds'] ?? null,
+    unit: 'seconds',
+    description:
+      'How many seconds of held analysis work may run over the night, on top of the hourly cap, 0 to 86400.',
+    check: between(0, 86_400, true, ' seconds'),
   },
   {
     path: 'plates.formats',

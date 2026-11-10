@@ -1156,6 +1156,7 @@ export function createMockControlPlane(
     userName: () => phase1b.me().name,
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
+    modelsPresent: (tasks) => phase1d.modelsPresent(tasks),
     ...(options.modules ? { extraModules: options.modules } : {}),
     // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.

@@ -104,7 +104,7 @@ import { Tabs } from '../components/Tabs';
 import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
-import { UsageBar } from '../components/UsageBar';
+import { BudgetMeter, UsageBar } from '../components/UsageBar';
 import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
@@ -1173,6 +1173,42 @@ function Molecules() {
             }
           />
         </div>
+        {/* patterns/settings.md, Budget meters (1f Task 19). */}
+        <DoDont
+          good={{
+            example: (
+              <BudgetMeter
+                title="This hour"
+                label="Analysis in the last hour"
+                note="2 jobs wait for the budget. Work resumes at 14:40."
+                used={640}
+                cap={600}
+                format={(seconds) =>
+                  seconds < 60 ? `${String(seconds)} s` : `${String(Math.round(seconds / 60))} min`
+                }
+                words={{ used: 'Used', left: 'Left', over: 'Over the budget', cap: 'Budget' }}
+              />
+            ),
+            why: 'Used and Left in the budget’s unit; spent past it, its own segment and the budget’s line, then what waits and when it resumes.',
+          }}
+          bad={{
+            example: (
+              <UsageBar
+                label="Analysis budget"
+                segments={[
+                  {
+                    key: 'used',
+                    label: 'Used',
+                    value: 1,
+                    color: 'var(--color-usage-recordings)',
+                  },
+                ]}
+                format={() => '107 %'}
+              />
+            ),
+            why: 'a lone percentage on a full bar: how far past the budget, and what waits, is lost.',
+          }}
+        />
         <Collapsible title="Storage per camera (closed by default, remembered)">
           <p className={styles.empty}>
             A sortable table of every camera, as on the Retention settings page.

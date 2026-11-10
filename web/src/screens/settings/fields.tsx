@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { SettingData } from '../../api/types';
 import {
   choiceLocked,
@@ -29,6 +30,9 @@ import {
   type SettingReset,
 } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
+import { TextInput } from '../../components/TextInput';
+import { useTwelveHour } from '../../time/boxTime';
+import { clockText, parseClockText } from '../search/timeRange';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1049,6 +1053,65 @@ export function DurationSetting({
               }}
             />
           </div>
+        )}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+/**
+ * A time of day (`HH:MM`, box-local): typed on the box's clock ("01:00", or "1:00 AM" on a 12-hour
+ * clock) in a text field, stored as `HH:MM`. Words that are no time are said under the field and
+ * not saved. The night of the analysis budget (`analysis.overnight_from`, `_to`; 1f Task 19).
+ */
+export function ClockSetting({ scope, layer, path, label, info, badge, children }: FieldProps) {
+  const { t } = useTranslation('core');
+  const twelve = useTwelveHour();
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const edit = scope.draft[path];
+  const value = typeof stored.value === 'string' ? stored.value : '';
+  const text = edit?.inherit
+    ? clockText(typeof edit.wire === 'string' ? edit.wire : '', twelve)
+    : (edit?.text ?? clockText(value, twelve));
+  const example = clockText('01:00', twelve);
+  const parsed = parseClockText(text);
+  const refusal =
+    edit !== undefined && edit.inherit !== true && (parsed === null || parsed === '')
+      ? t('searchTime.notATime', { example })
+      : undefined;
+  const format = (shown: SettingData | null) =>
+    typeof shown === 'string' ? clockText(shown, twelve) : describeValue(shown, stored.unit);
+  return (
+    <>
+      <SettingRow
+        label={label}
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path] ?? refusal}
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <TextInput
+            id={ids.controlId}
+            label={label}
+            hideLabel
+            className={styles.clock}
+            placeholder={example}
+            value={text}
+            invalid={ids.invalid}
+            aria-describedby={ids.describedBy}
+            onChange={(event) => {
+              const next = parseClockText(event.target.value);
+              scope.setDraft(path, {
+                text: event.target.value,
+                wire: next === null || next === '' ? null : next,
+                complete: next !== null && next !== '',
+              });
+            }}
+          />
         )}
       </SettingRow>
       {children}

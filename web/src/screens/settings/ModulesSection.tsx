@@ -1,5 +1,16 @@
 import type { TFunction } from 'i18next';
-import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CircleAlert,
+  Cpu,
+  Gauge,
+  Info,
+  KeyRound,
+  MemoryStick,
+  RotateCcw,
+  ShieldAlert,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -28,6 +39,8 @@ import { areaHref } from '../areas';
 import { describeError } from '../errors';
 import { CameraScopesProvider, LayersSaveBar, useCameraScopes } from './cameraScopes';
 import { current, OnOffSetting } from './fields';
+import { keyframeHintOf } from '../../modules/cameraHints';
+import { spanWords } from './spanWords';
 import { SectionForm } from './SectionForm';
 import { moduleSwitches, sectionPaths, settingPlaces } from './sectionPaths';
 import styles from './settings.module.css';
@@ -49,7 +62,7 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
 };
 
 /** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
-const stateWords = (
+export const stateWords = (
   t: TFunction,
 ): Partial<Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>> => ({
   failed: { text: 'Failed', tone: 'danger' },
@@ -140,7 +153,7 @@ function CamerasCell({
 }
 
 /** Where it runs: the worker it is placed on, this box (a null worker), or no worker (1f D17). */
-const runsOn = (t: TFunction, module: ModuleInfo) =>
+export const runsOn = (t: TFunction, module: ModuleInfo) =>
   module.state === 'no_worker'
     ? t('modulePlacement.noWorker')
     : (module.worker ?? t('modulePlacement.thisBox'));
@@ -190,11 +203,20 @@ function CamerasList({
   global: SettingsScope;
   devices: readonly Device[];
 }) {
+  const { t } = useTranslation('core');
   const cameras = useCameraScopes();
   const path = module.switch;
   const ids = devices.map((device) => device.id);
   const ticked = ids.filter((id) => onForCamera(cameras.get(id), global, path));
   const checked = new Set([...ticked, ...(ticked.length > 0 ? [ALL_CAMERAS] : [])]);
+  // A module read a keyframe gap late says so of the ticked cameras whose gap is long (1f Task 1).
+  const hint = keyframeHintOf(module.id);
+  const late = devices.flatMap((device) => {
+    const gop = device.streams.find((stream) => stream.role === 'main')?.gopSeconds ?? null;
+    return hint !== null && ticked.includes(device.id) && gop !== null && gop > hint.ceilingSeconds
+      ? [t('tier2.modules.keyframeGap', { camera: device.name, seconds: gop })]
+      : [];
+  });
   if (cameras.size < ids.length || ids.some((id) => !cameras.get(id)?.settings)) {
     return null;
   }
@@ -216,21 +238,24 @@ function CamerasList({
   }
 
   return (
-    <CheckboxTree
-      label={`Cameras ${module.name} runs on`}
-      tickParents
-      mixedTicksAll
-      items={[
-        {
-          id: ALL_CAMERAS,
-          label: 'All cameras',
-          data: { 'setting-path': path },
-          children: devices.map((device) => ({ id: device.id, label: device.name })),
-        },
-      ]}
-      checked={checked}
-      onChange={choose}
-    />
+    <>
+      <CheckboxTree
+        label={`Cameras ${module.name} runs on`}
+        tickParents
+        mixedTicksAll
+        items={[
+          {
+            id: ALL_CAMERAS,
+            label: 'All cameras',
+            data: { 'setting-path': path },
+            children: devices.map((device) => ({ id: device.id, label: device.name })),
+          },
+        ]}
+        checked={checked}
+        onChange={choose}
+      />
+      {hint !== null && late.length > 0 && <SettingNote>{hint.words(t, late)}</SettingNote>}
+    </>
   );
 }
 
@@ -264,6 +289,14 @@ function ModulePanel({
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
   const state = stateWords(t)[module.state];
+  // Needs models (1f Q7; the box says it of a module that is on): its models are in the library on
+  // Intelligence.
+  const download =
+    module.state === 'needs_models' ? (
+      <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
+        {t('tier2.modules.downloadModels')}
+      </a>
+    ) : null;
 
   async function deleteData() {
     setDeleting(true);
@@ -322,6 +355,8 @@ function ModulePanel({
                   disabled={blocked}
                   note={why}
                 />
+                {/* At the card's width: the switch's column is too narrow for a sentence. */}
+                {why === null && download !== null && <SettingNote>{download}</SettingNote>}
               </SettingGroup>
             )}
             {perCamera && !blocked && (
@@ -397,6 +432,7 @@ function ModulePanel({
             />
           </FactList>
         </SettingGroup>
+        <ModuleResources module={module} />
         {module.permissions.length > 0 && (
           <SettingGroup title="Permissions">
             <FactList label="Permissions">
@@ -436,6 +472,63 @@ function ModulePanel({
         )}
       </div>
     </SidePanel>
+  );
+}
+
+/**
+ * What a module costs (1f Task 19): the memory, CPU and accelerator time its manifest declares,
+ * marked estimated until they were measured on a box (1f D6b), and its restarts. A figure that is
+ * not declared, or that the system does not report, says so.
+ */
+export function ModuleResources({ module }: { module: ModuleInfo }) {
+  const { t } = useTranslation('core');
+  const declared = (value: number, words: string) =>
+    value <= 0
+      ? t('tier2.modules.notDeclared')
+      : module.measured
+        ? words
+        : t('tier2.modules.estimate', { value: words });
+  const { memoryMiB, cpuShare, gpuSecondsPerHour } = module.budget;
+  const title = t('tier2.modules.resources');
+  return (
+    <SettingGroup title={title} info={t('tier2.modules.figuresInfo')}>
+      <FactList label={title}>
+        <FactRow
+          icon={MemoryStick}
+          tone="neutral"
+          mark={t('tier2.modules.memory')}
+          label={t('tier2.modules.memory')}
+          value={declared(memoryMiB, t('tier2.modules.mib', { count: memoryMiB }))}
+        />
+        <FactRow
+          icon={Cpu}
+          tone="neutral"
+          mark={t('tier2.modules.cpu')}
+          label={t('tier2.modules.cpu')}
+          value={declared(
+            cpuShare,
+            t('tier2.modules.cpuShare', { share: Math.round(cpuShare * 100) }),
+          )}
+        />
+        <FactRow
+          icon={Gauge}
+          tone="neutral"
+          mark={t('tier2.modules.gpu')}
+          label={t('tier2.modules.gpu')}
+          value={declared(
+            gpuSecondsPerHour,
+            t('tier2.modules.perHour', { span: spanWords(t, gpuSecondsPerHour) }),
+          )}
+        />
+        <FactRow
+          icon={RotateCcw}
+          tone="neutral"
+          mark={t('tier2.modules.restarts')}
+          label={t('tier2.modules.restarts')}
+          value={t('tier2.modules.notReported')}
+        />
+      </FactList>
+    </SettingGroup>
   );
 }
 

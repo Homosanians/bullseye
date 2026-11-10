@@ -122,6 +122,14 @@
   background: var(--color-surface-raised);
 }
 
+/* A phone's width (390 px), for a specimen of how a card stacks there. */
+.phoneFrame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 390px;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

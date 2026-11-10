@@ -137,7 +137,8 @@ public class ModulesApiTests
         JsonElement asViewer = Plates(await viewer.GetFromJsonAsync<JsonElement>("api/v1/modules"));
 
         Assert.True(asAdmin.GetProperty("on").GetBoolean());
-        Assert.Equal("on", asAdmin.GetProperty("state").GetString());
+        // On, and the box has no plate models yet (1f Q7): it says so.
+        Assert.Equal("needs_models", asAdmin.GetProperty("state").GetString());
         Assert.Equal(["drive", "gate"], asAdmin.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!).Order(StringComparer.Ordinal));
         Assert.Equal(["gate"], asViewer.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!));
     }
@@ -285,7 +286,7 @@ public class ModulesApiTests
         Assert.False(demo.GetProperty("on").GetBoolean());
         Assert.Contains("nowhere", demo.GetProperty("problems")[0].GetString(), StringComparison.Ordinal);
         Assert.Equal(string.Empty, demo.GetProperty("switch").GetString());
-        Assert.Equal("on", Plates(modules).GetProperty("state").GetString());
+        Assert.Equal("needs_models", Plates(modules).GetProperty("state").GetString()); // on, its models not downloaded (1f Q7)
         Assert.Equal(HttpStatusCode.OK, platesWrite.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, demoWrite.StatusCode);
     }
