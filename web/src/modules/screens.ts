@@ -9,7 +9,8 @@ import type { Area, ScreenProps } from '../screens/areas';
  * screen id. Both are found here by file, so adding a module adds no import to the core and the
  * core names no module. Each becomes an area of the rail, opened only while its module is on
  * (`Area.module`); while it is off its address is a page that is not there. A screen its manifest
- * does not list, or a listed one its folder does not draw, is no area.
+ * does not list, or a listed one its folder does not draw, is no area; nor is one whose route is
+ * taken (a core area's, an old address that opens another, or an earlier module's screen's).
  */
 
 /** How a module draws one of its manifest's screens. */
@@ -40,12 +41,15 @@ const folderOf = (file: string, name: string) =>
 /**
  * The areas of the modules' screens, in the order of their folders: a manifest's screen at its
  * route (`/plates` is `#/plates`) in its menu (`main` or `footer`), drawn by the same folder's
- * `SCREENS`. Only a module's own folder draws its screens.
+ * `SCREENS`. Only a module's own folder draws its screens. A route in `taken`, or one an earlier
+ * screen has, is left out: a module never shadows the core, an old address or another module.
  */
 export function moduleAreas(
   manifests: Readonly<Record<string, { default: ScreensManifest }>>,
   drawn: Readonly<Record<string, ScreensModule>>,
+  taken: ReadonlySet<string> = new Set(),
 ): Area[] {
+  const routes = new Set(taken);
   const byFolder = new Map(
     Object.entries(drawn).flatMap(([file, module]) => {
       const folder = folderOf(file, 'screens.ts');
@@ -63,6 +67,8 @@ export function moduleAreas(
         const route = listed.route.replace(/^\/+/, '');
         if (own === undefined || route === '' || route.includes('/')) return [];
         if (listed.menu !== 'main' && listed.menu !== 'footer') return [];
+        if (routes.has(route)) return [];
+        routes.add(route);
         return [
           {
             id: route,
@@ -78,8 +84,11 @@ export function moduleAreas(
     });
 }
 
-/** The modules' areas, found by file. */
-export const MODULE_AREAS: readonly Area[] = moduleAreas(
-  import.meta.glob<{ default: ScreensManifest }>('./*/manifest.json', { eager: true }),
-  import.meta.glob<ScreensModule>('./*/screens.ts', { eager: true }),
+/** The modules' manifests, found by file. */
+export const MODULE_MANIFESTS = import.meta.glob<{ default: ScreensManifest }>(
+  './*/manifest.json',
+  { eager: true },
 );
+
+/** The modules' `screens.ts`, found by file. */
+export const MODULE_SCREENS = import.meta.glob<ScreensModule>('./*/screens.ts', { eager: true });

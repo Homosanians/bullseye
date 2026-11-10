@@ -36,11 +36,20 @@ const area = AREAS.find((one) => one.id === 'plates');
 if (!area) throw new Error('The Plates area is missing');
 
 /** The mock box with every request noted. */
-async function box(options: MockOptions = {}) {
+async function box(options: MockOptions = {}, refuse?: (request: string) => boolean) {
   const mock = createMockControlPlane(NOW, options);
   const requests: string[] = [];
   const fetch: Fetch = (input, init) => {
-    requests.push(`${init?.method ?? 'GET'} ${input}`);
+    const request = `${init?.method ?? 'GET'} ${input}`;
+    requests.push(request);
+    if (refuse?.(request)) {
+      return Promise.resolve(
+        Response.json(
+          { type: 'about:blank', title: 'The box is busy', status: 503 },
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      );
+    }
     return mock.fetch(input, init);
   };
   const api = createApiClient({ fetch });
@@ -130,6 +139,37 @@ test('add to list offers existing lists and a new one', async () => {
   });
   expect(await within(await rowOf('QA2002')).findByText('VIP')).toBeInTheDocument();
   expect((await api.listPlateLists()).map((list) => list.name)).toEqual(['Staff', 'VIP']);
+});
+
+test('a new list made before a refused add is kept and chosen: a second try makes no second list', async () => {
+  let refusals = 1;
+  const { api, requests } = await box({}, (request) => {
+    if (!/^POST .*plates\/lists\/[^/]+\/members$/.test(request) || refusals === 0) return false;
+    refusals -= 1;
+    return true;
+  });
+  const user = renderPlates(api);
+
+  await user.click(within(await rowOf('QA2002')).getByRole('button', { name: 'Add to list' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add QA2002 to a list' });
+  await chooseOption('List', 'New list…', user);
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name of the new list' }), 'VIP');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  // Refused: the dialog stays, with the list it made chosen.
+  await waitFor(() => {
+    expect(within(dialog).getByRole('combobox', { name: 'List' })).toHaveTextContent('VIP');
+  });
+  expect(within(dialog).queryByRole('textbox', { name: 'Name of the new list' })).toBeNull();
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(refusals).toBe(0);
+  expect(requests.filter((request) => /^POST .*plates\/lists$/.test(request))).toHaveLength(1);
+  expect((await api.listPlateLists()).map((list) => list.name)).toEqual(['Staff', 'VIP']);
+  expect(await within(await rowOf('QA2002')).findByText('VIP')).toBeInTheDocument();
 });
 
 test('a camera-scoped viewer sees the reads but no add-to-list action, lists or vehicles', async () => {

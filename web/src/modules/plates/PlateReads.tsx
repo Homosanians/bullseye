@@ -90,30 +90,29 @@ export function PlateReads() {
     }
   }, [api, next, text]);
 
-  async function addTo(read: PlateRead, target: { listId: string } | { newName: string }) {
-    let listId: string;
-    if ('listId' in target) {
-      listId = target.listId;
-    } else {
-      try {
-        listId = (await api.createPlateList({ name: target.newName })).id;
-      } catch (error) {
-        const field =
-          error instanceof ApiError
-            ? error.problem.errors?.find((one) => one.path === 'name')
-            : undefined;
-        if (field) throw new ListNameRefused(field.message);
-        throw new Error(describeError(error).title);
-      }
+  async function createList(name: string) {
+    try {
+      const list = await api.createPlateList({ name });
+      setLists((was) => [...was, list]);
+      return list;
+    } catch (error) {
+      const field =
+        error instanceof ApiError
+          ? error.problem.errors?.find((one) => one.path === 'name')
+          : undefined;
+      if (field) throw new ListNameRefused(field.message);
+      throw new Error(describeError(error).title);
     }
+  }
+
+  async function addTo(read: PlateRead, listId: string) {
     try {
       await api.addPlateListMember(listId, { readId: read.id });
     } catch (error) {
       throw new Error(describeError(error).title);
-    } finally {
-      setRound((was) => was + 1);
     }
     setAdding(null);
+    setRound((was) => was + 1);
   }
 
   return (
@@ -184,7 +183,8 @@ export function PlateReads() {
         <AddToListDialog
           subject={adding.text}
           lists={lists}
-          onAdd={(target) => addTo(adding, target)}
+          onCreateList={createList}
+          onAdd={(listId) => addTo(adding, listId)}
           onClose={() => {
             setAdding(null);
           }}

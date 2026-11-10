@@ -46,6 +46,8 @@ function counted(path: string): boolean {
   return !(
     path.startsWith('test/') ||
     path.startsWith('designSystem/') ||
+    // A module's specimens for the design-system page (1f Task 17): its development-only words.
+    /^modules\/[^/]+\/specimens\.tsx$/.test(path) ||
     path === 'screens/Gallery.tsx'
   );
 }

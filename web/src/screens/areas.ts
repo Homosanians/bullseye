@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
-import { MODULE_AREAS } from '../modules/screens';
+import { MODULE_MANIFESTS, MODULE_SCREENS, moduleAreas } from '../modules/screens';
 import { Devices } from './Devices';
 import { Events } from './events/Events';
 import { legacyEventsHref } from './events/eventsAddress';
@@ -94,6 +94,28 @@ const CORE_AREAS: readonly Area[] = [
   },
 ];
 
+/**
+ * Old addresses of renamed areas, by the address they open: `#/rules` (and anything after it)
+ * opens the Events page's Rules tab, which holds the alert rules (E-R6).
+ */
+export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: '#/events/rules' };
+
+/**
+ * The addresses a module's screen may never take: the core's areas, the old ones that open
+ * another (`RENAMED_AREAS`, and Search and Alerts, which `legacyEventsHref` sends to Events) and
+ * the component gallery's.
+ */
+const TAKEN_ROUTES: ReadonlySet<string> = new Set([
+  ...CORE_AREAS.map((area) => area.id),
+  ...Object.keys(RENAMED_AREAS),
+  'search',
+  'alerts',
+  'gallery',
+]);
+
+/** The modules' screens, each at a route of its own. */
+const MODULE_AREAS = moduleAreas(MODULE_MANIFESTS, MODULE_SCREENS, TAKEN_ROUTES);
+
 /** The core's areas with the modules' after them: a module's main screens after the core's main ones. */
 export const AREAS: readonly Area[] = [
   ...CORE_AREAS.filter((area) => area.group === 'main'),
@@ -101,12 +123,6 @@ export const AREAS: readonly Area[] = [
   ...CORE_AREAS.filter((area) => area.group === 'footer'),
   ...MODULE_AREAS.filter((area) => area.group === 'footer'),
 ];
-
-/**
- * Old addresses of renamed areas, by the address they open: `#/rules` (and anything after it)
- * opens the Events page's Rules tab, which holds the alert rules (E-R6).
- */
-export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: '#/events/rules' };
 
 /**
  * Where an old address goes: a renamed area's (the rest of the address kept), or the Events

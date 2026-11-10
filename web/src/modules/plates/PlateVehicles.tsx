@@ -92,16 +92,13 @@ function VehicleDialog({
             setName(event.target.value);
           }}
         />
-        <div className={styles.field}>
-          <ChipInput
-            label={t('plates.plates')}
-            values={texts}
-            placeholder={t('plates.plateHint')}
-            invalid={errors.texts !== undefined}
-            onChange={setTexts}
-          />
-          {errors.texts !== undefined && <p className={styles.fieldError}>{errors.texts}</p>}
-        </div>
+        <ChipInput
+          label={t('plates.plates')}
+          values={texts}
+          placeholder={t('plates.plateHint')}
+          {...(errors.texts === undefined ? {} : { error: errors.texts })}
+          onChange={setTexts}
+        />
         {failures.announcer}
         <ModalActions>
           <Button block onClick={onClose}>

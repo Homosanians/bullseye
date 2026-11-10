@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { createMockControlPlane, type MockOptions } from './mock';
-import { PLATES_MODULE } from './mockPhase1f';
+import { MOCK_PLATE_READS, PLATES_MODULE } from './mockPhase1f';
 import { PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from './types';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
@@ -40,7 +40,7 @@ test('a write while plates are off answers module-off, and its reads still answe
   const api = box();
   expect((await problemOf(api.createPlateList({ name: 'VIP' }))).type).toBe(PROBLEM_MODULE_OFF);
   expect(await api.listPlateLists()).toHaveLength(1);
-  expect((await api.listPlateReads()).items.length).toBeGreaterThan(0);
+  expect((await api.listPlateReads()).items).toHaveLength(MOCK_PLATE_READS.length);
 });
 
 test('a test can add a module of its own, after the built-in ones', async () => {

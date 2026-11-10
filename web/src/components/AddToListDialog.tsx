@@ -21,11 +21,17 @@ export interface AddToListDialogProps {
   /** The lists there are; the first is chosen, else a new one. */
   lists: readonly ListChoice[];
   /**
-   * Puts the subject on the list: an existing one by id, or a new one by name (made first). The
-   * dialog stays open, its Add busy, until it settles; a refusal is thrown as the reason in words,
-   * or as `{ field: 'name', reason }` for the new list's name, and shown at the field it is about.
+   * Makes the new list by its name and gives it back. Once made it is one of the dialog's lists and
+   * chosen, so a second try after a refused Add puts the subject on it, never making another. A
+   * refused name is thrown as `ListNameRefused` and said under its field; any other refusal as an
+   * Error, its message marked on Add.
    */
-  onAdd: (target: { listId: string } | { newName: string }) => Promise<void>;
+  onCreateList: (name: string) => Promise<ListChoice>;
+  /**
+   * Puts the subject on the list. The dialog stays open, its Add busy, until it settles; a refusal
+   * is thrown as an Error and its message marked on Add.
+   */
+  onAdd: (listId: string) => Promise<void>;
   onClose: () => void;
 }
 
@@ -39,8 +45,16 @@ export class ListNameRefused extends Error {}
  * 23), never a line of its own. Shared by the modules
  * with lists, so each draws the same.
  */
-export function AddToListDialog({ subject, lists, onAdd, onClose }: AddToListDialogProps) {
+export function AddToListDialog({
+  subject,
+  lists,
+  onCreateList,
+  onAdd,
+  onClose,
+}: AddToListDialogProps) {
   const { t } = useTranslation('core');
+  const [made, setMade] = useState<readonly ListChoice[]>([]);
+  const shown = [...lists, ...made.filter((one) => !lists.some((list) => list.id === one.id))];
   const [choice, setChoice] = useState(() => lists[0]?.id ?? NEW_LIST);
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -57,12 +71,20 @@ export function AddToListDialog({ subject, lists, onAdd, onClose }: AddToListDia
     setNameError(null);
     failures.succeed('add');
     setBusy(true);
+    let listId = choice;
     try {
-      await onAdd(making ? { newName: name.trim() } : { listId: choice });
+      if (making) {
+        const list = await onCreateList(name.trim());
+        // Kept and chosen from here on: a refused Add must not make a second list on the next try.
+        setMade((was) => [...was, list]);
+        setChoice(list.id);
+        listId = list.id;
+      }
+      await onAdd(listId);
     } catch (refused) {
       setBusy(false);
       const reason = refused instanceof Error ? refused.message : String(refused);
-      if (refused instanceof ListNameRefused && making) setNameError(reason);
+      if (refused instanceof ListNameRefused) setNameError(reason);
       else failures.fail('add', t('addToList.add'), reason);
     }
   }
@@ -80,7 +102,7 @@ export function AddToListDialog({ subject, lists, onAdd, onClose }: AddToListDia
         <Select
           label={t('addToList.list')}
           options={[
-            ...lists.map((list) => ({ value: list.id, label: list.name })),
+            ...shown.map((list) => ({ value: list.id, label: list.name })),
             { value: NEW_LIST, label: t('addToList.newList') },
           ]}
           value={choice}

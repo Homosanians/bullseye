@@ -6,12 +6,7 @@
   "signing": "bullseye",
   "licence": { "flag": "faces", "kind": "free" },
   "switch": { "setting": "analysis.face_recognition", "scopes": ["global", "camera"] },
-  "settings": [
-    "analysis.face_recognition",
-    "faces.match_threshold",
-    "faces.min_size",
-    "faces.middle_tier"
-  ],
+  "settings": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size", "faces.middle_tier"],
   "screens": [{ "id": "faces", "route": "/faces", "menu": "main" }],
   "searchFilters": ["person", "unknown_faces"],
   "eventKinds": ["server_analytics.face"],
@@ -37,18 +32,8 @@
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [
-      {
-        "target": "intelligence",
-        "title": "Face recognition",
-        "order": 110,
-        "rows": ["faces.match_threshold", "faces.min_size"]
-      },
-      {
-        "target": "camera.detection",
-        "title": "Face recognition",
-        "order": 110,
-        "rows": ["faces.match_threshold", "faces.min_size"]
-      }
+      { "target": "intelligence", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] },
+      { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] }
     ]
   }
 }
