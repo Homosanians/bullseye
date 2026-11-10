@@ -17,8 +17,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// <item>At <c>confirmed</c>, once per track: a window of [start - 0.5 s, now + 1 s], so its read comes about one keyframe gap after the
 /// frame (D8, Task 1: accepted) and an alert can come seconds late.</item>
 /// <item>At <c>ended</c>, when none of the track's reads is at or above the module's confidence setting yet: up to its
-/// <see cref="ModuleTier2.Moments"/> best moments, the best-frame times the track held over its life (each one a new peak of the
-/// best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
+/// <see cref="ModuleTier2.Moments"/> moments where the track's box was largest while wholly inside the picture (<see cref="Tier2Moments"/>:
+/// the vehicle nearest, its plate most legible). Without such a box, the best-frame times the track held over its life (each one a new
+/// peak of the best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
 /// moment, so a car parked for hours never asks for (nor is granted) its whole stay.</item>
 /// </list>
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
@@ -229,10 +230,16 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
             return;
         }
 
-        IReadOnlyList<DateTimeOffset> best = [.. moments.Take(tier2.Moments)];
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments);
         if (best.Count == 0)
         {
-            // Nothing to aim at: no best frame was ever taken.
+            // No box of the path is wholly inside the picture: the best frames instead.
+            best = [.. moments.Take(tier2.Moments)];
+        }
+
+        if (best.Count == 0)
+        {
+            // Nothing to aim at: no path and no best frame.
             return;
         }
 

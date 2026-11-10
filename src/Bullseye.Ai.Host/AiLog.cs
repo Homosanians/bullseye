@@ -122,4 +122,8 @@ internal static partial class AiLog
     /// <summary>The module's models could not be loaded, with the loader's own words: model names, files and hashes, never a finding.</summary>
     [LoggerMessage(EventId = 40, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module}: its models could not be loaded: {Why}")]
     public static partial void Tier2ModelsNotLoaded(ILogger logger, string jobId, string module, string why);
+
+    /// <summary>Where a job's time went when it ran out, so a timeout can be told apart: loading, waiting for footage, decoding or the models.</summary>
+    [LoggerMessage(EventId = 41, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module} ran out of time after {LoadSeconds:0.0} s loading its models, {WaitSeconds:0.0} s waiting for footage, {Decoded} units decoded, {Run} frames run, {ModelSeconds:0.0} s in the models")]
+    public static partial void Tier2JobTimedOut(ILogger logger, string jobId, string module, double loadSeconds, double waitSeconds, int decoded, int run, double modelSeconds);
 }

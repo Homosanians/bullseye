@@ -55,7 +55,12 @@ internal sealed class FakeDecoder : IDecoder
         _waitingForKeyframe = true;
     }
 
-    public DecodedFrame? Decode(in EncodedUnit unit)
+    public DecodedFrame? Decode(in EncodedUnit unit) => Run(unit, "decode ");
+
+    /// <summary>Recorded as "reference 12": the unit's state is kept as a decode keeps it, and no frame is made.</summary>
+    public void DecodeReference(in EncodedUnit unit) => Run(unit, "reference ");
+
+    private DecodedFrame? Run(in EncodedUnit unit, string call)
     {
         if (!_open)
         {
@@ -64,7 +69,7 @@ internal sealed class FakeDecoder : IDecoder
 
         lock (Calls)
         {
-            Calls.Add("decode " + unit.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Calls.Add(call + unit.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         OnDecode?.Invoke(unit);
@@ -84,6 +89,11 @@ internal sealed class FakeDecoder : IDecoder
             Failures++;
             LastError = "Invalid data found when processing input (unit " + unit.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             _waitingForKeyframe = true;
+            return null;
+        }
+
+        if (call != "decode ")
+        {
             return null;
         }
 

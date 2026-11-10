@@ -137,7 +137,7 @@ public class ModuleManifestTests
     {
         Assert.False(BuiltInDefaults.Settings.Plates);
         Assert.Equal(0.6, BuiltInDefaults.Settings.PlateMinConfidence);
-        Assert.Equal(24, BuiltInDefaults.Settings.PlateMinHeight);
+        Assert.Equal(38, BuiltInDefaults.Settings.PlateMinHeight);
         foreach (string path in new[] { SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight })
         {
             SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);

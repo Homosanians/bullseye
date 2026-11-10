@@ -93,7 +93,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   // Licence plates: off until switched on; the reader's thresholds as the server ships them.
   'analysis.plates': false,
   'plates.min_confidence': 0.6,
-  'plates.min_height': 24,
+  'plates.min_height': 38,
   'analysis.tier2_hourly_seconds': 600,
   'analysis.overnight_from': '01:00',
   'analysis.overnight_to': '06:00',

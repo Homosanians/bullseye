@@ -227,6 +227,27 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void The_second_pass_reads_where_the_car_was_largest_inside_the_picture_not_its_best_frame()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first, (Plate, 0.1)));
+        _jobs.Complete(first.Id);
+
+        // Far (small), nearer, nearest inside the picture, and nearest of all but cut by the bottom edge.
+        TrackChange ended = Car("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([
+            (1000, new Bullseye.Ai.Domain.Detection.Box(0.40f, 0.20f, 0.50f, 0.30f)),
+            (3000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.30f, 0.60f, 0.70f)),
+            (4000, new Bullseye.Ai.Domain.Detection.Box(0.20f, 0.40f, 0.70f, 0.95f)),
+            (5000, new Bullseye.Ai.Domain.Detection.Box(0.10f, 0.40f, 0.80f, 1.00f)),
+        ]));
+        Apply(ended);
+
+        Tier2QueuedJob[] second = Jobs();
+        Assert.Equal([B.AddSeconds(1), B.AddSeconds(3), B.AddSeconds(4)], second.Select(job => job.Moments[0]).Order());
+    }
+
+    [Fact]
     public void Each_best_moment_is_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
     {
         Tier2QueuedJob first = ConfirmedCar();

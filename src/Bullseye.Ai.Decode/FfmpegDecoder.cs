@@ -142,7 +142,12 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         _waitingForKeyframe = true;
     }
 
-    public DecodedFrame? Decode(in EncodedUnit unit)
+    public DecodedFrame? Decode(in EncodedUnit unit) => Run(unit, convert: true);
+
+    /// <summary>Decodes the unit for its references only: the picture is neither copied from VA-API nor converted.</summary>
+    public void DecodeReference(in EncodedUnit unit) => Run(unit, convert: false);
+
+    private DecodedFrame? Run(in EncodedUnit unit, bool convert)
     {
         if (_context == null)
         {
@@ -197,6 +202,13 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             }
 
             AVFrame* picture = _frame;
+            if (!convert)
+            {
+                // Kept by libavcodec as a reference; nothing of it is wanted here.
+                ffmpeg.av_frame_unref(_frame);
+                continue;
+            }
+
             if (_frame->format == (int)AVPixelFormat.AV_PIX_FMT_VAAPI)
             {
                 ffmpeg.av_frame_unref(_cpuFrame);

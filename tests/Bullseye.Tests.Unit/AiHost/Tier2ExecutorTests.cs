@@ -50,7 +50,10 @@ public sealed class Tier2ExecutorTests : IDisposable
         Tier2Reply reply = await _executor.RunAsync(Job(moments: [1250, 5000]), default);
 
         Assert.Equal(Tier2States.Done, reply.State);
-        Assert.Equal(["decode 10", "decode 11", "decode 12", "decode 50"], _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal)));
+        // The units before a moment's are decoded for their references only: one frame per moment is converted.
+        Assert.Equal(
+            ["reference 10", "reference 11", "decode 12", "decode 50"],
+            _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal) || c.StartsWith("reference", StringComparison.Ordinal)));
         Assert.Equal(2, _plates.Runs);
         Assert.Equal([T0.AddMilliseconds(1250).ToUnixTimeMilliseconds(), T0.AddMilliseconds(5000).ToUnixTimeMilliseconds()], reply.Enrichments.Select(e => e.AtUnixMs));
         Enrichment first = reply.Enrichments[0];
