@@ -32,6 +32,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private readonly ControlDatabase _database;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly Library.ModelCatalogue? _catalogue;
     private readonly ModuleRegistry? _modules;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
@@ -42,7 +43,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private ITimer? _retry;
     private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
 
-    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger, ModuleRegistry? modules = null)
+    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger, ModuleRegistry? modules = null, Library.ModelCatalogue? catalogue = null)
     {
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
         _results = results ?? throw new ArgumentNullException(nameof(results));
@@ -55,6 +56,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _modules = modules;
+        _catalogue = catalogue;
         _settings.Changed += Wake;
         _zones.Changed += ZonesChanged;
         _cameras.Changed += Wake;
@@ -271,15 +273,19 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
         }
 
-        // A module whose manifest failed, or whose licence is not granted, is off everywhere: it neither starts the AI host (1f D18) nor
-        // gets tier-2 jobs, which the AI host refuses.
-        IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : Working(_modules);
+        // A module whose manifest failed, whose licence is not granted, or that is not available yet, is off everywhere: it neither starts
+        // the AI host (1f D18) nor gets tier-2 jobs, which the AI host refuses.
+        IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : Working(_modules, _catalogue);
         return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras, modules);
     }
 
-    /// <summary>The modules that may run: neither failed nor unlicensed. Only these start the AI host and get tier-2 jobs.</summary>
-    internal static IReadOnlyList<ModuleManifest> Working(ModuleRegistry registry) =>
-        [.. registry.All.Where(module => !registry.IsFailed(module) && ModuleLicence.IsGranted(module.Id))];
+    /// <summary>
+    /// The modules that may run: neither failed nor unlicensed, and available (the catalogue has a model of every task they name; a
+    /// switch stored on before a module's models exist starts nothing). Only these start the AI host and get tier-2 jobs.
+    /// </summary>
+    internal static IReadOnlyList<ModuleManifest> Working(ModuleRegistry registry, Library.ModelCatalogue? catalogue = null) =>
+        [.. registry.All.Where(module => !registry.IsFailed(module) && ModuleLicence.IsGranted(module.Id)
+            && (catalogue is null || Modules.ModulesApi.ModelsCatalogued(catalogue, module)))];
 
     /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>
     private void ArmRetry()

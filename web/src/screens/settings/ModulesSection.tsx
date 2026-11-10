@@ -61,13 +61,19 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
   trial: 'Trial',
 };
 
-/** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
+/**
+ * A state other than on or off, as a status badge in its tone: where the module's reach would be,
+ * and beside its switch. Not available yet is neutral: nothing is wrong, and nothing is to be done.
+ */
 export const stateWords = (
   t: TFunction,
-): Partial<Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>> => ({
+): Partial<
+  Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' | 'neutral' }>
+> => ({
   failed: { text: 'Failed', tone: 'danger' },
   needs_models: { text: 'Needs models', tone: 'warning' },
   no_worker: { text: t('modulePlacement.noWorker'), tone: 'warning' },
+  unavailable: { text: t('moduleAvailability.comingLater'), tone: 'neutral' },
 });
 
 /** A permission's words, by its name; a name this app does not know reads as it is. */
@@ -159,11 +165,13 @@ export const runsOn = (t: TFunction, module: ModuleInfo) =>
     : (module.worker ?? t('modulePlacement.thisBox'));
 
 /**
- * Whether its switch is disabled: not licensed, failed, or no worker can run it while it is off. A
- * module that is on can always be switched off.
+ * Whether its switch is disabled: not licensed, failed, or, while it is off, no worker can run it
+ * or it is not available yet. A module that is on can always be switched off.
  */
 const switchBlocked = (module: ModuleInfo) =>
-  !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
+  !module.licensed ||
+  module.state === 'failed' ||
+  ((module.state === 'no_worker' || module.state === 'unavailable') && !module.on);
 
 /** The note under its switch: why it cannot run, or null. */
 const switchWhy = (t: TFunction, language: string, module: ModuleInfo): string | null =>
@@ -173,7 +181,9 @@ const switchWhy = (t: TFunction, language: string, module: ModuleInfo): string |
       ? 'Its manifest did not pass'
       : module.state === 'no_worker'
         ? noWorkerWhy(t, language, module)
-        : null;
+        : module.state === 'unavailable'
+          ? t('moduleAvailability.noModels')
+          : null;
 
 /** Why no worker can run it: the hardware its manifest requires that no worker has. */
 function noWorkerWhy(t: TFunction, language: string, module: ModuleInfo): string {

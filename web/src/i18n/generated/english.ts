@@ -201,6 +201,10 @@ export const english = {
       sameObjectAdded: 'Now the object in a zone must be the one with the label.',
       tooMany: 'Too many conditions to save: at most {max}. Pick fewer cameras or zones.',
     },
+    moduleAvailability: {
+      comingLater: 'Coming later',
+      noModels: 'Not available yet: there are no models for it to run.',
+    },
     modulePlacement: {
       thisBox: 'This box',
       noWorker: 'No worker can run this',

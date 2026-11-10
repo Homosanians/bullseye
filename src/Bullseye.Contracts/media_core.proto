@@ -345,8 +345,8 @@ message CameraSettings {
   // How the voice of a talk reaches this camera (Phase 1e, talk). Absent: the camera takes no
   // talk. A change of it alone restarts no stream.
   TalkTarget talk = 6;
-  // True: a tier-2 module reads this camera's recordings (analysis.plates or analysis.face_recognition
-  // on for it), so ReadRecorded serves it (Phase 1f, the interim scope until signed grants). Absent or
+  // True: a tier-2 module reads this camera's recordings (analysis.plates on for it), so
+  // ReadRecorded serves it (Phase 1f, the interim scope until signed grants). Absent or
   // false: ReadRecorded refuses it with "not_allowed". A change of it alone restarts no stream.
   bool tier2_reads = 7;
 }

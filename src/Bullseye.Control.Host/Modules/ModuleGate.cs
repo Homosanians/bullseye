@@ -58,13 +58,17 @@ public static class ModuleGate
         return IsOn(context.RequestServices, registry, module) ? null : module;
     }
 
-    /// <summary>Whether a module is on now: not failed, its licence granted, and switched on for a camera (or globally).</summary>
+    /// <summary>
+    /// Whether a module is on now: not failed, its licence granted, available (<see cref="ModulesApi.ModelsCatalogued"/>), and switched
+    /// on for a camera (or globally).
+    /// </summary>
     public static bool IsOn(IServiceProvider services, ModuleRegistry registry, ModuleManifest module)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(module);
-        if (registry.IsFailed(module) || !ModuleLicence.IsGranted(module.Id))
+        if (registry.IsFailed(module) || !ModuleLicence.IsGranted(module.Id)
+            || (services.GetService<Library.ModelLibrary>() is { } library && !ModulesApi.ModelsCatalogued(library, module)))
         {
             return false;
         }

@@ -129,6 +129,21 @@ public sealed class AnalysisConfigurationPusherTests
     }
 
     [Fact]
+    public void A_module_the_catalogue_has_no_models_for_starts_nothing_though_its_switch_was_stored_on()
+    {
+        // Faces switched on before the upgrade, and no face model in the catalogue.
+        var registry = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin();
+        EffectiveSettings faces = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { FaceRecognition = true, DetectionEnabled = false }, null).Settings;
+
+        IReadOnlyList<Bullseye.Control.Domain.Modules.ModuleManifest> working = AnalysisConfigurationPusher.Working(registry, Bullseye.Control.Host.Library.ModelCatalogue.Builtin());
+        AnalysisPlan plan = AnalysisConfigurationBuilder.Build("site", faces, [new AnalysisCameraInput("gate", faces, false, [])], working);
+
+        Assert.DoesNotContain(working, module => module.Id == "faces");
+        Assert.Contains(working, module => module.Id == "plates");
+        Assert.False(plan.NeedsAiHost);
+    }
+
+    [Fact]
     public void A_failed_module_neither_starts_the_AI_host_nor_is_listed_for_its_cameras()
     {
         // 1f Task 4 review: a failed (or unlicensed) module is off everywhere, so its switch starts nothing.

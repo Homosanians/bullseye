@@ -430,6 +430,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   zoneName: (zoneId: string) => string;
   /** Whether the model library has a model present for every task (1f Q7). */
   modelsPresent: (tasks: readonly string[]) => boolean;
+  /** Whether the model catalogue has a model of every task, present or not. */
+  modelsCatalogued: (tasks: readonly string[]) => boolean;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1263,5 +1265,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     feedEvent,
     zoneName,
     modelsPresent: models.present,
+    modelsCatalogued: models.catalogued,
   };
 }

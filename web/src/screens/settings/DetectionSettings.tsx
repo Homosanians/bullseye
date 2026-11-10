@@ -1,11 +1,9 @@
-import { FlaskConical } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Badge } from '../../components/Badge';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
 import { contributionsAt } from '../../modules/contributions';
 import { useDetectionShown } from '../../modules/detection/detection';
-import { useModuleOn, useModules } from '../../modules/useModules';
+import { useModules } from '../../modules/useModules';
 import {
   aloneOrSomeShort,
   aloneOrSomeWords,
@@ -40,17 +38,6 @@ export const DETECTION_PATHS = [
 ] as const;
 
 export const MODEL_PATH = 'detection.model';
-
-/** Face recognition: a global value and a camera's override, drawn with detection. */
-export const FACE_PATH = 'analysis.face_recognition';
-
-/** The face row's label, shared with the search index. */
-export const FACE_LABEL = 'Face recognition';
-
-export const FACE_INFO = 'Off unless switched on. Each camera can switch it on or off for itself.';
-
-/** The paths the global Detection card edits beyond detection's own: face recognition, drawn while its module is on. */
-export const FACE_PATHS: readonly string[] = [FACE_PATH];
 
 /** The model row's label, shared with the search index. */
 export const MODEL_LABEL = 'Detector model';
@@ -151,13 +138,12 @@ export function DetectionRows(props: DetectionRowsProps) {
 
 /**
  * Whether a Detection group has anything to draw at a contribution target: detection's own rows,
- * the face row, or a module's contributed rows (plates' switch on a camera, with detection off).
+ * or a module's contributed rows (a module's switch on a camera, with detection off).
  */
 export function useDetectionGroupDrawn(target: string): boolean {
   const shown = useDetectionShown();
-  const faces = useModuleOn('faces');
   const modules = useModules();
-  return shown || faces || contributionsAt(modules, target).length > 0;
+  return shown || contributionsAt(modules, target).length > 0;
 }
 
 function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
@@ -254,28 +240,6 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         />
       )}
     </>
-  );
-}
-
-/**
- * The face recognition row, for the global Detection card and a camera's Detection group. It is
- * drawn only while the faces module is on (it arrives in 1h); until then the stored
- * value is kept as it is.
- */
-export function FaceRecognitionRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
-  const on = useModuleOn('faces');
-  if (!on) return null;
-  // When this is switched on, the row must carry the jurisdiction warning beside it: recognising
-  // faces is biometric processing, which the jurisdiction preset (General › privacy) may restrict.
-  return (
-    <OnOffSetting
-      scope={scope}
-      layer={layer}
-      path={FACE_PATH}
-      label={FACE_LABEL}
-      badge={<Badge icon={FlaskConical}>Labs</Badge>}
-      info={FACE_INFO}
-    />
   );
 }
 

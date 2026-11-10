@@ -4013,14 +4013,19 @@ export const MEDIA_ROUTES = [
  * cut it off) and `no_worker` (no worker has the hardware its manifest requires, 1f D17);
  * `needs_models`: on, but the model library lacks a present model of a task its manifest names
  * (1f Q7, Task 19); the box says it, never of a module that is off. It counts as on.
+ * `unavailable`: not available yet, since the model catalogue has no model at all of a task its
+ * manifest names: nothing to download, it cannot be switched on, and it counts
+ * as off whatever its switch holds.
  */
-export type ModuleStateName = 'on' | 'off' | 'failed' | 'needs_models' | 'no_worker';
+export type ModuleStateName =
+  'on' | 'off' | 'failed' | 'needs_models' | 'no_worker' | 'unavailable';
 export const MODULE_STATES: readonly ModuleStateName[] = [
   'on',
   'off',
   'failed',
   'needs_models',
   'no_worker',
+  'unavailable',
 ];
 
 /** Where a module's screen has its menu entry: the rail (`main`), Settings, or nowhere. */

@@ -464,6 +464,85 @@ public class ModulesApiTests
         return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)!;
     });
 
+    [Fact]
+    public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_is_unavailable_not_needs_models_even_if_switched_on_before()
+    {
+        // Faces switched on before the upgrade, and no face model in the catalogue to download. It is
+        // "not available yet", never "needs models" with a download link that leads nowhere; plates, catalogued but not downloaded, still need models.
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveGlobal(new SettingsLayer { FaceRecognition = true });
+        settings.SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
+        await host.SignInAsync();
+
+        JsonElement modules = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules");
+
+        JsonElement faces = modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "faces");
+        Assert.Equal(ModulesApi.StateUnavailable, faces.GetProperty("state").GetString());
+        Assert.Equal(ModulesApi.StateNeedsModels, Plates(modules).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_is_unavailable_not_off_while_its_switch_is_off()
+    {
+        // Not available yet comes before off: a box that never switched faces on still says it is coming later.
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+
+        JsonElement modules = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules");
+
+        JsonElement faces = modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "faces");
+        Assert.False(faces.GetProperty("on").GetBoolean());
+        Assert.Equal(ModulesApi.StateUnavailable, faces.GetProperty("state").GetString());
+        Assert.Equal(ModulesApi.StateOff, Plates(modules).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_write_to_a_module_that_is_not_available_answers_module_off_though_its_switch_is_stored_on()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false, routes: app =>
+        {
+            PlatesRoutes(app);
+            app.MapPost("api/v1/faces/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
+        });
+        MediaLinkTests.AddCamera(host, "gate");
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveGlobal(new SettingsLayer { FaceRecognition = true });
+        settings.SaveCamera("gate", new SettingsLayer { FaceRecognition = true, Plates = true });
+        await host.SignInAsync();
+
+        using HttpResponseMessage faces = await host.Client.PostAsync("api/v1/faces/probe", null);
+        using HttpResponseMessage plates = await host.Client.PostAsync("api/v1/plates/probe", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, faces.StatusCode);
+        JsonElement problem = await faces.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(Problems.ModuleOff, problem.GetProperty("type").GetString());
+        Assert.Equal("faces", problem.GetProperty("module").GetString());
+        Assert.Equal(HttpStatusCode.OK, plates.StatusCode); // catalogued, on: it takes writes
+    }
+
+    [Fact]
+    public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_cannot_be_switched_on_but_can_be_switched_off()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+
+        using HttpResponseMessage global = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values = new Dictionary<string, object?> { [SettingPaths.FaceRecognition] = true } });
+        using HttpResponseMessage camera = await host.Client.PatchAsJsonAsync("api/v1/devices/gate/settings", new { values = new Dictionary<string, object?> { [SettingPaths.FaceRecognition] = true } });
+        using HttpResponseMessage off = await host.Client.PatchAsJsonAsync("api/v1/devices/gate/settings", new { values = new Dictionary<string, object?> { [SettingPaths.FaceRecognition] = false } });
+        using HttpResponseMessage plates = await host.Client.PatchAsJsonAsync("api/v1/devices/gate/settings", new { values = new Dictionary<string, object?> { [SettingPaths.Plates] = true } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, global.StatusCode);
+        Assert.Contains(SettingPaths.FaceRecognition, await global.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, camera.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, plates.StatusCode); // catalogued, only not downloaded: it may be switched on
+        Assert.False(host.Services.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.FaceRecognition);
+    }
+
     private static JsonElement Plates(JsonElement modules) =>
         modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "plates");
 }

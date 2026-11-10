@@ -609,6 +609,11 @@ export interface MockOptions {
    * box then shows times the way the browser does until the Time page changes them.
    */
   timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
+  /**
+   * Model tasks the demo's catalogue has beyond its own, for a test of a module whose models the
+   * catalogue does not have yet: without them such a module is not available, as on the box.
+   */
+  catalogued?: readonly string[];
   /** Modules beyond the built-in ones (plates, faces, detection), answered by `GET modules` as given. */
   modules?: readonly ModuleInfo[];
   /**
@@ -646,6 +651,8 @@ export function createMockControlPlane(
    * test with every stream connected.
    */
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
+  /** A module's switch refused while it is not available yet: the modules' word, once they exist below. */
+  let unavailableSwitch: (path: string, value: unknown) => string | null = () => null;
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
   const settingsStore = createMockSettings(
     (id) => devices.some((device) => device.id === id),
@@ -661,6 +668,8 @@ export function createMockControlPlane(
     },
     // Read when the settings are answered, after the events below exist.
     (cameraId) => phase1b.cameraKinds(cameraId),
+    // A module's switch while it is not available yet, read when a change is saved.
+    (path, value) => unavailableSwitch(path, value),
   );
   let nextAdoption = 1;
   let signedIn = true;
@@ -1157,6 +1166,10 @@ export function createMockControlPlane(
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
     modelsPresent: (tasks) => phase1d.modelsPresent(tasks),
+    modelsCatalogued: (tasks) =>
+      tasks.every(
+        (task) => phase1d.modelsCatalogued([task]) || (options.catalogued ?? []).includes(task),
+      ),
     ...(options.modules ? { extraModules: options.modules } : {}),
     // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
@@ -1181,6 +1194,7 @@ export function createMockControlPlane(
       },
     },
   });
+  unavailableSwitch = (path, value) => phase1f.unavailableSwitch(path, value);
 
   /** The analysis replay: its canned trace plays on the replay's socket (src/video/mockLive.ts). */
   const replay = createMockReplay({

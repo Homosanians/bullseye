@@ -21,6 +21,7 @@ import { Select } from '../../components/Select';
 import { Table, type TableColumn } from '../../components/Table';
 import fieldStyles from '../../components/TextInput.module.css';
 import { DETECTION } from '../../modules/detection/detection';
+import { isModuleOn } from '../../modules/useModules';
 import { useBoxFormat } from '../../time/boxTime';
 import { describeError } from '../errors';
 import { rangeOf, type EventRange } from '../search/searchAddress';
@@ -40,9 +41,12 @@ type T = TFunction;
 const ALL_CAMERAS = 'reindex:all-cameras';
 const HOUR_MS = 3_600_000;
 
-/** The modules whose footage can be analysed again: the tier-2 ones that are on and licensed. */
+/**
+ * The modules whose footage can be analysed again: the tier-2 ones that are on as the box says,
+ * licensed and available (a switch stored on for a module that is not available yet runs nothing).
+ */
 export const reindexModules = (modules: readonly ModuleInfo[]) =>
-  modules.filter((module) => module.id !== DETECTION && module.on && module.licensed);
+  modules.filter((module) => module.id !== DETECTION && isModuleOn(modules, module.id));
 
 const running = (run: ReindexJob) => run.state === 'queued' || run.state === 'running';
 
