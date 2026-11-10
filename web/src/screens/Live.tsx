@@ -1224,9 +1224,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const viewportWidth = useSyncExternalStore(onWindowResize, windowWidth);
   const gridWidth = useGridWidth(grid, devices.length > 0);
   const tileGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
+  // Screens of whole rows (third pass), always, in the window and in full
+  // screen: the columns below (on Auto others only to fit every camera on one screen at bigger
+  // tiles), R rows of 16:9 tiles filling the room's height, and the grid scrolls a screen of R rows
+  // at a time. Not while one camera is large (its thumbnails are every camera), in the phone's
+  // compact block over the grid's timeline, nor on a phone held upright (one column, the page
+  // scrolls).
+  const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
+  const room = useFitRoom(
+    grid,
+    rowsOn,
+    `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
+  );
   const columnsInput = {
     viewportWidth,
-    gridWidth,
+    // The room's width where it is measured: the grid's whole width, a scroll bar of its own
+    // included, so a chosen count that scrolls never takes a column from Auto's number.
+    gridWidth: room?.width ?? gridWidth,
     landscapePhone: landscape,
     phoneBlock,
     gap: tileGap,
@@ -1250,18 +1264,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           landscapePhone: landscape,
           fullScreen: true,
         });
-  // Screens of whole rows (third pass), always, in the window and in full
-  // screen: the columns above (on Auto others only to fit every camera on one screen at bigger
-  // tiles), R rows of 16:9 tiles filling the room's height, and the grid scrolls a screen of R rows
-  // at a time. Not while one camera is large (its thumbnails are every camera), in the phone's
-  // compact block over the grid's timeline, nor on a phone held upright (one column, the page
-  // scrolls).
-  const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
-  const room = useFitRoom(
-    grid,
-    rowsOn,
-    `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
-  );
   // Auto's own layout, worked out whatever the choice: View options shows its number beside Auto,
   // so the number is always the one Auto draws once picked. The room
   // never depends on the columns, so it is known before Auto is picked.

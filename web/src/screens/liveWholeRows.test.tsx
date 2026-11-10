@@ -162,3 +162,18 @@ test('auto’s number beside a chosen count is the one auto shows once picked', 
   expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
   expect(within(columns).getByRole('radio', { name: 'Auto (3)' })).toBeChecked();
 });
+
+test('auto’s columns fit the room’s whole width, its scroll bar included', async () => {
+  // 1000 px of room hold 5 tiles of 200 px; the grid's client width, less a scroll bar, holds 4.
+  vi.stubGlobal('innerWidth', 2560);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.tagName === 'UL' ? 990 : 0;
+  });
+  room.width = 1000;
+  room.height = 120;
+  const { grid } = await renderLive();
+  expect(grid).toHaveAttribute('data-scrolls', '');
+  expect(grid.style.getPropertyValue('--live-columns')).toBe('5');
+});
