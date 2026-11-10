@@ -55,9 +55,9 @@ public sealed class PlateVoteTests
     {
         // The reader puts its characters left-aligned in its slots: a frame that misses the first one holds every later one a slot
         // early. Voted slot by slot, these reads made a text none of them read, at about half the confidence.
-        PlateRead voted = PlateVote.Of([Read("KX42TRB", 0.9), Read("X42TRB", 0.9), Read("KX42TRB", 0.9)])!;
+        PlateRead voted = PlateVote.Of([Read("ZZ42QQB", 0.9), Read("Z42QQB", 0.9), Read("ZZ42QQB", 0.9)])!;
 
-        Assert.Equal("KX42TRB", voted.Text);
+        Assert.Equal("ZZ42QQB", voted.Text);
 
         // Only the missed character loses the dissenter's share; the rest keep the reader's confidence.
         Assert.Equal(2.0 / 3 * 0.9, voted.Confidence, 6);
