@@ -11,6 +11,8 @@
 // is a change of "default" below.
 // YOLO26n is the default since 2026-11-02 (owner: "it seems more promising"): end to end (no NMS), COCO AP 40.1, about a
 // fifth faster than YOLO11n on one CPU thread (deploy/licenses/models/yolo26n/MODEL.md). YOLO11n stays selectable.
+// YOLO26s is the higher-accuracy end-to-end choice since 2026-11-10 (owner: "I want to have YOLO26s"): COCO AP 47.8 end to
+// end, at about 3.3 times YOLO26n's cost on one CPU thread (deploy/licenses/models/yolo26s/MODEL.md). Not the default.
 //
 // Licences and training data are recorded and never refuse an entry.
 // Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
@@ -21,7 +23,7 @@
 //   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
 // - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
 //   comes only as an admin's upload; "builtIn": true for the one model the image ships.
-//   yolo11n and dfine-n are our own exports with no public copy yet (the models-<date> release is private): upload only.
+//   yolo11n, yolo26s and dfine-n are our own exports with no public copy yet (the models-<date> release is private): upload only.
 // Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
 // kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
@@ -60,6 +62,39 @@
       "licence": "Ultralytics licence (licenceUrl), or the Ultralytics Enterprise licence",
       "licenceUrl": "https://github.com/ultralytics/ultralytics/blob/main/LICENSE",
       "trainingData": "COCO train2017 (80 classes); weights yolo26n.pt by Ultralytics, assets v8.4.0; exported end to end (end2end=True) with ultralytics 8.4.188 at opset 17",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "yolo26s",
+      "version": "2026-11-11-8263eba6",
+      "family": "yolo-e2e",
+      "file": "yolo26s.onnx",
+      "sha256": "8263eba632f44aaea8f50911015ef82de509d81a566c4bb8e9d54fdda4315543",
+      "task": "detect",
+      "size": 38291209,
+      "source": null,
+      "inputWidth": 640,
+      "inputHeight": 640,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "output0" ],
+      "classes": [
+        { "index": 0, "source": "person", "label": "person", "subLabel": null },
+        { "index": 1, "source": "bicycle", "label": "vehicle", "subLabel": "bicycle" },
+        { "index": 2, "source": "car", "label": "vehicle", "subLabel": "car" },
+        { "index": 3, "source": "motorcycle", "label": "vehicle", "subLabel": "motorcycle" },
+        { "index": 5, "source": "bus", "label": "vehicle", "subLabel": "bus" },
+        { "index": 7, "source": "truck", "label": "vehicle", "subLabel": "truck" },
+        { "index": 14, "source": "bird", "label": "animal", "subLabel": "bird" },
+        { "index": 15, "source": "cat", "label": "animal", "subLabel": "cat" },
+        { "index": 16, "source": "dog", "label": "animal", "subLabel": "dog" }
+      ],
+      "licence": "Ultralytics licence (licenceUrl), or the Ultralytics Enterprise licence",
+      "licenceUrl": "https://github.com/ultralytics/ultralytics/blob/main/LICENSE",
+      "trainingData": "COCO train2017 (80 classes); weights yolo26s.pt by Ultralytics, assets v8.4.0; exported end to end (end2end=True) with ultralytics 8.4.188 at opset 17",
       "runtimes": [ "onnx" ]
     },
     {

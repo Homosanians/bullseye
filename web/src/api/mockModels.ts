@@ -55,6 +55,16 @@ function catalogue(): ModelCard[] {
       inferenceMs: 11.5,
     }),
     card({
+      name: 'yolo26s',
+      version: '2026-11-11-8263eba6',
+      task: 'detect',
+      family: 'yolo-e2e',
+      size: 38_291_209,
+      licence: 'Ultralytics licence, or the Ultralytics Enterprise licence',
+      licenceUrl: 'https://github.com/ultralytics/ultralytics/blob/main/LICENSE',
+      trainingData: 'COCO train2017 (80 classes)',
+    }),
+    card({
       name: 'yolo11n',
       version: '2026-10-25-0174f479',
       task: 'detect',
