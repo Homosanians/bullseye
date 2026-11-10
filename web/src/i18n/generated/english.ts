@@ -690,5 +690,10 @@ export const english = {
       stepBackTitle: 'Back {step} (←)',
       stepMenu: 'Back step',
     },
+    cases: {
+      viewLabel: 'Show clips as',
+      viewGrid: 'Grid',
+      viewList: 'List',
+    },
   },
 } as const;

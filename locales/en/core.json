@@ -654,5 +654,10 @@
     "stepBack": "Back {step} (hold or press Up for steps)",
     "stepBackTitle": "Back {step} (←)",
     "stepMenu": "Back step"
+  },
+  "cases": {
+    "viewLabel": "Show clips as",
+    "viewGrid": "Grid",
+    "viewList": "List"
   }
 }

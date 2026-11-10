@@ -508,3 +508,47 @@
   align-items: center;
   min-height: var(--size-control);
 }
+
+/* The list | grid switch over the clips, at their right. */
+.clipsHeader {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+/*
+ * The clip's picture: beside a row of the line, across the top of a grid card. The slot is
+ * StillImage's own 16:9, so the line never jumps while the stills come.
+ */
+.clipPicture {
+  display: block;
+  flex: none;
+  width: var(--size-case-picture);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+}
+
+.clipCard .clipPicture {
+  width: 100%;
+}
+
+/* The grid: cards as wide as Events' grid allows, the case's column filled. */
+.clipGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-case-card), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clipCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
