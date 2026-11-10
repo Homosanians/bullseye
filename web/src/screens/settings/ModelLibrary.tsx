@@ -33,7 +33,7 @@ import {
 import { KeyValueList } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { useSaveFailures } from '../../components/saveFailure';
-import { useModules, modulesOn } from '../../modules/useModules';
+import { MODULES_CHANGED, useModules, modulesOn } from '../../modules/useModules';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { DETECTION } from '../../modules/detection/detection';
@@ -151,6 +151,14 @@ function stateBadge(t: T, model: ModelCard) {
   }
 }
 
+/** The names of the models present (installed or built in), as one key. */
+const presentModels = (library: Library) =>
+  library.models
+    .filter((model) => model.state === 'installed' || model.state === 'built_in')
+    .map((model) => model.name)
+    .sort()
+    .join(',');
+
 /** The library, read now and again while the page shows: every second while a download runs. */
 export function useModelLibrary() {
   const api = useApi();
@@ -164,12 +172,20 @@ export function useModelLibrary() {
       mounted.current = false;
     };
   }, []);
+  // The models present when last read: a model installed or removed changes what a module needs.
+  const present = useRef<string | null>(null);
   const refresh = useCallback(() => {
     api.getModelLibrary().then(
       (next) => {
         if (mounted.current) {
           setLibrary((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
           setFailure(null);
+          const now = presentModels(next);
+          // The box reports "Needs models" (1f Q7): the modules are read again, with no reload.
+          if (present.current !== null && present.current !== now) {
+            window.dispatchEvent(new Event(MODULES_CHANGED));
+          }
+          present.current = now;
         }
       },
       (error: unknown) => {

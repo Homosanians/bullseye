@@ -13,7 +13,7 @@ import { searchZone } from '../search/searchZone';
 import { clockText } from '../search/timeRange';
 import { ZoneClock } from '../zoneClock';
 import { cameraHref } from './CamerasSection';
-import { ClockSetting, DurationSetting } from './fields';
+import { ClockSetting, DurationSetting, type Layer } from './fields';
 import { spanWords } from './spanWords';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
@@ -30,7 +30,7 @@ import type { SettingsScope } from './useSettingsScope';
 export const TIER2_POLL_MS = 5000;
 
 /** The budget's bounds, as `SettingsValidator` takes them (`SettingLimits`). */
-export const HOURLY_MAX_SECONDS = 3600;
+const HOURLY_MAX_SECONDS = 3600;
 const NIGHT_MAX_SECONDS = 86_400;
 
 /** Jobs waiting in a backlog row, of every class. */
@@ -116,6 +116,24 @@ function Figure({ text, missing }: { text: string | null; missing: string }) {
 // ---------- The budget ----------
 
 /**
+ * The hourly budget (`analysis.tier2_hourly_seconds`, 1f D6): on the global layer the box's total,
+ * on a camera's that camera's own share. One row for both, as every setting of both levels.
+ */
+export function HourlyBudgetSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  return (
+    <DurationSetting
+      scope={scope}
+      layer={layer}
+      path="analysis.tier2_hourly_seconds"
+      label={t('tier2.budget.hourly')}
+      min={0}
+      max={HOURLY_MAX_SECONDS}
+    />
+  );
+}
+
+/**
  * When held work resumes, in the box's zone: "at 14:40" today, "tomorrow at 01:00", else with its
  * date ("on 12 Nov at 01:00").
  */
@@ -144,12 +162,12 @@ export function resumeWords(t: TFunction, at: string, now: number, zone: string)
 export function BudgetCard({
   scope,
   backlog,
-  readAt = 0,
+  readAt,
 }: {
   scope: SettingsScope;
   backlog: Tier2Backlog | null;
   /** When the backlog was read: what "today" is for the time work resumes. */
-  readAt?: number;
+  readAt: number;
 }) {
   const { t } = useTranslation('core');
   const twelve = useTwelveHour();
@@ -206,14 +224,7 @@ export function BudgetCard({
           />
         </div>
       )}
-      <DurationSetting
-        scope={scope}
-        layer="global"
-        path="analysis.tier2_hourly_seconds"
-        label={t('tier2.budget.hourly')}
-        min={0}
-        max={HOURLY_MAX_SECONDS}
-      />
+      <HourlyBudgetSetting scope={scope} layer="global" />
       <ClockSetting
         scope={scope}
         layer="global"

@@ -14,7 +14,7 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { Modal, ModalActions } from '../../components/Modal';
-import { useSaveFailures } from '../../components/saveFailure';
+import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { SettingGroup } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Select } from '../../components/Select';
@@ -76,7 +76,8 @@ function progressText(t: T, run: ReindexJob): string | null {
 /**
  * The runs, read now and every few seconds while one is waiting or running. A read that was asked
  * before a run was changed here (a cancel) is dropped: it would put the old state back. A run seen
- * going and then done calls `onDone`.
+ * going and then done or cancelled (here or elsewhere) calls `onDone`: some of its hours were read
+ * again.
  */
 function useRuns(onDone: () => void) {
   const api = useApi();
@@ -100,8 +101,7 @@ function useRuns(onDone: () => void) {
       (next) => {
         if (!mounted.current || asked !== changed.current) return;
         const finished = next.some(
-          (run) =>
-            run.state === 'done' && seen.current.some((was) => was.id === run.id && running(was)),
+          (run) => !running(run) && seen.current.some((was) => was.id === run.id && running(was)),
         );
         seen.current = next;
         setRuns(next);
@@ -125,7 +125,9 @@ function useRuns(onDone: () => void) {
   }, [going, refresh]);
   const replace = (run: ReindexJob) => {
     changed.current += 1;
+    const ended = !running(run) && seen.current.some((was) => was.id === run.id && running(was));
     seen.current = seen.current.map((one) => (one.id === run.id ? run : one));
+    if (ended) done.current();
     setRuns((was) => (was ?? []).map((one) => (one.id === run.id ? run : one)));
   };
   return { runs, refresh, replace };
@@ -291,6 +293,55 @@ export function ReindexCard({
         />
       )}
     </SettingGroup>
+  );
+}
+
+/**
+ * The dialog's second step: what the run will do, in a sentence and facts (the cameras, the time,
+ * about how many hours of footage), that it runs within the budget and replaces older results,
+ * then Back and Start, busy until the box answers and marked when it refused.
+ */
+export function ReindexConfirm({
+  module,
+  cameras,
+  span,
+  hours,
+  busy,
+  failure,
+  onBack,
+  onStart,
+}: {
+  module: string;
+  cameras: string;
+  span: string;
+  hours: number;
+  busy: boolean;
+  failure: SaveFailure | null;
+  onBack: () => void;
+  onStart: () => void;
+}) {
+  const { t } = useTranslation('core');
+  return (
+    <div className={styles.reindexForm}>
+      <p>{t('reindex.confirmLead', { module })}</p>
+      <KeyValueList
+        items={[
+          { key: 'cameras', label: t('reindex.cameras'), value: cameras },
+          { key: 'time', label: t('reindex.time'), value: span },
+          { key: 'footage', label: t('reindex.span'), value: t('reindex.aboutHours', { hours }) },
+        ]}
+      />
+      <p>{t('reindex.confirmBudget')}</p>
+      <p>{t('reindex.confirmReplace')}</p>
+      <ModalActions>
+        <Button block disabled={busy} onClick={onBack}>
+          {t('reindex.back')}
+        </Button>
+        <Button block variant="primary" busy={busy} saveFailure={failure} onClick={onStart}>
+          {t('reindex.start')}
+        </Button>
+      </ModalActions>
+    </div>
   );
 }
 
@@ -515,50 +566,24 @@ function ReindexDialog({
           </ModalActions>
         </form>
       ) : (
-        <div className={styles.reindexForm}>
-          <p>{t('reindex.confirmLead', { module: module?.name ?? '' })}</p>
-          <KeyValueList
-            items={[
-              { key: 'cameras', label: t('reindex.cameras'), value: cameraWords },
-              {
-                key: 'time',
-                label: t('reindex.time'),
-                value: rangeWords({ from: span.from, to }, zone, t),
-              },
-              {
-                key: 'footage',
-                label: t('reindex.span'),
-                value: t('reindex.aboutHours', { hours: hours * picked.length }),
-              },
-            ]}
+        <>
+          <ReindexConfirm
+            module={module?.name ?? ''}
+            cameras={cameraWords}
+            span={rangeWords({ from: span.from, to }, zone, t)}
+            hours={hours * picked.length}
+            busy={busy}
+            failure={failures.of('start')}
+            onBack={() => {
+              failures.succeed('start');
+              setStep('pick');
+            }}
+            onStart={() => {
+              void start();
+            }}
           />
-          <p>{t('reindex.confirmBudget')}</p>
-          <p>{t('reindex.confirmReplace')}</p>
           {failures.announcer}
-          <ModalActions>
-            <Button
-              block
-              disabled={busy}
-              onClick={() => {
-                failures.succeed('start');
-                setStep('pick');
-              }}
-            >
-              {t('reindex.back')}
-            </Button>
-            <Button
-              block
-              variant="primary"
-              busy={busy}
-              saveFailure={failures.of('start')}
-              onClick={() => {
-                void start();
-              }}
-            >
-              {t('reindex.start')}
-            </Button>
-          </ModalActions>
-        </div>
+        </>
       )}
     </Modal>
   );

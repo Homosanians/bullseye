@@ -259,6 +259,39 @@ function CamerasList({
   );
 }
 
+/**
+ * A module's switch, the first card of its panel: its state other than on or off as a badge beside
+ * it, why it cannot run as its note, and while it needs models (1f Q7, as the box says) the way to
+ * them under it at the card's width. Nothing while the module has no switch the settings list.
+ */
+export function ModuleSwitch({ module, global }: { module: ModuleInfo; global: SettingsScope }) {
+  const { t, i18n } = useTranslation('core');
+  if (module.switch === '' || !global.stored(module.switch)) return null;
+  const why = switchWhy(t, i18n.language, module);
+  const state = stateWords(t)[module.state];
+  return (
+    <SettingGroup>
+      <OnOffSetting
+        scope={global}
+        layer="global"
+        path={module.switch}
+        label={module.name}
+        badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
+        disabled={switchBlocked(module)}
+        note={why}
+      />
+      {/* At the card's width: the switch's column is too narrow for a sentence. */}
+      {why === null && module.state === 'needs_models' && (
+        <SettingNote>
+          <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
+            {t('tier2.modules.downloadModels')}
+          </a>
+        </SettingNote>
+      )}
+    </SettingGroup>
+  );
+}
+
 /** A module's panel: its switch and cameras, its own settings, where the rest are, what it is. */
 function ModulePanel({
   module,
@@ -277,26 +310,16 @@ function ModulePanel({
   onClose: () => void;
 }) {
   const api = useApi();
-  const { t, i18n } = useTranslation('core');
+  const { t } = useTranslation('core');
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   // What other modules lose with this one's data, said in the confirmation before anything goes.
   const dependents = useDataDependents(module);
   const blocked = switchBlocked(module);
-  const why = switchWhy(t, i18n.language, module);
   const elsewhere = module.contributes.settings
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
-  const state = stateWords(t)[module.state];
-  // Needs models (1f Q7; the box says it of a module that is on): its models are in the library on
-  // Intelligence.
-  const download =
-    module.state === 'needs_models' ? (
-      <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
-        {t('tier2.modules.downloadModels')}
-      </a>
-    ) : null;
 
   async function deleteData() {
     setDeleting(true);
@@ -344,21 +367,7 @@ function ModulePanel({
         )}
         <SectionForm scope={global} name={module.name} savesWithBar>
           <div className={styles.panelForm}>
-            {module.switch !== '' && global.stored(module.switch) && (
-              <SettingGroup>
-                <OnOffSetting
-                  scope={global}
-                  layer="global"
-                  path={module.switch}
-                  label={module.name}
-                  badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
-                  disabled={blocked}
-                  note={why}
-                />
-                {/* At the card's width: the switch's column is too narrow for a sentence. */}
-                {why === null && download !== null && <SettingNote>{download}</SettingNote>}
-              </SettingGroup>
-            )}
+            <ModuleSwitch module={module} global={global} />
             {perCamera && !blocked && (
               <SettingGroup title="Cameras">
                 <CamerasList module={module} global={global} devices={devices} />

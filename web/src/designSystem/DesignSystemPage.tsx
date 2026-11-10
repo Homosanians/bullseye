@@ -123,6 +123,7 @@ import { CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
+import { Tier2Specimen } from './Tier2Specimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -417,6 +418,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
+      ['analysis-budget', 'Analysis budget and re-analysis'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
@@ -753,6 +755,7 @@ export function DesignSystemPage() {
         <EventTypesPattern />
         <CheckboxListsPattern />
         <ModulesPattern />
+        <AnalysisBudgetPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -2604,6 +2607,18 @@ function PictureSwapPattern() {
       rule="A picture is replaced only by a loaded one (a phone's slow drag flickered the background between two pictures). The grid's scrub preview and the keyframes of 32× and above load and decode the next picture off the screen and draw it over the last on one canvas (HeldPicture); the canvas is shown only once it holds a picture and is never cleared between two; a picture that comes late or cannot be decoded is dropped and the last one stays. Never an <img> whose address is swapped in place, and never a loading text."
     >
       <PictureSwapSpecimen />
+    </Block>
+  );
+}
+
+function AnalysisBudgetPattern() {
+  return (
+    <Block
+      id="analysis-budget"
+      title="Analysis budget and re-analysis"
+      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
+    >
+      <Tier2Specimen />
     </Block>
   );
 }
