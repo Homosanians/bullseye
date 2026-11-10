@@ -1149,6 +1149,8 @@ export function createMockSettings(
   defaults: Readonly<Record<string, SettingData | null>> = {},
   /** The kinds the event log holds of one camera, or of every camera when none is named (`EventStore.Kinds`). */
   kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
+  /** A refusal the rest of the box makes of a value (a module's switch while it is not available yet), or null. */
+  refuseValue: (path: string, value: SettingData) => string | null = () => null,
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
   const cameras = new Map<string, Scope>();
@@ -1275,7 +1277,7 @@ export function createMockSettings(
             : [{ path, message: 'This setting always has a value; inherit it instead.' }];
         }
         if (setting.refuse) return [{ path, message: setting.refuse }];
-        const message = setting.check(value);
+        const message = setting.check(value) ?? refuseValue(path, value);
         return message ? [{ path, message }] : [];
       }),
       ...inherit

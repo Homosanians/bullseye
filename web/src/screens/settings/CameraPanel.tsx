@@ -21,13 +21,7 @@ import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../../api/eventRecordPaths';
 import { settingDefault } from '../../api/settingDefaults';
-import {
-  DetectionRows,
-  DETECTION_PATHS,
-  FACE_PATHS,
-  FaceRecognitionRow,
-  useDetectionGroupDrawn,
-} from './DetectionSettings';
+import { DetectionRows, DETECTION_PATHS, useDetectionGroupDrawn } from './DetectionSettings';
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
@@ -81,7 +75,6 @@ export const CAMERA_PANEL_PATHS = [
   'liveview.fit',
   'clock.sync',
   ...DETECTION_PATHS,
-  ...FACE_PATHS,
   'notifications.break_time',
   // A camera's own share of the analysis budget (1f D6), drawn while a module of footage is on.
   'analysis.tier2_hourly_seconds',
@@ -97,6 +90,7 @@ export function footageOn(modules: readonly ModuleInfo[], cameraId: string): boo
   return modules.some(
     (module) =>
       module.id !== DETECTION &&
+      module.state !== 'unavailable' &&
       (module.onCameras.includes(cameraId) ||
         (module.on && !module.switchScopes.includes('camera'))),
   );
@@ -106,7 +100,7 @@ export function footageOn(modules: readonly ModuleInfo[], cameraId: string): boo
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
   const drawn = useDetectionGroupDrawn('camera.detection');
-  // A module of recorded footage on for this camera (plates, faces): its own hourly budget (1f D6).
+  // A module of recorded footage on for this camera: its own hourly budget (1f D6).
   const footage = footageOn(useModules(), deviceId);
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
@@ -125,7 +119,6 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
-      <FaceRecognitionRow scope={scope} layer="camera" />
       <ModuleSettings target="camera.detection" scope={scope} />
       {footage && <HourlyBudgetSetting scope={scope} layer="camera" />}
     </SettingGroup>

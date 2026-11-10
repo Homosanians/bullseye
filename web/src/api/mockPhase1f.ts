@@ -88,6 +88,11 @@ export interface Phase1fEnv {
    * without them is `needs_models`, as the box says. Absent: every model is present.
    */
   modelsPresent?: (tasks: readonly string[]) => boolean;
+  /**
+   * Whether the model catalogue has a model of every task, present or not: a module without one is
+   * `unavailable` and its switch is refused, as the box says. Absent: every task is catalogued.
+   */
+  modelsCatalogued?: (tasks: readonly string[]) => boolean;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
   /**
@@ -99,6 +104,8 @@ export interface Phase1fEnv {
 
 export interface Phase1f {
   handlers: Phase1fHandlers & FacesHandlers;
+  /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
+  unavailableSwitch(path: string, value: unknown): string | null;
 }
 
 /** A module's manifest (`module.schema.json`), the fields `GET modules` lists. */
@@ -283,14 +290,19 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       ...base,
       on,
       onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
-      state:
-        on && base.licensed
+      state: !catalogued(base)
+        ? 'unavailable'
+        : on && base.licensed
           ? (env.modelsPresent?.(base.models) ?? true)
             ? 'on'
             : 'needs_models'
           : 'off',
     };
   }
+  const catalogued = (base: { models: readonly string[] }) =>
+    env.modelsCatalogued?.(base.models) ?? true;
+  /** Whether a module runs: on, and available. */
+  const runs = (module: ModuleInfo) => module.on && module.state !== 'unavailable';
   const modules = () => [
     moduleOf(PLATES_MODULE),
     moduleOf(FACES_MODULE),
@@ -315,7 +327,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     now: env.now,
     mayPlayBack: (camera) => env.mayPlayBack(camera),
     isAdmin: () => env.isAdmin(),
-    isOn: () => moduleOf(FACES_MODULE).on,
+    isOn: () => runs(moduleOf(FACES_MODULE)),
     threshold: (camera) => {
       const value =
         camera === undefined
@@ -733,5 +745,15 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     },
   };
 
-  return { handlers };
+  const unavailableSwitch = (path: string, value: unknown) => {
+    if (value !== true) return null;
+    const module = [PLATES_MODULE, FACES_MODULE, DETECTION_MODULE].find(
+      (one) => one.switch === path && !catalogued(one),
+    );
+    return module
+      ? `${module.name} is not available yet: there are no models for it to run.`
+      : null;
+  };
+
+  return { handlers, unavailableSwitch };
 }

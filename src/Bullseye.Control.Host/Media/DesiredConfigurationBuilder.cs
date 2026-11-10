@@ -90,8 +90,9 @@ public static class DesiredConfigurationBuilder
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own, camera: true) };
 
-            // The interim scope of recorded reads (Phase 1f): a camera a tier-2 module reads. Signed grants replace it (Task 9).
-            camera.Tier2Reads = own.Plates || own.FaceRecognition;
+            // The interim scope of recorded reads (Phase 1f): a camera a tier-2 module reads. Signed grants replace it (Task 9). Face
+            // recognition reads nothing until it is built (Phase 1g): a switch stored on before then opens no reads.
+            camera.Tier2Reads = own.Plates;
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
             camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps, own.Audio));
             if (login.SubAddress is { } sub)

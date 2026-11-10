@@ -375,6 +375,41 @@ function Specimens() {
         }}
       />
 
+      <Sub>A module’s switch while it is not available yet (ModuleSwitch, Settings › Modules)</Sub>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{
+                    ...DEMO,
+                    on: false,
+                    state: 'unavailable',
+                    switch: 'detection.keep_weak',
+                  }}
+                  global={global}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: 'the catalogue has no model of a task it needs: “Coming later” beside a switch that cannot be turned on, why in one line, and no way to models that do not exist.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{ ...DEMO, state: 'needs_models', switch: 'detection.keep_weak' }}
+                  global={global}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: '“Needs models” with a download link for a module whose models no catalogue has: the link leads nowhere.',
+        }}
+      />
+
       <Sub>A module’s resources (ModuleResources, Settings › Modules)</Sub>
       <DoDont
         good={{

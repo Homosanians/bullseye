@@ -46,9 +46,6 @@ import {
 import {
   DETECTION_LABELS,
   DETECTOR_LABEL_CHOICES,
-  FACE_INFO,
-  FACE_LABEL,
-  FACE_PATH,
   LABELS_INFO as DETECTOR_LABELS_INFO,
   MODEL_LABEL,
   MODEL_PATH,
@@ -416,15 +413,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first.',
     options: ['No preset'],
     keywords: ['country', 'region', 'law', 'legal', 'gdpr', 'privacy', 'compliance'],
-  },
-  {
-    key: 'analysis.unknown_face_days',
-    card: 'general.privacy',
-    label: 'Faces of unknown people',
-    revealed: ['Days kept'],
-    help: 'How long faces nobody has named are kept. 0 days discards them at once.',
-    options: ['For a number of days', 'Indefinitely'],
-    keywords: ['strangers', 'unnamed faces', 'forget faces', 'delete faces', 'privacy', 'labs'],
   },
   // ---------- Recording ----------
   {
@@ -1124,22 +1112,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: english.core.detectionWeak.daysInfo,
     keywords: ['weak', 'keep', 'days', 'retention', 'purge'],
   },
-  // Drawn and found only while the faces module is on (1h brings it).
-  {
-    key: FACE_PATH,
-    card: 'intelligence.detection',
-    label: FACE_LABEL,
-    help: FACE_INFO,
-    keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
-    module: 'faces',
-  },
   // The analysis budget (1f D6): drawn and found while any module of recorded footage is on.
   {
     key: 'analysis.tier2_hourly_seconds',
     card: 'intelligence.budget',
     module: ANY_TIER2,
     label: english.core.tier2.budget.hourly,
-    keywords: ['budget', 'analysis budget', 'cap', 'backlog', 'plates', 'load', 'per hour'],
+    keywords: [
+      'budget',
+      'analysis budget',
+      'cap',
+      'backlog',
+      'recorded footage',
+      'load',
+      'per hour',
+    ],
   },
   {
     key: 'analysis.overnight_from',

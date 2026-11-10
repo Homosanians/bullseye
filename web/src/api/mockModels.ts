@@ -261,5 +261,8 @@ export function createMockModels(env: MockModelsEnv) {
           model.task === task && (model.state === 'installed' || model.state === 'built_in'),
       ),
     );
-  return { handlers, present };
+  /** Whether the catalogue has a model of every task, present or not: `unavailable` without one. */
+  const catalogued = (tasks: readonly string[]) =>
+    tasks.every((task) => models.some((model) => model.task === task));
+  return { handlers, present, catalogued };
 }

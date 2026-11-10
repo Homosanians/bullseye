@@ -47,8 +47,8 @@ const json = (body: unknown) =>
 
 /**
  * Values that reveal every row a choice can reveal: the hold window (Events only), the
- * high-quality days, the event days, the write queue size, the space limit size, the days unknown
- * faces are kept, and the kinds of a counted source.
+ * high-quality days, the event days, the write queue size, the space limit size, and the kinds of
+ * a counted source.
  */
 const REVEALING: Readonly<Record<string, SettingData>> = {
   'recording.mode': 'events_only',
@@ -57,7 +57,6 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'retention.event_quality_own': true,
   'storage.write_queue_budget_bytes': 128 * 1024 * 1024,
   'storage.space_limit_bytes': 500e9,
-  'analysis.unknown_face_days': 30,
   'clock.sync': 'ntp',
   // Bullseye's motion events, which reveal the motion event sensitivity.
   'events.record.server_motion.motion': true,
@@ -762,9 +761,8 @@ describe('the index covers every row', () => {
   }
 
   test('face recognition is not offered while the box has no faces module that is on', async () => {
-    expect(CATALOG.find((entry) => entry.key === 'analysis.face_recognition')?.module).toBe(
-      'faces',
-    );
+    // The core index names no face setting: the module brings its own rows.
+    expect(CATALOG.find((entry) => entry.key === 'analysis.face_recognition')).toBeUndefined();
     window.location.hash = '#/settings?q=face recognition';
     renderSettings();
     const found = await results();

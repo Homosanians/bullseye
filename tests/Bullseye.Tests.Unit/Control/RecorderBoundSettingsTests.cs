@@ -77,7 +77,6 @@ public class RecorderBoundSettingsTests
     [InlineData(SettingPaths.HoldWindow, "RetentionSettings.hold_seconds")]
     [InlineData(SettingPaths.PreRoll, "RetentionSettings.hold_seconds")]
     [InlineData(SettingPaths.Plates, "CameraSettings.tier2_reads")]
-    [InlineData(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads")]
     public void A_setting_lists_the_field_it_feeds(string path, string field)
     {
         Assert.Contains(RecorderBoundSettings.All, binding => binding.Path == path && binding.ContractField == field);
@@ -88,6 +87,7 @@ public class RecorderBoundSettingsTests
     [InlineData(SettingPaths.DisabledAlertRules)]
     [InlineData(SettingPaths.LogRules)]
     [InlineData(SettingPaths.CountedEvents)]
+    [InlineData(SettingPaths.FaceRecognition)] // the faces module reads nothing until it is built (Phase 1g)
     public void A_control_plane_only_setting_is_not_bound(string path)
     {
         Assert.False(RecorderBoundSettings.IsBound(path));

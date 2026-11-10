@@ -2,11 +2,15 @@ import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from '../../api/client';
 import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_MODULE_OFF, PROBLEM_VALIDATION } from '../../api/types';
+import manifest from './manifest.json';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 
+/** The demo box with the face models' tasks in its catalogue, which the real one has none of yet. */
 function box() {
-  return createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  return createApiClient({
+    fetch: createMockControlPlane(NOW, { catalogued: manifest.models }).fetch,
+  });
 }
 
 async function on() {
@@ -27,6 +31,16 @@ async function problemOf(call: Promise<unknown>) {
 const faces = async (api: ReturnType<typeof box>) =>
   (await api.listModules()).find((module) => module.id === 'faces');
 
+test('with no face model in the catalogue, faces are not available and their switch is refused', async () => {
+  const api = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  expect(await faces(api)).toMatchObject({ on: false, state: 'unavailable' });
+  const problem = await problemOf(
+    api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } }),
+  );
+  expect(problem.type).toBe(PROBLEM_VALIDATION);
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': false } });
+});
+
 test('face recognition is a module that is off on a new box, and on for one camera is on', async () => {
   const api = box();
   expect(await faces(api)).toMatchObject({
@@ -37,7 +51,7 @@ test('face recognition is a module that is off on a new box, and on for one came
     apiPrefix: '/api/v1/faces',
   });
   await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
-  // On, and the demo box has no face models yet (1f Q7): the box says it needs them.
+  // On, catalogued but not downloaded (1f Q7): the box says it needs them.
   expect(await faces(api)).toMatchObject({ on: true, state: 'needs_models', onCameras: ['gate'] });
 });
 

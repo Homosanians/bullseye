@@ -1329,7 +1329,7 @@ test('the recording mode is saved as chosen', async () => {
 
 // ---------- General ----------
 
-test('General follows the long list: the theme is kept in this browser, Advanced holds the privacy Labs setting', async () => {
+test('General follows the long list: the theme is kept in this browser, and it draws no module setting', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/general';
   renderSettings();
@@ -1339,14 +1339,11 @@ test('General follows the long list: the theme is kept in this browser, Advanced
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 
   const form = await general();
-  expect(within(form).getByRole('heading', { name: 'Advanced' })).toBeInTheDocument();
-  expect(within(form).getAllByText('Labs')).toHaveLength(1);
   expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toHaveValue('none');
-  expect(
-    within(form).getByRole('radiogroup', { name: 'Faces of unknown people' }),
-  ).toBeInTheDocument();
-  // Face recognition lives with detection, and is hidden until it works.
-  expect(within(form).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
+  // Face recognition is a module: the core draws none of its rows.
+  expect(within(form).queryByText('Labs')).toBeNull();
+  expect(within(form).queryByRole('radiogroup', { name: 'Faces of unknown people' })).toBeNull();
+  expect(within(form).queryByRole('switch', { name: 'Face recognition' })).toBeNull();
 });
 
 test('a stored face recognition value is kept: saving General does not send it', async () => {
@@ -1360,20 +1357,6 @@ test('a stored face recognition value is kept: saving General does not send it',
     expect(patches(calls)).toHaveLength(1);
   });
   expect(patches(calls)[0]).not.toContain('analysis.face_recognition');
-});
-
-test('faces of unknown people go back to the stored number of days', async () => {
-  const user = userEvent.setup();
-  window.location.hash = '#/settings/general';
-  renderSettings();
-  const form = await general();
-  const group = within(form).getByRole('radiogroup', { name: 'Faces of unknown people' });
-
-  await user.click(within(group).getByRole('radio', { name: 'Indefinitely' }));
-  expect(within(form).queryByRole('spinbutton', { name: 'Days kept' })).toBeNull();
-  await user.click(within(group).getByRole('radio', { name: 'For a number of days' }));
-
-  expect(within(form).getByRole('spinbutton', { name: 'Days kept' })).toHaveValue(14);
 });
 
 // ---------- System ----------

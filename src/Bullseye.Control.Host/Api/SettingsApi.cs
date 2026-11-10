@@ -180,6 +180,12 @@ public static class SettingsApi
             return Problems.Invalid(missing);
         }
 
+        if (Modules.ModulesApi.UnavailableSwitch(values, context.RequestServices.GetService<Modules.ModuleRegistry>(),
+            context.RequestServices.GetService<Library.ModelLibrary>()) is { } unavailable)
+        {
+            return Problems.Invalid(unavailable);
+        }
+
         SettingsSaveResult result = cameraId is null
             ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision, Holds(link))
             : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);

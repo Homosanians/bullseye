@@ -19,7 +19,6 @@ import { cameraHref } from './CamerasSection';
 import {
   DETECTION_LABELS,
   DETECTION_PATHS,
-  FaceRecognitionRow,
   WeakDetectionRows,
   DetectionRows,
   useDetectionGroupDrawn,
@@ -653,7 +652,6 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="global" />
-      <FaceRecognitionRow scope={scope} layer="global" />
       <WeakDetectionRows scope={scope} />
       <ModuleSettings target="intelligence.detection" scope={scope} />
     </SettingGroup>
@@ -878,7 +876,7 @@ export function IntelligenceSection({
   const detecting = useDetectionShown();
   const modules = useModules();
   const contributed = contributionsAt(modules, 'intelligence').length > 0;
-  // A module on (plates, faces) runs on the AI host with detection off: where it runs stays said.
+  // A module on runs on the AI host with detection off: where it runs stays said.
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;

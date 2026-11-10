@@ -4,7 +4,6 @@ import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
-import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -20,13 +19,11 @@ import {
   SettingGroup,
   SettingNote,
   SettingRow,
-  SettingSubheading,
 } from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
-import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { usePermissions } from '../../api/permissions';
 import { TalkSettingsPanel } from '../../audio/talk/TalkSettingsPanel';
@@ -94,9 +91,6 @@ import { TIME_PATHS } from './TimeSection';
 import {
   DETECTION_LABELS,
   DETECTION_PATHS,
-  FACE_LABEL,
-  FACE_PATH,
-  FACE_PATHS,
   MODEL_LABEL,
   MODEL_PATH,
   WEAK_PATHS,
@@ -1079,7 +1073,6 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
 
 export const GENERAL_PATHS = [
   'privacy.jurisdiction',
-  'analysis.unknown_face_days',
   'liveview.seamless_tiles',
   'liveview.quality',
   'liveview.labels',
@@ -1087,72 +1080,6 @@ export const GENERAL_PATHS = [
   'liveview.thumbnails_follow_playback',
   'liveview.fit',
 ] as const;
-
-function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
-  const path = 'analysis.unknown_face_days';
-  const stored = scope.stored(path);
-  if (!stored) return null;
-  const value = current(scope, path);
-  const edit = scope.draft[path];
-  const days = value !== 'indefinite';
-  // Back to a number of days: the stored number, else the built-in default.
-  const startDays = () => {
-    if (typeof stored.value === 'number') return stored.value;
-    const fallback = settingDefault(path);
-    return typeof fallback === 'number' ? fallback : 0;
-  };
-  return (
-    <>
-      <SettingRow
-        label="Faces of unknown people"
-        labelFor="group"
-        info="How long faces nobody has named are kept. 0 days discards them at once."
-        wide
-        badge={<Badge icon={FlaskConical}>Labs</Badge>}
-        path={path}
-        error={days ? undefined : scope.errors[path]}
-        {...caption(scope, layer, path, 'Faces of unknown people')}
-      >
-        {(ids) => (
-          <RadioGroup
-            label="Faces of unknown people"
-            options={[
-              { value: 'days', label: 'For a number of days' },
-              { value: 'indefinite', label: 'Indefinitely' },
-            ]}
-            value={days ? 'days' : 'indefinite'}
-            invalid={ids.invalid}
-            describedBy={ids.describedBy}
-            onChange={(next) => {
-              const start = startDays();
-              scope.setDraft(
-                path,
-                next === 'indefinite'
-                  ? { wire: 'indefinite', complete: true }
-                  : { text: String(start), wire: start, complete: true },
-              );
-            }}
-          />
-        )}
-      </SettingRow>
-      {days && (
-        <RevealedNumber
-          scope={scope}
-          path={path}
-          label="Days kept"
-          unit="days"
-          min={0}
-          text={edit?.text ?? (typeof value === 'number' ? String(value) : '')}
-          onText={(text) => {
-            const count =
-              text.trim() !== '' && Number.isInteger(Number(text)) ? Number(text) : null;
-            scope.setDraft(path, { text, wire: count, complete: count !== null });
-          }}
-        />
-      )}
-    </>
-  );
-}
 
 const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -1320,8 +1247,6 @@ export function GeneralPrivacyCard({ scope }: SectionProps) {
           )}
         </SettingRow>
       )}
-      <SettingSubheading>Advanced</SettingSubheading>
-      <UnknownFaces scope={scope} layer="global" />
       <ModuleSettings target="general.privacy" scope={scope} />
     </SettingGroup>
   );
@@ -1848,7 +1773,6 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   },
   'storage.write_queue_budget_bytes': { label: 'Write queue memory', ...STORAGE_WHERE },
   'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
-  'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
   'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
   'liveview.labels': { label: 'Labels', ...GENERAL_WHERE },
@@ -1891,7 +1815,6 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   ),
   'detection.motion_event_sensitivity': { label: MOTION_EVENT_SENSITIVITY_LABEL, ...EVENTS_WHERE },
   [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
-  [FACE_PATH]: { label: FACE_LABEL, ...INTELLIGENCE_WHERE },
   'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
   'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
@@ -1932,7 +1855,6 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   intelligence: [
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
     MODEL_PATH,
-    ...FACE_PATHS,
     ...WEAK_PATHS,
     ...BUDGET_PATHS,
   ],

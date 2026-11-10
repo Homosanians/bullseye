@@ -62,7 +62,7 @@ import { rankCards, type CardHit, type IndexedRow } from './rank';
 export const MAX_CARDS = 8;
 
 /** Words to try when nothing matches, one per page. */
-const SUGGESTIONS = ['disk', 'retention', 'audio', 'faces', 'theme'];
+const SUGGESTIONS = ['disk', 'retention', 'audio', 'detection', 'theme'];
 
 const THEME_WORDS: Record<ThemeChoice, string> = {
   system: 'System',

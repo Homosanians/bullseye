@@ -50,11 +50,6 @@ public partial class ModuleIsolationTests
         ["web/src/api/mockPhase1f.ts"] = "2026-11-08: the mock box",
         ["web/src/api/mockSettings.ts"] = "2026-11-08: the mock box",
         ["web/src/api/settingDefaults.ts"] = "2026-11-08: the settings catalogue's defaults",
-
-        // Face recognition's row waits for the faces module (1h), which moves it into a contribution.
-        ["web/src/screens/settings/DetectionSettings.tsx"] = "2026-11-08: face recognition until 1h",
-        ["web/src/screens/settings/search/catalog.ts"] = "2026-11-08: face recognition until 1h",
-        ["web/src/screens/settings/search/SearchResults.tsx"] = "2026-11-08: a suggested search word, faces",
     };
 
     [Fact]
@@ -70,7 +65,7 @@ public partial class ModuleIsolationTests
     public void The_known_list_only_shrinks()
     {
         // Lower this when an entry goes; raising it is a decision for the owner (the amendment), with a dated reason.
-        const int KnownAtMost = 15;
+        const int KnownAtMost = 12;
         Assert.True(Known.Count <= KnownAtMost, $"{Known.Count} files name a module outside its folder; at most {KnownAtMost} may.");
         Assert.All(Known.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
     }
@@ -126,17 +121,35 @@ public partial class ModuleIsolationTests
         return hits;
     }
 
-    /// <summary>A module's id in quotes, its setting paths (<c>plates.min_height</c>, <c>analysis.plates</c>), its API section and its type names.</summary>
+    /// <summary>
+    /// A module's id in quotes, its setting paths (<c>plates.min_height</c>, <c>analysis.plates</c>, and every path its manifest owns, such
+    /// as faces' switch <c>analysis.face_recognition</c>: a core screen that draws a module's setting names it), its API section and its type names.
+    /// </summary>
     private static Regex Pattern(string id)
     {
         string pascal = char.ToUpperInvariant(id[0]) + id[1..];
         string singular = id.EndsWith('s') ? pascal[..^1] : pascal;
         string upper = id.ToUpperInvariant();
         string types = id == "faces" ? string.Empty : $@"|\b(?:{pascal}|{singular})[A-Z]\w*|\b{upper}_|\b{singular.ToUpperInvariant()}_";
+        string owned = string.Concat(OwnedSettings(id).Select(path => $@"|\b{Regex.Escape(path)}\b"));
         return new Regex(
-            $@"['""`]{id}['""`]|\b{id}\.[a-z_]+|\banalysis\.{id}\b|/api/v1/{id}\b|\b{id}/{types}",
+            $@"['""`]{id}['""`]|\b{id}\.[a-z_]+|\banalysis\.{id}\b|/api/v1/{id}\b|\b{id}/{types}{owned}",
             RegexOptions.CultureInvariant,
             TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>The setting paths a built-in module's manifest owns, its switch among them; none for a module the box does not have.</summary>
+    private static IEnumerable<string> OwnedSettings(string id) =>
+        ModuleRegistry.Builtin().Find(id) is { } module ? module.Settings.Append(module.Switch.Setting).Distinct(StringComparer.Ordinal) : [];
+
+    [Fact]
+    public void A_modules_own_settings_are_named_by_the_scan()
+    {
+        // Faces' switch is not under its id (analysis.face_recognition): the core drew it as a row of its own until 2026-11-10.
+        Regex faces = Pattern("faces");
+        Assert.Matches(faces, "path={'analysis.face_recognition'}");
+        Assert.Matches(faces, "const FACE_PATH = 'analysis.face_recognition';");
+        Assert.DoesNotMatch(faces, "'analysis.unknown_face_days'");
     }
 
     /// <summary>The control host (its manifests are JSON, not read here), the control domain, and the web app outside each module's folder; no tests.</summary>

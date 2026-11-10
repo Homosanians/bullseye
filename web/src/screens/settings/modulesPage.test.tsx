@@ -57,8 +57,38 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
   expect(within(table).getAllByText('Free')).toHaveLength(3);
   expect(await within(table).findByText('1 camera')).toBeInTheDocument();
-  // Plates and faces are off: off, whatever models the library has (1f Q7 is of a module on).
-  expect(within(table).getAllByText('Off')).toHaveLength(2);
+  // Plates are off, whatever models the library has (1f Q7 is of a module on); faces, with no model
+  // in the catalogue at all, are not available yet.
+  expect(within(table).getAllByText('Off')).toHaveLength(1);
+  expect(within(table).getByText('Coming later')).toBeInTheDocument();
+});
+
+test('a module the catalogue has no models for is coming later: its switch cannot be turned on, and nothing leads to a download', async () => {
+  // Faces said "Needs models" with a download link to a library that
+  // has no face models. The box says it is not available yet, even with its switch stored on.
+  const box = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box.fetch });
+  await expect(
+    api.updateSettings({ values: { 'analysis.face_recognition': true } }),
+  ).rejects.toThrow();
+  expect((await api.listModules()).find((module) => module.id === 'faces')).toMatchObject({
+    on: false,
+    state: 'unavailable',
+  });
+  cleanup();
+
+  renderApp('#/settings/modules/faces');
+  const table = await screen.findByRole('table', { name: 'Modules' });
+  const row = within(table).getByRole('button', { name: 'Face recognition' }).closest('tr');
+  if (!row) throw new Error('no faces row');
+  expect(await within(row).findByText('Coming later')).toBeInTheDocument();
+  const panel = await screen.findByRole('complementary', { name: 'Face recognition' });
+  expect(within(panel).getByRole('switch', { name: 'Face recognition' })).toBeDisabled();
+  expect(
+    within(panel).getByText('Not available yet: there are no models for it to run.'),
+  ).toBeInTheDocument();
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+  expect(within(panel).queryByRole('link', { name: /Download its models/ })).toBeNull();
 });
 
 test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {

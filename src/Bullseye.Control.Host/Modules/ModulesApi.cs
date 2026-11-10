@@ -41,8 +41,10 @@ public sealed record ModuleDataModel(IReadOnlyList<ModuleDataDependentModel> Dep
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
 /// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c>, <c>failed</c> (a manifest that does not
-/// pass), <c>no_worker</c> (no worker has the hardware its manifest requires, 1f D17) or <c>needs_models</c> (on, but the model library
-/// lacks a present model of a task its manifest names, 1f Q7; never for a module that is off).
+/// pass), <c>unavailable</c> (not available yet: the model catalogue has no model at all of a task its manifest names, so there is
+/// nothing to download and it cannot be switched on, whatever its switch holds), <c>no_worker</c> (no worker has
+/// the hardware its manifest requires, 1f D17) or <c>needs_models</c> (on, but the model library lacks a present model of a task its
+/// manifest names that the catalogue has, 1f Q7; never for a module that is off).
 /// <paramref name="Worker"/> is the worker it is placed on, null for the box itself (and for a module no worker can run), and
 /// <paramref name="Unmet"/> the requirements no worker meets (<c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>), empty when placed.
 /// <paramref name="Backlog"/> is its queued tier-2 jobs: null until the tier-2 queue exists.
@@ -90,6 +92,7 @@ public static class ModulesApi
     public const string StateFailed = "failed";
     public const string StateNoWorker = "no_worker";
     public const string StateNeedsModels = "needs_models";
+    public const string StateUnavailable = "unavailable";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -102,7 +105,7 @@ public static class ModulesApi
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
-                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module)));
+                workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => ModelsCatalogued(library, module)));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
@@ -226,10 +229,11 @@ public static class ModulesApi
     /// <param name="workers">The workers to place the modules on; null for the box's own as known without its word, one CPU.</param>
     /// <param name="tablesOf">The tables a module's data is in (<see cref="ModuleData.TablesOf"/>); null for its manifest's alone.</param>
     /// <param name="modelsPresent">Whether the model library has every model a module needs; null: all present.</param>
+    /// <param name="modelsCatalogued">Whether the model catalogue has a model of every task a module needs (<see cref="ModelsCatalogued"/>); null: all.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
         IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null,
-        Func<ModuleManifest, bool>? modelsPresent = null) =>
+        Func<ModuleManifest, bool>? modelsPresent = null, Func<ModuleManifest, bool>? modelsCatalogued = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -237,6 +241,7 @@ public static class ModulesApi
             bool on = ModuleState.IsOn(module, settings, cameras);
             ModulePlace place = ModulePlacement.Place(module.Placement, workers ?? [ModuleWorker.LocalCpu]);
             string state = failed?.Contains(module.Id) == true ? StateFailed
+                : modelsCatalogued?.Invoke(module) == false ? StateUnavailable
                 : place.Worker is null ? StateNoWorker
                 : !(on && licensed) ? StateOff
                 : modelsPresent?.Invoke(module) == false ? StateNeedsModels
@@ -255,6 +260,42 @@ public static class ModulesApi
                 with { Switch = string.Empty, Contributes = new ModuleContributesModel([], []) }
             : Unreadable(broken)),
     ];
+
+    /// <summary>
+    /// Whether the model catalogue (and the custom models) has a model of every task the module names, present or not: a module with a
+    /// task nothing in the catalogue does is not available yet (<see cref="StateUnavailable"/>), since there is nothing to download.
+    /// </summary>
+    public static bool ModelsCatalogued(Library.ModelLibrary library, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(module);
+        IReadOnlyList<Library.LibraryEntry> entries = library.List();
+        return module.Models.All(task => entries.Any(entry => entry.Model.Task == task));
+    }
+
+    /// <summary>
+    /// The refusal of a change that switches on a module that is not available yet (<see cref="ModelsCatalogued"/>), as the switch's
+    /// field error; null when the change switches none on. Switching one off is always allowed.
+    /// </summary>
+    public static FieldError? UnavailableSwitch(IReadOnlyDictionary<string, System.Text.Json.JsonElement> values, ModuleRegistry? registry, Library.ModelLibrary? library)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (registry is null || library is null)
+        {
+            return null;
+        }
+
+        foreach (ModuleManifest module in registry.All)
+        {
+            if (values.TryGetValue(module.Switch.Setting, out System.Text.Json.JsonElement value) && value.ValueKind == System.Text.Json.JsonValueKind.True
+                && !ModelsCatalogued(library, module))
+            {
+                return new FieldError(module.Switch.Setting, $"{module.Name} is not available yet: there are no models for it to run.");
+            }
+        }
+
+        return null;
+    }
 
     private static ModuleModel Model(ModuleManifest module, string id, string name, bool on, IReadOnlyList<string> onCameras, bool licensed, string state,
         IReadOnlyList<string> problems) => new(

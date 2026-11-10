@@ -56,7 +56,6 @@ public static class RecorderBoundSettings
 
         // A tier-2 module on for the camera lets the media core serve its recorded reads (Phase 1f, interim scope).
         new(SettingPaths.Plates, "CameraSettings.tier2_reads"),
-        new(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads"),
     ];
 
     private static HashSet<string> BoundPaths { get; } = [.. All.Select(binding => binding.Path)];

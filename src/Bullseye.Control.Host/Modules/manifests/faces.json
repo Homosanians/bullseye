@@ -33,7 +33,7 @@
   "contributes": {
     "settings": [
       { "target": "intelligence", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] },
-      { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["faces.match_threshold", "faces.min_size"] }
+      { "target": "camera.detection", "title": "Face recognition", "order": 110, "rows": ["analysis.face_recognition", "faces.match_threshold", "faces.min_size"] }
     ]
   }
 }
