@@ -22,6 +22,7 @@ public sealed class ModelLibraryTests : IDisposable
 {
     private static readonly byte[] AlphaBytes = [.. Enumerable.Range(0, 3000).Select(i => (byte)(i * 7))];
     private static readonly byte[] BetaBytes = [.. Enumerable.Range(0, 2000).Select(i => (byte)(i * 13))];
+    private static readonly byte[] PlateBytes = [.. Enumerable.Range(0, 1500).Select(i => (byte)(i * 11))];
     private static readonly byte[] CustomBytes = [.. Enumerable.Range(0, 1500).Select(i => (byte)(i * 3))];
     private static readonly Uri AlphaSource = new("https://models.example/alpha.onnx");
 
@@ -53,8 +54,8 @@ public sealed class ModelLibraryTests : IDisposable
             { "name": "beta", "version": "3", "task": "detect", "family": "detr-post", "file": "beta.onnx", "sha256": "{{Sha(BetaBytes)}}", "size": {{BetaBytes.Length}},
               "source": null, "inputWidth": 640, "inputHeight": 640, "resize": "stretch", "channelOrder": "rgb", "scale": 0.0039,
               "classes": [ { "index": 0, "source": "person", "label": "person", "subLabel": null } ], "licence": "Apache-2.0" },
-            { "name": "plate-finder", "version": "4", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "plate.onnx", "sha256": "{{new string('b', 64)}}",
-              "size": 20, "source": "https://models.example/plate.onnx", "licence": "not stated" }
+            { "name": "plate-finder", "version": "4", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "plate.onnx", "sha256": "{{Sha(PlateBytes)}}",
+              "size": {{PlateBytes.Length}}, "source": "https://models.example/plate.onnx", "licence": "not stated" }
           ]
         }
         """;
@@ -233,6 +234,25 @@ public sealed class ModelLibraryTests : IDisposable
         JsonElement listed = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence/models");
         JsonElement beta = listed.GetProperty("models").EnumerateArray().Single(card => card.GetProperty("name").GetString() == "beta");
         Assert.Equal(ModelsApi.NotInstalled, beta.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task A_plate_model_is_never_offered_as_detection_model()
+    {
+        await using ControlHostFixture host = await StartAsync(new ModelSourceStub(), new CapturedAudit());
+        await host.SignInAsync();
+
+        // Installed with the catalogue's hash, so present and verified: still not a detector.
+        using (HttpResponseMessage uploaded = await PutAsync(host.Client, "api/v1/intelligence/models/plate-finder", PlateBytes))
+        {
+            Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        }
+
+        ModelLibrary library = host.Services.GetRequiredService<ModelLibrary>();
+        Assert.True(library.Find("plate-finder")!.Present);
+        Assert.False(library.Offers("plate-finder"));
+        using HttpResponseMessage refused = await PatchModelAsync(host, "plate-finder");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
     }
 
     [Fact]

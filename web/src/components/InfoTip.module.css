@@ -143,3 +143,19 @@
 .tip :global(p) + :global(p) {
   margin-top: var(--space-2);
 }
+
+/* No mark: the button covers its positioned parent, the thing it explains (`area`). */
+.areaWrap {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.area,
+.area:hover {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: inherit;
+  background: transparent;
+}

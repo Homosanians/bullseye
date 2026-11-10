@@ -129,7 +129,8 @@
       "trainingData": "COCO train2017 (the dfine_n_coco.pth checkpoint, not Objects365); D-FINE at commit 956d1709, exported at opset 17 with its post-processor",
       "runtimes": [ "onnx" ]
     },
-    // The plate module's models (1f Task 1's picks, the 1f spike notes; their families come with 1f Task 11). The
+    // The plate module's models (1f Task 1's picks, the 1f spike notes; their families since 1f Task 11:
+    // src/Bullseye.Ai.Inference/Plates, read from the AI host's cache of the sent models, never the image). The
     // maker's own release files, downloaded as they are. Neither release states a weights licence or training data; the detector is
     // YOLOv9-derived (WongKinYiu/yolov9 is GPL-3.0: whether the weights inherit it is not settled).
     {

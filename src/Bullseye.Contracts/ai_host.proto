@@ -185,6 +185,9 @@ message Tier2Job {
   // 1f Task 8: while the camera's offset is unmeasured, how far each best moment is widened either way: the moment is scanned over
   // [moment - widen, moment + widen] like a window (from/to come widened already). 0 once measured.
   int32 widen_ms = 15;
+  // 1f Task 11: the module's own settings (its manifest's "settings") resolved for the camera, by path, in invariant text: what its
+  // family needs of them (the plates' least height). The core reads none of them. Empty from a control host before it.
+  map<string, string> settings = 16;
 }
 message Tier2Reply {
   string job_id = 1;

@@ -92,7 +92,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.model': 'yolo26n',
   // Licence plates: off until switched on; the reader's thresholds as the server ships them.
   'analysis.plates': false,
-  'plates.min_confidence': 0.9,
+  'plates.min_confidence': 0.6,
   'plates.min_height': 24,
   'analysis.tier2_hourly_seconds': 600,
   'analysis.overnight_from': '01:00',

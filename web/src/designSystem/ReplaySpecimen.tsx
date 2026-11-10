@@ -1,0 +1,198 @@
+import { useMemo, useState } from 'react';
+import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../api/mockReplay';
+import type { ReplayValues } from '../api/types';
+import { ReplayLayerChips } from '../screens/replay/ReplayLayerChips';
+import { ReplayOverlay, type ReplayZone } from '../screens/replay/ReplayOverlay';
+import { ReplayStrip } from '../screens/replay/ReplayStrip';
+import { DEFAULT_REPLAY_LAYERS, type ReplayLayers } from '../screens/replay/replayLayers';
+import { ReplayTrace } from '../screens/replay/replayTrace';
+import overlay from '../screens/replay/replayOverlay.module.css';
+import { InfoTip } from '../components/InfoTip';
+import { DoDont } from './DoDont';
+import styles from './replaySpecimen.module.css';
+
+/** The mock camera's replay: the canned 30 s trace (`mockReplay.ts`), read whole or its first seconds. */
+const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
+const VALUES: ReplayValues = {
+  minScore: 0.5,
+  minBoxHeight: 3,
+  motionSensitivity: 50,
+  rateFps: 5,
+  labels: ['person', 'vehicle'],
+  keepWeak: true,
+};
+const SPAN = { fromMs: T0, toMs: T0 + 30_000 };
+
+function traceOf(seconds = Infinity): ReplayTrace {
+  const trace = new ReplayTrace('sub', null);
+  let batches = 0;
+  for (const message of mockReplayMessages('replay-ds', T0, VALUES)) {
+    if (!message.records || batches >= seconds) continue;
+    batches += 1;
+    trace.add(message.records, message.reachedMs);
+  }
+  return trace;
+}
+
+/** The mock's zones: "Dune", where track 1 walks, and an exclude zone over the street. */
+const ZONES: ReplayZone[] = [
+  {
+    id: MOCK_REPLAY_ZONE,
+    name: 'Dune',
+    kind: 'alert',
+    points: [
+      { x: 0.42, y: 0.22 },
+      { x: 0.66, y: 0.22 },
+      { x: 0.7, y: 0.72 },
+      { x: 0.4, y: 0.72 },
+    ],
+  },
+  {
+    id: 'zone-street',
+    name: 'Street',
+    kind: 'exclude',
+    points: [
+      { x: 0.0, y: 0.0 },
+      { x: 0.38, y: 0.0 },
+      { x: 0.32, y: 0.2 },
+      { x: 0.0, y: 0.24 },
+    ],
+  },
+];
+
+/** `InfoTip` `area`: the thing explained is the button (a dropped box on a replay's picture). */
+export function InfoTipAreaSpecimen() {
+  const place = { left: '30%', top: '30%', width: '25%', height: '40%' };
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div className={styles.small}>
+            <div className={overlay.overlay}>
+              <div className={overlay.dropped} style={place}>
+                <InfoTip area about="Package" buttonLabel="Package 0.71">
+                  A label this camera does not look for
+                </InfoTip>
+              </div>
+            </div>
+          </div>
+        ),
+        why: 'the box is the button: hover, a tap or Tab on it opens its reason; its name is the box, its reason the description.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.small}>
+            <div className={overlay.overlay}>
+              <div className={overlay.dropped} style={place}>
+                <span className={styles.cornerMark}>
+                  <InfoTip about="Package 0.71">A label this camera does not look for</InfoTip>
+                </span>
+              </div>
+            </div>
+          </div>
+        ),
+        why: 'an (i) on the picture: one more mark over the video, a target smaller than the box it explains.',
+      }}
+    />
+  );
+}
+
+/**
+ * The analysis replay's overlay and strip on the mock camera's trace, 5 s in, every layer on
+ * (weak detections too, which start off): a tap on the strip moves the frame shown.
+ */
+export function ReplaySpecimen() {
+  const trace = useMemo(() => traceOf(), []);
+  const half = useMemo(() => traceOf(12).series(), []);
+  const series = trace.series();
+  const [at, setAt] = useState(T0 + 5_000);
+  const [layers, setLayers] = useState<ReplayLayers>({ ...DEFAULT_REPLAY_LAYERS, weak: true });
+  const frame = trace.at(at, 'sub');
+
+  return (
+    <>
+      <div className={styles.replay}>
+        <div className={styles.picture}>
+          <ReplayOverlay frame={frame} layers={layers} zones={ZONES} tracks={series.tracks} />
+        </div>
+        <ReplayLayerChips layers={layers} onChange={setLayers} />
+        <ReplayStrip
+          series={series}
+          span={SPAN}
+          playheadMs={at}
+          onSeek={setAt}
+          weak={layers.weak}
+        />
+      </div>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.small}>
+              <ReplayOverlay
+                frame={trace.at(T0 + 5_000, 'sub')}
+                layers={DEFAULT_REPLAY_LAYERS}
+                zones={ZONES}
+                tracks={series.tracks}
+              />
+            </div>
+          ),
+          why: 'a kept box in a solid line with its label and score; dropped boxes dashed and muted, each reason on hover or a tap.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.small}>
+              <div className={overlay.overlay}>
+                {[
+                  {
+                    left: '30%',
+                    top: '75%',
+                    width: '5%',
+                    height: '5%',
+                    words: 'label_not_looked_for',
+                  },
+                  { left: '50%', top: '80%', width: '2%', height: '2%', words: 'too_small 0.66' },
+                  {
+                    left: '70%',
+                    top: '55%',
+                    width: '25%',
+                    height: '20%',
+                    words: 'stationary 0.82',
+                  },
+                  { left: '60%', top: '30%', width: '8%', height: '30%', words: 'person 0.65' },
+                ].map((box) => (
+                  <div
+                    key={box.words}
+                    className={overlay.box}
+                    style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+                  >
+                    <span className={overlay.tag}>{box.words}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ),
+          why: 'every box the same solid line with its code written on it: what was dropped looks kept, and the words are the box’s codes.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.strip}>
+              <ReplayStrip series={half} span={SPAN} playheadMs={T0} onSeek={() => undefined} />
+            </div>
+          ),
+          why: 'the strip fills in as the batches come; that is the progress, the Replay button carries the wait.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.strip}>
+              <p className={styles.progress}>40% analysed, 12 of 30 seconds</p>
+              <ReplayStrip series={half} span={SPAN} playheadMs={T0} onSeek={() => undefined} />
+            </div>
+          ),
+          why: 'progress words over the strip: no loading text, ever.',
+        }}
+      />
+    </>
+  );
+}
