@@ -107,7 +107,7 @@ public sealed class PlateFamilyTests
     [InlineData("088888", false)]
     // Two thirds one character passes: a prized plate of nine may hold one digit six times. Noise like this one is left to the formats.
     [InlineData("O30000", true)]
-    [InlineData("Q111QQ111", true)]
+    [InlineData("1Q1Z11K11", true)]
     [InlineData("Q1111111", false)]
     [InlineData("", false)]
     public void A_read_must_look_like_a_plate(string text, bool plausible)
