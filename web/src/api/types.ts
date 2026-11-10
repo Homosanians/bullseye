@@ -3150,6 +3150,9 @@ export interface EventSearchQuery {
   limit?: number;
   /** A saved filter's id: the events must also pass it. 404 when the user may not use it. */
   filter?: string;
+  /** "Every day from 20:00 to 02:30" on the box's clock (`HH:mm`, both or neither); a `to` before the `from` crosses midnight. */
+  timeOfDayFrom?: string;
+  timeOfDayTo?: string;
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
 export type FootageState = (typeof FOOTAGE_STATES)[number];

@@ -28,7 +28,7 @@ public sealed class EventSearchStore(LogDatabase database)
     internal int LastRowsRead => s_rowsRead;
 
     /// <summary>At most <paramref name="take"/> closed rows of one lane, newest first, within the key bounds, ended at or after <paramref name="fromMs"/> (D20).</summary>
-    public IReadOnlyList<BoxEvent> Lane(Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    public IReadOnlyList<BoxEvent> Lane(Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         ArgumentNullException.ThrowIfNull(lane);
         ArgumentNullException.ThrowIfNull(lowerId);
@@ -41,7 +41,7 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        BuildLane(command, lane, lowerId, upperId, fromMs, take, cameraIn, narrow, saved);
+        BuildLane(command, lane, lowerId, upperId, fromMs, take, cameraIn, narrow, saved, timeOfDay);
         return Read(command);
     }
 
@@ -73,21 +73,31 @@ public sealed class EventSearchStore(LogDatabase database)
         return lines;
     }
 
-    private static void BuildLane(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    private static void BuildLane(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
-        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn) + Narrow(command, narrow, saved);
+        string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn) + Narrow(command, narrow, saved) + Window(command, timeOfDay);
         command.CommandText = $"SELECT {Columns} FROM events {IndexHint(lane)}WHERE {where} ORDER BY id DESC LIMIT $take;";
         command.Parameters.AddWithValue("$take", take);
     }
 
-    private static void BuildCount(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    private static void BuildCount(SqliteCommand command, Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         string where = ClosedWhere(command, lane, lowerId, upperId, fromMs, cameraIn) + Narrow(command, narrow, saved);
+        if (timeOfDay is not null)
+        {
+            // A window counts what it finds in a bounded scan of the lane: the rows scanned and those that pass, so a scan that stopped
+            // at its cap says there may be more.
+            string window = TimeOfDaySql.Condition(command, timeOfDay, "start_ms", "end_ms");
+            command.CommandText = $"SELECT COUNT(*), COALESCE(SUM(pass), 0) FROM (SELECT ({window}) AS pass FROM events {IndexHint(lane)}WHERE {where} LIMIT $scan);";
+            command.Parameters.AddWithValue("$scan", EventFilter.WindowCountScanCap);
+            return;
+        }
+
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events {IndexHint(lane)}WHERE {where} LIMIT $cap);";
         command.Parameters.AddWithValue("$cap", cap);
     }
 
-    private static void BuildOpen(SqliteCommand command, IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    private static void BuildOpen(SqliteCommand command, IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         StringBuilder where = new("end_ms IS NULL AND id < $upper");
         command.Parameters.AddWithValue("$upper", upperId);
@@ -174,7 +184,7 @@ public sealed class EventSearchStore(LogDatabase database)
         }
 
         // The partial index holds the open rows and nothing else: reading through it is what keeps this query off the rest of the log.
-        where.Append(Narrow(command, narrow, saved));
+        where.Append(Narrow(command, narrow, saved)).Append(Window(command, timeOfDay));
         command.CommandText = $"SELECT {Columns} FROM events INDEXED BY events_open WHERE {where} ORDER BY id DESC LIMIT $cap;";
         command.Parameters.AddWithValue("$cap", cap);
     }
@@ -192,6 +202,10 @@ public sealed class EventSearchStore(LogDatabase database)
             : string.Empty;
         return saved is null ? text + " AND weak = 0" : text + " AND " + FeedStore.SavedFilter(command, saved, "events.id");
     }
+
+    /// <summary>"Every day from 20:00 to 02:30" (<see cref="TimeOfDaySql"/>); empty when none is asked, so the plans are as they were.</summary>
+    private static string Window(SqliteCommand command, TimeOfDayClause? timeOfDay) =>
+        timeOfDay is null ? string.Empty : " AND " + TimeOfDaySql.Condition(command, timeOfDay, "start_ms", "end_ms");
 
     private static string Bind(SqliteCommand command, string value, ref int parameter)
     {
@@ -221,7 +235,7 @@ public sealed class EventSearchStore(LogDatabase database)
     /// Open rows (end_ms IS NULL) of the given lanes that started before <paramref name="toMs"/> and sort below <paramref name="upperId"/>,
     /// read through <c>events_open</c>; at most <paramref name="cap"/> (D20). A row is taken when any one lane holds it.
     /// </summary>
-    public IReadOnlyList<BoxEvent> Open(IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    public IReadOnlyList<BoxEvent> Open(IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         ArgumentNullException.ThrowIfNull(lanes);
         ArgumentNullException.ThrowIfNull(upperId);
@@ -233,7 +247,7 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        BuildOpen(command, lanes, toMs, upperId, cap, cameraIn, narrow, saved);
+        BuildOpen(command, lanes, toMs, upperId, cap, cameraIn, narrow, saved, timeOfDay);
         return Read(command);
     }
 
@@ -291,7 +305,7 @@ public sealed class EventSearchStore(LogDatabase database)
     }
 
     /// <summary>Rows of the lane within the bounds, up to <paramref name="cap"/>.</summary>
-    public int Count(Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null)
+    public int Count(Lane lane, string lowerId, string upperId, long? fromMs, int cap, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         ArgumentNullException.ThrowIfNull(lane);
         ArgumentNullException.ThrowIfNull(lowerId);
@@ -304,11 +318,36 @@ public sealed class EventSearchStore(LogDatabase database)
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        BuildCount(command, lane, lowerId, upperId, fromMs, cap, cameraIn, narrow, saved);
-        int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-        s_rowsRead = count;
-        return count;
+        BuildCount(command, lane, lowerId, upperId, fromMs, cap, cameraIn, narrow, saved, timeOfDay);
+        if (timeOfDay is null)
+        {
+            int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+            s_rowsRead = count;
+            return count;
+        }
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        reader.Read();
+        int scanned = reader.GetInt32(0);
+        int passed = reader.GetInt32(1);
+        s_rowsRead = scanned;
+        LastCountStopped = scanned >= EventFilter.WindowCountScanCap;
+        return Math.Min(passed, cap);
     }
+
+    /// <summary>
+    /// The last count with a time-of-day window stopped at <see cref="EventFilter.WindowCountScanCap"/> rows scanned, on this thread: what
+    /// it found is a lower bound, and the answer says "more".
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read through the store that counted, as LastRowsRead is.")]
+    public bool LastCountStopped
+    {
+        get => s_countStopped;
+        private set => s_countStopped = value;
+    }
+
+    [ThreadStatic]
+    private static bool s_countStopped;
 
     /// <summary>The index a lane reads through, named so that the plan does not depend on what the planner guesses; empty where the primary key or the planner serves.</summary>
     private static string IndexHint(Lane lane)

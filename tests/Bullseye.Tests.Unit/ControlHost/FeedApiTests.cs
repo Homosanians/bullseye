@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
@@ -439,5 +440,74 @@ public sealed class FeedApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         string[] paths = [.. JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()!)];
         Assert.Equal(["limit", "notZone", "show", "urgency"], paths.Distinct().Order());
+    }
+
+    [Fact]
+    public async Task All_events_take_the_time_of_day_window_as_the_search_does()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(
+            JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "time.zone": "Europe/Berlin" }""")!);
+        BoxEvent Motion(string start, string end) =>
+            new(EventIds.New(DateTimeOffset.Parse(start, System.Globalization.CultureInfo.InvariantCulture), Random), CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", EventSeverity.Info,
+                DateTimeOffset.Parse(start, System.Globalization.CultureInfo.InvariantCulture), DateTimeOffset.Parse(end, System.Globalization.CultureInfo.InvariantCulture), "motion", new Dictionary<string, string>());
+        BoxEvent night = Motion("2026-10-06T01:00:00+02:00", "2026-10-06T01:00:05+02:00");
+        BoxEvent day = Motion("2026-10-06T13:00:00+02:00", "2026-10-06T13:00:05+02:00");
+        host.Events.Insert(night);
+        host.Events.Insert(day);
+
+        Assert.Equal([night.Id], Ids(await GetAsync(host.Client, "?show=all&timeOfDayFrom=20:00&timeOfDayTo=02:30")));
+        using HttpResponseMessage refused = await host.Client.GetAsync(Feed + "?show=all&timeOfDayFrom=20:00");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("alerts")]
+    [InlineData("detections")]
+    public async Task Alerts_and_detections_take_the_time_of_day_window(string show)
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(
+            JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{ "time.zone": "UTC" }""")!);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        // One alert an hour for a day: the window of the hour an hour and a half ago holds one of them.
+        for (int hour = 1; hour <= 24; hour++)
+        {
+            Alert(host, Seen(host, "gate", TimeSpan.FromHours(-hour), lasting: TimeSpan.FromSeconds(5)));
+        }
+
+        DateTimeOffset two = now.AddHours(-2);
+        string from = two.AddMinutes(-10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        string to = two.AddMinutes(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        string[] ids = Ids(await GetAsync(host.Client, $"?show={show}&timeOfDayFrom={from}&timeOfDayTo={to}"));
+
+        Assert.Single(ids);
+        Assert.Equal(24, Ids(await GetAsync(host.Client, $"?show={show}&limit=100")).Length);
+    }
+
+    [Fact]
+    public async Task Each_feed_list_reads_only_the_windows_candidates_in_dotnet()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        // A person a minute for a day and a half: 2,160 detections, each an alert; 02:00 to 02:20 holds about 40 of them.
+        for (int minute = 1; minute <= 2_160; minute++)
+        {
+            Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(-minute), lasting: TimeSpan.FromSeconds(5)));
+        }
+
+        Assert.True(TimeOfDayWindow.TryParse("02:00", "02:20", out TimeOfDayWindow? window, out _));
+        FeedStore feed = host.Services.GetRequiredService<FeedStore>();
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50)
+        {
+            TimeOfDay = new TimeOfDayClause(window!, TimeZoneInfo.Utc, host.Time.GetUtcNow()),
+        };
+        foreach (FeedShow show in new[] { FeedShow.Alerts, FeedShow.Detections, FeedShow.All })
+        {
+            (IReadOnlyList<FeedRow> rows, _) = feed.Page(show, query);
+
+            Assert.NotEmpty(rows);
+            Assert.All(rows, row => Assert.InRange(row.Start.Hour * 60 + row.Start.Minute, 120, 139));
+            Assert.True(TimeOfDaySql.LastChecked <= 100, $"{show}: checked {TimeOfDaySql.LastChecked} of 2,160 rows in .NET");
+        }
     }
 }

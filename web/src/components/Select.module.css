@@ -85,6 +85,11 @@
   white-space: nowrap;
 }
 
+/* `placeholder`: the value is none of the options. */
+.placeholder {
+  color: var(--color-text-placeholder);
+}
+
 /*
  * The open list: a popover in the raised surface, like the info tip. The component places it
  * against the viewport (left, and top or bottom) and sets --select-room, the space left on its

@@ -1,11 +1,13 @@
+import { boxFormat } from '../../time/boxTime';
 import { ZoneClock, browserZone } from '../zoneClock';
 
 /**
- * The zone the Search screen tells its days in. The browser's until the box's zone is wired in
- * (Task 10 switches this one function); every day boundary of the screen goes through it.
+ * The zone the Events page tells its days in: the box's (`time.zone`), so a day is the box's day
+ * whatever the browser's zone; the browser's only until the box has said its own. A component
+ * reads it through `useBoxFormat()?.zone` so that it follows a change.
  */
 export function searchZone(): string {
-  return browserZone();
+  return boxFormat()?.zone ?? browserZone();
 }
 
 const DAY_MS = 86_400_000;
@@ -13,10 +15,16 @@ const DAY_MS = 86_400_000;
 /**
  * The instant at which the wall clock of `zone` shows `day` (`YYYY-MM-DD`) and `time` (`HH:MM`),
  * or null when the clock never shows it (the hour a change to summer time skips) or the values
- * are no day and time. Where it shows it twice (the hour a change back repeats) it is the first.
+ * are no day and time. Where it shows it twice (the hour a change back repeats) it is the first,
+ * or the second with `pass` 'second' (where a window of the hours closes, as the box reads it).
  * Read through the zone's own offsets, so a day of 23 or 25 hours is as long as it is.
  */
-export function wallInstant(zone: string, day: string, time: string): number | null {
+export function wallInstant(
+  zone: string,
+  day: string,
+  time: string,
+  pass: 'first' | 'second' = 'first',
+): number | null {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   const clock = /^(\d{2}):(\d{2})$/.exec(time);
   if (!date || !clock) return null;
@@ -41,5 +49,5 @@ export function wallInstant(zone: string, day: string, time: string): number | n
     );
   };
   const valid = [...guesses].filter(shows).sort((a, b) => a - b);
-  return valid[0] ?? null;
+  return (pass === 'first' ? valid[0] : valid.at(-1)) ?? null;
 }

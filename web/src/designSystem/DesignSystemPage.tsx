@@ -3201,6 +3201,25 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">[ Exporting… ]</span>])}
       />
       <FilterDoDont
+        title="Days are direct in the time menu"
+        why="Days were behind 'Custom…' at the end of the Time list, in a modal; the owner did not find them."
+        good={bad([
+          <span key="a">[ 5 to 10 Nov ▾ ]</span>,
+          <span key="b">Days: [ From 5 Nov | To 10 Nov ], the calendar, times optional</span>,
+          <span key="c">Quick ranges: [ Last 24 hours ▾ ]</span>,
+        ])}
+        bad={bad([<span key="a">[ Last 24 hours ▾ ] … Custom…</span>])}
+      />
+      <FilterDoDont
+        title="A range keeps the keyboard in the calendar"
+        why="Picking the first day remounted the calendar and the focus fell to the page; the days were the browser's, not the box's (review, 2026-11-10)."
+        good={bad([
+          <span key="a">Pick the first day: 5 Nov, then the focus is on the last day</span>,
+          <span key="b">6 to 9 Nov marked as in the range, the box's days</span>,
+        ])}
+        bad={bad([<span key="a">Pick 5 Nov, and the focus is lost</span>])}
+      />
+      <FilterDoDont
         title="More results by Load more, never a cap"
         why="Search stopped at 500 with 'Showing the first 500 results. Narrow the time range or filters to see more.'."
         good={
@@ -3212,6 +3231,15 @@ function FiltersDoDontPattern() {
           </span>
         }
         bad={bad([<span key="a">Showing the first 500 results. Narrow the time range.</span>])}
+      />
+      <FilterDoDont
+        title="Hours of every day say so in a chip"
+        why="A time-of-day window that only the time menu shows: the results look cut short with no reason on screen."
+        good={bad([
+          <span key="a">[ 5 to 10 Nov ▾ ]</span>,
+          <span key="b">( Every day, 20:00 to 02:30 × )</span>,
+        ])}
+        bad={bad([<span key="a">[ 5 to 10 Nov ▾ ] and no chip</span>])}
       />
       <FilterDoDont
         title="Highlights apart"

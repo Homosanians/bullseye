@@ -1,5 +1,6 @@
 import type { FeedShow } from '../../api/types';
 import { ZoneClock } from '../zoneClock';
+import { timeOfDayOf, type TimeOfDay } from './timeOfDay';
 
 /*
  * A search lives in the address, so a bookmark keeps it (D11). Search's old address
@@ -38,6 +39,8 @@ export interface EventSearchState {
   show?: FeedShow;
   /** A saved filter's id: the events must pass it too. Not written in the address's conditions. */
   filter?: string;
+  /** "Every day from 20:00 to 02:30" on the box's clock, over the range (`timeOfDayFrom`, `timeOfDayTo`); absent for any hour. */
+  timeOfDay?: TimeOfDay;
 }
 
 /** Nothing can match: every event type or every camera was cleared. */
@@ -121,6 +124,8 @@ export function conditionsOf(
   if (params.has('camera') && cameras.length === 0) events.noCameras = true;
   const show = params.get('show');
   if (show === 'alerts' || show === 'detections') events.show = show;
+  const timeOfDay = timeOfDayOf(params.get('timeOfDayFrom'), params.get('timeOfDayTo'));
+  if (timeOfDay !== null) events.timeOfDay = timeOfDay;
   return events;
 }
 
@@ -158,6 +163,10 @@ export function writeConditions(
     query.set('range', 'custom');
     query.set('from', String(events.range.from));
     query.set('to', String(events.range.to));
+  }
+  if (events.timeOfDay !== undefined) {
+    query.set('timeOfDayFrom', events.timeOfDay.from);
+    query.set('timeOfDayTo', events.timeOfDay.to);
   }
   for (const camera of events.cameras) query.append('camera', camera);
   if (events.noCameras === true && events.cameras.length === 0) query.append('camera', '');

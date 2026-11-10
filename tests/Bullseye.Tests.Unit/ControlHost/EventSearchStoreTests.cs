@@ -356,4 +356,58 @@ public sealed class EventSearchStoreTests : IDisposable
         command.Parameters.AddWithValue("$e", n + 1);
         command.ExecuteNonQuery();
     }
+
+    /// <summary>One person at the gate every minute from <paramref name="first"/>, ten seconds long; the ids in time order.</summary>
+    private void EveryMinute(DateTimeOffset first, int count)
+    {
+        _logs.Database.Write((connection, transaction) =>
+        {
+            for (int i = 0; i < count; i++)
+            {
+                DateTimeOffset start = first.AddMinutes(i);
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms) VALUES ($id, 'onvif_profile_m', 'person', 'gate', 'info', $t, $e, 'm', '{}', 0);";
+                command.Parameters.AddWithValue("$id", EventIds.Prefix(start) + i.ToString("x16", CultureInfo.InvariantCulture));
+                command.Parameters.AddWithValue("$t", start.ToUnixTimeMilliseconds());
+                command.Parameters.AddWithValue("$e", start.AddSeconds(10).ToUnixTimeMilliseconds());
+                command.ExecuteNonQuery();
+            }
+
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task A_time_of_day_window_reads_its_candidates_only_and_its_count_stops_at_the_scan_cap()
+    {
+        // Twenty days of a person every minute: 28,800 rows, of which 02:00 to 02:30 holds 600.
+        DateTimeOffset first = new(2026, 10, 3, 0, 0, 0, TimeSpan.Zero);
+        EveryMinute(first, 20 * 1440);
+        Assert.True(TimeOfDayWindow.TryParse("02:00", "02:30", out TimeOfDayWindow? window, out _));
+        var clause = new TimeOfDayClause(window!, TimeZoneInfo.Utc, Now);
+        var lane = new Lane("gate", false, new EventType("onvif_profile_m", "person"));
+
+        IReadOnlyList<BoxEvent> page = Store.Lane(lane, string.Empty, "g", null, 51, timeOfDay: clause);
+
+        Assert.Equal(51, page.Count);
+        Assert.All(page, row => Assert.InRange(row.StartUtc.Hour * 60 + row.StartUtc.Minute, 120, 149));
+        // The prefilter lets through the window's minutes and a minute either side, never the rest of the day.
+        Assert.True(TimeOfDaySql.LastChecked <= 2 * 51, $"checked {TimeOfDaySql.LastChecked} rows in .NET");
+
+        int count = Store.Count(lane, string.Empty, "g", null, EventFilter.CountCap + 1, timeOfDay: clause);
+        Assert.True(Store.LastRowsRead <= EventFilter.WindowCountScanCap, $"scanned {Store.LastRowsRead} rows");
+        Assert.True(Store.LastCountStopped);
+        Assert.True(TimeOfDaySql.LastChecked <= 1_000, $"checked {TimeOfDaySql.LastChecked} rows in .NET");
+        Assert.InRange(count, 1, 600);
+
+        // The search says what it found, and "more": its count stopped at the cap.
+        EventSearchResult result = await Search.RunAsync(
+            Admin,
+            new EventFilter(first, Now, [], [], [], null, 50) { TimeOfDay = window },
+            CancellationToken.None);
+        Assert.Equal(50, result.Items.Count);
+        Assert.NotNull(result.Total);
+        Assert.True(result.Total!.More);
+    }
 }

@@ -41,6 +41,15 @@ export interface DatePickerProps {
   locale?: string;
   /** The weekday the week starts on, 0 for Sunday. Default: the locale's. */
   firstDay?: number;
+  /** What a pick sets, before the month in the grid's name ("Pick the first day, November 2026"). */
+  label?: string;
+  /** A range being picked: the days between its ends are marked, and say so. */
+  span?: { from: string; to: string };
+  /**
+   * Moves the focus to the day that holds it when it changes (and on mount when above 0): a picker
+   * whose `value` moves to another day (the range's other end) keeps the keyboard in the grid.
+   */
+  focusRequest?: number;
 }
 
 /**
@@ -57,6 +66,9 @@ export function DatePicker({
   onClear,
   locale = 'en-US',
   firstDay: givenFirstDay,
+  label,
+  span,
+  focusRequest = 0,
 }: DatePickerProps) {
   const firstDay = givenFirstDay ?? firstDayOfWeek(locale);
   const start = value !== null && compareDates(value, today) <= 0 ? value : today;
@@ -74,6 +86,24 @@ export function DatePicker({
   const monthPending = useRef(false);
   const monthsBox = useRef<HTMLDivElement>(null);
   const previousButton = useRef<HTMLButtonElement>(null);
+
+  // A new value (the other end of a range) brings its month and its day into the Tab order.
+  const [shownValue, setShownValue] = useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
+    if (value !== null) {
+      const next = compareDates(value, today) > 0 ? today : value;
+      setFocus(next);
+      const { year, month } = parseDate(next);
+      setView({ year, month });
+    }
+  }
+  useEffect(() => {
+    if (focusRequest <= 0) return;
+    grid.current?.querySelector<HTMLElement>(`[data-date="${focus}"]`)?.focus();
+    // Only a new request moves the focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest]);
 
   const todayParts = parseDate(today);
   const atLastMonth =
@@ -293,7 +323,7 @@ export function DatePicker({
           ref={grid}
           className={styles.dateGrid}
           role="grid"
-          aria-label={monthTitle}
+          aria-label={label === undefined ? monthTitle : `${label}, ${monthTitle}`}
           onKeyDown={onGridKey}
         >
           <thead>
@@ -317,7 +347,11 @@ export function DatePicker({
                   const future = compareDates(day.value, today) > 0;
                   const selected = day.value === value;
                   const empty = !future && hasFootage !== undefined && !hasFootage(day.value);
-                  const label = `${dateOf(day.value)}${empty ? ', no footage' : ''}`;
+                  const between =
+                    span !== undefined &&
+                    compareDates(day.value, span.from) > 0 &&
+                    compareDates(day.value, span.to) < 0;
+                  const dayLabel = `${dateOf(day.value)}${empty ? ', no footage' : ''}${between ? ', in the range' : ''}`;
                   return (
                     <td
                       key={day.value}
@@ -333,7 +367,8 @@ export function DatePicker({
                         data-today={day.value === today ? '' : undefined}
                         data-selected={selected ? '' : undefined}
                         data-empty={empty ? '' : undefined}
-                        aria-label={label}
+                        data-between={between ? '' : undefined}
+                        aria-label={dayLabel}
                         aria-current={day.value === today ? 'date' : undefined}
                         disabled={future}
                         tabIndex={day.value === focus ? 0 : -1}

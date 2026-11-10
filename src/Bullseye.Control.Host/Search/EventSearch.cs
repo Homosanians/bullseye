@@ -199,8 +199,9 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         }
 
         int take = filter.Limit + 1;
+        TimeOfDayClause? window = filter.TimeOfDay is { } timeOfDay ? new TimeOfDayClause(timeOfDay, filter.Zone, time.GetUtcNow()) : null;
         List<IReadOnlyList<BoxEvent>> rows = [];
-        IReadOnlyList<BoxEvent> open = store.Open(lanes, toMs, upper, OpenCap, cameraIn, filter.Narrow, filter.Saved);
+        IReadOnlyList<BoxEvent> open = store.Open(lanes, toMs, upper, OpenCap, cameraIn, filter.Narrow, filter.Saved, window);
         bool openCapped = open.Count >= OpenCap;
         if (openCapped)
         {
@@ -211,7 +212,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         foreach (Lane lane in lanes)
         {
             cancellation.ThrowIfCancellationRequested();
-            rows.Add(store.Lane(lane, lower, upper, fromMs, take, cameraIn, filter.Narrow, filter.Saved));
+            rows.Add(store.Lane(lane, lower, upper, fromMs, take, cameraIn, filter.Narrow, filter.Saved, window));
         }
 
         (IReadOnlyList<BoxEvent> page, bool more) = LaneMerge.Take(rows, filter.Limit, e => e.Id);
@@ -235,6 +236,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         if (filter.BeforeId is null && !unboundedCameras)
         {
             int sum = open.Count(row => EventsApi.MaySee(viewer, row));
+            bool stopped = false;
             foreach (Lane lane in lanes)
             {
                 if (sum > EventFilter.CountCap)
@@ -243,10 +245,12 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
                 }
 
                 cancellation.ThrowIfCancellationRequested();
-                sum += store.Count(lane, lower, upper, fromMs, EventFilter.CountCap + 1 - sum, cameraIn, filter.Narrow, filter.Saved);
+                sum += store.Count(lane, lower, upper, fromMs, EventFilter.CountCap + 1 - sum, cameraIn, filter.Narrow, filter.Saved, window);
+                // A window's count scans a bounded part of each lane: past it, the count is what was found, and "more".
+                stopped |= window is not null && store.LastCountStopped;
             }
 
-            total = new SearchTotal(Math.Min(sum, EventFilter.CountCap), sum > EventFilter.CountCap || openCapped);
+            total = new SearchTotal(Math.Min(sum, EventFilter.CountCap), sum > EventFilter.CountCap || openCapped || stopped);
         }
 
         // 8. Footage, one lookup per camera of the page.

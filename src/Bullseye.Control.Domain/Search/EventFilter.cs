@@ -56,9 +56,21 @@ public sealed record EventFilter(
     public const int DefaultLimit = 50;
     public const int CountCap = 1000;
 
+    /// <summary>
+    /// With a time-of-day window, the most rows of a lane its count scans: a narrow window may pass few of many rows, so the count stops
+    /// here and says "more" rather than read the whole log.
+    /// </summary>
+    public const int WindowCountScanCap = 20_000;
+
     /// <summary>The  one filter beyond the lanes: leave-out lists, labels and "In zone" (zones as ids); null for none.</summary>
     public Alerts.ResolvedFilter? Narrow { get; init; }
 
     /// <summary>A saved filter the events must also pass, as its query form over its own alias; null for none.</summary>
     public Filters.FilterClause? Saved { get; init; }
+
+    /// <summary>"Every day from 20:00 to 02:30", read in <see cref="Zone"/>: the events must overlap it on some day; null for none.</summary>
+    public TimeOfDayWindow? TimeOfDay { get; init; }
+
+    /// <summary>The box's zone, the wall clock <see cref="TimeOfDay"/> is read on; UTC when none is given.</summary>
+    public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Utc;
 }

@@ -452,5 +452,38 @@
   "clipDownload": {
     "gotStandard": "Downloaded in standard quality: high quality is not kept for this clip.",
     "gotHigh": "Downloaded in high quality: standard quality is not kept for this clip."
+  },
+  "searchTime": {
+    "label": "Time",
+    "days": "Days",
+    "pickedEdge": "The day to pick",
+    "from": "From {day}",
+    "to": "To {day}",
+    "startTime": "Start time on the first day (optional)",
+    "endTime": "End time on the last day (optional)",
+    "skipped": "The clocks skip this time on that day for daylight saving time.",
+    "quick": "Quick ranges",
+    "anyTime": "Any time",
+    "lastHour": "Last hour",
+    "last24Hours": "Last 24 hours",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "last7Days": "Last 7 days",
+    "last30Days": "Last 30 days",
+    "span": "{from} to {to}",
+    "dayAt": "{day}, {time}",
+    "daysAbove": "The days above",
+    "pickFirst": "Pick the first day",
+    "pickLast": "Pick the last day",
+    "endAfterStart": "The end must be after the start.",
+    "notATime": "Enter a time such as {example}.",
+    "everyDayFromTo": "Every day, {from} to {to}",
+    "withHours": "{range}. {hours}",
+    "hoursEachDay": "Hours each day",
+    "hoursFrom": "Hours each day: from",
+    "hoursTo": "Hours each day: to",
+    "hoursBoth": "Give both hours, or neither.",
+    "hoursSame": "The hours must differ.",
+    "show": "Show"
   }
 }
