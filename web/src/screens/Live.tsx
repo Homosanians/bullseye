@@ -1262,16 +1262,42 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     rowsOn,
     `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
   );
-  const rows =
+  // Auto's own layout, worked out whatever the choice: View options shows its number beside Auto,
+  // so the number is always the one Auto draws once picked. The room
+  // never depends on the columns, so it is known before Auto is picked.
+  const wallAutoColumnCount =
+    wallSize === null
+      ? autoColumnCount
+      : pageColumns(devices.length, wallSize, tileGap, {
+          columns: 'auto',
+          viewportWidth,
+          landscapePhone: landscape,
+          fullScreen: true,
+        });
+  const screensInput =
     room === null
       ? null
-      : gridScreens({
+      : {
           box: room,
           count: devices.length,
-          columns: wallOn ? wallColumnCount : columnCount,
-          chosen: livePrefs.columns !== 'auto',
           gap: tileGap,
           minTile: minTileWidth(viewportWidth),
+        };
+  const autoRows =
+    screensInput === null
+      ? null
+      : gridScreens({
+          ...screensInput,
+          columns: wallOn ? wallAutoColumnCount : autoColumnCount,
+          chosen: false,
+        });
+  const rows =
+    screensInput === null || livePrefs.columns === 'auto'
+      ? autoRows
+      : gridScreens({
+          ...screensInput,
+          columns: wallOn ? wallColumnCount : columnCount,
+          chosen: true,
         });
   /** The cameras on one screen: the first of each takes the grid's snap. */
   const perScreen = rows === null ? 0 : rows.rowsPerScreen * rows.columns;
@@ -1493,9 +1519,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             viewOptions={
               <ViewOptions
                 settings={liveSettings}
-                autoColumns={
-                  rows !== null && livePrefs.columns === 'auto' ? rows.columns : autoColumnCount
-                }
+                autoColumns={autoRows?.columns ?? autoColumnCount}
                 mostColumns={mostColumnCount}
                 {...(canPlay && !stagedMode && devices.length > 0 ? { timelineCameras } : {})}
               />
