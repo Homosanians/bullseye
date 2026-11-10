@@ -96,6 +96,8 @@ export class KeyframeSource {
   private readonly batches = new Map<string, Batch>();
   private readonly off = new Set<string>();
   private shut = false;
+  /** Aborts every request under way when the source is closed. */
+  private aborting = new AbortController();
   /** The decodes in a row that failed, by camera stream. */
   private readonly failures = new Map<string, number>();
   private inFlight = 0;
@@ -159,6 +161,8 @@ export class KeyframeSource {
   /** Everything goes: the decoders and the keyframes held. */
   close(): void {
     this.shut = true;
+    // Answers on their way are not waited for: nothing of them is decoded after the session.
+    this.aborting.abort();
     this.held.clear();
     this.heldBytes = 0;
     this.batches.clear();
@@ -169,7 +173,14 @@ export class KeyframeSource {
 
   /** Answers again after a `close` (a component mounted again); it starts with nothing kept. */
   open(): void {
+    if (!this.shut) return;
     this.shut = false;
+    this.aborting = new AbortController();
+  }
+
+  /** Whether the source is closed now: read again after each wait, as a close may come during it. */
+  private closedNow(): boolean {
+    return this.shut;
   }
 
   /** The source was closed (its session ended): it answers nothing more. */
@@ -253,8 +264,12 @@ export class KeyframeSource {
         void Promise.resolve(result(waiter)).then(waiter.resolve);
       }
     };
-    // Nobody may abort a request others wait on: it is the box's work, kept for the next ask.
-    const controller = new AbortController();
+    // Nobody may abort a request others wait on: it is the box's work, kept for the next ask. Only
+    // the source's close aborts it.
+    const controller = this.aborting;
+    // This request's own close, read again after each wait: a source closed and opened again
+    // meanwhile has a new controller, and nothing of this request may reach its new session.
+    const given = () => controller.signal.aborted;
     let answer: KeyframeAnswer;
     try {
       answer = await this.options.fetch(
@@ -262,7 +277,11 @@ export class KeyframeSource {
         controller.signal,
       );
     } catch {
-      settle(() => ({ kind: 'none', reason: 'failed' }));
+      settle(() => (given() ? ABORTED : { kind: 'none', reason: 'failed' }));
+      return;
+    }
+    if (given()) {
+      settle(() => ABORTED);
       return;
     }
     if (answer.status === 429 || answer.status === 503) {
@@ -284,13 +303,22 @@ export class KeyframeSource {
     try {
       records = parseKeyframeAnswer(new Uint8Array(await answer.arrayBuffer()));
     } catch {
-      settle(() => ({ kind: 'none', reason: 'failed' }));
+      settle(() => (given() ? ABORTED : { kind: 'none', reason: 'failed' }));
+      return;
+    }
+    if (given()) {
+      settle(() => ABORTED);
       return;
     }
     const misses = new Map<number, KeyframeResult>();
     for (const record of records) {
       if (record.kind === 'keyframe') {
-        if (!(await this.options.pictures.supported(record.config))) {
+        const supported = await this.options.pictures.supported(record.config);
+        if (given()) {
+          settle(() => ABORTED);
+          return;
+        }
+        if (!supported) {
           this.off.add(key);
           settle(() => UNSUPPORTED);
           return;
@@ -354,6 +382,8 @@ export class KeyframeSource {
     held: Held,
     signal: AbortSignal,
   ): Promise<KeyframeResult> {
+    // A closed source makes no decoder: its session is over.
+    if (this.shut) return ABORTED;
     this.clock += 1;
     held.used = this.clock;
     let decoded: Awaited<ReturnType<KeyframePictures['decode']>>;
@@ -375,7 +405,7 @@ export class KeyframeSource {
     const close = () => {
       image.close?.();
     };
-    if (signal.aborted) {
+    if (signal.aborted || this.closedNow()) {
       close();
       return ABORTED;
     }

@@ -19,10 +19,18 @@ namespace Bullseye.Media.Host;
 /// did, and a viewer that stops reading holds no place; recording is never waited on. The answer, reads and writes, takes at
 /// most <see cref="AnswerDeadline"/>. A segment being written is not read (its moments say <see cref="KeyframeMiss.NotYet"/>).
 /// </para>
+/// <para>
+/// An answer is held in memory from its read to the end of its write, so the answers under way at once are capped as well
+/// (<see cref="KeyframeAnswers"/>: <see cref="KeyframeAnswers.AtOnce"/>); past it the request is turned away at once. The worst
+/// case is <see cref="KeyframeAnswers.AtOnce"/> answers of <see cref="KeyframeWire.MaxAnswerBytes"/> and one keyframe more
+/// (<see cref="KeyframeWire.MaxKeyframeBytes"/>) each, about 80 MiB, for at most <see cref="AnswerDeadline"/>, whatever number of
+/// viewers stop reading.
+/// </para>
 /// <list type="bullet">
 /// <item>400: no moment, more than <see cref="KeyframeWire.MaxMoments"/>, or one that is not a whole number of milliseconds.</item>
 /// <item>401: the ticket is missing, expired or for something else.</item>
-/// <item>503: the media core keeps no index, or four reads run and eight wait (<c>Retry-After: 1</c>).</item>
+/// <item>503: the media core keeps no index, four reads run and eight wait, or <see cref="KeyframeAnswers.AtOnce"/> answers are
+/// under way (<c>Retry-After: 1</c>).</item>
 /// <item>200: the answer, a record for each moment in the order asked; what a moment lacks is said in its record.</item>
 /// </list>
 /// </summary>
@@ -77,6 +85,15 @@ public static class KeyframeEndpoint
         using var deadline = new CancellationTokenSource(AnswerDeadline, time);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, deadline.Token);
         CancellationToken cancellation = bounded.Token;
+
+        // A place among the answers under way, from the read to the end of the write: what they hold in memory is bounded.
+        using IDisposable? held = services.GetRequiredService<KeyframeAnswers>().TryEnter();
+        if (held is null)
+        {
+            context.Response.Headers.RetryAfter = "1";
+            await MediaEndpoints.ProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "Too many keyframe answers are under way; try again.").ConfigureAwait(false);
+            return;
+        }
 
         List<ReadOnlyMemory<byte>> parts;
         IDisposable? turn = await services.GetRequiredService<StillReads>().EnterAsync(cancellation).ConfigureAwait(false);
@@ -249,6 +266,46 @@ public static class KeyframeEndpoint
             foreach (Stream? file in _files.Values)
             {
                 file?.Dispose();
+            }
+        }
+    }
+}
+
+/// <summary>
+/// How many keyframe answers are under way at once, from their read to the end of their write (each held whole in memory, at
+/// most <see cref="KeyframeWire.MaxAnswerBytes"/>); past <see cref="AtOnce"/> a request is turned away at once.
+/// </summary>
+public sealed class KeyframeAnswers
+{
+    /// <summary>The most answers under way at once.</summary>
+    public const int AtOnce = 8;
+
+    private int _open;
+
+    /// <summary>How many answers are under way now.</summary>
+    public int Open => Volatile.Read(ref _open);
+
+    /// <summary>A place for one more answer, to be disposed when it is written; null when <see cref="AtOnce"/> are under way.</summary>
+    public IDisposable? TryEnter()
+    {
+        if (Interlocked.Increment(ref _open) > AtOnce)
+        {
+            Interlocked.Decrement(ref _open);
+            return null;
+        }
+
+        return new Place(this);
+    }
+
+    private sealed class Place(KeyframeAnswers answers) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                Interlocked.Decrement(ref answers._open);
             }
         }
     }
