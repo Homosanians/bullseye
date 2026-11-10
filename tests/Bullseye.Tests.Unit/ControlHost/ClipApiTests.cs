@@ -320,7 +320,7 @@ public sealed class ClipApiTests
     }
 
     [Fact]
-    public async Task Main_segments_that_are_listed_but_cannot_be_read_fall_back_to_the_sub_stream_unless_main_was_asked_for()
+    public async Task Main_segments_that_are_listed_but_cannot_be_read_fall_back_to_the_sub_stream_even_when_main_was_asked_for()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, role: Wire.StreamRole.Sub);
@@ -335,7 +335,50 @@ public sealed class ClipApiTests
 
         Assert.Equal(HttpStatusCode.OK, fallback.StatusCode);
         Assert.EndsWith("-sub.mp4", fallback.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.NotFound, explicitMain.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, explicitMain.StatusCode);
+        Assert.EndsWith("-sub.mp4", explicitMain.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Wire.StreamRole.Sub, "main")]
+    [InlineData(Wire.StreamRole.Main, "sub")]
+    public async Task A_quality_asked_for_that_kept_nothing_of_the_span_gives_the_one_that_was_kept(Wire.StreamRole kept, string asked)
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, role: kept);
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}&stream={asked}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(kept == Wire.StreamRole.Sub, response.Content.Headers.ContentDisposition?.FileName?.Trim('"').EndsWith("-sub.mp4", StringComparison.Ordinal));
+        Assert.Equal(kept == Wire.StreamRole.Sub ? "sub" : "main", Assert.Single(response.Headers.GetValues("X-Bullseye-Stream")));
+    }
+
+    [Fact]
+    public async Task Main_that_covers_only_part_of_the_span_gives_way_to_sub_that_covers_it_all_and_the_header_says_sub()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        long[] starts = [.. Enumerable.Range(0, 3).Select(i => Noon.AddSeconds(i * SegmentSeconds).ToUnixTimeMilliseconds())];
+        host.Media.Segments = request =>
+        {
+            var reply = new Wire.SegmentsReply();
+            // Retention took main's first twenty seconds; sub has all thirty.
+            foreach (long start in starts.Where(start => request.Role == Wire.StreamRole.Sub || start >= starts[2]))
+            {
+                reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = SegmentSeconds * 1000, SizeBytes = 1 });
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage asked = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}&stream=main");
+        using HttpResponseMessage auto = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+        using HttpResponseMessage whole = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(20), Noon.AddSeconds(30))}&stream=main");
+
+        Assert.Equal("sub", Assert.Single(asked.Headers.GetValues("X-Bullseye-Stream")));
+        Assert.Equal("sub", Assert.Single(auto.Headers.GetValues("X-Bullseye-Stream")));
+        Assert.Equal("main", Assert.Single(whole.Headers.GetValues("X-Bullseye-Stream")));
     }
 
     /// <summary>The init of a segment with a copy of its trak put before it, as an audio track (id 2, handler soun).</summary>

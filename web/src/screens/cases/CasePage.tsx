@@ -1,9 +1,17 @@
 import { Cctv, Download, Film, LoaderCircle, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { Case, CaseClip, Device, DeviceStream, ShareLinkModel } from '../../api/types';
+import type {
+  Case,
+  CaseClip,
+  Device,
+  DeviceStream,
+  ShareLinkModel,
+  StreamRole,
+} from '../../api/types';
 import { ActionLinks, StatusText } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
@@ -17,14 +25,33 @@ import { navigate } from '../../navigation';
 import { AREAS, areaHref } from '../areas';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
+import { downloadNote, MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { ClipPlayer } from '../search/QuickPlayer';
 import { CLOSED_LINE, formatMoment, formatSpan, KEPT_LINE } from './caseText';
+import {
+  chooseQuality,
+  qualityWords,
+  useClipKept,
+  type Kept,
+  type QualityChoice,
+} from './clipQualities';
 import styles from './cases.module.css';
 import { SavedText } from './SavedText';
 import { SharePanel } from './SharePanel';
 
 const NO_STREAMS: readonly DeviceStream[] = [];
+
+/** The camera's streams the recorder still has footage of for a clip: the player offers no other. */
+function keptStreams(streams: readonly DeviceStream[], kept: Kept | null): readonly DeviceStream[] {
+  if (kept === null) return streams;
+  // Nothing kept at all: no HQ is offered either.
+  const offered: StreamRole[] =
+    kept.main === 0 && kept.sub === 0
+      ? ['sub']
+      : (['main', 'sub'] as const).filter((role) => kept[role] > 0);
+  const left = streams.filter((stream) => offered.includes(stream.role));
+  return left.length === 0 ? streams : left;
+}
 
 /** Over 30 minutes, a clip is downloaded with the case. */
 function clipTooLong(clip: CaseClip): boolean {
@@ -33,6 +60,7 @@ function clipTooLong(clip: CaseClip): boolean {
 
 function ClipRow({
   clip,
+  choice,
   mayDownload,
   downloading,
   onPlay,
@@ -41,6 +69,11 @@ function ClipRow({
   onRemove,
 }: {
   clip: CaseClip;
+  /**
+   * The quality kept of the clip's span: its own where it covers it, else the one that does; a
+   * null stream when the recorder kept none of it.
+   */
+  choice: QualityChoice;
   /** The user may download footage (the Playback download permission). */
   mayDownload: boolean;
   /** This clip's download is being prepared. */
@@ -50,6 +83,8 @@ function ClipRow({
   onNote: (clip: CaseClip, note: string) => Promise<void>;
   onRemove: (clip: CaseClip) => void;
 }) {
+  const { t } = useTranslation();
+  const { stream, reason } = choice;
   const named = `the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`;
   const tooLong = clipTooLong(clip);
   const downloadTitle = !mayDownload
@@ -69,7 +104,7 @@ function ClipRow({
           <span className={styles.clipCamera}>
             <Icon icon={Cctv} size="sm" />
             {clip.cameraName}
-            <Badge variant="subtle">{clip.stream === 'main' ? 'HQ' : 'LQ'}</Badge>
+            {stream !== null && <Badge variant="subtle">{stream === 'main' ? 'HQ' : 'LQ'}</Badge>}
           </span>
           <button
             type="button"
@@ -112,6 +147,12 @@ function ClipRow({
             <Icon icon={X} />
           </button>
         </div>
+        {/* Retention took the clip's own quality for this span: the case says what is left. */}
+        {stream !== null && reason !== 'own' && (
+          <p className={styles.hint}>
+            {qualityWords(t, stream, reason === 'partial' ? 'clipWhole' : 'clipOnly')}
+          </p>
+        )}
         <SavedText
           label={`Note for the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
           placeholder="Describe what this clip shows"
@@ -144,6 +185,9 @@ export function CasePage({ caseId }: { caseId: string }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const download = useClipDownload();
   const { has } = usePermissions();
+  // The qualities the recorder still has of each clip's span (retention by space keeps HQ less).
+  const keptOfClip = useClipKept(api, data?.clips ?? null);
+  const choiceOf = (clip: CaseClip) => chooseQuality(clip.stream, keptOfClip(clip));
 
   // The cameras' streams, for the player's qualities and frame step; without them it plays what there is.
   useEffect(() => {
@@ -307,6 +351,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                 <ClipRow
                   key={clip.id}
                   clip={clip}
+                  choice={choiceOf(clip)}
                   mayDownload={has('playbackDownload')}
                   downloading={download.state.kind === 'busy' && downloadingId === clip.id}
                   onPlay={(each) => {
@@ -319,7 +364,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                       cameraId: each.cameraId,
                       fromMs: Date.parse(each.start),
                       toMs: Date.parse(each.end),
-                      stream: each.stream,
+                      stream: choiceOf(each).stream ?? each.stream,
                     });
                   }}
                   onNote={async (each, note) => {
@@ -342,9 +387,7 @@ export function CasePage({ caseId }: { caseId: string }) {
               ))}
             </ol>
           )}
-          <Status className={styles.message}>
-            {download.state.kind === 'failed' ? download.state.words : null}
-          </Status>
+          <Status className={styles.message}>{downloadNote(download.state)}</Status>
         </section>
         <aside className={styles.side} aria-label="About the case">
           <div className={styles.sideLabel}>
@@ -392,10 +435,13 @@ export function CasePage({ caseId }: { caseId: string }) {
           title={played.cameraName}
           facts={<span>{formatSpan(played.start, played.end)}</span>}
           cameraId={played.cameraId}
-          streams={devices.find((device) => device.id === played.cameraId)?.streams ?? NO_STREAMS}
+          streams={keptStreams(
+            devices.find((device) => device.id === played.cameraId)?.streams ?? NO_STREAMS,
+            keptOfClip(played),
+          )}
           window={{ fromMs: Date.parse(played.start), toMs: Date.parse(played.end), span: null }}
           access="play"
-          downloadStream={played.stream}
+          downloadStream={choiceOf(played).stream ?? played.stream}
           tooLongWords="A clip over 30 minutes is downloaded with the case: use the case's Download."
           neighbours={{
             noun: 'clip',

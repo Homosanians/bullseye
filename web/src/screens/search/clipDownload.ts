@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { StreamRole } from '../../api/types';
@@ -15,7 +16,17 @@ export const MAX_CLIP_MS = 30 * 60_000;
 /** How long the words of a failed download stay. */
 const FAILED_WORDS_MS = 6000;
 
-export type DownloadState = { kind: 'idle' } | { kind: 'busy' } | { kind: 'failed'; words: string };
+export type DownloadState =
+  | { kind: 'idle' }
+  | { kind: 'busy' }
+  | { kind: 'failed'; words: string }
+  /** Saved, but in the other quality than the one asked for: the words say which. */
+  | { kind: 'fellBack'; words: string };
+
+/** The result line of a download: why it failed, or that it came in the other quality. */
+export function downloadNote(state: DownloadState): string | null {
+  return state.kind === 'failed' || state.kind === 'fellBack' ? state.words : null;
+}
 
 export function downloadWords(error: unknown): string {
   if (error instanceof ApiError) {
@@ -60,6 +71,7 @@ export function useClipDownload(): {
   cancel: () => void;
 } {
   const api = useApi();
+  const { t } = useTranslation();
   const [state, setState] = useState<DownloadState>({ kind: 'idle' });
   const running = useRef<AbortController | null>(null);
 
@@ -76,9 +88,9 @@ export function useClipDownload(): {
     [],
   );
 
-  // A failed download's words stay a while, then go.
+  // A result's words stay a while, then go.
   useEffect(() => {
-    if (state.kind !== 'failed') return;
+    if (state.kind !== 'failed' && state.kind !== 'fellBack') return;
     const timer = setTimeout(() => {
       setState({ kind: 'idle' });
     }, FAILED_WORDS_MS);
@@ -104,12 +116,21 @@ export function useClipDownload(): {
           controller.signal,
         )
         .then(
-          ({ blob, fileName }) => {
+          ({ blob, fileName, stream: held }) => {
             // Closed, or moved on, while the server prepared it: nothing is saved.
             if (controller.signal.aborted) return;
             running.current = null;
             saveFile(blob, fileName);
-            setState({ kind: 'idle' });
+            // The box takes the other quality where the one asked for (HQ by default) is not kept.
+            const asked = stream ?? 'main';
+            if (held !== undefined && held !== asked) {
+              setState({
+                kind: 'fellBack',
+                words: held === 'sub' ? t('clipDownload.gotStandard') : t('clipDownload.gotHigh'),
+              });
+            } else {
+              setState({ kind: 'idle' });
+            }
           },
           (error: unknown) => {
             if (controller.signal.aborted) return;
@@ -118,7 +139,7 @@ export function useClipDownload(): {
           },
         );
     },
-    [api],
+    [api, t],
   );
 
   return { state, start, cancel };
