@@ -1,0 +1,230 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane, type MockOptions } from '../../api/mock';
+import { PERMISSIONS, type Me } from '../../api/types';
+import { leadInOf, playFromMs } from '../../events/playFrom';
+import { filterHref } from '../../screens/events/eventsAddress';
+import { liveHref } from '../../screens/liveAddress';
+import { AREAS } from '../../screens/areas';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { chooseOption } from '../../test/chooseOption';
+import { stubViewportWidth } from '../../test/viewport';
+import { Plates } from './Plates';
+
+/*
+ * 1f Task 17: the Plates screen, at 375 px (a phone) as the plan asks, against the mock box, whose
+ * plates are made up. Reads open their moment in playback; an administrator adds a read to a list,
+ * keeps lists (each born with its filter) and known vehicles; anyone else only looks.
+ */
+
+const NOW = Date.now();
+
+beforeEach(() => {
+  stubViewportWidth(375);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+});
+
+const area = AREAS.find((one) => one.id === 'plates');
+if (!area) throw new Error('The Plates area is missing');
+
+/** The mock box with every request noted. */
+async function box(options: MockOptions = {}) {
+  const mock = createMockControlPlane(NOW, options);
+  const requests: string[] = [];
+  const fetch: Fetch = (input, init) => {
+    requests.push(`${init?.method ?? 'GET'} ${input}`);
+    return mock.fetch(input, init);
+  };
+  const api = createApiClient({ fetch });
+  if (options.as === undefined) await api.updateSettings({ values: { 'analysis.plates': true } });
+  return { api, requests };
+}
+
+const VIEWER: Me = {
+  id: 'viewer',
+  name: 'Viewer',
+  email: null,
+  level: 'viewOnly',
+  permissions: PERMISSIONS.filter((one) => one === 'live' || one === 'playback'),
+  isAdmin: false,
+  mustChangePassword: false,
+};
+
+function renderPlates(api: ApiClient, path = '', me: Me = ADMIN_ME) {
+  const user = userEvent.setup();
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={me}>{area && <Plates area={area} path={path} />}</AsAdmin>
+    </ApiContext>,
+  );
+  return user;
+}
+
+const readsList = () => screen.findByRole('list', { name: 'Recent reads' });
+const rowOf = async (text: string) =>
+  (await within(await readsList()).findByText(text)).closest('li') as HTMLElement;
+
+test('a read row opens playback at its moment', async () => {
+  const { api } = await box();
+  renderPlates(api);
+  const [read] = (await api.listPlateReads({ text: 'ZZ1001' })).items;
+  if (!read) throw new Error('the mock has no ZZ1001');
+
+  const row = await rowOf('ZZ1001');
+  const open = within(row).getByRole('link', { name: /ZZ1001/ });
+
+  expect(open).toHaveAttribute(
+    'href',
+    liveHref(read.camera, playFromMs(Date.parse(read.at), leadInOf(ADMIN_ME))),
+  );
+  // The row says the camera and the list it is on.
+  expect(within(row).getByText(/^Gate, /)).toBeInTheDocument();
+  expect(within(row).getByText('Staff')).toBeInTheDocument();
+});
+
+test('a read below the confidence setting is marked, a sure one says so in words', async () => {
+  const { api } = await box();
+  renderPlates(api);
+  expect(within(await rowOf('XQ5507')).getByText('Unsure')).toBeInTheDocument();
+  expect(within(await rowOf('ZZ1001')).getByText('Sure')).toBeInTheDocument();
+  expect(within(await rowOf('ZZ1001')).queryByText('Unsure')).toBeNull();
+  // Words only: no percentage anywhere.
+  expect((await readsList()).textContent).not.toMatch(/%/);
+});
+
+test('a search sends the text as typed and says how each read matched', async () => {
+  const { api, requests } = await box();
+  const user = renderPlates(api);
+  await readsList();
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search plates' }), 'ZZ1OO1{Enter}');
+
+  await waitFor(() => {
+    expect(requests).toContainEqual(expect.stringContaining('plates/reads?text=ZZ1OO1'));
+  });
+  const row = await rowOf('ZZ1001');
+  expect(within(row).getByText('Similar characters')).toBeInTheDocument();
+  expect(within(await readsList()).queryByText('QA2002')).toBeNull();
+});
+
+test('add to list offers existing lists and a new one', async () => {
+  const { api } = await box();
+  const user = renderPlates(api);
+
+  await user.click(within(await rowOf('QA2002')).getByRole('button', { name: 'Add to list' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add QA2002 to a list' });
+  await chooseOption('List', 'New list…', user);
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name of the new list' }), 'VIP');
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(await within(await rowOf('QA2002')).findByText('VIP')).toBeInTheDocument();
+  expect((await api.listPlateLists()).map((list) => list.name)).toEqual(['Staff', 'VIP']);
+});
+
+test('a camera-scoped viewer sees the reads but no add-to-list action, lists or vehicles', async () => {
+  const { api } = await box({ as: 'view' });
+  renderPlates(api, '', VIEWER);
+  await rowOf('ZZ1001');
+  expect(screen.queryByRole('button', { name: 'Add to list' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Lists' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Vehicles' })).toBeNull();
+});
+
+test('creating a list creates its filter, and the list links to it', async () => {
+  const { api } = await box();
+  const user = renderPlates(api, 'lists');
+
+  await user.click(await screen.findByRole('button', { name: 'New list' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New list' });
+  // The suggestions fill the name.
+  await user.click(within(dialog).getByRole('button', { name: 'Blacklist' }));
+  expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('Blacklist');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  const card = await screen.findByRole('region', { name: 'Blacklist' });
+  const [made] = (await api.listPlateLists()).filter((list) => list.name === 'Blacklist');
+  expect(made?.ruleId).toBeTruthy();
+  expect(within(card).getByRole('link', { name: 'Open its filter' })).toHaveAttribute(
+    'href',
+    filterHref(made?.ruleId ?? ''),
+  );
+});
+
+test('a list is renamed, takes a plate, and is deleted after a confirmation', async () => {
+  const { api } = await box();
+  const user = renderPlates(api, 'lists');
+  const card = await screen.findByRole('region', { name: 'Staff' });
+  expect(await within(card).findByText('Grey van')).toBeInTheDocument();
+
+  await user.click(within(card).getByRole('button', { name: 'Rename' }));
+  const rename = await screen.findByRole('dialog', { name: 'Rename Staff' });
+  const name = within(rename).getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'Family');
+  await user.click(within(rename).getByRole('button', { name: 'Save' }));
+  const renamed = await screen.findByRole('region', { name: 'Family' });
+
+  await user.click(within(renamed).getByRole('button', { name: 'Add a plate' }));
+  const add = await screen.findByRole('dialog', { name: 'Add a plate to Family' });
+  await user.type(within(add).getByRole('textbox', { name: 'Plate' }), 'KT3030');
+  await user.type(within(add).getByRole('textbox', { name: 'Vehicle name' }), 'Blue car');
+  await user.click(within(add).getByRole('button', { name: 'Add' }));
+  expect(await within(renamed).findByText('Blue car')).toBeInTheDocument();
+
+  await user.click(within(renamed).getByRole('button', { name: 'Delete' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete Family' });
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('region', { name: 'Family' })).toBeNull();
+  });
+  expect(await api.listPlateLists()).toEqual([]);
+});
+
+test('a known vehicle is made with its plates, edited and deleted after a confirmation', async () => {
+  const { api } = await box();
+  const user = renderPlates(api, 'vehicles');
+  await screen.findByRole('region', { name: 'Grey van' });
+
+  await user.click(screen.getByRole('button', { name: 'New vehicle' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New vehicle' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Red truck');
+  await user.type(within(dialog).getByRole('textbox', { name: 'Plates' }), 'KT3030{Enter}');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+  const card = await screen.findByRole('region', { name: 'Red truck' });
+  expect(within(card).getByText('KT3030')).toBeInTheDocument();
+
+  await user.click(within(card).getByRole('button', { name: 'Edit' }));
+  const edit = await screen.findByRole('dialog', { name: 'Edit Red truck' });
+  const name = within(edit).getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'Red van');
+  await user.click(within(edit).getByRole('button', { name: 'Save' }));
+  const edited = await screen.findByRole('region', { name: 'Red van' });
+
+  await user.click(within(edited).getByRole('button', { name: 'Delete' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete Red van' });
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('region', { name: 'Red van' })).toBeNull();
+  });
+  expect((await api.listVehicles()).map((one) => one.name)).toEqual(['Grey van']);
+});
+
+test('no sideways scroll at 375 px: the reads are a list of rows, never a wide table', async () => {
+  const { api } = await box();
+  renderPlates(api);
+  const list = await readsList();
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(list).toHaveAttribute('data-phone', '');
+});

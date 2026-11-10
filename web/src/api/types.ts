@@ -4211,7 +4211,22 @@ export interface PlateRead {
    */
   cropKept?: boolean;
   contextKept?: boolean;
+  /**
+   * Add-only (1f Task 17): below the module's confidence setting when it was read (D10), as the
+   * box recorded it: kept, never alerts. Absent from an older box: not marked.
+   */
+  low?: boolean;
+  /**
+   * Add-only (1f Task 17): with a `text` asked for, how the read matched it: `exact` as written,
+   * `similar` only with the characters an OCR confuses folded alike (Q4), `near` one character
+   * off (D9). Null without a text, absent from an older box.
+   */
+  match?: PlateReadMatch | null;
 }
+
+/** How a plate read matched the text searched for (1f D9, Q4). */
+export type PlateReadMatch = 'exact' | 'similar' | 'near';
+export const PLATE_READ_MATCHES: readonly PlateReadMatch[] = ['exact', 'similar', 'near'];
 
 /**
  * `GET plates/reads`: newest first. Query: `camera`, `from`, `to`, `text` (`?` one character, `*`

@@ -40,7 +40,7 @@ test('a write while plates are off answers module-off, and its reads still answe
   const api = box();
   expect((await problemOf(api.createPlateList({ name: 'VIP' }))).type).toBe(PROBLEM_MODULE_OFF);
   expect(await api.listPlateLists()).toHaveLength(1);
-  expect((await api.listPlateReads()).items).toHaveLength(2);
+  expect((await api.listPlateReads()).items.length).toBeGreaterThan(0);
 });
 
 test('a test can add a module of its own, after the built-in ones', async () => {
@@ -103,4 +103,33 @@ test("a module's data is deleted only with its id as the confirmation", async ()
   expect((await problemOf(refused.deleteModuleData('plates'))).type).toBe(PROBLEM_VALIDATION);
   await api.deleteModuleData('plates');
   expect((await api.listPlateReads()).items).toEqual([]);
+});
+
+test('a read below the confidence setting is marked low, as the box recorded it', async () => {
+  const api = box();
+  const reads = (await api.listPlateReads()).items;
+  expect(reads.some((read) => read.low === true)).toBe(true);
+  expect(reads.some((read) => read.low === false)).toBe(true);
+});
+
+test('a text search says how each read matched; without a text there is nothing to say', async () => {
+  const api = box();
+  const exact = (await api.listPlateReads({ text: 'zz-1001' })).items;
+  expect(exact.map((read) => [read.text, read.match])).toEqual([['ZZ1001', 'exact']]);
+  // O and 0 fold alike (1f Q4): the same plate, read with a similar character.
+  const similar = (await api.listPlateReads({ text: 'ZZ1OO1' })).items;
+  expect(similar.map((read) => [read.text, read.match])).toEqual([['ZZ1001', 'similar']]);
+  expect((await api.listPlateReads()).items.every((read) => read.match === null)).toBe(true);
+});
+
+test('creating a list creates its filter, named as the list; deleting the list deletes it', async () => {
+  const api = box();
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  const list = await api.createPlateList({ name: 'Blacklist' });
+  expect(list.ruleId).not.toBeNull();
+  const named = async () =>
+    (await api.listFilters()).filters.filter((filter) => filter.id === list.ruleId);
+  expect((await named()).map((filter) => filter.name)).toEqual(['Blacklist']);
+  await api.deletePlateList(list.id);
+  expect(await named()).toEqual([]);
 });

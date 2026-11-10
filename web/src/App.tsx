@@ -225,7 +225,12 @@ export function App({
                   <Gallery path={path} />
                 </Suspense>
               )}
-              {area && Screen && <Screen area={area} path={path} />}
+              {/* A module's screen loads when it is first opened (`modules/screens.ts`). */}
+              {area && Screen && (
+                <Suspense fallback={null}>
+                  <Screen area={area} path={path} />
+                </Suspense>
+              )}
               {refused && <NotFound />}
             </ErrorBoundary>
           </main>
