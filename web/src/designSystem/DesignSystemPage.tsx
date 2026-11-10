@@ -116,6 +116,7 @@ import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
 import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
+import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
@@ -419,6 +420,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
+      ['picture-swap', 'Picture swap'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
       ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
@@ -757,6 +759,7 @@ export function DesignSystemPage() {
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
         <LiveStepPattern />
+        <PictureSwapPattern />
         <TalkPattern />
         <FeedbackPattern />
         <ModuleSpecimens />
@@ -2547,6 +2550,18 @@ function AnalysisReplayPattern() {
       rule="A replay of one camera's span through its analysis. Over the picture (ReplayOverlay, the video's dark colours): motion as a light heat on its cells, each kept box in a solid line with its label and score, each dropped box dashed and muted with its reason in words on hover or a tap, weak detections dotted and off until their chip is on, track numbers with a confirmed tick and a reported dot, zones as outlines with their names. One chip per layer (ReplayLayerChips). Under the timeline (ReplayStrip): motion against the wake line, when the detector was woken and by what, a tick per detector frame, the best score against Least score, track bars with a confirm tick and a report dot, no footage in the offline gray; only the span asked for, never the pre-roll; it fills in as the batches come, with no progress words; a tap seeks the player."
     >
       <ReplaySpecimen />
+    </Block>
+  );
+}
+
+function PictureSwapPattern() {
+  return (
+    <Block
+      id="picture-swap"
+      title="Picture swap"
+      rule="A picture is replaced only by a loaded one (a phone's slow drag flickered the background between two pictures). The grid's scrub preview and the keyframes of 32× and above load and decode the next picture off the screen and draw it over the last on one canvas (HeldPicture); the canvas is shown only once it holds a picture and is never cleared between two; a picture that comes late or cannot be decoded is dropped and the last one stays. Never an <img> whose address is swapped in place, and never a loading text."
+    >
+      <PictureSwapSpecimen />
     </Block>
   );
 }
