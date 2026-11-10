@@ -96,3 +96,21 @@ test('bytes that are not an answer are refused', () => {
   ).toThrow();
   expect(() => parseKeyframeAnswer(answer([5, 0, 0, 0, 9, 0]))).toThrow();
 });
+
+test('an answer cut short, a record shorter than its fields, or one past the end is refused', () => {
+  const keyframe = record(2, [...int64(1), ...int64(1), ...int64(2), 9]);
+  const head = config('avc1.64001F', 640, 360, [1]);
+  // No end: the connection broke on the way.
+  expect(() => parseKeyframeAnswer(answer(head, keyframe))).toThrow();
+  // A repeat with two of its three times.
+  expect(() =>
+    parseKeyframeAnswer(answer(record(3, [...int64(1), ...int64(1)]), record(5, [0]))),
+  ).toThrow();
+  // A miss without its reason.
+  expect(() => parseKeyframeAnswer(answer(record(4, int64(1)), record(5, [0])))).toThrow();
+  // A configuration whose codec string runs past it.
+  expect(() => parseKeyframeAnswer(answer(record(1, [20, 0x61]), record(5, [0])))).toThrow();
+  // A record after the end.
+  expect(() => parseKeyframeAnswer(answer(head, record(5, [0]), keyframe))).toThrow();
+  expect(parseKeyframeAnswer(answer(head, keyframe, record(5, [0])))).toHaveLength(2);
+});

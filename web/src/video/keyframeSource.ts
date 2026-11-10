@@ -1,7 +1,6 @@
 import { createContext, useContext } from 'react';
-import { useApi } from '../api/context';
 import type { StreamRole } from '../api/types';
-import { canDecodeKeyframes, KeyframeDecoders, type DecodedPicture } from './keyframeDecoder';
+import { KeyframeDecoders, type DecodedPicture } from './keyframeDecoder';
 import { KEYFRAME_MAX_MOMENTS, parseKeyframeAnswer, type KeyframeConfig } from './keyframeWire';
 
 /*
@@ -96,6 +95,7 @@ export class KeyframeSource {
   private heldBytes = 0;
   private readonly batches = new Map<string, Batch>();
   private readonly off = new Set<string>();
+  private shut = false;
   /** The decodes in a row that failed, by camera stream. */
   private readonly failures = new Map<string, number>();
   private inFlight = 0;
@@ -134,7 +134,7 @@ export class KeyframeSource {
     signal: AbortSignal,
     ahead: readonly number[] = [],
   ): Promise<KeyframeResult> {
-    if (signal.aborted) return Promise.resolve(ABORTED);
+    if (signal.aborted || this.shut) return Promise.resolve(ABORTED);
     if (this.unsupported(deviceId, stream)) return Promise.resolve(UNSUPPORTED);
     const key = streamKey(deviceId, stream);
     const known = this.find(key, atMs);
@@ -158,9 +158,23 @@ export class KeyframeSource {
 
   /** Everything goes: the decoders and the keyframes held. */
   close(): void {
+    this.shut = true;
     this.held.clear();
     this.heldBytes = 0;
+    this.batches.clear();
+    this.off.clear();
+    this.failures.clear();
     this.options.pictures.close();
+  }
+
+  /** Answers again after a `close` (a component mounted again); it starts with nothing kept. */
+  open(): void {
+    this.shut = false;
+  }
+
+  /** The source was closed (its session ended): it answers nothing more. */
+  get isClosed(): boolean {
+    return this.shut;
   }
 
   private find(key: string, atMs: number): Held | null {
@@ -382,21 +396,21 @@ export class KeyframeSource {
 }
 
 /**
- * The app's keyframe source: undefined (the default) makes one where this browser has WebCodecs;
- * null turns trick play's decoding off (the mocked box, which has no keyframes), so the stills
- * are used.
+ * The signed-in session's keyframe source (`KeyframeSourceProvider`): null where the stills are
+ * used (no WebCodecs, the mocked box, or outside a session).
  */
-export const KeyframeSourceContext = createContext<KeyframeSource | null | undefined>(undefined);
+export const KeyframeSourceContext = createContext<KeyframeSource | null>(null);
 
-let shared: KeyframeSource | null = null;
-
-/** The keyframe source, or null where the stills are used (no WebCodecs, or turned off). */
+/** The keyframe source, or null where the stills are used. */
 export function useKeyframeSource(): KeyframeSource | null {
-  const provided = useContext(KeyframeSourceContext);
-  const api = useApi();
-  if (provided !== undefined) return provided;
-  if (!canDecodeKeyframes()) return null;
-  shared ??= new KeyframeSource({
+  return useContext(KeyframeSourceContext);
+}
+
+/** A keyframe source on the browser's fetch and decoders, asking the box through `api`. */
+export function browserKeyframeSource(api: {
+  footageKeyframesUrl: (deviceId: string, moments: readonly number[], stream: StreamRole) => string;
+}): KeyframeSource {
+  return new KeyframeSource({
     fetch: (url, signal) =>
       fetch(url, {
         signal,
@@ -406,5 +420,4 @@ export function useKeyframeSource(): KeyframeSource | null {
     address: (deviceId, moments, stream) => api.footageKeyframesUrl(deviceId, moments, stream),
     pictures: new KeyframeDecoders(),
   });
-  return shared;
 }

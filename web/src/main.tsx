@@ -21,7 +21,7 @@ import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { StillLoader, StillLoaderContext } from './search/stills';
-import { KeyframeSourceContext } from './video/keyframeSource';
+import { KeyframeSourceProvider } from './video/KeyframeSourceProvider';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
@@ -268,20 +268,24 @@ async function start() {
             <LiveSocketContext value={mockSocket}>
               <FetchBytesContext value={mockFetchBytes}>
                 <StillLoaderContext value={stillLoader}>
-                  {/* The mocked box has no keyframes to decode: its stills stand in (trick play). */}
-                  <KeyframeSourceContext value={stillLoader === null ? undefined : null}>
-                    <ShareClientContext value={shareClientOf}>
-                      <Root>
-                        <SessionGate>
-                          {(session, signOut) => (
+                  <ShareClientContext value={shareClientOf}>
+                    <Root>
+                      <SessionGate>
+                        {(session, signOut) => (
+                          // Trick play's keyframes are the session's: another user starts anew.
+                          // The mocked box has none to decode: its stills stand in.
+                          <KeyframeSourceProvider
+                            key={session.userName ?? ''}
+                            off={stillLoader !== null}
+                          >
                             <BoxTimeProvider>
                               <App session={session} onSignOut={signOut} />
                             </BoxTimeProvider>
-                          )}
-                        </SessionGate>
-                      </Root>
-                    </ShareClientContext>
-                  </KeyframeSourceContext>
+                          </KeyframeSourceProvider>
+                        )}
+                      </SessionGate>
+                    </Root>
+                  </ShareClientContext>
                 </StillLoaderContext>
               </FetchBytesContext>
             </LiveSocketContext>

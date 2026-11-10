@@ -40,6 +40,9 @@ const SAME = 3;
 const NONE = 4;
 const END = 5;
 
+/** The least payload of each fixed record: the three times of a keyframe or a repeat, a miss's moment and reason, the end's byte. */
+const FIXED: Record<number, number> = { [KEYFRAME]: 24, [SAME]: 24, [NONE]: 9, [END]: 1 };
+
 const MISSES: Record<number, KeyframeMissReason> = {
   1: 'no-recording',
   2: 'not-yet',
@@ -66,6 +69,7 @@ export function parseKeyframeAnswer(bytes: Uint8Array): KeyframeRecord[] {
   const records: KeyframeRecord[] = [];
   let config: KeyframeConfig | null = null;
   let at = 4;
+  let ended = false;
   while (at < bytes.length) {
     if (at + 5 > bytes.length) throw new Error('A keyframe record is cut short.');
     const type = view.getUint8(at);
@@ -74,6 +78,12 @@ export function parseKeyframeAnswer(bytes: Uint8Array): KeyframeRecord[] {
     const end = start + length;
     if (end > bytes.length) throw new Error('A keyframe record is cut short.');
     const payload = bytes.subarray(start, end);
+    if (type in FIXED && length < (FIXED[type] ?? 0))
+      throw new Error('A keyframe record is too short.');
+    if (type === CONFIG && length < 1 + (payload[0] ?? 0) + 4) {
+      throw new Error('A keyframe configuration is too short.');
+    }
+    if (ended) throw new Error('A keyframe answer goes on past its end.');
     switch (type) {
       case CONFIG: {
         const nameLength = payload[0] ?? 0;
@@ -114,6 +124,7 @@ export function parseKeyframeAnswer(bytes: Uint8Array): KeyframeRecord[] {
         });
         break;
       case END:
+        ended = true;
         records.push({ kind: 'end', cut: payload[0] === 1 });
         break;
       default:
@@ -122,5 +133,7 @@ export function parseKeyframeAnswer(bytes: Uint8Array): KeyframeRecord[] {
     }
     at = end;
   }
+  // An answer cut off on its way (a connection that broke) has no end: none of it is trusted.
+  if (!ended) throw new Error('A keyframe answer is cut short.');
   return records;
 }
