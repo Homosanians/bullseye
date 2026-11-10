@@ -9,8 +9,10 @@
  * A test can add modules of its own (`extraModules`). Face recognition's routes are its module's
  * mock (`web/src/modules/faces/mock.ts`), served here because this mock knows whether it is on.
  *
- * The seed (all made up, in no real format: no real plate is ever in git): two reads on `gate`,
- * "ZZ 1001" (on the list "Staff", the vehicle "Grey van") and "QA 2002"; one list, "Staff".
+ * The seed (all made up, in no real format: no real plate is ever in git): `MOCK_PLATE_READS`, on
+ * `gate` and `dune`, "ZZ 1001" on the list "Staff" (the vehicle "Grey van") and one read below
+ * the confidence setting; one list, "Staff". A list made here makes its filter (1f Task 14), as on
+ * the box: `env.listFilter` stands in for the filters' own routes.
  */
 import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
@@ -31,6 +33,7 @@ import {
   type PlateList,
   type PlateListMember,
   type PlateRead,
+  type PlateReadMatch,
   type ProblemDetails,
   type ReindexJob,
   type ReindexStale,
@@ -82,6 +85,11 @@ export interface Phase1fEnv {
   userName(): string;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
+  /**
+   * The filter a new list is born with (1f Task 14): made public and named as the list, its id
+   * returned; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
+   */
+  listFilter?: { make(name: string): string | null; drop(filterId: string): void };
 }
 
 export interface Phase1f {
@@ -171,39 +179,72 @@ export const DETECTION_MODULE = {
 const NAME_MAX = 64;
 const TEXT_MAX = 16;
 
+/**
+ * The mock's plate reads, made up and in no real format: their minutes before the mock's clock,
+ * and `low` for a read below the confidence setting (kept, never alerts). The demo box's crop
+ * pictures (`search/mockStills.ts`) draw these texts.
+ */
+export const MOCK_PLATE_READS: readonly {
+  id: string;
+  camera: string;
+  minutesAgo: number;
+  text: string;
+  confidence: number;
+  low: boolean;
+}[] = [
+  { id: 'read-1', camera: 'gate', minutesAgo: 5, text: 'ZZ1001', confidence: 0.96, low: false },
+  { id: 'read-3', camera: 'dune', minutesAgo: 22, text: 'XQ5507', confidence: 0.42, low: true },
+  { id: 'read-2', camera: 'gate', minutesAgo: 40, text: 'QA2002', confidence: 0.71, low: false },
+  {
+    id: 'read-4',
+    camera: 'dune',
+    minutesAgo: 95,
+    text: 'KT3030',
+    confidence: 0.88,
+    low: false,
+  },
+];
+
+/** Upper case, letters and digits only (`?` and `*` kept in a pattern): how plate texts are written (1f Q4, simplified). */
+const normal = (text: string) => text.toUpperCase().replace(/[^A-Z0-9?*]/g, '');
+/** The characters an OCR confuses, folded to one (1f Q4): what alerts and the search match on. */
+const folded = (text: string) =>
+  normal(text)
+    .replace(/[ODQ]/g, '0')
+    .replace(/[IL]/g, '1')
+    .replace(/Z/g, '2')
+    .replace(/S/g, '5')
+    .replace(/B/g, '8')
+    .replace(/G/g, '6');
+const globOf = (pattern: string) =>
+  new RegExp(`^${pattern.replace(/\?/g, '.').replace(/\*/g, '.*')}$`);
+
 export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const iso = (offsetMs: number) => new Date(env.now + offsetMs).toISOString();
   let nextId = 1;
   const newId = (prefix: string) => `${prefix}-${String(nextId++)}`;
 
-  const lists = new Map<string, { id: string; name: string; members: string[] }>([
-    ['list-staff', { id: 'list-staff', name: 'Staff', members: ['vehicle-van'] }],
-  ]);
+  const lists = new Map<
+    string,
+    { id: string; name: string; members: string[]; ruleId?: string | null }
+  >([['list-staff', { id: 'list-staff', name: 'Staff', members: ['vehicle-van'] }]]);
   const vehicles = new Map<string, { id: string; name: string; texts: string[] }>([
     ['vehicle-van', { id: 'vehicle-van', name: 'Grey van', texts: ['ZZ1001'] }],
   ]);
-  const reads: Omit<PlateRead, 'lists' | 'vehicle' | 'cropUrl' | 'contextUrl'>[] = [
-    {
-      id: 'read-1',
-      objectId: 'object-plate-1',
-      camera: 'gate',
-      at: iso(-5 * 60_000),
-      text: 'ZZ1001',
-      confidence: 0.96,
-    },
-    {
-      id: 'read-2',
-      objectId: 'object-plate-2',
-      camera: 'gate',
-      at: iso(-40 * 60_000),
-      text: 'QA2002',
-      confidence: 0.71,
-    },
-  ];
+  const reads: Omit<PlateRead, 'lists' | 'vehicle' | 'cropUrl' | 'contextUrl' | 'match'>[] =
+    MOCK_PLATE_READS.map((read) => ({
+      id: read.id,
+      objectId: `object-plate-${read.id.slice('read-'.length)}`,
+      camera: read.camera,
+      at: iso(-read.minutesAgo * 60_000),
+      text: read.text,
+      confidence: read.confidence,
+      low: read.low,
+    }));
   const jobs = new Map<string, ReindexJob>();
 
   /** Upper case, letters and digits only: how plate texts are compared (1f Q4, simplified). */
-  const fold = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const fold = (text: string) => folded(text).replace(/[?*]/g, '');
   const vehicleOf = (text: string) =>
     [...vehicles.values()].find((vehicle) => vehicle.texts.some((one) => fold(one) === fold(text)));
   const listsOf = (vehicleId: string | undefined) =>
@@ -282,11 +323,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       ? [{ path: 'texts', message: 'Each plate needs letters or digits, at most 16 characters.' }]
       : [];
 
-  const asList = (list: { id: string; name: string; members: string[] }): PlateList => ({
+  const asList = (list: {
+    id: string;
+    name: string;
+    members: string[];
+    ruleId?: string | null;
+  }): PlateList => ({
     id: list.id,
     name: list.name,
     memberCount: list.members.length,
-    ruleId: null,
+    ruleId: list.ruleId ?? null,
   });
   const asVehicle = (vehicle: { id: string; name: string; texts: string[] }): Vehicle => ({
     ...vehicle,
@@ -298,10 +344,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     name: vehicle.name,
     texts: [...vehicle.texts],
   });
-  const asRead = (read: (typeof reads)[number]): PlateRead => {
+  const asRead = (read: (typeof reads)[number], match: PlateReadMatch | null): PlateRead => {
     const vehicle = vehicleOf(read.text);
     return {
       ...read,
+      match,
       lists: listsOf(vehicle?.id),
       vehicle: vehicle ? { id: vehicle.id, name: vehicle.name } : null,
       cropUrl: `api/v1/plates/reads/${read.id}/crop`,
@@ -310,15 +357,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       contextKept: true,
     };
   };
-  /** `?` is one character and `*` any run, over the folded text (1f D9; the edit-distance match is the server's). */
-  const matches = (pattern: string, text: string) => {
-    const source = pattern
-      .toUpperCase()
-      .replace(/[^A-Z0-9?*]/g, '')
-      .replace(/\?/g, '.')
-      .replace(/\*/g, '.*');
-    return source === '' || new RegExp(`^${source}$`).test(fold(text));
-  };
+  /**
+   * How a read matches a text (1f D9, Q4): `?` is one character and `*` any run; `exact` as
+   * written, `similar` only once folded. Null when it does not (the one-edit match is the server's).
+   */
+  const matchOf = (pattern: string, text: string): PlateReadMatch | null =>
+    globOf(normal(pattern)).test(normal(text))
+      ? 'exact'
+      : globOf(folded(pattern)).test(folded(text))
+        ? 'similar'
+        : null;
 
   const backlog = (): Tier2Backlog => ({
     rows: env
@@ -394,8 +442,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         .filter((read) => camera === null || read.camera === camera)
         .filter((read) => from === null || read.at >= from)
         .filter((read) => to === null || read.at < to)
-        .filter((read) => text === null || matches(text, read.text))
-        .map(asRead)
+        .flatMap((read) => {
+          if (text === null || normal(text).replace(/[?*]/g, '') === '')
+            return [asRead(read, null)];
+          const match = matchOf(text, read.text);
+          return match === null ? [] : [asRead(read, match)];
+        })
         .filter((read) => list === null || read.lists.some((one) => one.id === list))
         .toSorted((a, b) => b.at.localeCompare(a.at));
       return ok(200, { items, next: null });
@@ -408,7 +460,13 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       if (refused) return refused;
       const errors = nameErrors(request.name);
       if (errors.length > 0) return invalid(errors);
-      const list = { id: newId('list'), name: request.name.trim(), members: [] };
+      const name = request.name.trim();
+      const list = {
+        id: newId('list'),
+        name,
+        members: [],
+        ruleId: env.listFilter?.make(name) ?? null,
+      };
       lists.set(list.id, list);
       return ok(201, asList(list));
     },
@@ -427,7 +485,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     'DELETE plates/lists/{id}': (_request, id) => {
       const refused = refuseWrite();
       if (refused) return refused;
-      return lists.delete(id) ? noContent : notFound('The list was not found');
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      lists.delete(id);
+      if (list.ruleId) env.listFilter?.drop(list.ruleId);
+      return noContent;
     },
 
     'GET plates/lists/{id}/members': (_request, id) => {
@@ -461,7 +523,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       // The vehicle whose plate folds to the same text, or a new one (1f D13).
       let vehicle = vehicleOf(text);
       if (!vehicle) {
-        vehicle = { id: newId('vehicle'), name: vehicleName?.trim() || fold(text), texts: [text] };
+        vehicle = {
+          id: newId('vehicle'),
+          name: vehicleName?.trim() || normal(text),
+          texts: [text],
+        };
         vehicles.set(vehicle.id, vehicle);
       }
       if (!list.members.includes(vehicle.id)) list.members.push(vehicle.id);

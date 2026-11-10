@@ -258,13 +258,13 @@ test('the old rules link opens the Events page', () => {
   expect(screen.queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
 });
 
-test('an area whose screen is not built is never shown: not in the rail, its address opens Live as any unknown one', async () => {
-  // The spec: a module's UI exists only when it is on and built; the plates module
-  // is on in the mock, and its screen comes in 1f. Automations comes in Phase 3.
+test('a module that is off has no rail entry and its address is Page not found; an unbuilt area is never shown and its address opens Live', async () => {
+  // The spec: a module's UI exists only when it is on and built. The plates module is
+  // off in the mock: its address is a page that is not there. Automations comes in Phase 3.
   viewportWidth(1280);
   window.location.hash = '#/plates';
   const first = renderApp();
-  expect(await screen.findByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   const rail = screen.getByRole('navigation', { name: 'Main' });
   expect(within(rail).queryByRole('link', { name: 'Plates' })).not.toBeInTheDocument();
   expect(within(rail).queryByRole('link', { name: 'Automations' })).not.toBeInTheDocument();

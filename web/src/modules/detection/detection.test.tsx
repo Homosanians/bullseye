@@ -119,7 +119,7 @@ test("deleting detection's data says first what of plates goes with it", async (
   await user.click(await within(panel).findByRole('button', { name: "Delete this module's data" }));
   const dialog = await screen.findByRole('dialog');
   expect(
-    await within(dialog).findByText('This also removes 2 results of Licence plates.'),
+    await within(dialog).findByText('This also removes 4 results of Licence plates.'),
   ).toBeInTheDocument();
 });
 

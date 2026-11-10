@@ -14,6 +14,11 @@ export interface ChipInputProps {
   disabled?: boolean;
   /** Marks the field as refused (a setting row's error). */
   invalid?: boolean;
+  /**
+   * Why the field was refused, under it as TextInput says it: the field marked, the words its
+   * description. Never a line drawn beside the field by the screen.
+   */
+  error?: string;
   className?: string;
 }
 
@@ -30,9 +35,13 @@ export function ChipInput({
   describedBy,
   disabled = false,
   invalid = false,
+  error,
   className,
 }: ChipInputProps) {
   const inputId = useId();
+  const errorId = `${inputId}-error`;
+  const marked = invalid || Boolean(error);
+  const described = [describedBy, error ? errorId : undefined].filter(Boolean).join(' ');
   const [text, setText] = useState('');
 
   function add() {
@@ -56,7 +65,7 @@ export function ChipInput({
       <label htmlFor={inputId} className={hideLabel ? 'sr-only' : styles.label}>
         {label}
       </label>
-      <div className={cx(styles.field, disabled && styles.disabled, invalid && styles.invalid)}>
+      <div className={cx(styles.field, disabled && styles.disabled, marked && styles.invalid)}>
         {values.map((value) => (
           <Chip
             key={value}
@@ -75,8 +84,8 @@ export function ChipInput({
           value={text}
           disabled={disabled}
           placeholder={values.length === 0 ? placeholder : undefined}
-          aria-describedby={describedBy}
-          aria-invalid={invalid ? true : undefined}
+          aria-describedby={described === '' ? undefined : described}
+          aria-invalid={marked ? true : undefined}
           onChange={(event) => {
             setText(event.target.value);
           }}
@@ -84,6 +93,11 @@ export function ChipInput({
           onBlur={add}
         />
       </div>
+      {error && (
+        <p id={errorId} className={styles.error}>
+          {error}
+        </p>
+      )}
     </div>
   );
 }

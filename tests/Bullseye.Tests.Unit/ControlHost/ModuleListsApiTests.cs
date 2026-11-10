@@ -41,7 +41,7 @@ public sealed class ModuleListsApiTests
     }
 
     /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
-    private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true)
+    private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true, bool low = false)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
         var objects = host.Services.GetRequiredService<ObjectStore>();
@@ -52,7 +52,7 @@ public sealed class ModuleListsApiTests
         string id = enrichments.NewId();
         string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
         string normal = EnrichmentText.Normalize(text);
-        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low = false }),
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low }),
             confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start)));
         return id;
     }
@@ -271,6 +271,43 @@ public sealed class ModuleListsApiTests
         Assert.Contains("ZZ12345", Names(exact, "text"));
         Assert.Equal(ModuleListsApi.PageSize, page.GetProperty("items").GetArrayLength());
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"two queries over {Tracks} tracks took {clock.Elapsed}");
+    }
+
+    [Fact]
+    public async Task A_read_below_the_least_confidence_is_marked_low_as_it_was_recorded()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string sure = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        string unsure = Read(host, "gate", "WW1234", 0.4, 20, low: true);
+
+        JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray()];
+
+        Assert.Equal([unsure, sure], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal([true, false], items.Select(item => item.GetProperty("low").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task A_text_search_says_how_each_read_matched()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string exact = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        // Z and 2 fold alike (Q4): the same plate, read with a similar character.
+        string similar = Read(host, "gate", "QX7K293", 0.9, 25);
+        string near = Read(host, "gate", "QX7KZ94", 0.9, 20);
+
+        JsonElement found = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=qx7-kz93");
+        JsonElement pattern = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=QX7K?93");
+        JsonElement all = await host.Client.GetFromJsonAsync<JsonElement>(Reads);
+
+        Dictionary<string, string?> matches = found.GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.GetProperty("match").GetString());
+        Assert.Equal("exact", matches[exact]);
+        Assert.Equal("similar", matches[similar]);
+        Assert.Equal("near", matches[near]);
+        // A wildcard matches as written: the read a ? stands in for is exact.
+        Assert.All(pattern.GetProperty("items").EnumerateArray(), item => Assert.Equal("exact", item.GetProperty("match").GetString()));
+        // Without a text there is nothing to say.
+        Assert.All(all.GetProperty("items").EnumerateArray(), item => Assert.Equal(JsonValueKind.Null, item.GetProperty("match").ValueKind));
     }
 
     [Fact]

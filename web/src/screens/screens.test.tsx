@@ -114,7 +114,12 @@ test('a query after the area or its path stays with the path, never with the are
 });
 
 test('every area names its screen, so a new screen is one line in the list', () => {
-  for (const area of AREAS) expect(area.screen, area.id).toBeTypeOf('function');
+  // A module's screen is loaded when first opened (`React.lazy`, modules/screens.ts).
+  const lazy = Symbol.for('react.lazy');
+  for (const area of AREAS) {
+    const screen = area.screen as unknown as { $$typeof?: symbol };
+    expect(typeof area.screen === 'function' || screen.$$typeof === lazy, area.id).toBe(true);
+  }
   expect(AREAS.find((area) => area.id === 'devices')?.screen).toBe(Devices);
 });
 
