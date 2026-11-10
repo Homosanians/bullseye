@@ -229,6 +229,7 @@ public class DetectionSettingsTests
 
     [Theory]
     [InlineData("yolo11n")]
+    [InlineData("yolo26s")]
     [InlineData("dfine-n")]
     [InlineData("colorblob")]
     [InlineData("my_model.v2")]

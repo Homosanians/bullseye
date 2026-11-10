@@ -478,6 +478,26 @@ test('the model library shows a card per model: what it does, size and licence b
   expect(within(library).queryByRole('region', { name: 'oim-v9t-384' })).toBeNull();
 });
 
+test('yolo26s, an export with no public copy, is offered as an upload and is chosen once uploaded', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const card = await modelCard('yolo26s');
+  expect(card).toHaveTextContent('Finds people, vehicles and animals');
+  expect(card).toHaveTextContent('Not installed');
+  expect(card).toHaveTextContent('38.3 MB');
+  expect(within(card).queryByRole('button', { name: /download/i })).toBeNull();
+  const input = card.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(38_291_209)], 'yolo26s.onnx'));
+
+  await user.click(await within(card).findByRole('button', { name: 'Use this model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Switch the model to yolo26s?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Switch the model' }));
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain('"detection.model":"yolo26s"');
+  });
+});
+
 test('an uploaded model joins the library and is chosen after one confirmation', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();

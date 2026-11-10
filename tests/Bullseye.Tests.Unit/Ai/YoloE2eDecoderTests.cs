@@ -56,6 +56,26 @@ public class YoloE2eDecoderTests
     }
 
     [Theory]
+    [InlineData("yolo26n")]
+    [InlineData("yolo26s")]
+    public void A_shipped_yolo26_entry_is_this_family_and_its_output_decodes_as_640_letterboxed_boxes(string name)
+    {
+        // Both exports: images [1,3,640,640] letterboxed, output0 [1,300,6] (deploy/licenses/models/<name>/MODEL.md).
+        ModelEntry shipped = Assert.Single(LabelMapTests.BuiltIn(), e => e.Name == name);
+        Assert.Equal(YoloE2eDecoder.FamilyName, shipped.Family);
+        Assert.Equal(["output0"], shipped.OutputNames);
+        Assert.Equal((640, 640, ModelEntry.LetterboxResize), (shipped.InputWidth, shipped.InputHeight, shipped.Resize));
+
+        var found = new List<RawDetection>();
+        float[] values = new float[300 * 6];
+        float[] person = [10, 20, 110, 220, 0.9f, 0];
+        person.CopyTo(values, 0);
+        new YoloE2eDecoder().Decode([new OutputTensor("output0", DecoderFixture.Dims(1, 300, 6), values)], shipped, 0.3f, found);
+
+        Assert.Equal(new RawDetection(10, 20, 110, 220, 0.9f, 0), Assert.Single(found));
+    }
+
+    [Theory]
     [InlineData(4)]
     [InlineData(84)]
     public void An_output_that_is_not_six_values_a_row_is_refused(int width)
