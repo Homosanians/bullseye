@@ -90,6 +90,70 @@ public sealed class Tier2Budget
         return Night(now, settings) is not null && UsedTonight(now, settings) < settings.NightBudget ? Tier2Allowance.Night : Tier2Allowance.Held;
     }
 
+    /// <summary>
+    /// When work the box's cap holds now may run again (the Intelligence page's "resumes at", 1f Task 19): the first moment enough of the
+    /// rolling hour's spends have aged out that its use is under the box's cap, or the start of the next night while the night has a budget,
+    /// whichever comes first. Null when the cap holds nothing now (it has room, or the night is paying), or when neither will ever come (a
+    /// cap of 0 and no night).
+    /// </summary>
+    public DateTimeOffset? ResumesAt(DateTimeOffset now, Tier2BudgetSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (Allow(Tier2Classes.Catchup, null, now, settings) != Tier2Allowance.Held)
+        {
+            return null;
+        }
+
+        DateTimeOffset? hour = null;
+        if (settings.BoxHourly > TimeSpan.Zero)
+        {
+            List<Tier2Spend> inHour;
+            lock (_gate)
+            {
+                inHour = [.. _spends.Where(spend => spend.At > now - Hour).OrderBy(spend => spend.At)];
+            }
+
+            TimeSpan used = inHour.Aggregate(TimeSpan.Zero, (sum, spend) => sum + spend.Wall);
+            foreach (Tier2Spend spend in inHour)
+            {
+                used -= spend.Wall;
+                if (used < settings.BoxHourly)
+                {
+                    hour = spend.At + Hour;
+                    break;
+                }
+            }
+        }
+
+        DateTimeOffset? night = settings.NightBudget > TimeSpan.Zero ? NextNightStart(now, settings) : null;
+        return (hour, night) switch
+        {
+            ({ } a, { } b) => a <= b ? a : b,
+            ({ } a, null) => a,
+            (null, { } b) => b,
+            _ => null,
+        };
+    }
+
+    /// <summary>The next start of the night window after <paramref name="now"/>, in UTC; null when the window is empty.</summary>
+    public static DateTimeOffset? NextNightStart(DateTimeOffset now, Tier2BudgetSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.NightFrom == settings.NightTo)
+        {
+            return null;
+        }
+
+        DateTime local = TimeZoneInfo.ConvertTime(now, settings.Zone).DateTime;
+        DateTime start = local.Date + settings.NightFrom.ToTimeSpan();
+        if (start <= local)
+        {
+            start = start.AddDays(1);
+        }
+
+        return Utc(start, settings.Zone);
+    }
+
     /// <summary>Forgets spends that count for nothing any more: older than the hour and than the start of the present night.</summary>
     public void Prune(DateTimeOffset now, Tier2BudgetSettings settings)
     {

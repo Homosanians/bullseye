@@ -1895,7 +1895,23 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
   'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
+  // The analysis budget (1f D6), drawn while a module of recorded footage is on.
+  'analysis.tier2_hourly_seconds': {
+    label: english.core.tier2.budget.hourly,
+    ...INTELLIGENCE_WHERE,
+  },
+  'analysis.overnight_from': { label: english.core.tier2.budget.nightFrom, ...INTELLIGENCE_WHERE },
+  'analysis.overnight_to': { label: english.core.tier2.budget.nightTo, ...INTELLIGENCE_WHERE },
+  'analysis.overnight_seconds': { label: english.core.tier2.budget.night, ...INTELLIGENCE_WHERE },
 };
+
+/** The analysis budget's settings (1f D6), on Settings › Intelligence while a tier-2 module is on. */
+export const BUDGET_PATHS = [
+  'analysis.tier2_hourly_seconds',
+  'analysis.overnight_from',
+  'analysis.overnight_to',
+  'analysis.overnight_seconds',
+] as const;
 
 /** The settings of the Notifications page. */
 export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'events.offline_after'] as const;
@@ -1918,5 +1934,6 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
     MODEL_PATH,
     ...FACE_PATHS,
     ...WEAK_PATHS,
+    ...BUDGET_PATHS,
   ],
 };

@@ -37,7 +37,8 @@ test('face recognition is a module that is off on a new box, and on for one came
     apiPrefix: '/api/v1/faces',
   });
   await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
-  expect(await faces(api)).toMatchObject({ on: true, state: 'on', onCameras: ['gate'] });
+  // On, and the demo box has no face models yet (1f Q7): the box says it needs them.
+  expect(await faces(api)).toMatchObject({ on: true, state: 'needs_models', onCameras: ['gate'] });
 });
 
 test('a write while face recognition is off answers module-off, and its reads still answer', async () => {

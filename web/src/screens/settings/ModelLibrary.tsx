@@ -696,7 +696,17 @@ function CustomModelDialog({
  * is chosen here (`detection.model`), after one confirmation. A module's models show while the module
  * is on. "Add a custom model" uploads one, tests it on a picture, then adds it.
  */
-export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
+export function ModelLibrarySection({
+  scope,
+  detector = true,
+}: {
+  scope: SettingsScope;
+  /**
+   * The detector's row (its models, "Add a custom model"): drawn while detection is on. Off, only
+   * the modules' models show, so a module that needs models can get them (1f Q7, Task 19).
+   */
+  detector?: boolean;
+}) {
   const { t } = useTranslation('core');
   const { library, failure, refresh } = useModelLibrary();
   const switchFailures = useSaveFailures();
@@ -783,6 +793,8 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
     </Card>
   );
 
+  // Detection off and no module with models of its own: nothing to show.
+  if (!detector && byModule.length === 0) return null;
   // A user who may not manage the box sees the model in use, read only, as before the library.
   if (failure === 'forbidden') {
     return (
@@ -802,7 +814,7 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
       info={t('modelLibrary.info')}
       variant="plain"
       action={
-        library !== null && library.customFamilies.length > 0 ? (
+        detector && library !== null && library.customFamilies.length > 0 ? (
           <Button
             type="button"
             variant="text"
@@ -816,31 +828,33 @@ export function ModelLibrarySection({ scope }: { scope: SettingsScope }) {
       }
     >
       {/* Compact: the cards go under their label at the page's width, as many to a line as fit. */}
-      <CompactRows value>
-        <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
-          {library === null && failure === 'failed' ? (
-            <Callout tone="danger">
-              {t('modelLibrary.readFailed')}{' '}
-              <Button type="button" variant="link" onClick={refresh}>
-                {t('modelLibrary.tryAgain')}
-              </Button>
-            </Callout>
-          ) : library === null ? (
-            // The first read: the cards' places, never a line of words (README rule 24).
-            <div className={styles.grid} aria-hidden="true">
-              <Skeleton shape="block" height="10rem" />
-              <Skeleton shape="block" height="10rem" />
-            </div>
-          ) : (
-            <>
-              {unlisted && (
-                <div className={styles.grid}>{inUseAlone(t('modelLibrary.notInLibrary'))}</div>
-              )}
-              {tiles(detectors)}
-            </>
-          )}
-        </SettingRow>
-      </CompactRows>
+      {detector && (
+        <CompactRows value>
+          <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
+            {library === null && failure === 'failed' ? (
+              <Callout tone="danger">
+                {t('modelLibrary.readFailed')}{' '}
+                <Button type="button" variant="link" onClick={refresh}>
+                  {t('modelLibrary.tryAgain')}
+                </Button>
+              </Callout>
+            ) : library === null ? (
+              // The first read: the cards' places, never a line of words (README rule 24).
+              <div className={styles.grid} aria-hidden="true">
+                <Skeleton shape="block" height="10rem" />
+                <Skeleton shape="block" height="10rem" />
+              </div>
+            ) : (
+              <>
+                {unlisted && (
+                  <div className={styles.grid}>{inUseAlone(t('modelLibrary.notInLibrary'))}</div>
+                )}
+                {tiles(detectors)}
+              </>
+            )}
+          </SettingRow>
+        </CompactRows>
+      )}
       {byModule.map(({ module, models: own }) => (
         <div key={module.id}>
           <SettingSubheading>{module.name}</SettingSubheading>

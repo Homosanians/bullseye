@@ -2205,6 +2205,7 @@ export function isTier2Backlog(value: unknown): value is Tier2Backlog {
     isRecord(value.hour) &&
     isNumber(value.hour.usedSeconds) &&
     isNumber(value.hour.capSeconds) &&
+    (value.hour.resumesAt === undefined || isNullable(isIso)(value.hour.resumesAt)) &&
     isRecord(value.tonight) &&
     isString(value.tonight.from) &&
     isString(value.tonight.to) &&

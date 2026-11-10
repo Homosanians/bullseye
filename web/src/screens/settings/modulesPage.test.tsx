@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
-import type { ModuleInfo } from '../../api/types';
+import type { Device, ModuleInfo } from '../../api/types';
 import { createMockControlPlane } from '../../api/mock';
 import { App } from '../../App';
 import { LiveSocketContext } from '../../video/context';
@@ -57,6 +57,7 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
   expect(within(table).getAllByText('Free')).toHaveLength(3);
   expect(await within(table).findByText('1 camera')).toBeInTheDocument();
+  // Plates and faces are off: off, whatever models the library has (1f Q7 is of a module on).
   expect(within(table).getAllByText('Off')).toHaveLength(2);
 });
 
@@ -77,10 +78,11 @@ test("ticking some cameras turns the switch on for each of them, through the pag
   expect((await api.getSettings()).values).toContainEqual(
     expect.objectContaining({ path: 'analysis.plates', value: false }),
   );
-  // Plates' and detection's (the demo box detects on its last camera).
-  expect(
-    within(await screen.findByRole('table', { name: 'Modules' })).getAllByText('1 camera'),
-  ).toHaveLength(2);
+  // Detection's (the demo box detects on its last camera); plates, on for the gate now, still
+  // says it needs its models (1f Q7).
+  const table = await screen.findByRole('table', { name: 'Modules' });
+  expect(await within(table).findAllByText('Needs models')).toHaveLength(1);
+  expect(within(table).getAllByText('1 camera')).toHaveLength(1);
   // The module is on now: its data cannot be deleted until it is off again.
   expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
 });
@@ -134,4 +136,115 @@ test('a module no worker can run says what it lacks, and is switched off but not
   renderApp('#/settings/modules/plates', noWorker(true));
   panel = await screen.findByRole('complementary', { name: 'Licence plates' });
   expect(await within(panel).findByRole('switch', { name: 'Licence plates' })).toBeEnabled();
+});
+
+/**
+ * The Modules page on the mock with plates on, the library's models `names` downloaded through its
+ * API (the box then says whether plates need models), and the main streams' keyframe gaps `gop`.
+ */
+async function renderWithModels(
+  names: readonly string[] = [],
+  gop: Readonly<Record<string, number>> = {},
+) {
+  const box = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  for (const name of names) await api.downloadModel(name);
+  // The mock's downloads move on as the library is read.
+  for (let read = 0; read < 50; read++) {
+    const library = await api.getModelLibrary();
+    const done = library.models.every(
+      (model) => !names.includes(model.name) || model.state === 'installed',
+    );
+    if (done) break;
+  }
+  const fetch: typeof box.fetch = async (input, init) => {
+    const method = init?.method ?? 'GET';
+    const target = input.replace(/^api\/v1\//, '');
+    const answer = await box.fetch(input, init);
+    if (method !== 'GET') return answer;
+    if (target === 'devices') {
+      const page = (await answer.json()) as { items: Device[] };
+      return Response.json({
+        ...page,
+        items: page.items.map((device) => ({
+          ...device,
+          streams: device.streams.map((stream) =>
+            stream.role === 'main' && device.id in gop
+              ? { ...stream, gopSeconds: gop[device.id] ?? null }
+              : stream,
+          ),
+        })),
+      });
+    }
+    return answer;
+  };
+  window.location.hash = '#/settings/modules/plates';
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={createMockLiveSocket}>
+        <App />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+}
+
+/** The plates row of the table, and its panel. */
+async function platesPlaces() {
+  const table = await screen.findByRole('table', { name: 'Modules' });
+  const row = within(table).getByRole('button', { name: 'Licence plates' }).closest('tr');
+  if (!row) throw new Error('no plates row');
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  return { row, panel };
+}
+
+test('plates show needs models until both are present', async () => {
+  // Neither plate model: "Needs models" in the table and beside the switch, with the way to them.
+  await renderWithModels();
+  let { row, panel } = await platesPlaces();
+  expect(await within(row).findByText('Needs models')).toBeInTheDocument();
+  expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('link', { name: 'Download its models on Intelligence' }),
+  ).toHaveAttribute('href', '#/settings/intelligence');
+  // Its switch is not blocked: the models are downloaded while it is on.
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeEnabled();
+  cleanup();
+
+  // One of the two is not enough.
+  await renderWithModels(['oim-v9t-384']);
+  ({ row, panel } = await platesPlaces());
+  expect(await within(row).findByText('Needs models')).toBeInTheDocument();
+  cleanup();
+
+  // Both: the reach again, and no badge.
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1']);
+  ({ row, panel } = await platesPlaces());
+  expect(await within(row).findByText('All')).toBeInTheDocument();
+  expect(within(row).queryByText('Needs models')).toBeNull();
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+});
+
+test('plates hint at a camera whose keyframes are over 2 s apart, as their reads come a gap late', async () => {
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1'], { gate: 4 });
+  const { panel } = await platesPlaces();
+  expect(
+    await within(panel).findByText(
+      'Keyframes are far apart on Gate (4 s), so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
+    ),
+  ).toBeInTheDocument();
+});
+
+test("a module's panel says what it declares it costs, estimated until measured, and that restarts are not reported", async () => {
+  renderApp('#/settings/modules/plates', (module) =>
+    module.id === 'plates'
+      ? { ...module, budget: { memoryMiB: 300, cpuShare: 0.25, gpuSecondsPerHour: 120 } }
+      : module,
+  );
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  const resources = await within(panel).findByRole('list', { name: 'Resources' });
+  expect(resources).toHaveTextContent('300 MiB, estimated');
+  expect(resources).toHaveTextContent('25% of the CPU, estimated');
+  expect(resources).toHaveTextContent('2 min an hour, estimated');
+  expect(resources).toHaveTextContent('Not reported by this system');
 });

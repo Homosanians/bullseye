@@ -6,8 +6,8 @@ import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
 import { cameraContributedPaths } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
-import { detectionShown } from '../../modules/detection/detection';
-import { useModules } from '../../modules/useModules';
+import { DETECTION, detectionShown } from '../../modules/detection/detection';
+import { modulesOn, useModules } from '../../modules/useModules';
 import { useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
 import { Button } from '../../components/Button';
@@ -31,7 +31,8 @@ import {
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
-import { ChoiceSetting } from './fields';
+import { ChoiceSetting, DurationSetting } from './fields';
+import { HOURLY_MAX_SECONDS } from './ModulesBudget';
 import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -82,6 +83,8 @@ export const CAMERA_PANEL_PATHS = [
   ...DETECTION_PATHS,
   ...FACE_PATHS,
   'notifications.break_time',
+  // A camera's own share of the analysis budget (1f D6), drawn while a module of footage is on.
+  'analysis.tier2_hourly_seconds',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'notifications';
@@ -89,7 +92,10 @@ export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'no
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const drawn = useDetectionGroupDrawn('camera.detection');
+  // A module of recorded footage is on (plates, faces): this camera's own hourly budget (1f D6).
+  const footage = [...modulesOn(useModules())].some((id) => id !== DETECTION);
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
     let current = true;
@@ -109,6 +115,16 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
       <FaceRecognitionRow scope={scope} layer="camera" />
       <ModuleSettings target="camera.detection" scope={scope} />
+      {footage && (
+        <DurationSetting
+          scope={scope}
+          layer="camera"
+          path="analysis.tier2_hourly_seconds"
+          label={t('tier2.budget.cameraHourly')}
+          min={0}
+          max={HOURLY_MAX_SECONDS}
+        />
+      )}
     </SettingGroup>
   );
 }

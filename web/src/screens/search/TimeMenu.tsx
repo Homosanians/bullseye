@@ -9,7 +9,7 @@ import { Select, SelectField } from '../../components/Select';
 import { TextInput } from '../../components/TextInput';
 import fieldStyles from '../../components/TextInput.module.css';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
-import { formatClock, formatDateWords, useBoxFormat } from '../../time/boxTime';
+import { formatClock, formatDateWords, useTwelveHour } from '../../time/boxTime';
 import { useDismiss } from '../useDismiss';
 import { ZoneClock } from '../zoneClock';
 import { rangeOf, type EventRange, type RangePreset } from './searchAddress';
@@ -51,13 +51,6 @@ function presetWords(preset: RangePreset | 'any', t: Translate): string {
 
 type Edge = 'from' | 'to';
 
-/** Whether the box writes its clock in 12 hours, as `formatClock` does (its fallback included). */
-function useTwelveHour(): boolean {
-  const box = useBoxFormat();
-  if (box !== null) return box.clockFormat === '12h';
-  return /[AP]M/i.test(formatClock(Date.UTC(2000, 0, 1, 20), { timeZone: 'UTC' }));
-}
-
 /** What the time menu applies: the range, and the hours of each day over it (absent for any hour). */
 export interface TimeChoice {
   range: EventRange;
@@ -75,6 +68,16 @@ export interface TimeMenuProps {
   onChange: (choice: TimeChoice) => void;
   /** The label "Time" is read out only (the header of a narrower page). */
   hideLabel?: boolean;
+  /**
+   * Offers "Any time" among the quick ranges (default). Off where a range must have two ends: a
+   * re-analysis of footage (1f Task 19).
+   */
+  anyTime?: boolean;
+  /**
+   * Offers the hours of each day (default). Off where only one span of time is taken: a
+   * re-analysis of footage reads every hour between its two ends.
+   */
+  hoursEachDay?: boolean;
   className?: string;
 }
 
@@ -92,6 +95,8 @@ export function TimeMenu({
   timeOfDay,
   onChange,
   hideLabel = false,
+  anyTime = true,
+  hoursEachDay = true,
   className,
 }: TimeMenuProps) {
   const { t } = useTranslation('core');
@@ -123,6 +128,8 @@ export function TimeMenu({
       now={now}
       range={range}
       timeOfDay={timeOfDay}
+      anyTime={anyTime}
+      hoursEachDay={hoursEachDay}
       onApply={(choice) => {
         onChange(choice);
         close(true);
@@ -184,12 +191,16 @@ function TimeForm({
   now,
   range,
   timeOfDay,
+  anyTime,
+  hoursEachDay,
   onApply,
 }: {
   zone: string;
   now: number;
   range: EventRange;
   timeOfDay: TimeOfDay | undefined;
+  anyTime: boolean;
+  hoursEachDay: boolean;
   onApply: (choice: TimeChoice) => void;
 }) {
   const { t } = useTranslation('core');
@@ -320,31 +331,33 @@ function TimeForm({
           />
         </div>
       </section>
-      <section className={styles.timeMenuSection} aria-labelledby={hoursId}>
-        <h3 id={hoursId} className={styles.timeMenuHeading}>
-          {t('searchTime.hoursEachDay')}
-        </h3>
-        <div className={styles.timeMenuTimes}>
-          <TextInput
-            label={t('searchTime.hoursFrom')}
-            placeholder={example}
-            value={hours.from}
-            error={hoursFromRefusal}
-            onChange={(event) => {
-              setHours({ ...hours, from: event.target.value });
-            }}
-          />
-          <TextInput
-            label={t('searchTime.hoursTo')}
-            placeholder={clockText('02:30', twelve)}
-            value={hours.to}
-            error={hoursToRefusal}
-            onChange={(event) => {
-              setHours({ ...hours, to: event.target.value });
-            }}
-          />
-        </div>
-      </section>
+      {hoursEachDay && (
+        <section className={styles.timeMenuSection} aria-labelledby={hoursId}>
+          <h3 id={hoursId} className={styles.timeMenuHeading}>
+            {t('searchTime.hoursEachDay')}
+          </h3>
+          <div className={styles.timeMenuTimes}>
+            <TextInput
+              label={t('searchTime.hoursFrom')}
+              placeholder={example}
+              value={hours.from}
+              error={hoursFromRefusal}
+              onChange={(event) => {
+                setHours({ ...hours, from: event.target.value });
+              }}
+            />
+            <TextInput
+              label={t('searchTime.hoursTo')}
+              placeholder={clockText('02:30', twelve)}
+              value={hours.to}
+              error={hoursToRefusal}
+              onChange={(event) => {
+                setHours({ ...hours, to: event.target.value });
+              }}
+            />
+          </div>
+        </section>
+      )}
       <Button
         variant="primary"
         block
@@ -357,7 +370,10 @@ function TimeForm({
       </Button>
       <Select
         label={t('searchTime.quick')}
-        options={PRESETS.map((value) => ({ value, label: presetWords(value, t) }))}
+        options={PRESETS.filter((value) => anyTime || value !== 'any').map((value) => ({
+          value,
+          label: presetWords(value, t),
+        }))}
         // A range of days is none of them: the field says so, and it is picked above.
         placeholder={t('searchTime.daysAbove')}
         value={typeof range === 'string' ? range : ''}
