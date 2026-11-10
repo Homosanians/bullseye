@@ -496,6 +496,53 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal(Plate, Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData]);
     }
 
+    [Fact]
+    public async Task A_second_pass_job_carries_the_track_s_path_so_the_AI_host_looks_around_the_car_at_its_moment()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first, (Plate, 0.1)));
+        _jobs.Complete(first.Id);
+
+        // The car far and small at its start, near and large a second later: its best moment (B + 1 s).
+        var far = new Bullseye.Ai.Domain.Detection.Box(0.45f, 0.10f, 0.55f, 0.20f);
+        var near = new Bullseye.Ai.Domain.Detection.Box(0.20f, 0.40f, 0.70f, 0.90f);
+        byte[] path = Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, far), (1000, near)]);
+        TrackChange ended = Car("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(path);
+        Apply(ended);
+
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var sent = new List<Tier2Job>();
+        var runner = new ReplyRunner(job =>
+        {
+            sent.Add(job);
+            return new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };
+        });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time,
+            NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Objects = id => new ObjectStore(_harness.Database, _harness.Time).Find(id),
+            SubSize = camera => (640, 360),
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Tier2Job wire = Assert.Single(sent);
+        Assert.Equal([B.AddSeconds(1).ToUnixTimeMilliseconds()], wire.MomentsUnixMs);
+        Assert.Equal(path, wire.BoxPath.ToByteArray());
+        Assert.Equal(B.ToUnixTimeMilliseconds(), wire.PathStartUnixMs);
+        Assert.Equal((640f, 360f), (wire.SubWidth, wire.SubHeight));
+
+        // What the AI host's executor does with it: the box at the moment is the near one, not the path's first.
+        Bullseye.Ai.Domain.Detection.Box? atMoment = Bullseye.Ai.Domain.Tier2.CutOut.At(
+            Bullseye.Ai.Domain.Paths.PathCodec.ReadBoxes(wire.BoxPath.Span),
+            DateTimeOffset.FromUnixTimeMilliseconds(wire.PathStartUnixMs),
+            DateTimeOffset.FromUnixTimeMilliseconds(wire.MomentsUnixMs[0]));
+        Assert.Equal(near.Y2, atMoment!.Value.Y2, 3);
+    }
+
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner
     {
         public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation) => Task.FromResult(reply(job));

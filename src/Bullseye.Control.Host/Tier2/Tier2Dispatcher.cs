@@ -57,6 +57,20 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// </summary>
     public Func<string, string, IReadOnlyDictionary<string, string>>? ModuleSettings { get; init; }
 
+    /// <summary>
+    /// The stored object of a job, by id: its whole box path and its start go with the job, so the AI host looks for the module's
+    /// detail (a plate) around the track's own box at each moment. None, or an object gone: the job goes without a path and the AI
+    /// host searches the whole frame.
+    /// </summary>
+    public Func<string, ObjectRow?>? Objects { get; init; }
+
+    /// <summary>
+    /// The sub stream's picture size of a camera as the media core last reported it (width, height), for the AI host's mapping of the
+    /// sub-stream box onto the main picture when the two aspects differ. None, or not known: zero, which the AI host reads as the
+    /// same aspect.
+    /// </summary>
+    public Func<string, (int Width, int Height)?>? SubSize { get; init; }
+
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
 
@@ -285,6 +299,18 @@ public sealed class Tier2Dispatcher : BackgroundService
             PathStartUnixMs = job.From.ToUnixTimeMilliseconds(),
         };
         wire.MomentsUnixMs.AddRange(job.Moments.Select(moment => moment.ToUnixTimeMilliseconds()));
+
+        // The track's box path counts from its start, never from the job's window: a second-pass job's window starts at its moment.
+        if (job.ObjectId is { Length: > 0 } objectId && job.Klass != Tier2Classes.Offset && Objects?.Invoke(objectId) is { BoxPath: { Length: > 0 } boxPath } stored)
+        {
+            wire.BoxPath = Google.Protobuf.ByteString.CopyFrom(boxPath);
+            wire.PathStartUnixMs = stored.Start.ToUnixTimeMilliseconds();
+            if (SubSize?.Invoke(job.CameraId) is { Width: > 0, Height: > 0 } size)
+            {
+                wire.SubWidth = size.Width;
+                wire.SubHeight = size.Height;
+            }
+        }
         if (ModuleSettings is { } settings && job.Klass != Tier2Classes.Offset)
         {
             foreach ((string path, string value) in settings(job.CameraId, job.Module))
