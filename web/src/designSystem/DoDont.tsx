@@ -15,9 +15,18 @@ export interface DoDontCase {
  * system is the equivalent of a failing test): "Do" with the right one, "Don't" with the wrong
  * one, each with its one-line why. The Markdown says the same in a "Do / Don't" line under the rule.
  */
-export function DoDont({ good, bad }: { good: DoDontCase; bad: DoDontCase }) {
+export function DoDont({
+  good,
+  bad,
+  stacked = false,
+}: {
+  good: DoDontCase;
+  bad: DoDontCase;
+  /** One above the other at the page's width: a wide specimen (a table) is never clipped. */
+  stacked?: boolean;
+}) {
   return (
-    <div className={styles.doDont}>
+    <div className={stacked ? `${styles.doDont} ${styles.doDontStacked}` : styles.doDont}>
       <figure className={styles.doDontCase} data-verdict="do">
         <div className={styles.doDontExample}>{good.example}</div>
         <figcaption className={styles.doDontWhy}>

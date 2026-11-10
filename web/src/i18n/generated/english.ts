@@ -613,7 +613,6 @@ export const english = {
         resumesToday: 'at {time}',
         resumesTomorrow: 'tomorrow at {time}',
         resumesOn: 'on {date} at {time}',
-        cameraHourly: 'Hourly budget',
         hourly: 'Hourly budget',
         nightFrom: 'Night starts',
         nightTo: 'Night ends',

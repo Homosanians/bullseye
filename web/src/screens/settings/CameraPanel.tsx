@@ -31,8 +31,8 @@ import {
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
-import { ChoiceSetting, DurationSetting } from './fields';
-import { HOURLY_MAX_SECONDS } from './ModulesBudget';
+import { ChoiceSetting } from './fields';
+import { HourlyBudgetSetting } from './ModulesBudget';
 import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -92,10 +92,13 @@ export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'no
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
-  const { t } = useTranslation('core');
   const drawn = useDetectionGroupDrawn('camera.detection');
-  // A module of recorded footage is on (plates, faces): this camera's own hourly budget (1f D6).
-  const footage = [...modulesOn(useModules())].some((id) => id !== DETECTION);
+  // A module of recorded footage on for this camera (plates, faces): its own hourly budget (1f D6).
+  const modules = useModules();
+  const on = modulesOn(modules);
+  const footage = modules.some(
+    (module) => module.id !== DETECTION && on.has(module.id) && module.onCameras.includes(deviceId),
+  );
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
     let current = true;
@@ -115,16 +118,7 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
       <FaceRecognitionRow scope={scope} layer="camera" />
       <ModuleSettings target="camera.detection" scope={scope} />
-      {footage && (
-        <DurationSetting
-          scope={scope}
-          layer="camera"
-          path="analysis.tier2_hourly_seconds"
-          label={t('tier2.budget.cameraHourly')}
-          min={0}
-          max={HOURLY_MAX_SECONDS}
-        />
-      )}
+      {footage && <HourlyBudgetSetting scope={scope} layer="camera" />}
     </SettingGroup>
   );
 }

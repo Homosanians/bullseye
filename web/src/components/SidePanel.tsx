@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ConfirmDialog } from './ConfirmDialog';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { CompactRows } from './SettingRow';
 import styles from './SidePanel.module.css';
 import { TabPanel, Tabs, type TabItem } from './Tabs';
 import { useFocusTrap } from './useFocusTrap';
@@ -89,13 +90,17 @@ function Frame({
           />
         </div>
       )}
-      {tabs && tab !== undefined ? (
-        <TabPanel idBase={idBase} value={tab} className={styles.content}>
-          {children}
-        </TabPanel>
-      ) : (
-        <div className={styles.content}>{children}</div>
-      )}
+      {/* A panel is too narrow for the page's label column: every row in it is compact, the label
+          left and the control at its right end, never pushed past the panel's edge. */}
+      <CompactRows value>
+        {tabs && tab !== undefined ? (
+          <TabPanel idBase={idBase} value={tab} className={styles.content}>
+            {children}
+          </TabPanel>
+        ) : (
+          <div className={styles.content}>{children}</div>
+        )}
+      </CompactRows>
       {footer && <div className={styles.footer}>{footer}</div>}
     </>
   );

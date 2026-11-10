@@ -250,3 +250,39 @@ test('when held work resumes is said today, tomorrow, or with its date', () => {
   expect(resumeWords(t, '2026-11-11T01:00:00Z', now, 'UTC')).toMatch(/^tomorrow at /);
   expect(resumeWords(t, '2026-11-12T01:00:00Z', now, 'UTC')).toMatch(/^on .+ at /);
 });
+
+test('a model installed on Intelligence reads the modules again, so Needs models goes without a reload', async () => {
+  let modulesRead = 0;
+  await renderPage({
+    read: (target) => {
+      if (target === 'modules') modulesRead += 1;
+      return undefined;
+    },
+  });
+  const user = userEvent.setup();
+  for (const name of ['oim-v9t-384', 'fpo-cct-xs-v1']) {
+    const card = await screen.findByRole('region', { name });
+    await user.click(within(card).getByRole('button', { name: 'Install' }));
+  }
+  const before = modulesRead;
+  // The library is read every second while a download runs; once both are in, the modules are too.
+  await waitFor(
+    () => {
+      for (const name of ['oim-v9t-384', 'fpo-cct-xs-v1']) {
+        expect(within(screen.getByRole('region', { name })).getByText('Installed')).toBeTruthy();
+      }
+    },
+    { timeout: 15_000 },
+  );
+  await waitFor(() => {
+    expect(modulesRead).toBeGreaterThan(before);
+  });
+  window.location.hash = '#/settings/modules';
+  const table = await screen.findByRole('table', { name: 'Modules' });
+  const row = within(table).getByRole('button', { name: 'Licence plates' }).closest('tr');
+  if (!row) throw new Error('no plates row');
+  await waitFor(() => {
+    expect(within(row).queryByText('Needs models')).toBeNull();
+  });
+  expect(within(row).getByText('All')).toBeInTheDocument();
+}, 25_000);
