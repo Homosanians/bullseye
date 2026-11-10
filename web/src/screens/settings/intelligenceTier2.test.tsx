@@ -11,7 +11,9 @@ import i18n from 'i18next';
 import { formatClock } from '../../time/boxTime';
 import { resumeWords } from './ModulesBudget';
 import { footageOn } from './CameraPanel';
-import { PLATES_MODULE } from '../../api/mockPhase1f';
+import { FACES_MODULE, PLATES_MODULE } from '../../api/mockPhase1f';
+import type { ModuleInfo } from '../../api/types';
+import { reindexModules } from './Reindex';
 import { Settings } from '../Settings';
 
 /*
@@ -322,6 +324,34 @@ test('a model installed on Intelligence reads the modules again, so Needs models
   });
   expect(within(row).getByText('All')).toBeInTheDocument();
 }, 25_000);
+
+test('a module switched on before it became unavailable is not offered for re-analysis', async () => {
+  // Faces stored on, no face model in the catalogue; the box answers 409.
+  const facesStoredOn: ModuleInfo = {
+    ...FACES_MODULE,
+    on: true,
+    onCameras: ['gate'],
+    state: 'unavailable',
+  };
+  const platesOn: ModuleInfo = { ...PLATES_MODULE, on: true, onCameras: ['gate'], state: 'on' };
+  expect(reindexModules([platesOn, facesStoredOn]).map((module) => module.id)).toEqual(['plates']);
+
+  const { writes } = await renderPage({
+    read: (target, body) =>
+      target === 'modules'
+        ? (body as ModuleInfo[]).map((module) =>
+            module.id === FACES_MODULE.id ? { ...module, ...facesStoredOn } : module,
+          )
+        : undefined,
+  });
+  const { user, dialog } = await openDialog();
+  expect(within(dialog).queryByText(/Face recognition/)).toBeNull();
+  await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+  expect(
+    within(dialog).getByText('Licence plates will read this footage again with its current model.'),
+  ).toBeInTheDocument();
+  expect(writes.some((write) => write.includes('"module":"faces"'))).toBe(false);
+});
 
 test('a footage module whose switch is global only, on, is on for every camera', () => {
   const module = { ...PLATES_MODULE, on: true, onCameras: [], state: 'on' as const };
