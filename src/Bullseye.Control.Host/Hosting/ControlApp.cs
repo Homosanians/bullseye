@@ -817,6 +817,11 @@ public static class ControlApp
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
+            Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
+            SubSize = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
+                .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
+                    ? (sub.Width, sub.Height)
+                    : null,
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
