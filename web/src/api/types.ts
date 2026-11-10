@@ -3153,6 +3153,14 @@ export interface EventSearchQuery {
   /** "Every day from 20:00 to 02:30" on the box's clock (`HH:mm`, both or neither); a `to` before the `from` crosses midnight. */
   timeOfDayFrom?: string;
   timeOfDayTo?: string;
+  /**
+   * Add-only (1f Task 18): a module's read text (`?` one character, `*` any run; similar characters
+   * alike, and without a wildcard one character off too), the filter's `text_match` condition. 422
+   * at `text` while no module that adds it is on.
+   */
+  text?: string;
+  /** Add-only (1f Task 18): the ids of a module's lists a read is on, any of them (`list_match`). */
+  lists?: string[];
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
 export type FootageState = (typeof FOOTAGE_STATES)[number];
@@ -3162,6 +3170,11 @@ export interface EventDetails {
   objectClass: string | null;
   confidence: number | null;
   timeSource: 'camera' | 'arrival' | null;
+  /**
+   * Add-only (1f Task 18): the tracked object the event is about (a module's read event names its
+   * track), so a module can show what it read of it. Absent for none and from an older box.
+   */
+  objectId?: string | null;
 }
 export interface EventHit {
   event: BoxEventModel;
@@ -4267,6 +4280,8 @@ export interface PlateReadsQuery {
   text?: string;
   list?: string;
   cursor?: string;
+  /** Add-only (1f Task 18): the best reads of these tracks alone, at most 200 (`object=` each). */
+  objects?: readonly string[];
 }
 
 /** A plate list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any (1f Q1). */

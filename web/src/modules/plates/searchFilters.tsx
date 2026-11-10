@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
+import type { PlateList } from '../../api/types';
+import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
+import { Collapsible } from '../../components/Collapsible';
+import { InfoTip } from '../../components/InfoTip';
+import { SearchField } from '../../components/SearchField';
+import { Truncate } from '../../components/Truncate';
+import searchStyles from '../../screens/search/search.module.css';
+import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../searchFilters';
+import styles from './plates.module.css';
+
+/** Whether a text asks anything: a letter, a digit or a `?` (a `*` alone is every read). */
+const asks = (text: string) => /[\p{L}\p{N}?]/u.test(text);
+
+/** The value with its text, or without one when none is asked. */
+function withText(value: ModuleSearch, text: string): ModuleSearch {
+  const { text: _was, ...rest } = value;
+  return asks(text) ? { ...rest, text } : rest;
+}
+
+/**
+ * Search's Plate (1f Task 18): a plate's text, `?` one character and `*` any run, said in its (i)
+ * with the similar characters the box finds alike (always on) and the one-character-off reads it
+ * finds without a wildcard. Asked on Enter or when the field is left, as the Plates screen's
+ * search; clearing the field asks no plate.
+ */
+function PlateText({ value, onChange }: SearchFilterProps) {
+  const { t } = useTranslation('core');
+  const asked = value.text ?? '';
+  const [typed, setTyped] = useState(asked);
+  // Another address (a link, Back, Clear filters) puts its plate in the field.
+  const [shown, setShown] = useState(asked);
+  if (shown !== asked) {
+    setShown(asked);
+    setTyped(asked);
+  }
+  const ask = (text: string) => {
+    const next = withText(value, text.trim());
+    if ((next.text ?? '') !== asked) onChange(next);
+  };
+  return (
+    <Collapsible title={t('plates.plate')} defaultOpen className={searchStyles.filterGroup}>
+      <form
+        role="search"
+        className={styles.toolbar}
+        onSubmit={(event) => {
+          event.preventDefault();
+          ask(typed);
+        }}
+      >
+        <SearchField
+          label={t('plates.plate')}
+          placeholder={t('plates.searchHint')}
+          className={styles.search}
+          value={typed}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            if (event.target.value === '') ask('');
+          }}
+          onBlur={() => {
+            ask(typed);
+          }}
+        />
+        <InfoTip about={t('plates.plate')}>{t('plates.filterHint')}</InfoTip>
+      </form>
+    </Collapsible>
+  );
+}
+
+/**
+ * Search's List (1f Task 18): the plate lists there are, a read on any of those ticked. None to
+ * show (no list yet, or a user who may not read the lists): no group at all.
+ */
+function PlateLists({ value, onChange }: SearchFilterProps) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [lists, setLists] = useState<readonly PlateList[]>([]);
+  useEffect(() => {
+    let alive = true;
+    api.listPlateLists().then(
+      (found) => {
+        if (alive) setLists(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  const items = useMemo<CheckboxTreeItem[]>(
+    () =>
+      lists.map((list) => ({
+        id: list.id,
+        label: <Truncate>{list.name}</Truncate>,
+        title: list.name,
+      })),
+    [lists],
+  );
+  if (items.length === 0) return null;
+  return (
+    <Collapsible
+      title={t('plates.list')}
+      description={t('plates.anyList')}
+      defaultOpen
+      className={searchStyles.filterGroup}
+    >
+      <CheckboxTree
+        label={t('plates.list')}
+        items={items}
+        checked={new Set(value.lists ?? [])}
+        onChange={(checked) => {
+          const { lists: _was, ...rest } = value;
+          onChange(checked.size === 0 ? rest : { ...rest, lists: [...checked] });
+        }}
+      />
+    </Collapsible>
+  );
+}
+
+export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
+  plate_text: { Filter: PlateText },
+  plate_list: { Filter: PlateLists },
+};

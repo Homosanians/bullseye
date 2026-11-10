@@ -41,6 +41,25 @@ export interface EventSearchState {
   filter?: string;
   /** "Every day from 20:00 to 02:30" on the box's clock, over the range (`timeOfDayFrom`, `timeOfDayTo`); absent for any hour. */
   timeOfDay?: TimeOfDay;
+  /**
+   * A module's search filters (1f Task 18, `modules/searchFilters.tsx`): a read's text (`text=`,
+   * `?` one character, `*` any run) and the lists a read is on (`list=`). Kept in the address while
+   * no module that asks them is on, and asked only while one is.
+   */
+  text?: string;
+  lists?: string[];
+}
+
+/** The modules' part of a search: none asks nothing. */
+export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists'>) =>
+  (state.text ?? '') !== '' || (state.lists ?? []).length > 0;
+
+/** A search without the modules' part. */
+export function withoutModules<T extends Pick<EventSearchState, 'text' | 'lists'>>(
+  state: T,
+): Omit<T, 'text' | 'lists'> {
+  const { text: _text, lists: _lists, ...rest } = state;
+  return rest;
 }
 
 /** Nothing can match: every event type or every camera was cleared. */
@@ -126,6 +145,10 @@ export function conditionsOf(
   if (show === 'alerts' || show === 'detections') events.show = show;
   const timeOfDay = timeOfDayOf(params.get('timeOfDayFrom'), params.get('timeOfDayTo'));
   if (timeOfDay !== null) events.timeOfDay = timeOfDay;
+  const text = params.get('text')?.trim() ?? '';
+  if (text !== '') events.text = text;
+  const lists = unique(params.getAll('list'));
+  if (lists.length > 0) events.lists = lists;
   return events;
 }
 
@@ -173,6 +196,8 @@ export function writeConditions(
   for (const source of events.sources) query.append('source', source);
   for (const type of events.types) query.append('type', type);
   if (events.none === true) query.append('type', 'none');
+  if (events.text !== undefined && events.text !== '') query.set('text', events.text);
+  for (const list of events.lists ?? []) query.append('list', list);
 }
 
 /** The instants a preset means now, in `zone`: today and yesterday are days of the box. */

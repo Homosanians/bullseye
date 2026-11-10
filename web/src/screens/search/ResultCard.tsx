@@ -7,6 +7,7 @@ import { StillImage } from '../../search/StillImage';
 import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
 import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
+import { HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock } from '../../time/boxTime';
 import type { ResultProps } from './ResultRow';
 import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
@@ -26,6 +27,9 @@ export function ResultCard({
   selected = false,
 }: ResultProps) {
   const { event, details } = hit;
+  // A module's read event says its confidence in words, in its read: no percentage on the picture.
+  const owned = useModuleOwns(event.source, event.kind);
+  const confidence = owned ? null : details.confidence;
   const access = accessOf(hit);
   const still = useEventStill(event);
   // After a dwell, the grown picture loops the event's action.
@@ -41,9 +45,7 @@ export function ResultCard({
     tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
     durationWords(start, event.end === null ? null : Date.parse(event.end)),
     ...(ended === null ? [] : [ended]),
-    ...(details.confidence === null
-      ? []
-      : [`${String(Math.round(details.confidence * 100))}% sure`]),
+    ...(confidence === null ? [] : [`${String(Math.round(confidence * 100))}% sure`]),
     ...(note === null ? [] : [note]),
   ].join('. ');
   const picture = (
@@ -64,9 +66,9 @@ export function ResultCard({
         {look && <EventGlyph look={look} />}
         <span className={styles.cardKindWord}>{kindWords(event.kind)}</span>
       </span>
-      {details.confidence !== null && (
+      {confidence !== null && (
         <span className={styles.cardConfidence} aria-hidden="true">
-          {Math.round(details.confidence * 100)}%
+          {Math.round(confidence * 100)}%
         </span>
       )}
     </span>
@@ -81,6 +83,7 @@ export function ResultCard({
       {access === 'no-camera' ? (
         <div className={styles.cardBody}>
           {picture}
+          <HitRead hit={hit} cameraName={cameraName} place="card" />
           <span className="sr-only">{words}</span>
         </div>
       ) : (
@@ -93,6 +96,7 @@ export function ResultCard({
           }}
         >
           {picture}
+          <HitRead hit={hit} cameraName={cameraName} place="card" />
           <span className="sr-only">{words}</span>
         </button>
       )}

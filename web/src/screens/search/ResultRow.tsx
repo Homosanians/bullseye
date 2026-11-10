@@ -11,6 +11,7 @@ import { StillImage } from '../../search/StillImage';
 import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
 import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
+import { HitRead } from '../../modules/ModuleSearchFilters';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
@@ -111,6 +112,7 @@ function Facts({
         )}
         {note !== null && <span className={styles.rowNote}>, {note}</span>}
       </span>
+      <HitRead hit={hit} cameraName={cameraName} place="row" />
     </span>
   );
 }

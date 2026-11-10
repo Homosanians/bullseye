@@ -8,6 +8,7 @@ import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
 import { regionNames } from './fields';
+import { formatWords } from './readWords';
 import styles from './plates.module.css';
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
@@ -42,12 +43,7 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
         ? t('plates.matchNear')
         : null;
   // The format in words: never a percentage, a number or a flag.
-  const format =
-    typeof read.country === 'string' && read.country !== ''
-      ? (regions.of(read.country) ?? read.country)
-      : read.format === 'unknown'
-        ? t('plates.unknownFormat')
-        : null;
+  const format = formatWords(read, t, regions);
 
   return (
     <li className={styles.read}>

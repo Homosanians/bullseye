@@ -73,7 +73,10 @@ export async function searchPage(
   mayPlay = true,
 ): Promise<EventSearchResponse> {
   const show = state.show ?? 'all';
-  if (show === 'all') return api.searchEvents(query);
+  // A module's read text or lists ask for its read events, which only the search route holds.
+  if (show === 'all' || query.text !== undefined || (query.lists ?? []).length > 0) {
+    return api.searchEvents(query);
+  }
   const chosen = conditionsFilter(query.filter === undefined ? {} : { saved: query.filter }, {
     cameras: [],
     sources: query.sources ?? [],
@@ -123,6 +126,8 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
     ...(state.timeOfDay === undefined
       ? {}
       : { timeOfDayFrom: state.timeOfDay.from, timeOfDayTo: state.timeOfDay.to }),
+    ...(state.text === undefined || state.text === '' ? {} : { text: state.text }),
+    ...((state.lists ?? []).length === 0 ? {} : { lists: [...(state.lists ?? [])] }),
     limit: PAGE_SIZE,
   };
 }
