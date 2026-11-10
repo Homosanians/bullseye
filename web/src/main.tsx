@@ -21,6 +21,7 @@ import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { StillLoader, StillLoaderContext } from './search/stills';
+import { KeyframeSourceContext } from './video/keyframeSource';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
@@ -267,17 +268,20 @@ async function start() {
             <LiveSocketContext value={mockSocket}>
               <FetchBytesContext value={mockFetchBytes}>
                 <StillLoaderContext value={stillLoader}>
-                  <ShareClientContext value={shareClientOf}>
-                    <Root>
-                      <SessionGate>
-                        {(session, signOut) => (
-                          <BoxTimeProvider>
-                            <App session={session} onSignOut={signOut} />
-                          </BoxTimeProvider>
-                        )}
-                      </SessionGate>
-                    </Root>
-                  </ShareClientContext>
+                  {/* The mocked box has no keyframes to decode: its stills stand in (trick play). */}
+                  <KeyframeSourceContext value={stillLoader === null ? undefined : null}>
+                    <ShareClientContext value={shareClientOf}>
+                      <Root>
+                        <SessionGate>
+                          {(session, signOut) => (
+                            <BoxTimeProvider>
+                              <App session={session} onSignOut={signOut} />
+                            </BoxTimeProvider>
+                          )}
+                        </SessionGate>
+                      </Root>
+                    </ShareClientContext>
+                  </KeyframeSourceContext>
                 </StillLoaderContext>
               </FetchBytesContext>
             </LiveSocketContext>

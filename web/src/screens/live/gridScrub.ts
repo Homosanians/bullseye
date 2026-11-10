@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import { useStillLoader } from '../../search/stills';
+import { useKeyframeSource } from '../../video/keyframeSource';
+import type { PictureSource } from '../pictureLayer';
 
 /*
  * The grid's scrub preview: while the handle of the grid's timeline is
@@ -15,16 +17,31 @@ import { useStillLoader } from '../../search/stills';
  * strip's and Search's pictures out of the loader's list, and their addresses with them. A tile's
  * picture goes when the next one for it comes, and all of them when the scrub ends; the tile has
  * drawn it by then (`HeldPicture`), so nothing on screen reads a picture that is gone.
+ *
+ * Where this browser decodes the cameras' keyframes (WebCodecs, `keyframeSource.ts`), a tile's
+ * picture is the recording's own keyframe, decoded here, instead of the box's still: a moment is
+ * asked about up to ten times a second (`SCRUB_KEYFRAME_EVERY_MS`), a moment within a keyframe's
+ * span already here costs no request, and the next keyframes in the drag's direction are fetched
+ * with it. The ask before stays on its way while the next is asked (a slow answer is not lost to a
+ * fast hand); an answer older than the one on its tile is dropped. A camera whose codec this
+ * browser cannot decode keeps the stills.
  */
 
 /** The least time between two moments asked for while the handle moves: about four a second. */
 export const SCRUB_EVERY_MS = 250;
+/** The same, where the keyframes are decoded here: about ten a second. */
+export const SCRUB_KEYFRAME_EVERY_MS = 100;
+/** The keyframes fetched ahead in the drag's direction. */
+export const SCRUB_AHEAD = 2;
 /** The longest the pictures of the released moment stay over the tiles while they seek. */
 export const SCRUB_HOLD_MS = 2000;
 
 export interface GridScrub {
-  /** Each camera's picture at the moment shown, by camera id; empty while nothing is scrubbed. */
-  stills: ReadonlyMap<string, string>;
+  /**
+   * Each camera's picture at the moment shown (a still's address, or a keyframe decoded here), by
+   * camera id; empty while nothing is scrubbed.
+   */
+  stills: ReadonlyMap<string, PictureSource>;
   /**
    * The moment the handle was let go at, while its stills wait for the tiles: each tile drops
    * its still once its own picture is at this moment (`scrubStillShown`). Null during a drag.
@@ -38,11 +55,14 @@ export interface GridScrub {
   cancel: () => void;
 }
 
-const NONE: ReadonlyMap<string, string> = new Map();
+const NONE: ReadonlyMap<string, PictureSource> = new Map();
 
-/** Lets go of a picture's object address (a test's page may have other addresses). */
-function letGo(url: string | undefined): void {
-  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+/** Lets go of a picture: a still's object address is revoked, a decoded keyframe closed. */
+function letGo(picture: PictureSource | undefined): void {
+  if (picture === undefined) return;
+  if (typeof picture !== 'string') picture.close();
+  // A test's page may have other addresses.
+  else if (picture.startsWith('blob:')) URL.revokeObjectURL(picture);
 }
 
 /** A tile's picture this near the released moment has landed there (Live's `SEEK_LANDED_MS`). */
@@ -98,27 +118,35 @@ export function useGridScrub(
 ): GridScrub {
   const api = useApi();
   const loader = useStillLoader();
-  const [stills, setStills] = useState<ReadonlyMap<string, string>>(NONE);
+  const keyframes = useKeyframeSource();
+  const [stills, setStills] = useState<ReadonlyMap<string, PictureSource>>(NONE);
   const [releasedAt, setReleasedAt] = useState<number | null>(null);
   const pending = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAsked = useRef(-Infinity);
   const asking = useRef<AbortController | null>(null);
+  /** The ask before the newest, left on its way where the keyframes are decoded here. */
+  const before = useRef<AbortController | null>(null);
+  /** Each tile's newest ask whose picture is on it: an older answer is late. */
+  const shownAsk = useRef(new Map<string, number>());
+  const asks = useRef(0);
+  /** The moment asked last, for the drag's direction. */
+  const lastMoment = useRef<number | null>(null);
   const scrubbing = useRef(false);
   const latest = useRef({ visible, footage });
   useEffect(() => {
     latest.current = { visible, footage };
   });
   /** The scrub's own picture of each tile, let go when replaced or when the scrub ends. */
-  const own = useRef(new Map<string, string>());
+  const own = useRef(new Map<string, PictureSource>());
   /** A tile's picture now (null: none); the one it replaces goes. */
-  const put = useCallback((id: string, url: string | null) => {
-    const before = own.current.get(id);
-    if (before === url) return;
+  const put = useCallback((id: string, url: PictureSource | null) => {
+    const replaced = own.current.get(id);
+    if (replaced === url) return;
     if (url === null) own.current.delete(id);
     else own.current.set(id, url);
-    letGo(before);
+    letGo(replaced);
     setStills((last) => {
       if (url === null && !last.has(id)) return last;
       const next = new Map(last);
@@ -131,7 +159,16 @@ export function useGridScrub(
   const clearAll = useCallback(() => {
     for (const url of own.current.values()) letGo(url);
     own.current.clear();
+    shownAsk.current.clear();
+    lastMoment.current = null;
     setStills(NONE);
+  }, []);
+  /** Every ask on its way is let go of. */
+  const abortAll = useCallback(() => {
+    asking.current?.abort();
+    asking.current = null;
+    before.current?.abort();
+    before.current = null;
   }, []);
 
   const clearTimers = () => {
@@ -141,31 +178,59 @@ export function useGridScrub(
     hold.current = null;
   };
 
-  /** Asks every visible tile's camera for its picture at `atMs`; what was still on its way is cancelled. */
+  /**
+   * Asks every visible tile's camera for its picture at `atMs`. With stills, what was still on its
+   * way is cancelled; with keyframes decoded here, the ask before stays and any older one goes.
+   */
   const ask = useCallback(
     (atMs: number, final: boolean) => {
-      asking.current?.abort();
+      // Keyframes cost the box no picture: the ask before may still bring one to a slow tile.
+      before.current?.abort();
+      before.current = keyframes ? asking.current : null;
+      if (!keyframes) asking.current?.abort();
       const controller = new AbortController();
       asking.current = controller;
       lastAsked.current = Date.now();
+      const order = (asks.current += 1);
+      const direction = lastMoment.current === null ? 0 : Math.sign(atMs - lastMoment.current);
+      lastMoment.current = atMs;
+      /** A tile's answer: shown unless a newer ask's is on the tile already. */
+      const land = (id: string, picture: PictureSource) => {
+        if (controller.signal.aborted || (shownAsk.current.get(id) ?? 0) > order) {
+          letGo(picture);
+          return;
+        }
+        shownAsk.current.set(id, order);
+        put(id, picture);
+      };
+      const still = (id: string) => {
+        void loader.loadOwn(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
+          if (result.kind === 'picture') land(id, result.url);
+        });
+      };
       const ids = latest.current.visible();
       for (const id of ids) {
         if (latest.current.footage?.(id, atMs) === false) {
           put(id, null);
           continue;
         }
-        void loader.loadOwn(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
-          if (result.kind !== 'picture') return;
-          if (controller.signal.aborted) {
-            letGo(result.url);
-            return;
-          }
-          put(id, result.url);
+        if (!keyframes || keyframes.unsupported(id, 'sub')) {
+          still(id);
+          continue;
+        }
+        const spacing = keyframes.spacing(id, 'sub');
+        const ahead =
+          direction === 0
+            ? []
+            : Array.from({ length: SCRUB_AHEAD }, (_, n) => atMs + direction * (n + 1) * spacing);
+        void keyframes.load(id, 'sub', atMs, controller.signal, ahead).then((result) => {
+          if (result.kind === 'picture') land(id, result.picture);
+          else if (result.reason === 'unsupported' && !controller.signal.aborted) still(id);
         });
       }
       if (final && ids.length === 0) clearAll();
     },
-    [api, loader, put, clearAll],
+    [api, loader, keyframes, put, clearAll],
   );
 
   const preview = useCallback(
@@ -179,13 +244,14 @@ export function useGridScrub(
       scrubbing.current = true;
       pending.current = atMs;
       if (timer.current !== null) return;
-      const wait = Math.max(0, lastAsked.current + SCRUB_EVERY_MS - Date.now());
+      const every = keyframes ? SCRUB_KEYFRAME_EVERY_MS : SCRUB_EVERY_MS;
+      const wait = Math.max(0, lastAsked.current + every - Date.now());
       timer.current = setTimeout(() => {
         timer.current = null;
         if (pending.current !== null && scrubbing.current) ask(pending.current, false);
       }, wait);
     },
-    [ask],
+    [ask, keyframes],
   );
 
   const release = useCallback(
@@ -199,23 +265,22 @@ export function useGridScrub(
       // The tiles drop their stills as their pictures land; at the latest, all go now.
       hold.current = setTimeout(() => {
         hold.current = null;
-        asking.current?.abort();
+        abortAll();
         clearAll();
         setReleasedAt(null);
       }, SCRUB_HOLD_MS);
     },
-    [ask, clearAll],
+    [ask, abortAll, clearAll],
   );
 
   const cancel = useCallback(() => {
     scrubbing.current = false;
     clearTimers();
     pending.current = null;
-    asking.current?.abort();
-    asking.current = null;
+    abortAll();
     clearAll();
     setReleasedAt(null);
-  }, [clearAll]);
+  }, [abortAll, clearAll]);
 
   // Leaving the grid lets go of what is on its way, and of the pictures.
   useEffect(() => {
@@ -224,6 +289,7 @@ export function useGridScrub(
       if (timer.current !== null) clearTimeout(timer.current);
       if (hold.current !== null) clearTimeout(hold.current);
       asking.current?.abort();
+      before.current?.abort();
       for (const url of pictures.values()) letGo(url);
       pictures.clear();
     };

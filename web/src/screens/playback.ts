@@ -40,7 +40,15 @@ import {
   type PlaybackSpeed,
 } from './stepping';
 import { useStillLoader } from '../search/stills';
-import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
+import {
+  KeyframeWalk,
+  WALK_AHEAD_DECODED,
+  WalkPictures,
+  type WalkFootage,
+} from '../video/keyframeWalk';
+import { useKeyframeSource } from '../video/keyframeSource';
+import type { PictureSource } from './pictureLayer';
+import type { HeldFrame } from './StageControls';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import { heardSegments, indexingRefused, isIndexingProblem } from './recordingsIndexing';
 import type { ZoneClock } from './zoneClock';
@@ -86,7 +94,7 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  */
 export class PictureHold {
   private readonly listeners = new Set<
-    (on: boolean, discard: boolean, from?: HTMLImageElement) => void
+    (on: boolean, discard: boolean, from?: HTMLImageElement | HeldFrame) => void
   >();
   private held = false;
 
@@ -101,7 +109,7 @@ export class PictureHold {
    * not the next one (another camera). `from`: the picture to copy when it is not the video's (the
    * keyframe shown at 32× and above).
    */
-  set(on: boolean, discard = false, from?: HTMLImageElement): void {
+  set(on: boolean, discard = false, from?: HTMLImageElement | HeldFrame): void {
     if (on && this.held) return;
     this.held = on;
     for (const listener of this.listeners) {
@@ -111,7 +119,7 @@ export class PictureHold {
   }
 
   subscribe(
-    listener: (on: boolean, discard: boolean, from?: HTMLImageElement) => void,
+    listener: (on: boolean, discard: boolean, from?: HTMLImageElement | HeldFrame) => void,
   ): () => void {
     this.listeners.add(listener);
     return () => {
@@ -193,10 +201,11 @@ export interface PlaybackView {
    */
   setSound?: (sound: RecordedSound | null) => void;
   /**
-   * At 32× and above (the one-camera view): the keyframe on screen, an address of its still, over
-   * the video, which is not played; null otherwise (`video/keyframeWalk.ts`).
+   * At 32× and above (the one-camera view): the keyframe on screen, an address of its still or a
+   * keyframe decoded here (`keyframeSource.ts`), over the video, which is not played; null
+   * otherwise (`video/keyframeWalk.ts`).
    */
-  keyframe?: string | null;
+  keyframe?: PictureSource | null;
 }
 
 /** The sound of a playback run: the view's `audio=` and the audio's MSE type (`recordedFormatFor`). */
@@ -400,13 +409,15 @@ export function usePlayback({
 
   // 32× and above in the one-camera view: a walk of keyframes instead of the video.
   const stills = useStillLoader();
+  // Where this browser decodes the camera's keyframes, the walk shows them instead of stills.
+  const keyframeSource = useKeyframeSource();
   const walk = useRef<KeyframeWalk | null>(null);
-  const [keyframe, setKeyframe] = useState<string | null>(null);
+  const [keyframe, setKeyframe] = useState<PictureSource | null>(null);
   /**
    * The keyframe on screen as an image of its own, decoded before it is shown (so the tile's shows
    * it at once): it is the picture held when the video takes over.
    */
-  const keyframeImage = useRef<HTMLImageElement | null>(null);
+  const keyframeImage = useRef<HTMLImageElement | HeldFrame | null>(null);
   /** The walk was paused by a drag of the handle (a preview): it goes on after the drag. */
   const walkOnAfterPreview = useRef(false);
   /** The walk was paused because the tab was hidden. */
@@ -500,10 +511,18 @@ export function usePlayback({
           // Through the app's one loader (within the stills a session may have in the making), but
           // kept by the walk alone: the strip's and Search's pictures stay cached.
           load: async (atMs, signal) => {
-            const result = await stills.loadOwn(
-              api.footageStillUrl(deviceId, atMs, roleAt(atMs)),
-              signal,
-            );
+            const role = roleAt(atMs);
+            if (keyframeSource && !keyframeSource.unsupported(deviceId, role)) {
+              // The recording's own keyframe, decoded here; the stills where it cannot be.
+              const got = await keyframeSource.load(deviceId, role, atMs, signal);
+              if (got.kind === 'picture') {
+                pictures.add(got.picture);
+                if (walkPictures.current !== pictures) pictures.clear();
+                return { kind: 'picture', url: got.picture.key, keyframeAt: got.keyframeAt };
+              }
+              if (got.reason !== 'unsupported') return { kind: 'none', reason: got.reason };
+            }
+            const result = await stills.loadOwn(api.footageStillUrl(deviceId, atMs, role), signal);
             if (result.kind !== 'picture') return result;
             // The walk is over: its pictures went with it, and so does this one.
             pictures.add(result.url);
@@ -516,6 +535,18 @@ export function usePlayback({
           onPicture: (url) => {
             if (walk.current !== made) return;
             pictures.show(url);
+            const decoded = pictures.get(url);
+            if (decoded !== null && typeof decoded !== 'string') {
+              // Decoded here already: shown at once, and held as it is when the video takes over.
+              shownOrder = asked += 1;
+              keyframeImage.current = decoded;
+              setKeyframe(decoded);
+              if (first) {
+                first = false;
+                pictureHold.set(false);
+              }
+              return;
+            }
             const image = new Image();
             image.src = url;
             const order = (asked += 1);
@@ -541,6 +572,8 @@ export function usePlayback({
             setSpeedState(1);
             leaveWalk.current(atMs, false);
           },
+          // Keyframes decoded here come quickly and cheaply: more steps are asked for ahead.
+          ...(keyframeSource ? { ahead: WALK_AHEAD_DECODED } : {}),
         },
         fromMs,
         speedRef.current,
@@ -549,7 +582,7 @@ export function usePlayback({
       walk.current = made;
       setShown({ state: paused ? 'paused' : 'playing', paused });
     },
-    [api, deviceId, pictureHold, stills, stopPlayer, time],
+    [api, deviceId, keyframeSource, pictureHold, stills, stopPlayer, time],
   );
 
   // The player of one stream, made when something is played; another stream is a new one.

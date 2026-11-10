@@ -1,19 +1,20 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { decodePicture, paintPicture, PictureLayer } from './pictureLayer';
+import { decodePicture, paintPicture, PictureLayer, type PictureSource } from './pictureLayer';
 
 /**
  * A picture laid over a tile's video (the grid's scrub preview, the keyframes of 32× and above),
  * replaced only by a picture that is ready (`pictureLayer.ts`): the next one is decoded off the
  * screen and drawn over the last, so the tile never shows a background between two pictures. The
- * canvas is shown (`data-held`) only once it holds one; `src` null takes it away.
- * `data-picture` names the picture on screen.
+ * canvas is shown (`data-held`) only once it holds one; `src` null takes it away. `src` is a
+ * still's address or a keyframe decoded here (trick play). `data-picture` names the picture on
+ * screen.
  */
 export function HeldPicture({
   src,
   className,
   testId,
 }: {
-  src: string | null;
+  src: PictureSource | null;
   className: string;
   testId?: string;
 }) {

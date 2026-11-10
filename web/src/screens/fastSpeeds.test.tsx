@@ -10,6 +10,12 @@ import type { Coverage } from '../api/types';
 import { StillLoaderContext, type StillLoader, type StillResult } from '../search/stills';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { FakePictures } from '../video/keyframeFakes';
+import {
+  KeyframeSource,
+  KeyframeSourceContext,
+  type KeyframeResult,
+} from '../video/keyframeSource';
 import { RecordedPlayer } from '../video/recordedPlayer';
 import { Live } from './Live';
 import { PictureHold } from './playback';
@@ -106,7 +112,12 @@ const subHole =
     };
   };
 
-function renderAt(stills: StillLoader, at = AT, change?: (path: string, body: unknown) => unknown) {
+function renderAt(
+  stills: StillLoader,
+  at = AT,
+  change?: (path: string, body: unknown) => unknown,
+  keyframes: KeyframeSource | null = null,
+) {
   window.location.hash = `#/live/gate?at=${String(at)}`;
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
@@ -124,7 +135,9 @@ function renderAt(stills: StillLoader, at = AT, change?: (path: string, body: un
     <ApiContext value={createApiClient({ fetch })}>
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={pending}>
-          <StillLoaderContext value={stills}>{children}</StillLoaderContext>
+          <StillLoaderContext value={stills}>
+            <KeyframeSourceContext value={keyframes}>{children}</KeyframeSourceContext>
+          </StillLoaderContext>
         </FetchBytesContext>
       </LiveSocketContext>
     </ApiContext>
@@ -132,8 +145,12 @@ function renderAt(stills: StillLoader, at = AT, change?: (path: string, body: un
   return render(wrap(<LiveRoute />));
 }
 
-async function openBar(stills: StillLoader, change?: (path: string, body: unknown) => unknown) {
-  renderAt(stills, AT, change);
+async function openBar(
+  stills: StillLoader,
+  change?: (path: string, body: unknown) => unknown,
+  keyframes: KeyframeSource | null = null,
+) {
+  renderAt(stills, AT, change, keyframes);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   return bar;
@@ -223,7 +240,9 @@ test('back to 16× the video plays on from the walk’s moment, the last keyfram
   // The keyframe on screen (the last one shown) is the picture held, not the video's old frame.
   const held = hold.mock.calls.find(([on, , from]) => on && from !== undefined)?.[2];
   expect(held).toBeInstanceOf(HTMLImageElement);
-  expect(Number(held?.getAttribute('src')?.split(':')[1])).toBeGreaterThanOrEqual(walked);
+  expect(
+    Number((held as HTMLImageElement).getAttribute('src')?.split(':')[1]),
+  ).toBeGreaterThanOrEqual(walked);
   expect(keyframePicture()).not.toBeInTheDocument();
   expect(seek).toHaveBeenCalledTimes(1);
   // From where the walk was: no further than 64× the time the pick took, and not back.
@@ -295,4 +314,62 @@ test('back in the grid from a camera at 64×, the grid stays at 16× or below, a
   expect(speed.getAttribute('aria-label')).toMatch(/, (0\.25|0\.5|1|2|4|8|16)× /);
   // The 64× remembered by the one-camera view is the grid's 16×.
   expect(speed.getAttribute('title')).toMatch(/click for (1|16)×/);
+});
+
+/** A browser that decodes the camera's keyframes: every 2 s, each answered at once, decoded. */
+class DecodingSource extends KeyframeSource {
+  readonly asked: number[] = [];
+  readonly closed: string[] = [];
+
+  constructor() {
+    super({
+      fetch: () => Promise.reject(new Error('no box')),
+      address: () => '',
+      pictures: new FakePictures(),
+    });
+  }
+
+  override load(_deviceId: string, _stream: string, atMs: number): Promise<KeyframeResult> {
+    this.asked.push(atMs);
+    const keyframe = atMs - (atMs % 2000);
+    const key = `keyframe:${String(keyframe)}`;
+    return Promise.resolve({
+      kind: 'picture',
+      picture: {
+        key,
+        image: {} as CanvasImageSource,
+        width: 640,
+        height: 360,
+        close: () => this.closed.push(key),
+      },
+      keyframeAt: keyframe,
+      nextAt: keyframe + 2000,
+    });
+  }
+}
+
+test('where the browser decodes the keyframes, 64× shows the recording’s own and asks the box for no still', async () => {
+  const stills = fakeStills();
+  const keyframes = new DecodingSource();
+  const bar = await openBar(stills.loader, undefined, keyframes);
+  const hold = vi.spyOn(PictureHold.prototype, 'set');
+
+  await pickSpeed(bar, '1×', '64×');
+  await waitFor(() => {
+    expect(keyframePicture()?.getAttribute('data-picture')).toMatch(/^keyframe:/);
+  });
+  const first = shownAt();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+  await waitFor(() => {
+    expect(shownAt() - first).toBeGreaterThanOrEqual(20_000);
+  });
+  expect(stills.asked).toEqual([]);
+  // The walk keeps a few: the older keyframes are closed as it goes.
+  expect(keyframes.closed.length).toBeGreaterThan(0);
+
+  await pickSpeed(bar, '64×', '16×');
+  // The decoded keyframe on screen is the picture held for the video, and then every one is closed.
+  const held = hold.mock.calls.find(([on, , from]) => on && from !== undefined)?.[2];
+  expect(held).toMatchObject({ key: expect.stringMatching(/^keyframe:/) as unknown });
+  expect(keyframePicture()).not.toBeInTheDocument();
 });

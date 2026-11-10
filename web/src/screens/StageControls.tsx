@@ -167,25 +167,36 @@ export interface StageControlsProps {
   settings?: ReactNode;
 }
 
+/** A picture decoded already (a keyframe of trick play), with its size. */
+export interface HeldFrame {
+  image: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
 /**
  * Holds the picture on screen: a copy of the frame in front, drawn over both videos. The
  * stream goes on underneath, so the hand-over between the two videos (livePlayer.ts) is not
  * disturbed, and taking the copy away is live again at once. False where no frame can be
  * copied, and then nothing is paused. With `toDisplaySize` the copy is no bigger than the canvas is
  * shown (its box in device pixels): a 4K frame held for a moment on a small tile is not 33 MB.
- * An image (the keyframe shown at 32× and above) is copied the same way once it is loaded.
+ * An image (the keyframe shown at 32× and above) is copied the same way once it is loaded, and so
+ * is a keyframe this browser decoded (`HeldFrame`: its picture and size).
  */
 export function holdFrame(
-  video: HTMLVideoElement | HTMLImageElement | null,
+  video: HTMLVideoElement | HTMLImageElement | HeldFrame | null,
   canvas: HTMLCanvasElement | null,
   toDisplaySize = false,
 ): boolean {
   if (!video || !canvas) return false;
+  const element = video instanceof HTMLVideoElement || video instanceof HTMLImageElement;
   const image = video instanceof HTMLImageElement;
   // HAVE_CURRENT_DATA: a decoded frame is there to copy.
-  if (image ? !video.complete : video.readyState < 2) return false;
-  const width = image ? video.naturalWidth : video.videoWidth;
-  const height = image ? video.naturalHeight : video.videoHeight;
+  if (image ? !video.complete : video instanceof HTMLVideoElement && video.readyState < 2) {
+    return false;
+  }
+  const width = element ? (image ? video.naturalWidth : video.videoWidth) : video.width;
+  const height = element ? (image ? video.naturalHeight : video.videoHeight) : video.height;
   if (width === 0 || height === 0) return false;
   let context: CanvasRenderingContext2D | null = null;
   try {
@@ -206,7 +217,7 @@ export function holdFrame(
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   try {
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    context.drawImage(element ? video : video.image, 0, 0, canvas.width, canvas.height);
   } catch {
     return false;
   }

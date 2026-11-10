@@ -640,6 +640,11 @@ export interface ApiClient {
   getFootageDays(deviceId: string, range: { from: string; to: string }): Promise<FootageDays>;
   /** The address of a still (a JPEG) made from the keyframe at or before `atMs`; bytes, never fetched through the JSON caller. */
   footageStillUrl(deviceId: string, atMs: number, stream?: StreamRole): string;
+  /**
+   * The address of the recording's own keyframes at some moments (at most 16), for this browser
+   * to decode (trick play, `video/keyframeWire.ts`); bytes, never fetched through the JSON caller.
+   */
+  footageKeyframesUrl(deviceId: string, moments: readonly number[], stream?: StreamRole): string;
 
   // ---------- Phase 1d ----------
 
@@ -1793,6 +1798,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     footageStillUrl(deviceId, atMs, stream = 'sub') {
       return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/footage/still?at=${String(Math.trunc(atMs))}&stream=${stream}`;
+    },
+    footageKeyframesUrl(deviceId, moments, stream = 'sub') {
+      const at = moments.map((moment) => String(Math.trunc(moment))).join(',');
+      return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/footage/keyframes?at=${at}&stream=${stream}`;
     },
     getZones(deviceId) {
       return call('GET devices/{id}/zones', deviceId, undefined);
