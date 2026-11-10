@@ -56,6 +56,7 @@ public static class CaseArchiveWriter
         ClipRecord[] ordered = [.. clips.OrderBy(clip => clip.StartUtc).ThenBy(clip => clip.EndUtc).ThenBy(clip => clip.Id, StringComparer.Ordinal)];
         var listed = new IReadOnlyList<Wire.Segment>[ordered.Length];
         var streams = new string[ordered.Length];
+        var fallbacks = new StreamFallback[ordered.Length];
         for (int index = 0; index < ordered.Length; index++)
         {
             ClipRecord clip = ordered[index];
@@ -68,14 +69,11 @@ public static class CaseArchiveWriter
                 continue;
             }
 
-            listed[index] = await segments.ListAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
-
-            // Retention by space keeps main fewer days than sub: a clip whose stream kept nothing of the span takes the other one.
-            if (listed[index].Count == 0)
-            {
-                streams[index] = SegmentReader.OtherStream(clip.Stream);
-                listed[index] = await segments.ListAsync(clip.CameraId, streams[index], clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
-            }
+            // Retention by space keeps main fewer days than sub: a clip whose stream kept less of the span than the other takes the other.
+            StreamChoice choice = await segments.ChooseAsync(clip.CameraId, clip.Stream, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+            streams[index] = choice.Stream;
+            listed[index] = choice.Segments;
+            fallbacks[index] = choice.Fallback;
         }
 
         DateTimeOffset exported = time.GetUtcNow();
@@ -88,17 +86,31 @@ public static class CaseArchiveWriter
                 ClipRecord clip = ordered[index];
                 written[index] = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation).ConfigureAwait(false);
 
-                // The stream's segments are listed, but none could be read: the other stream is tried, as for an empty listing.
+                // The stream's segments are listed, but none could be read: the other stream is tried, and taken only if it gave a file.
                 if (written[index].Count == 0 && listed[index].Count > 0 && streams[index] == clip.Stream)
                 {
-                    streams[index] = SegmentReader.OtherStream(clip.Stream);
-                    IReadOnlyList<Wire.Segment> other = await segments.ListAsync(clip.CameraId, streams[index], clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
-                    written[index] = await WriteClipAsync(zip, index + 1, clip, streams[index], other, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                    string other = SegmentReader.OtherStream(clip.Stream);
+                    IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(clip.CameraId, other, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
+                    List<string> files = theirs.Count == 0 ? [] : await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                    if (files.Count > 0)
+                    {
+                        streams[index] = other;
+                        fallbacks[index] = StreamFallback.Missing;
+                        written[index] = files;
+                    }
+                }
+
+                // Nothing of the clip was written: no stream is named for it.
+                if (written[index].Count == 0)
+                {
+                    streams[index] = clip.Stream;
+                    fallbacks[index] = StreamFallback.None;
                 }
             }
 
-            await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, streams, written, cameraName, exported) : ManifestJson(@case, ordered, streams, written, cameraName, exported)), cancellation).ConfigureAwait(false);
-            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, streams, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
+            string?[] named = [.. streams.Select((stream, index) => written[index].Count == 0 ? null : stream)];
+            await AddTextAsync(zip, "case.json", exported, (forShare ? SharedManifestJson(@case, ordered, named, written, cameraName, exported) : ManifestJson(@case, ordered, named, written, cameraName, exported)), cancellation).ConfigureAwait(false);
+            await AddTextAsync(zip, "README.txt", exported, Readme(@case, ordered, named, fallbacks, written, cameraName, exported, time.LocalTimeZone, leftOut, forShare), cancellation).ConfigureAwait(false);
             await zip.FinishAsync(cancellation).ConfigureAwait(false);
         }
         catch
@@ -202,7 +214,7 @@ public static class CaseArchiveWriter
 
     private static string Utc(DateTimeOffset moment) => moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static string ManifestJson(CaseRecord @case, ClipRecord[] clips, string[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    private static string ManifestJson(CaseRecord @case, ClipRecord[] clips, string?[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
     {
         var manifest = new
         {
@@ -224,7 +236,7 @@ public static class CaseArchiveWriter
     }
 
     /// <summary>The manifest of a shared archive: the fields of the shared case's answer, so no camera id, user name or address.</summary>
-    private static string SharedManifestJson(CaseRecord @case, ClipRecord[] clips, string[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
+    private static string SharedManifestJson(CaseRecord @case, ClipRecord[] clips, string?[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported)
     {
         var manifest = new
         {
@@ -245,7 +257,7 @@ public static class CaseArchiveWriter
         return JsonSerializer.Serialize(manifest, Json) + "\n";
     }
 
-    private static string Readme(CaseRecord @case, ClipRecord[] clips, string[] streams, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
+    private static string Readme(CaseRecord @case, ClipRecord[] clips, string?[] streams, StreamFallback[] fallbacks, List<string>[] files, Func<string, string> cameraName, DateTimeOffset exported, TimeZoneInfo zone, int leftOut, bool forShare)
     {
         var text = new StringBuilder();
         text.Append("Case: ").Append(@case.Title).Append('\n');
@@ -266,7 +278,10 @@ public static class CaseArchiveWriter
         {
             ClipRecord clip = clips[index];
             text.Append('\n');
-            text.Append("Clip ").Append((index + 1).ToString(CultureInfo.InvariantCulture)).Append(": ").Append(cameraName(clip.CameraId)).Append(", ").Append(streams[index]).Append(" stream\n");
+            text.Append("Clip ").Append((index + 1).ToString(CultureInfo.InvariantCulture)).Append(": ").Append(cameraName(clip.CameraId));
+
+            // A clip with no file names no stream: it has none in the archive.
+            text.Append(streams[index] is { } stream ? $", {stream} stream\n" : "\n");
             text.Append("  From: ").Append(Both(clip.StartUtc, zone)).Append('\n');
             text.Append("  To:   ").Append(Both(clip.EndUtc, zone)).Append('\n');
             if (clip.Note.Length > 0)
@@ -280,10 +295,12 @@ public static class CaseArchiveWriter
                 continue;
             }
 
-            if (streams[index] != clip.Stream)
+            if (fallbacks[index] != StreamFallback.None)
             {
-                // The clip was added in the other quality, which retention removed for this span.
-                text.Append(streams[index] == "sub" ? "  Only standard quality is kept for this clip.\n" : "  Only high quality is kept for this clip.\n");
+                // The clip was added in the other quality, which retention removed for all or part of this span.
+                string quality = streams[index] == "sub" ? "standard" : "high";
+                string reach = fallbacks[index] == StreamFallback.Partial ? "the whole clip" : "this clip";
+                text.Append("  Only ").Append(quality).Append(" quality is kept for ").Append(reach).Append(".\n");
             }
 
             text.Append("  Files:\n");

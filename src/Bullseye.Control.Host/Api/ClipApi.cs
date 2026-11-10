@@ -20,6 +20,9 @@ public static class ClipApi
     /// <summary>The longest span one download takes: half an hour. A longer one belongs in a case.</summary>
     public static readonly TimeSpan MaxSpan = TimeSpan.FromMinutes(30);
 
+    /// <summary>The response header that names the stream the file holds: main or sub.</summary>
+    public const string StreamHeader = "X-Bullseye-Stream";
+
     private static readonly DateTimeOffset Earliest = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public static void Map(RouteGroupBuilder api)
@@ -40,8 +43,9 @@ public static class ClipApi
 
     /// <summary>
     /// <c>from</c> and <c>to</c> are times such as 2026-10-13T08:00:00Z, at most <see cref="MaxSpan"/> apart. <c>stream</c> is
-    /// main or sub; without it the main stream is taken. Where the stream asked for kept nothing readable of the span (retention by
-    /// space keeps main fewer days than sub), the other stream is taken, and the file's name says which (<see cref="FileName"/>).
+    /// main or sub; without it the main stream is taken. Where the other stream covers more of the span than the one asked for
+    /// (retention by space keeps main fewer days than sub; <see cref="SegmentReader.ChooseAsync"/>), or the one asked for has nothing
+    /// readable, the other is taken; the file's name (<see cref="FileName"/>) and <see cref="StreamHeader"/> say which.
     /// A span that crosses a change of the camera's picture (resolution or codec) is answered with the part before the change only:
     /// the file ends there, still 200, and the log says where (one file holds one init). A recording with other tracks than video
     /// is answered with its video track only.
@@ -77,6 +81,7 @@ public static class ClipApi
         HttpResponse response = context.Response;
         // Named again once the stream is chosen; the headers are set when the first byte goes out, after that.
         string file = FileName(camera.Name, start, time.LocalTimeZone, "main");
+        string chosen = stream ?? "main";
         response.OnStarting(() =>
         {
             if (response.StatusCode == StatusCodes.Status200OK)
@@ -84,6 +89,9 @@ public static class ClipApi
                 response.ContentType = "video/mp4";
                 response.Headers.ContentDisposition = $"attachment; filename=\"{file}\"";
                 response.Headers.CacheControl = "no-store";
+
+                // The stream the file holds, so that a player can say it got LQ where it asked for HQ.
+                response.Headers[StreamHeader] = chosen;
             }
 
             return Task.CompletedTask;
@@ -92,14 +100,11 @@ public static class ClipApi
         int written = 0;
         try
         {
-            string chosen = stream ?? "main";
-            string other = SegmentReader.OtherStream(chosen);
-            IReadOnlyList<Wire.Segment> listed = await segments.ListAsync(id, chosen, start, end, context.RequestAborted).ConfigureAwait(false);
-            if (listed.Count == 0)
-            {
-                chosen = other;
-                listed = await segments.ListAsync(id, chosen, start, end, context.RequestAborted).ConfigureAwait(false);
-            }
+            string asked = stream ?? "main";
+            string other = SegmentReader.OtherStream(asked);
+            StreamChoice choice = await segments.ChooseAsync(id, asked, start, end, context.RequestAborted).ConfigureAwait(false);
+            chosen = choice.Stream;
+            IReadOnlyList<Wire.Segment> listed = choice.Segments;
 
             string userId = context.SignedInUser()!.Id;
             ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
@@ -107,12 +112,15 @@ public static class ClipApi
             ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
             if (result.Fragments == 0 && chosen != other)
             {
-                // The stream asked for lists segments but none could be read: the other is tried as it is for an empty listing.
-                chosen = other;
-                listed = await segments.ListAsync(id, chosen, start, end, context.RequestAborted).ConfigureAwait(false);
-                ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
-                file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
-                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+                // The stream asked for lists segments but none could be read: the other is tried, if it kept any.
+                IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(id, other, start, end, context.RequestAborted).ConfigureAwait(false);
+                if (theirs.Count > 0)
+                {
+                    chosen = other;
+                    ControlLog.ClipDownloadStarted(logger, userId, id, chosen, theirs.Count);
+                    file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
+                    result = await ClipMp4Writer.WriteAsync(id, chosen, theirs, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+                }
             }
 
             written = result.Fragments;

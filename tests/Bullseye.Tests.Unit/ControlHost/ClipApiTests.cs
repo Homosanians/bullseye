@@ -351,6 +351,34 @@ public sealed class ClipApiTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(kept == Wire.StreamRole.Sub, response.Content.Headers.ContentDisposition?.FileName?.Trim('"').EndsWith("-sub.mp4", StringComparison.Ordinal));
+        Assert.Equal(kept == Wire.StreamRole.Sub ? "sub" : "main", Assert.Single(response.Headers.GetValues("X-Bullseye-Stream")));
+    }
+
+    [Fact]
+    public async Task Main_that_covers_only_part_of_the_span_gives_way_to_sub_that_covers_it_all_and_the_header_says_sub()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        long[] starts = [.. Enumerable.Range(0, 3).Select(i => Noon.AddSeconds(i * SegmentSeconds).ToUnixTimeMilliseconds())];
+        host.Media.Segments = request =>
+        {
+            var reply = new Wire.SegmentsReply();
+            // Retention took main's first twenty seconds; sub has all thirty.
+            foreach (long start in starts.Where(start => request.Role == Wire.StreamRole.Sub || start >= starts[2]))
+            {
+                reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = SegmentSeconds * 1000, SizeBytes = 1 });
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, _, start, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage asked = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}&stream=main");
+        using HttpResponseMessage auto = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+        using HttpResponseMessage whole = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(20), Noon.AddSeconds(30))}&stream=main");
+
+        Assert.Equal("sub", Assert.Single(asked.Headers.GetValues("X-Bullseye-Stream")));
+        Assert.Equal("sub", Assert.Single(auto.Headers.GetValues("X-Bullseye-Stream")));
+        Assert.Equal("main", Assert.Single(whole.Headers.GetValues("X-Bullseye-Stream")));
     }
 
     /// <summary>The init of a segment with a copy of its trak put before it, as an audio track (id 2, handler soun).</summary>
