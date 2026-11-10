@@ -570,5 +570,10 @@ export const english = {
       deleteVehicle: 'It comes off every list it is on.',
       noVehicles: 'No known vehicles',
     },
+    liveBar: {
+      stepBack: 'Back {step} (hold or press Up for steps)',
+      stepBackTitle: 'Back {step} (←)',
+      stepMenu: 'Back step',
+    },
   },
 } as const;

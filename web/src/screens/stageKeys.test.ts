@@ -55,13 +55,18 @@ test('in Playback every key of the map does what the spec says', () => {
   }
 });
 
-test('in Live only Space and L act', () => {
+test('in Live only Space, L and the left arrow (a step back into Playback) act', () => {
   expect(live(press(' '))).toEqual({ type: 'togglePause' });
   expect(live(press('l'))).toEqual({ type: 'live' });
-  for (const key of ['ArrowLeft', 'ArrowRight', ',', '.', '[', ']', 'n', 'p', 'i', 'o']) {
+  expect(live(press('ArrowLeft'))).toEqual({ type: 'step', direction: 'back' });
+  expect(live(press('ArrowLeft', { shiftKey: true }))).toEqual({
+    type: 'stepMinute',
+    direction: 'back',
+  });
+  for (const key of ['ArrowRight', ',', '.', '[', ']', 'n', 'p', 'i', 'o']) {
     expect(live(press(key)), key).toBeNull();
   }
-  expect(live(press('ArrowLeft', { shiftKey: true }))).toBeNull();
+  expect(live(press('ArrowRight', { shiftKey: true }))).toBeNull();
 });
 
 test('any modifier but Shift leaves a key to the browser', () => {
