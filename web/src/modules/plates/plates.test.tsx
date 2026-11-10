@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import i18next from 'i18next';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -12,6 +13,8 @@ import { AREAS } from '../../screens/areas';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
 import { stubViewportWidth } from '../../test/viewport';
+import { FIELDS } from './fields';
+import formats from './plate-formats.json';
 import { Plates } from './Plates';
 
 /*
@@ -107,6 +110,35 @@ test('a read below the confidence setting is marked, a sure one says so in words
   expect(within(await rowOf('ZZ1001')).queryByText('Unsure')).toBeNull();
   // Words only: no percentage anywhere.
   expect((await readsList()).textContent).not.toMatch(/%/);
+});
+
+test("a read's plate format is said in words: its country, Unknown format, or nothing for an older read", async () => {
+  const { api } = await box();
+  renderPlates(api);
+  // X000XX00 is generated from ru-car's sets, not a real plate.
+  expect(within(await rowOf('X000XX00')).getByText('Russia')).toBeInTheDocument();
+  expect(within(await rowOf('XQ5507')).getByText('Unknown format')).toBeInTheDocument();
+  const older = await rowOf('ZZ1001');
+  expect(within(older).queryByText('Unknown format')).toBeNull();
+  expect(within(older).queryByText('Russia')).toBeNull();
+  // Words only: no percentage, no flag.
+  expect((await readsList()).textContent).not.toMatch(/%|\p{Regional_Indicator}/u);
+});
+
+test('the plate formats setting offers every format of the formats file, by country and kind', () => {
+  const spec = FIELDS['plates.formats'];
+  if (spec?.control !== 'ranked') throw new Error('plates.formats is not a ranked list');
+  const english = { t: i18next.t.bind(i18next), language: 'en' };
+  expect(spec.choices(english).map((choice) => choice.value)).toEqual(
+    formats.formats.map((format) => format.id),
+  );
+  expect(spec.choices(english)).toContainEqual({ value: 'ru-car', label: 'Russia, car' });
+  expect(spec.empty(english)).toBe('None: every read is kept as unknown format');
+  // The country follows the UI's language, as the read rows' does.
+  expect(spec.choices({ ...english, language: 'de' })).toContainEqual({
+    value: 'ru-car',
+    label: 'Russland, car',
+  });
 });
 
 test('a search sends the text as typed and says how each read matched', async () => {

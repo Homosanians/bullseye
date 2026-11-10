@@ -273,6 +273,9 @@ public sealed record SettingsLayer
     /// <summary><c>plates.min_height</c>: pixels of plate height on the main stream, 8 to 200.</summary>
     public int? PlateMinHeight { get; init; }
 
+    /// <summary><c>plates.formats</c>: the plate format ids reads are fitted to, first preferred, each once; empty fits none.</summary>
+    public IReadOnlyList<string>? PlateFormats { get; init; }
+
     /// <summary><c>analysis.tier2_hourly_seconds</c>: seconds of tier-2 work per rolling hour, 0 to 3600.</summary>
     public int? Tier2HourlySeconds { get; init; }
 
@@ -524,6 +527,9 @@ public sealed record EffectiveSettings
     /// <summary>Pixels of plate height on the main stream's picture.</summary>
     public required int PlateMinHeight { get; init; }
 
+    /// <summary>The plate format ids reads are fitted to, first preferred (the plates module's <c>plate-formats.json</c> ids).</summary>
+    public required IReadOnlyList<string> PlateFormats { get; init; }
+
     /// <summary>Seconds of tier-2 work (whole jobs, wall time) per rolling hour: the box's on the global level, a camera's on its own.</summary>
     public required int Tier2HourlySeconds { get; init; }
 
@@ -699,6 +705,7 @@ public sealed record EffectiveSettings
         Plates = Plates,
         PlateMinConfidence = PlateMinConfidence,
         PlateMinHeight = PlateMinHeight,
+        PlateFormats = PlateFormats,
         Tier2HourlySeconds = Tier2HourlySeconds,
         OvernightFrom = OvernightFrom,
         OvernightTo = OvernightTo,
@@ -837,6 +844,9 @@ public static class BuiltInDefaults
         Plates = false,
         PlateMinConfidence = 0.6,
         PlateMinHeight = 38,
+
+        // The plate formats: Russian first and alone for now; the formats file marks the same as on by default.
+        PlateFormats = ["ru-car"],
 
         // The tier-2 budget (1f Task 1's starting values, owner to confirm on the box).
         Tier2HourlySeconds = 600,

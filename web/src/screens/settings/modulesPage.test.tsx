@@ -218,7 +218,7 @@ test('plates show needs models until both are present', async () => {
   cleanup();
 
   // Both: the reach again, and no badge.
-  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1']);
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v2']);
   ({ row, panel } = await platesPlaces());
   expect(await within(row).findByText('All')).toBeInTheDocument();
   expect(within(row).queryByText('Needs models')).toBeNull();
@@ -226,7 +226,7 @@ test('plates show needs models until both are present', async () => {
 });
 
 test('plates hint at a camera whose keyframes are over 2 s apart, as their reads come a gap late', async () => {
-  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v1'], { gate: 4 });
+  await renderWithModels(['oim-v9t-384', 'fpo-cct-xs-v2'], { gate: 4 });
   const { panel } = await platesPlaces();
   expect(
     await within(panel).findByText(

@@ -156,6 +156,11 @@ public static class SettingLimits
 
     public const int MaxPlateHeight = 200;
 
+    /// <summary><c>plates.formats</c>: at most this many format ids, each at most this long (the formats file's own limit).</summary>
+    public const int MaxPlateFormats = 32;
+
+    public const int MaxPlateFormatIdLength = 32;
+
     /// <summary><c>analysis.tier2_hourly_seconds</c>: 0 to the hour's 3600 seconds.</summary>
     public const int MaxTier2HourlySeconds = 3600;
 
@@ -405,6 +410,8 @@ public static class SettingsValidator
         check.Number(SettingPaths.PlateMinConfidence, layer.PlateMinConfidence, SettingLimits.MinPlateConfidence, SettingLimits.MaxPlateConfidence, string.Empty);
         check.Level(SettingCatalog.PlateMinHeight, layer.PlateMinHeight is not null);
         check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
+        check.Level(SettingCatalog.PlateFormats, layer.PlateFormats is not null);
+        check.FormatIds(SettingPaths.PlateFormats, layer.PlateFormats);
         check.Level(SettingCatalog.Tier2HourlySeconds, layer.Tier2HourlySeconds is not null);
         check.Whole(SettingPaths.Tier2HourlySeconds, layer.Tier2HourlySeconds, 0, SettingLimits.MaxTier2HourlySeconds, " seconds");
         check.Level(SettingCatalog.OvernightFrom, layer.OvernightFrom is not null);
@@ -857,6 +864,42 @@ public static class SettingsValidator
                     Add(Indexed(path, i), "Each codec may be listed once.");
                 }
             }
+        }
+
+        /// <summary>
+        /// A list of plate format ids, first preferred: each one shaped as an id (a country in lower case, then its kind), each at most once,
+        /// at most <see cref="SettingLimits.MaxPlateFormats"/>. Which ids exist is the plates module's data, not the core's: an id it does
+        /// not know is passed over when reads are decoded. An empty list is allowed: every read is of unknown format.
+        /// </summary>
+        public void FormatIds(string path, IReadOnlyList<string>? ids)
+        {
+            if (ids is { Count: > SettingLimits.MaxPlateFormats })
+            {
+                Add(path, $"At most {SettingLimits.MaxPlateFormats} formats.");
+                return;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < (ids?.Count ?? 0); i++)
+            {
+                string? id = ids![i];
+                if (id is null || id.Length > SettingLimits.MaxPlateFormatIdLength || !IsFormatId(id))
+                {
+                    Add(Indexed(path, i), "Must be a format id, such as ru-car.");
+                }
+                else if (!seen.Add(id))
+                {
+                    Add(Indexed(path, i), "Each format may be listed once.");
+                }
+            }
+        }
+
+        /// <summary>Two lower-case letters, then one or more parts of lower-case letters and digits, each after a hyphen.</summary>
+        private static bool IsFormatId(string id)
+        {
+            string[] parts = id.Split('-');
+            return parts.Length >= 2 && parts[0].Length == 2 && parts[0].All(char.IsAsciiLetterLower)
+                && parts.Skip(1).All(part => part.Length > 0 && part.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character)));
         }
 
         /// <summary><c>detection.wake</c>: always alone, or a set of motion, camera_events and sound, each once, with at least one.</summary>

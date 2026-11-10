@@ -31,6 +31,7 @@ public sealed class PlateFamilyTests
     public void The_least_height_is_the_catalogue_s_setting()
     {
         Assert.Equal(SettingPaths.PlateMinHeight, PlateModule.MinHeightSetting);
+        Assert.Equal(SettingPaths.PlateFormats, PlateModule.FormatsSetting);
         Assert.Equal(0, PlateTier2Family.MinHeight(new Dictionary<string, string>()));
         Assert.Equal(24, PlateTier2Family.MinHeight(new Dictionary<string, string> { [SettingPaths.PlateMinHeight] = "24" }));
     }
@@ -38,20 +39,97 @@ public sealed class PlateFamilyTests
     [Fact]
     public void A_job_s_reads_are_voted_into_one_with_the_picture_of_the_surest_read_that_agrees()
     {
-        var family = new FakePlateFamily { Reads = [("AB12CD3", 0.9), ("A812CD3", 0.7), ("AB12CD3", 0.95)] };
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("Q12W", 0.9), ("Q14W", 0.7), ("Q12W", 0.95)] };
         using ITier2Models models = family.Load(default);
         List<Tier2Finding> found = [];
         for (int i = 0; i < 3; i++)
         {
-            found.AddRange(models.Run(Frame(minHeight: "24"), default));
+            found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
         }
 
         Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
 
-        Assert.Equal("""{"text":"AB12CD3"}""", conclusion.ValueJson);
+        Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
         Assert.Equal(2, conclusion.Finding);
-        // The second slot: 'B' (0.9 and 0.95) against '8' (0.7): their squares over the slot's whole weight.
+        // The third slot: '2' (0.9 and 0.95) against '4' (0.7): their squares over the slot's whole weight.
         Assert.Equal(((0.9 * 0.9) + (0.95 * 0.95)) / 2.55, conclusion.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_read_that_fits_a_format_is_stored_with_its_format_and_country()
+    {
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("Q12W", 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
+
+        Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", read.ValueJson);
+        Assert.Equal(0.9, read.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_read_that_fits_a_format_is_kept_though_the_junk_guard_would_drop_it()
+    {
+        // One digit four times: junk for an unknown read, a plate for an (invented) format of four digits.
+        IReadOnlyList<PlateFormat> digits = PlateFormats.Parse(PlateFormatTests.Formats(PlateFormatTests.Format("zz-car", pattern: """["N", "N", "N", "N"]""")));
+        var family = new FakePlateFamily { Formats = digits, Reads = [("1111", 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        Assert.False(PlateTier2Family.Plausible("1111"));
+        Assert.Empty(models.Run(Frame(minHeight: "24", formats: "[]"), default));
+        Assert.Single(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
+    }
+
+    [Fact]
+    public void A_read_of_no_format_is_kept_as_unknown_and_held_below_any_confidence_setting()
+    {
+        // Invented text with Q, which no Russian plate has, read surely.
+        var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.95)] };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
+        Tier2Conclusion conclusion = Assert.Single(models.Conclude([read]));
+
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", read.ValueJson);
+        Assert.Equal(PlateTier2Family.UnknownFormatConfidence, read.Confidence);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", conclusion.ValueJson);
+        Assert.True(conclusion.Confidence < SettingLimits.MinPlateConfidence);
+    }
+
+    [Fact]
+    public void Frames_vote_within_one_format_and_one_that_fits_outweighs_those_that_fit_none()
+    {
+        // Two blurred frames fit no format; one fits the invented format, less surely than they were read.
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("QQ1QW", 0.95), ("Q12W", 0.6), ("QQ1QW", 0.95)] };
+        using ITier2Models models = family.Load(default);
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < 3; i++)
+        {
+            found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
+        }
+
+        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+
+        Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
+        Assert.Equal(1, conclusion.Finding);
+        Assert.Equal(0.6, conclusion.Confidence, 6);
+    }
+
+    [Fact]
+    public void Of_two_formats_the_one_more_frames_fit_more_surely_wins()
+    {
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("12QW", 0.9), ("Q12W", 0.7), ("12QW", 0.8)] };
+        using ITier2Models models = family.Load(default);
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < 3; i++)
+        {
+            found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car", "zy-car"]"""), default));
+        }
+
+        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+
+        Assert.Equal("""{"text":"12QW","format":"zy-car","country":"ZY"}""", conclusion.ValueJson);
+        Assert.Equal(0, conclusion.Finding);
     }
 
     [Fact]
@@ -105,18 +183,18 @@ public sealed class PlateFamilyTests
     [InlineData("ZZ9", false)]
     [InlineData("000000", false)]
     [InlineData("088888", false)]
-    // Two thirds one character passes: a prized plate of nine may hold one digit six times. Noise like this one is left to the formats.
+    // Two thirds one character passes: a prized plate of nine may hold one digit six times.
     [InlineData("O30000", true)]
     [InlineData("1Q1Z11K11", true)]
     [InlineData("Q1111111", false)]
     [InlineData("", false)]
-    public void A_read_must_look_like_a_plate(string text, bool plausible)
+    public void An_unknown_format_read_must_not_look_like_junk(string text, bool plausible)
     {
         Assert.Equal(plausible, PlateTier2Family.Plausible(text));
     }
 
     [Fact]
-    public void A_read_that_cannot_be_a_plate_is_dropped_before_the_vote()
+    public void An_unknown_format_read_that_is_junk_is_dropped_before_the_vote()
     {
         var family = new FakePlateFamily { Reads = [("000000", 0.9), ("ZZ9", 0.95), ("ZZ42QQB", 0.8)] };
         using ITier2Models models = family.Load(default);
@@ -125,7 +203,7 @@ public sealed class PlateFamilyTests
         Assert.Empty(models.Run(Frame(minHeight: "24"), default));
         Tier2Finding kept = Assert.Single(models.Run(Frame(minHeight: "24"), default));
 
-        Assert.Equal("""{"text":"ZZ42QQB"}""", kept.ValueJson);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", kept.ValueJson);
     }
 
     [Fact]
@@ -150,7 +228,7 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
-    public void Each_slot_reads_as_its_likeliest_character_with_its_probability()
+    public void Each_slot_keeps_every_probability_and_reads_on_its_own_as_its_likeliest_character()
     {
         const string Alphabet = "AB1_";
         float[] output =
@@ -160,11 +238,14 @@ public sealed class PlateFamilyTests
             0.01f, 0.01f, 0.01f, 0.97f, // pad
         ];
 
-        PlateRead read = PlateOcrFamily.Decode(output, Alphabet, 3, '_');
+        PlateOutput slots = PlateOcrFamily.Decode(output, Alphabet, 3, '_');
+        PlateRead read = slots.Greedy();
 
         Assert.Equal("B1", read.Text);
         Assert.Equal(0.6, read.Confidence, 5);
+        Assert.Equal(0.2, slots.Probability(1, 0), 5);
         Assert.Throws<ArgumentException>(() => PlateOcrFamily.Decode(output.AsSpan(1), Alphabet, 3, '_'));
+        Assert.Throws<ArgumentException>(() => PlateOcrFamily.Decode(output, Alphabet, 3, '#'));
     }
 
     [Fact]
@@ -193,15 +274,23 @@ public sealed class PlateFamilyTests
         Assert.Equal(new PixelRect(120, 240, 100, 30), boxes[1].Rect);
     }
 
-    private static Tier2Frame Frame(string minHeight)
+    private static Tier2Frame Frame(string minHeight, string? formats = null)
     {
         const int Width = 1920, Height = 1080;
         var frame = new DecodedFrame(T0, Width, Height, new byte[Width * Height * 3], new GreyPlane(160, 90, new byte[160 * 90]));
-        return new Tier2Frame(frame, new CutOutArea(new PixelRect(500, 200, 800, 800), 0.48f), T0)
+        var settings = new Dictionary<string, string> { [SettingPaths.PlateMinHeight] = minHeight };
+        if (formats is not null)
         {
-            Settings = new Dictionary<string, string> { [SettingPaths.PlateMinHeight] = minHeight },
-        };
+            settings[SettingPaths.PlateFormats] = formats;
+        }
+
+        return new Tier2Frame(frame, new CutOutArea(new PixelRect(500, 200, 800, 800), 0.48f), T0) { Settings = settings };
     }
+
+    /// <summary>Two invented formats: ZZ's letter, digit, digit, letter, and ZY's digit, digit, letter, letter (none of them on by default).</summary>
+    private static readonly IReadOnlyList<PlateFormat> Invented = PlateFormats.Parse(PlateFormatTests.Formats(
+        PlateFormatTests.Format("zz-car"),
+        PlateFormatTests.Format("zy-car", pattern: """["N", "N", "W", "W"]""", country: "ZY")));
 
     /// <summary>Finds the plates it was made with.</summary>
     private sealed class TwoPlates(IReadOnlyList<PlateBox> plates) : IPlateFinder
@@ -228,7 +317,7 @@ public sealed class PlateFamilyTests
 
         public string Device => "fake";
 
-        public PlateRead Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => PlateVoteTests.Read("XY12", 0.9);
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => FakePlateFamily.Output("XY12", 0.9, 10);
 
         public void Dispose()
         {

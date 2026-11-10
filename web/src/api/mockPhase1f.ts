@@ -185,9 +185,10 @@ const NAME_MAX = 64;
 const TEXT_MAX = 16;
 
 /**
- * The mock's plate reads, made up and in no real format: their minutes before the mock's clock,
- * and `low` for a read below the confidence setting (kept, never alerts). The demo box's crop
- * pictures (`search/mockStills.ts`) draw these texts.
+ * The mock's plate reads, made up: their minutes before the mock's clock, `low` for a read below
+ * the confidence setting (kept, never alerts), and the plate format each was fitted to. ZZ1001 and
+ * QA2002 are in no real format and were stored before formats (none); XQ5507 fits none (`unknown`).
+ * The demo box's crop pictures (`search/mockStills.ts`) draw these texts.
  */
 export const MOCK_PLATE_READS: readonly {
   id: string;
@@ -196,17 +197,30 @@ export const MOCK_PLATE_READS: readonly {
   text: string;
   confidence: number;
   low: boolean;
+  format?: string;
+  country?: string;
 }[] = [
   { id: 'read-1', camera: 'gate', minutesAgo: 5, text: 'ZZ1001', confidence: 0.96, low: false },
-  { id: 'read-3', camera: 'dune', minutesAgo: 22, text: 'XQ5507', confidence: 0.42, low: true },
+  {
+    id: 'read-3',
+    camera: 'dune',
+    minutesAgo: 22,
+    text: 'XQ5507',
+    confidence: 0.42,
+    low: true,
+    format: 'unknown',
+  },
   { id: 'read-2', camera: 'gate', minutesAgo: 40, text: 'QA2002', confidence: 0.71, low: false },
   {
     id: 'read-4',
     camera: 'dune',
     minutesAgo: 95,
-    text: 'KT3030',
+    // Generated from ru-car's own sets (letter, three digits, two letters, region), not a real plate.
+    text: 'X000XX00',
     confidence: 0.88,
     low: false,
+    format: 'ru-car',
+    country: 'RU',
   },
 ];
 
@@ -245,6 +259,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       text: read.text,
       confidence: read.confidence,
       low: read.low,
+      ...(read.format === undefined ? {} : { format: read.format, country: read.country ?? null }),
     }));
   const jobs = new Map<string, ReindexJob>();
 
@@ -708,8 +723,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
             .map((camera) => ({ camera, hours: 3, objects: 12 }));
           return {
             module: module.id,
-            model: 'fpo-cct-xs-v1',
-            modelVersion: '2026-11-04',
+            model: 'fpo-cct-xs-v2',
+            modelVersion: '2026-11-10',
             hours: cameras.reduce((sum, one) => sum + one.hours, 0),
             cameras,
           };

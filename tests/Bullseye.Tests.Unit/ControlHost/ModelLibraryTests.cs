@@ -625,13 +625,33 @@ public sealed class ModelLibraryTests : IDisposable
         ModelCatalogue catalogue = ModelCatalogue.Builtin();
 
         Assert.Equal("yolo26n", catalogue.Default);
-        Assert.Equal(["yolo26n", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v1"], catalogue.Models.Select(model => model.Name));
+        Assert.Equal(["yolo26n", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2"], catalogue.Models.Select(model => model.Name));
         Assert.True(catalogue.Find("yolo26n")!.BuiltIn);
         Assert.Single(catalogue.Models, model => model.BuiltIn);
         Assert.Equal("plate_detect", catalogue.Find("oim-v9t-384")!.Task);
-        Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v1")!.Task);
+        Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v2")!.Task);
         Assert.All(catalogue.Models, model => Assert.True(model.Size > 0));
         Assert.All(catalogue.Models.Where(model => model.Source is not null), model => Assert.Equal(Uri.UriSchemeHttps, model.Source!.Scheme));
+    }
+
+    [Fact]
+    public void After_the_reader_swap_a_box_with_only_the_retired_reader_needs_models()
+    {
+        // An upgraded box: cct-xs-v1's file is still in the library folder, but the catalogue lists cct-xs-v2 only, so the plates module,
+        // on, reads needs_models (1f Q7) until an admin downloads the new reader.
+        using var library = new ModelLibrary(_directory, ModelCatalogue.Builtin());
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "cct_xs_v1_global.onnx"), "the retired reader");
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+        var on = new Bullseye.Control.Host.Modules.StoredSettingsView(new StoredSettings(new SettingsLayer { Plates = true }, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
+
+        Assert.DoesNotContain(library.List(), entry => entry.Model.Name == "fpo-cct-xs-v1");
+        Assert.False(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
+        Bullseye.Control.Host.Modules.ModuleModel state = Assert.Single(
+            Bullseye.Control.Host.Modules.ModulesApi.Build(Bullseye.Control.Host.Modules.ModuleRegistry.Builtin(), on, ["gate"], _ => true,
+                modelsPresent: module => Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, module)),
+            module => module.Id == "plates");
+        Assert.Equal(Bullseye.Control.Host.Modules.ModulesApi.StateNeedsModels, state.State);
     }
 
     // ---- Helpers ----

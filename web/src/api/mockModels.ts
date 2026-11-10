@@ -82,10 +82,10 @@ function catalogue(): ModelCard[] {
       downloadable: true,
     }),
     card({
-      name: 'fpo-cct-xs-v1',
+      name: 'fpo-cct-xs-v2',
       task: 'plate_ocr',
       family: 'plate-ocr-slots',
-      size: 2_113_942,
+      size: 3_344_292,
       licence: 'MIT',
       downloadable: true,
     }),

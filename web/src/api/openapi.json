@@ -25220,6 +25220,18 @@
               "null",
               "string"
             ]
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

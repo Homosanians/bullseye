@@ -2234,7 +2234,9 @@ function isPlateRead(value: unknown): value is PlateRead {
     (value.low === undefined || typeof value.low === 'boolean') &&
     (value.match === undefined ||
       value.match === null ||
-      PLATE_READ_MATCHES.includes(value.match as PlateReadMatch))
+      PLATE_READ_MATCHES.includes(value.match as PlateReadMatch)) &&
+    (value.format === undefined || isNullable(isString)(value.format)) &&
+    (value.country === undefined || isNullable(isString)(value.country))
   );
 }
 

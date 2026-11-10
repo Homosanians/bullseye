@@ -296,7 +296,7 @@ test('a model installed on Intelligence reads the modules again, so Needs models
     },
   });
   const user = userEvent.setup();
-  for (const name of ['oim-v9t-384', 'fpo-cct-xs-v1']) {
+  for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2']) {
     const card = await screen.findByRole('region', { name });
     await user.click(within(card).getByRole('button', { name: 'Install' }));
   }
@@ -304,7 +304,7 @@ test('a model installed on Intelligence reads the modules again, so Needs models
   // The library is read every second while a download runs; once both are in, the modules are too.
   await waitFor(
     () => {
-      for (const name of ['oim-v9t-384', 'fpo-cct-xs-v1']) {
+      for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2']) {
         expect(within(screen.getByRole('region', { name })).getByText('Installed')).toBeTruthy();
       }
     },

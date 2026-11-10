@@ -8,14 +8,23 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// The <c>plate-ocr-slots</c> family (1f Task 11, D19): a fixed-slot plate reader as fast-plate-ocr exports it (Task 1's pick,
-/// fpo-cct-xs-v1). Input: the plate, a little wider than the detector's box, stretched to the entry's size as uint8 RGB, rows of pixels
-/// (<c>[1, height, width, 3]</c>). Output: one probability per slot and character of the entry's <c>alphabet</c> (<c>slots</c> × its
-/// length); each slot reads as its likeliest character with that probability, the entry's <c>pad</c> marking an empty slot.
+/// The <c>plate-ocr-slots</c> family (1f Task 11, D19): a fixed-slot plate reader as fast-plate-ocr exports it (fpo-cct-xs-v2 since the
+/// reader spike of 2026-11-10). Input: the plate, a little wider than the detector's box, stretched to the entry's size as uint8 RGB, rows
+/// of pixels (<c>[1, height, width, 3]</c>). Output: one probability per slot and character of the entry's <c>alphabet</c> (<c>slots</c> ×
+/// its length), the entry's <c>pad</c> marking an empty slot; the formats are decoded from all of them (<see cref="PlateDecoder"/>). A
+/// model with more outputs (cct-xs-v2 adds a region head) names the plate's first in the entry's <c>outputNames</c>; with none named, the
+/// model's first output.
 /// </summary>
 public static class PlateOcrFamily
 {
     public const string Name = "plate-ocr-slots";
+
+    /// <summary>The reader the plate decoder's gate is calibrated for, and what marks its entry: its slots and its plate output's name.</summary>
+    public const string CalibratedModel = "fpo-cct-xs-v2";
+
+    public const int CalibratedSlots = 10;
+
+    public const string CalibratedOutput = "plate";
 
     /// <summary>How much of the box's size is added on each side before reading: Task 1's end-to-end figure was measured with 4 %.</summary>
     public const double CropMargin = 0.04;
@@ -40,34 +49,9 @@ public static class PlateOcrFamily
             cancellation);
     }
 
-    /// <summary>The slots of one output: each the likeliest character of the alphabet and its probability. Pure.</summary>
+    /// <summary>One output as the reader's slots of probabilities. Pure.</summary>
     /// <exception cref="ArgumentException">The output is not <paramref name="slots"/> × the alphabet's length.</exception>
-    public static PlateRead Decode(ReadOnlySpan<float> probabilities, string alphabet, int slots, char pad)
-    {
-        ArgumentNullException.ThrowIfNull(alphabet);
-        if (probabilities.Length != slots * alphabet.Length)
-        {
-            throw new ArgumentException($"The output has {probabilities.Length} values, not {slots} slots of {alphabet.Length}.", nameof(probabilities));
-        }
-
-        var read = new PlateSlot[slots];
-        for (int s = 0; s < slots; s++)
-        {
-            ReadOnlySpan<float> slot = probabilities.Slice(s * alphabet.Length, alphabet.Length);
-            int best = 0;
-            for (int c = 1; c < slot.Length; c++)
-            {
-                if (slot[c] > slot[best])
-                {
-                    best = c;
-                }
-            }
-
-            read[s] = new PlateSlot(alphabet[best], Math.Clamp(slot[best], 0f, 1f));
-        }
-
-        return new PlateRead(read, pad);
-    }
+    public static PlateOutput Decode(ReadOnlySpan<float> probabilities, string alphabet, int slots, char pad) => new(alphabet, pad, slots, probabilities);
 
     /// <summary>The plate's box with <see cref="CropMargin"/> on each side, inside the frame.</summary>
     public static PixelRect Widen(PixelRect plate, int frameWidth, int frameHeight)
@@ -117,6 +101,7 @@ public static class PlateOcrFamily
         private readonly InferenceSession _session;
         private readonly ModelEntry _entry;
         private readonly string _input;
+        private readonly string _output;
         private readonly byte[] _image;
         private readonly RunOptions _run = new();
 
@@ -133,6 +118,14 @@ public static class PlateOcrFamily
             }
 
             _input = name;
+            _output = entry.OutputNames is [{ Length: > 0 } named, ..] ? named : session.OutputNames[0];
+            int[] dimensions = session.OutputMetadata.TryGetValue(_output, out NodeMetadata? output) ? output.Dimensions : [];
+            if (dimensions.Length < 2 || (dimensions.Skip(1).All(size => size > 0) && dimensions.Skip(1).Aggregate(1, (all, size) => all * size) != entry.Slots * entry.Alphabet!.Length))
+            {
+                _run.Dispose();
+                throw new DetectorLoadException($"The plate reader {entry.Name} has no output {_output} of {entry.Slots} slots by its alphabet.");
+            }
+
             _image = new byte[entry.InputWidth * entry.InputHeight * 3];
         }
 
@@ -142,24 +135,24 @@ public static class PlateOcrFamily
 
         public string Device { get; }
 
-        public PlateRead Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);
             PixelRect part = Widen(plate, frame.Width, frame.Height);
             if (part.Width <= 0 || part.Height <= 0)
             {
-                return new PlateRead([], _entry.Pad![0]);
+                return new PlateOutput(_entry.Alphabet!, _entry.Pad![0], 0, []);
             }
 
             Stretch(frame.Bgr.Span, frame.Width, part, _image, _entry.InputWidth, _entry.InputHeight);
             return Infer(_image, cancellation);
         }
 
-        public PlateRead Infer(byte[] rgb, CancellationToken cancellation)
+        public PlateOutput Infer(byte[] rgb, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             using OrtValue input = OrtValue.CreateTensorValueFromMemory(rgb, [1, _entry.InputHeight, _entry.InputWidth, 3]);
-            using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(_run, [_input], [input], [_session.OutputNames[0]]);
+            using IDisposableReadOnlyCollection<OrtValue> outputs = _session.Run(_run, [_input], [input], [_output]);
             OrtValue output = outputs[0];
             if (output.GetTensorTypeAndShape().ElementDataType != TensorElementType.Float)
             {

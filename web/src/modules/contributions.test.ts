@@ -76,11 +76,13 @@ test("a page's paths are its own plus what each module that is on contributes, a
   expect(sectionContributedPaths([plates(true), demo(50)], 'intelligence')).toEqual([
     'plates.min_confidence',
     'plates.min_height',
+    'plates.formats',
   ]);
   expect(cameraContributedPaths([plates(true)])).toEqual([
     'analysis.plates',
     'plates.min_confidence',
     'plates.min_height',
+    'plates.formats',
   ]);
   expect(contributedPaths([plates(true), demo(50)], ['modules'])).toEqual([]);
 });
@@ -131,6 +133,8 @@ test("a module's field specs are its own: another module's folder cannot describ
     min: 50,
     max: 99,
   });
+  // The plate formats are an ordered preference (their choices: the plates module's own test).
+  expect(fieldOf('plates', 'plates.formats')).toMatchObject({ control: 'ranked' });
   expect(fieldOf('plates', 'detection.model')).toBeUndefined();
   const specs = specsByModule({
     './plates/fields.ts': {

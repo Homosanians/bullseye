@@ -1,4 +1,8 @@
-# fpo-cct-xs-v1 (the plate module's reader)
+# fpo-cct-xs-v1 (the plate module's reader until 2026-11-10; retired)
+
+**Retired** on 2026-11-10: the reader is now fpo-cct-xs-v2 (`../fpo-cct-xs-v2/MODEL.md`), and the catalogue no longer lists this one.
+The plate decoder is calibrated for v2 only, so the AI host refuses this file with "install fpo-cct-xs-v2". Kept as the record of what
+earlier builds shipped.
 
 As recorded by Phase 1f Task 1 (the 1f spike notes, "Candidates, files, licences") and the entry `fpo-cct-xs-v1`
 of `src/Bullseye.Ai.Inference/models.json`. Not in the image: an admin installs it from the model library.

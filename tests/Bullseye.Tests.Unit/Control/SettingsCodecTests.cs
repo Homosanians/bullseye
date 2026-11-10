@@ -97,6 +97,7 @@ public class SettingsCodecTests
         [SettingPaths.Plates] = "true",
         [SettingPaths.PlateMinConfidence] = "0.8",
         [SettingPaths.PlateMinHeight] = "30",
+        [SettingPaths.PlateFormats] = """["zz-car","zy-car"]""",
         [SettingPaths.Tier2HourlySeconds] = "300",
         [SettingPaths.OvernightFrom] = "\"02:30\"",
         [SettingPaths.OvernightTo] = "\"05:00\"",

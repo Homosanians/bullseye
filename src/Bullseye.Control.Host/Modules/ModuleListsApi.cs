@@ -58,7 +58,9 @@ public sealed record SaveModuleIdentityRequest(string? Name, IReadOnlyList<strin
 /// pictures are on the disk: a crop taken by the cap, or a context picture only the job's best read kept, is false, and its URL answers 404.
 /// <paramref name="Low"/> is the ingest's mark of a read below the module's confidence setting (kept, never alerts; 1f D10). With a text
 /// asked for, <paramref name="Match"/> says how the read matched it: <c>exact</c> as written, <c>similar</c> only with characters an OCR
-/// confuses folded alike (Q4), <c>near</c> one character off (D9); null without a text.
+/// confuses folded alike (Q4), <c>near</c> one character off (D9); null without a text. <paramref name="Format"/> is the format the module
+/// fitted the text to, <c>unknown</c> when it fitted none, and <paramref name="Country"/> that format's country (ISO 3166-1 alpha-2); both
+/// null for a read stored before formats (add-only, 2026-11-10).
 /// </summary>
 public sealed record ModuleReadModel(
     string Id,
@@ -74,7 +76,9 @@ public sealed record ModuleReadModel(
     bool CropKept,
     bool ContextKept,
     bool Low,
-    string? Match);
+    string? Match,
+    string? Format = null,
+    string? Country = null);
 
 /// <summary>A page of reads, newest first; <paramref name="Next"/> is the cursor of the next page, null on the last.</summary>
 public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, string? Next);
@@ -622,7 +626,7 @@ public static class ModuleListsApi
         bool contextKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(EnrichmentCropStore.ContextOf(row.CropRef!)) is not null;
         ModuleNamedRef? vehicle = identity is null ? null : new ModuleNamedRef(identity.Identity.Id, identity.Identity.Name ?? (identity.Texts.Count > 0 ? identity.Texts[0] : string.Empty));
         return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, CropPath(module, row.Id), url + "/context",
-            cropKept, contextKept, row.Low, null);
+            cropKept, contextKept, row.Low, null, row.Format, row.Country);
     }
 
     /// <summary>How a read matched the text asked for: <c>exact</c>, <c>similar</c> or <c>near</c>; null without a text.</summary>

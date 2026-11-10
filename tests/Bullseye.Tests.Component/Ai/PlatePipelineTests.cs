@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// 1f Task 11: the plate family end to end on the picks' real files (oim-v9t-384 into fpo-cct-xs-v1) over Task 1's synthetic set, rendered
+/// 1f Task 11: the plate family end to end on the picks' real files (oim-v9t-384 into fpo-cct-xs-v2) over Task 1's synthetic set, rendered
 /// here from the same seed (<c>tools/PlateFixtures</c>: seed 1, 500 vehicle pictures of 640 x 480, plates 10 to 60 px). The files are not
 /// in git: set <c>BULLSEYE_PLATE_MODELS</c> to a folder holding them (searched below it), for example
 /// <c>BULLSEYE_PLATE_MODELS=.superpowers/models-1f-task1 dotnet test tests/Bullseye.Tests.Component --filter PlatePipelineTests</c>.
@@ -22,14 +22,16 @@ namespace Bullseye.Tests.Component.Ai;
 public sealed class PlatePipelineTests(ITestOutputHelper output)
 {
     private const string DetectorName = "oim-v9t-384";
-    private const string ReaderName = "fpo-cct-xs-v1";
+    private const string ReaderName = "fpo-cct-xs-v2";
     private const int Count = 500, Width = 640, Height = 480, MinPlate = 10, MaxPlate = 60;
 
     /// <summary>
-    /// Task 1's end-to-end figure for this pair (the 1f spike notes, "End to end"): 409 of 500 folded (Q4), 348
-    /// exact, in Python with OpenCV's resize. The C# pipeline must reach it within a few reads (its resize rounds a little differently).
+    /// What this pair measured with cct-xs-v2 and the renderer's made-up formats decoded (2026-11-10, CPU): 350 of 500 exact, 397 folded
+    /// (Q4). Task 1's figure with cct-xs-v1 and no formats (the 1f spike notes, "End to end") was 348 exact, 409
+    /// folded: the formats turn doubtful reads of a wrong shape into reads of unknown format (kept, unsure) rather than near misses. The
+    /// pipeline must stay within a few reads of it.
     /// </summary>
-    private const int Task1Folded = 409, Task1Exact = 348, Tolerance = 10;
+    private const int MeasuredFolded = 397, MeasuredExact = 350, Tolerance = 10;
 
     [PlateModelsFact]
     public void The_plate_pipeline_reads_rendered_plates_as_well_as_task_1_measured()
@@ -39,9 +41,11 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
         ModelEntry detector = catalogue.Single(entry => entry.Name == DetectorName);
         ModelEntry reader = catalogue.Single(entry => entry.Name == ReaderName);
         var options = new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] };
-        var family = new PlateTier2Family(cancellation => new PlateStages(
-            PlateDetectorFamily.Create(detector, Checked(folder, detector), options, cancellation),
-            PlateOcrFamily.Create(reader, Checked(folder, reader), options, cancellation)));
+        var family = new PlateTier2Family(
+            cancellation => new PlateStages(
+                PlateDetectorFamily.Create(detector, Checked(folder, detector), options, cancellation),
+                PlateOcrFamily.Create(reader, Checked(folder, reader), options, cancellation)),
+            RenderedFormats());
         using ITier2Models models = family.Load(default);
 
         int exact = 0, folded = 0;
@@ -66,20 +70,38 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
             folded += EnrichmentText.Fold(text) == EnrichmentText.Fold(sample.Text) ? 1 : 0;
         }
 
-        output.WriteLine($"exact {exact}/{Count} (Task 1: {Task1Exact}), folded {folded}/{Count} (Task 1: {Task1Folded}) on {models.Device}");
+        output.WriteLine($"exact {exact}/{Count} (measured: {MeasuredExact}), folded {folded}/{Count} (measured: {MeasuredFolded}) on {models.Device}");
 
-        // plates.min_confidence against the read's confidence (the lowest character's), beside Task 1's on the mean character's:
-        // >= 0.80 kept 424 (82 % right), >= 0.90 kept 408 (85 %), >= 0.95 kept 377 (88 %). Measured here (2026-11-10, CPU) on the lowest:
-        // 0.50 kept 417 (83 %), 0.60 kept 395 (86 %), 0.70 kept 375 (88 %), 0.80 kept 356 (89 %), 0.90 kept 330 (91 %), 0.95 kept 302 (92 %).
-        // So 0.90 keeps fewer and surer reads than Task 1's 0.90 did; about 0.60 keeps what it kept. The default is the owner's call.
+        // plates.min_confidence against the read's confidence (the lowest character's; an unknown-format read is held below 0.5).
+        // cct-xs-v1 without formats (2026-11-10, CPU): 0.50 kept 417 (83 % right), 0.60 kept 395 (86 %), 0.90 kept 330 (91 %).
+        // cct-xs-v2 with the made-up formats (2026-11-10, CPU): 0.50 kept 343 (342 right), 0.60 kept 340 (339), 0.70 kept 337 (336),
+        // 0.80 kept 330 (all right), 0.90 kept 318 (all), 0.95 kept 308 (all). The default (0.6) is the owner's call.
         foreach (double threshold in new[] { 0.50, 0.60, 0.70, 0.80, 0.90, 0.95 })
         {
             (double Confidence, bool Right)[] kept = [.. reads.Where(read => read.Confidence >= threshold)];
             output.WriteLine($">= {threshold:0.00}: kept {kept.Length}, right {kept.Count(read => read.Right)} ({(kept.Length == 0 ? 0 : 100.0 * kept.Count(read => read.Right) / kept.Length):0}%)");
         }
 
-        Assert.True(folded >= Task1Folded - Tolerance, $"Folded {folded}/{Count}, Task 1 measured {Task1Folded}.");
-        Assert.True(exact >= Task1Exact - Tolerance, $"Exact {exact}/{Count}, Task 1 measured {Task1Exact}.");
+        Assert.True(folded >= MeasuredFolded - Tolerance, $"Folded {folded}/{Count}, measured {MeasuredFolded}.");
+        Assert.True(exact >= MeasuredExact - Tolerance, $"Exact {exact}/{Count}, measured {MeasuredExact}.");
+    }
+
+    /// <summary>
+    /// The renderer's made-up formats (<see cref="PlateRenderer.Formats"/>, no jurisdiction's) as plate formats, all on: the formats are
+    /// data, so a set of invented plates gets invented formats and the decoding is measured as the product runs it.
+    /// </summary>
+    private static IReadOnlyList<PlateFormat> RenderedFormats()
+    {
+        IEnumerable<string> formats = PlateRenderer.Formats.Select((layout, i) => $$"""
+            {
+              "id": "zz-made{{i}}", "country": "ZZ", "kind": "car", "enabledByDefault": true,
+              "layout": { "lines": 1, "aspect": 4, "regionBox": "none" },
+              "sets": [ { "name": "L", "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }, { "name": "D", "characters": "0123456789" } ],
+              "fold": [],
+              "fields": [ { "name": "main", "pattern": [{{string.Join(", ", layout.Where(c => c != ' ').Select(c => $"\"{c}\""))}}] } ]
+            }
+            """);
+        return PlateFormats.Parse($$"""{"version": 1, "formats": [{{string.Join(", ", formats)}}]}""");
     }
 
     private static string Checked(string folder, ModelEntry entry)
@@ -114,14 +136,14 @@ internal sealed class PlateModelsFactAttribute : FactAttribute
     {
         if (Folder is null)
         {
-            Skip = "The plate model files are not in git: set BULLSEYE_PLATE_MODELS to a folder holding yolo-v9-t-384-license-plates-end2end.onnx and cct_xs_v1_global.onnx.";
+            Skip = "The plate model files are not in git: set BULLSEYE_PLATE_MODELS to a folder holding yolo-v9-t-384-license-plates-end2end.onnx and cct_xs_v2_global.onnx.";
         }
     }
 
     public static string? Folder =>
         Environment.GetEnvironmentVariable("BULLSEYE_PLATE_MODELS") is { Length: > 0 } path && Directory.Exists(path)
         && Directory.EnumerateFiles(path, "yolo-v9-t-384-license-plates-end2end.onnx", SearchOption.AllDirectories).Any()
-        && Directory.EnumerateFiles(path, "cct_xs_v1_global.onnx", SearchOption.AllDirectories).Any()
+        && Directory.EnumerateFiles(path, "cct_xs_v2_global.onnx", SearchOption.AllDirectories).Any()
             ? path
             : null;
 }

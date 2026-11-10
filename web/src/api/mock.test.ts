@@ -619,9 +619,12 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 91 box-wide settings (with the detection group and its motion lookback, the plates module's three, the analysis budget's four, the event lead-in, face recognition's four and F7's three weaker-detection settings, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(91);
+  // The catalog's 92 box-wide settings (with the detection group and its motion lookback, the plates module's four, the analysis budget's four, the event lead-in, face recognition's four and F7's three weaker-detection settings, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(92);
   expect(paths(global)).not.toContain('events.counted');
+  // The plate formats, an ordered list, are a box's setting a camera can override.
+  expect(paths(global)).toContain('plates.formats');
+  expect(paths(camera)).toContain('plates.formats');
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');

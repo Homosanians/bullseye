@@ -123,6 +123,7 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.Plates, layer => layer.Plates, (layer, value) => layer with { Plates = value }, Kinds.Boolean, settings => settings.Plates),
         new Plain<double>(SettingPaths.PlateMinConfidence, layer => layer.PlateMinConfidence, (layer, value) => layer with { PlateMinConfidence = value }, Kinds.Number, settings => settings.PlateMinConfidence),
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
+        new Reference<IReadOnlyList<string>>(SettingPaths.PlateFormats, layer => layer.PlateFormats, (layer, value) => layer with { PlateFormats = value }, Kinds.Labels, settings => settings.PlateFormats),
         new Plain<int>(SettingPaths.Tier2HourlySeconds, layer => layer.Tier2HourlySeconds, (layer, value) => layer with { Tier2HourlySeconds = value }, Kinds.Int, settings => settings.Tier2HourlySeconds),
         new Reference<string>(SettingPaths.OvernightFrom, layer => layer.OvernightFrom, (layer, value) => layer with { OvernightFrom = value }, Kinds.Text, settings => settings.OvernightFrom),
         new Reference<string>(SettingPaths.OvernightTo, layer => layer.OvernightTo, (layer, value) => layer with { OvernightTo = value }, Kinds.Text, settings => settings.OvernightTo),

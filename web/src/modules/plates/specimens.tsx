@@ -31,7 +31,8 @@ const NOW = Date.parse('2026-11-10T09:30:00Z');
 
 /** The mock's made-up reads as the reads list draws them. */
 function specimenReads(): PlateRead[] {
-  return MOCK_PLATE_READS.slice(0, 3).map((read, index) => ({
+  // All four: an older read (no format), an unknown-format one and a Russian one (generated text).
+  return MOCK_PLATE_READS.map((read, index) => ({
     id: read.id,
     objectId: `object-${read.id}`,
     camera: read.camera,
@@ -45,6 +46,8 @@ function specimenReads(): PlateRead[] {
     cropKept: true,
     low: read.low,
     match: index === 2 ? 'similar' : null,
+    format: read.format ?? null,
+    country: read.country ?? null,
   }));
 }
 
@@ -90,6 +93,29 @@ function ReadsSpecimen() {
         bad={{
           example: <Said lines={['ZZ1001 96 %', 'XQ5507 42 % (red)']} />,
           why: 'a percentage, and a colour that says what a word should (owner: words only).',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <span className={styles.what}>
+              <span className={styles.meta}>Russia</span>
+              <span className={styles.meta}>Unknown format</span>
+            </span>
+          ),
+          why: "the plate format in words on its own muted line: the country's name in the user's language, or Unknown format; nothing for a read stored before formats.",
+        }}
+        bad={{
+          example: (
+            <Said
+              lines={[
+                'X000XX00 (a flag), RU 88 %',
+                'XQ5507 unknown 42 %',
+                'Gate, 09:25 and Russia joined by a middle dot',
+              ]}
+            />
+          ),
+          why: 'a flag, a country code or a confidence percentage for the format, and a middle dot as a separator (owner: words only).',
         }}
       />
       <DoDont
@@ -188,7 +214,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
     title: 'Plate reads',
-    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, how a search matched in words (Similar characters, One character off), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
+    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, One character off), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
     draw: () => <ReadsSpecimen />,
   },
   {

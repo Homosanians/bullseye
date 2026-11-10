@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ModuleSettingsContribution } from '../api/types';
 import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
-import { NumberSetting, OnOffSetting } from '../screens/settings/fields';
+import { NumberSetting, OnOffSetting, RankedListSetting } from '../screens/settings/fields';
 import settingsStyles from '../screens/settings/settings.module.css';
 import type { SettingsScope } from '../screens/settings/useSettingsScope';
 import { contributionsAt, drawnRows } from './contributions';
@@ -26,24 +27,43 @@ function ContributedRows({
   scope: SettingsScope;
   layer: 'global' | 'camera';
 }) {
+  const { t, i18n } = useTranslation('core');
+  const words = { t, language: i18n.language };
   return drawnRows(module, contribution).map((path) => {
     const field = fieldOf(module, path);
     if (!field) return null;
-    return field.control === 'number' ? (
-      <NumberSetting
-        key={path}
-        scope={scope}
-        layer={layer}
-        path={path}
-        label={field.label}
-        unit={field.unit}
-        min={field.min}
-        max={field.max}
-        scale={field.scale}
-      />
-    ) : (
-      <OnOffSetting key={path} scope={scope} layer={layer} path={path} label={field.label} />
-    );
+    switch (field.control) {
+      case 'number':
+        return (
+          <NumberSetting
+            key={path}
+            scope={scope}
+            layer={layer}
+            path={path}
+            label={field.label}
+            unit={field.unit}
+            min={field.min}
+            max={field.max}
+            scale={field.scale}
+          />
+        );
+      case 'ranked':
+        return (
+          <RankedListSetting
+            key={path}
+            scope={scope}
+            layer={layer}
+            path={path}
+            label={field.label}
+            choices={field.choices(words)}
+            empty={field.empty(words)}
+          />
+        );
+      case 'onoff':
+        return (
+          <OnOffSetting key={path} scope={scope} layer={layer} path={path} label={field.label} />
+        );
+    }
   });
 }
 

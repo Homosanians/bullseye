@@ -15,6 +15,9 @@ public static class PlateModule
     /// <summary>The setting of the least plate height, in the main frame's pixels of the detector's box (<c>plates.min_height</c>).</summary>
     public const string MinHeightSetting = "plates.min_height";
 
+    /// <summary>The setting of the formats tried, in the admin's order, as a JSON array of format ids (<c>plates.formats</c>).</summary>
+    public const string FormatsSetting = "plates.formats";
+
     /// <summary>The model tasks of its catalogue entries (the manifest's <c>models</c>).</summary>
     public const string DetectTask = "plate_detect";
 

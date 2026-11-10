@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bullseye.local/schemas/plate-formats.schema.json",
+  "title": "Plate formats",
+  "description": "The shape of plate-formats.json. What a schema cannot say (a pattern names only its format's sets, a fold lands on one of them, ids are unique) is checked when the file is loaded (PlateFormats.Parse).",
+  "type": "object",
+  "required": ["version", "formats"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string" },
+    "version": { "const": 1 },
+    "formats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "country", "kind", "enabledByDefault", "layout", "sets", "fold", "fields"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable: stored on every read decoded with it. The country in lower case, then the kind.",
+            "type": "string",
+            "pattern": "^[a-z]{2}(-[a-z0-9]+)+$",
+            "maxLength": 32
+          },
+          "country": { "description": "ISO 3166-1 alpha-2.", "type": "string", "pattern": "^[A-Z]{2}$" },
+          "kind": { "type": "string", "enum": ["car", "motorcycle", "trailer"] },
+          "enabledByDefault": { "type": "boolean" },
+          "layout": {
+            "type": "object",
+            "required": ["lines", "aspect", "regionBox"],
+            "additionalProperties": false,
+            "properties": {
+              "lines": { "type": "integer", "minimum": 1, "maximum": 2 },
+              "aspect": { "description": "The plate's width over its height.", "type": "number", "minimum": 0.5, "maximum": 10 },
+              "regionBox": { "description": "Where a separate region box sits, or none.", "type": "string", "enum": ["none", "right"] }
+            }
+          },
+          "sets": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["name", "characters"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "pattern": "^[A-Z]$" },
+                "characters": { "type": "string", "minLength": 1, "maxLength": 64 }
+              }
+            }
+          },
+          "fold": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "additionalProperties": false,
+              "properties": {
+                "from": { "type": "string", "minLength": 1, "maxLength": 1 },
+                "to": { "type": "string", "minLength": 1, "maxLength": 1 }
+              }
+            }
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["name", "pattern"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z]+$" },
+                "pattern": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string", "pattern": "^[A-Z]\\??$" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
