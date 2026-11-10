@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { createApiClient } from '../api/client';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext, useApi } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { DETECTION_MODULE } from '../api/mockPhase1f';
@@ -57,15 +57,21 @@ const DEMO: ModuleInfo = {
   measured: false,
 };
 
-/** The mock box of the specimens: its modules list the demo module, and a run of it is going. */
-const BOX = createMockControlPlane(NOW, { modules: [DEMO] });
-const API = createApiClient({ fetch: BOX.fetch });
-void API.startReindex({
-  module: DEMO.id,
-  allCameras: true,
-  from: new Date(NOW - 24 * HOUR_MS).toISOString(),
-  to: new Date(NOW).toISOString(),
-});
+/**
+ * The mock box of the specimens, made when the page draws them: its modules list the demo module,
+ * whose switch (`detection.enabled`) is on, and a run of it is going.
+ */
+async function demoBox() {
+  const api = createApiClient({ fetch: createMockControlPlane(NOW, { modules: [DEMO] }).fetch });
+  await api.updateSettings({ values: { [DEMO.switch]: true } });
+  await api.startReindex({
+    module: DEMO.id,
+    allCameras: true,
+    from: new Date(NOW - 24 * HOUR_MS).toISOString(),
+    to: new Date(NOW).toISOString(),
+  });
+  return api;
+}
 
 /** The tonight's window starts tomorrow at 01:00 in this browser's zone: "Work resumes tomorrow at …". */
 const TOMORROW_ONE = (() => {
@@ -120,7 +126,7 @@ function Sub({ children }: { children: ReactNode }) {
 
 function Specimens() {
   const { global, camera } = useScopes();
-  const [on, setOn] = useState(true);
+  const [minutes, setMinutes] = useState('10');
   if (global.settings === null || camera.settings === null) return null;
   return (
     <>
@@ -397,26 +403,34 @@ function Specimens() {
       <DoDont
         good={{
           example: (
-            <div className={styles.panelFrame}>
-              <SettingGroup>
-                <CompactRows value>
-                  <SettingRow label="Demo module">
-                    <Switch label="Demo module" hideLabel checked={on} onChange={setOn} />
-                  </SettingRow>
-                </CompactRows>
-              </SettingGroup>
+            <div className={`${styles.panelFrame} ${styles.panel}`}>
+              <CompactRows value>
+                <SettingRow label="Hourly budget">
+                  <NumberField
+                    label="Hourly budget"
+                    hideLabel
+                    value={minutes}
+                    unit="min"
+                    onChange={setMinutes}
+                  />
+                </SettingRow>
+              </CompactRows>
             </div>
           ),
-          why: 'the label left and the control at the right end of the same line, inside the panel.',
+          why: 'in a panel the label is left and the control at the right end of its line, inside the panel’s edge.',
         }}
         bad={{
           example: (
-            <div className={styles.panelFrame}>
-              <SettingGroup>
-                <SettingRow label="Demo module">
-                  <Switch label="Demo module" hideLabel checked={on} onChange={setOn} />
-                </SettingRow>
-              </SettingGroup>
+            <div className={`${styles.panelFrame} ${styles.panel}`}>
+              <SettingRow label="Hourly budget">
+                <NumberField
+                  label="Hourly budget"
+                  hideLabel
+                  value={minutes}
+                  unit="min"
+                  onChange={setMinutes}
+                />
+              </SettingRow>
             </div>
           ),
           why: 'the page’s wide label column in a narrow panel: the control is pushed past its edge.',
@@ -426,10 +440,21 @@ function Specimens() {
   );
 }
 
-/** The specimens, on their own mock box. */
+/** The specimens, on their own mock box, made once the page draws them. */
 export function Tier2Specimen() {
+  const [api, setApi] = useState<ApiClient | null>(null);
+  useEffect(() => {
+    let current = true;
+    void demoBox().then((made) => {
+      if (current) setApi(made);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+  if (api === null) return null;
   return (
-    <ApiContext value={API}>
+    <ApiContext value={api}>
       <Specimens />
     </ApiContext>
   );

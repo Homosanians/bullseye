@@ -7,7 +7,7 @@ import type { CameraFilters, Device } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
-import { CompactRows, SettingGroup } from '../../components/SettingRow';
+import { SettingGroup } from '../../components/SettingRow';
 import { useFilters } from '../../filters/useFilters';
 import { navigate } from '../../navigation';
 import { notificationHref } from '../events/eventsAddress';
@@ -120,23 +120,21 @@ export function CameraNotificationRows({ device }: { device: Device }) {
 export function CameraNotifications({ device, scope }: { device: Device; scope: SettingsScope }) {
   const { t } = useTranslation('core');
   return (
-    <CompactRows value>
-      <div className={styles.stack}>
-        {scope.settings === null ? (
-          <ScopeLoading scope={scope} />
-        ) : (
-          <SectionForm
-            scope={scope}
-            name={t('cameraNotifications.form', { camera: device.name })}
-            savesWithBar
-          >
-            <SettingGroup title={t('cameraNotifications.pushes')}>
-              <BreakTimeSetting scope={scope} layer="camera" />
-            </SettingGroup>
-          </SectionForm>
-        )}
-        <CameraNotificationRows device={device} />
-      </div>
-    </CompactRows>
+    <div className={styles.stack}>
+      {scope.settings === null ? (
+        <ScopeLoading scope={scope} />
+      ) : (
+        <SectionForm
+          scope={scope}
+          name={t('cameraNotifications.form', { camera: device.name })}
+          savesWithBar
+        >
+          <SettingGroup title={t('cameraNotifications.pushes')}>
+            <BreakTimeSetting scope={scope} layer="camera" />
+          </SettingGroup>
+        </SectionForm>
+      )}
+      <CameraNotificationRows device={device} />
+    </div>
   );
 }

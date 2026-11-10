@@ -3,17 +3,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { Device } from '../../api/types';
+import type { Device, ModuleInfo } from '../../api/types';
 import { cameraContributedPaths } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
 import { DETECTION, detectionShown } from '../../modules/detection/detection';
-import { modulesOn, useModules } from '../../modules/useModules';
+import { useModules } from '../../modules/useModules';
 import { useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
-import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
+import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { formatClock } from '../../time/boxTime';
 import { CameraSettingsContext } from '../devices/CameraClockCard';
@@ -89,16 +89,25 @@ export const CAMERA_PANEL_PATHS = [
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'notifications';
 
+/**
+ * Whether a module of recorded footage (any but detection) is on for a camera: it lists the camera
+ * among those it is on for, or its switch is global only and on, which is on for every camera.
+ */
+export function footageOn(modules: readonly ModuleInfo[], cameraId: string): boolean {
+  return modules.some(
+    (module) =>
+      module.id !== DETECTION &&
+      (module.onCameras.includes(cameraId) ||
+        (module.on && !module.switchScopes.includes('camera'))),
+  );
+}
+
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
   const drawn = useDetectionGroupDrawn('camera.detection');
   // A module of recorded footage on for this camera (plates, faces): its own hourly budget (1f D6).
-  const modules = useModules();
-  const on = modulesOn(modules);
-  const footage = modules.some(
-    (module) => module.id !== DETECTION && on.has(module.id) && module.onCameras.includes(deviceId),
-  );
+  const footage = footageOn(useModules(), deviceId);
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
     let current = true;
@@ -320,96 +329,93 @@ export function CameraPanel({
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (
-        <CompactRows value>
-          <div className={styles.stack}>
+        <div className={styles.stack}>
+          <SettingNote>
+            {overrides === 0 ? 'None' : overrides} set for this camera.{' '}
+            <InfoTip about="Set for this camera" placement="bottom" align="start">
+              A dot marks a value set for this camera; the rest follow the global settings.
+            </InfoTip>
+          </SettingNote>
+          {hidden.length > 0 && (
             <SettingNote>
-              {overrides === 0 ? 'None' : overrides} set for this camera.{' '}
-              <InfoTip about="Set for this camera" placement="bottom" align="start">
-                A dot marks a value set for this camera; the rest follow the global settings.
-              </InfoTip>
+              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
+              {hidden.length === 1 ? '' : 's'} not used now.{' '}
+              <Button
+                variant="link"
+                onClick={() => {
+                  for (const path of hidden) scope.reset(path);
+                }}
+              >
+                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+              </Button>
             </SettingNote>
-            {hidden.length > 0 && (
-              <SettingNote>
-                {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'}{' '}
-                override
-                {hidden.length === 1 ? '' : 's'} not used now.{' '}
-                <Button
-                  variant="link"
-                  onClick={() => {
-                    for (const path of hidden) scope.reset(path);
-                  }}
-                >
-                  {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
-                </Button>
-              </SettingNote>
-            )}
-            <SectionForm scope={scope} name={`${device.name} settings`} savesWithBar>
-              <div className={styles.panelForm}>
-                <SettingGroup title="Retention">
-                  <RetentionRows
-                    scope={scope}
-                    layer="camera"
-                    strategy={strategy}
-                    cameraId={device.id}
-                  />
-                </SettingGroup>
-                <SettingGroup title="Recording">
-                  <RecordingRows scope={scope} layer="camera" strategy={strategy} />
-                </SettingGroup>
-                <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
-                  <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
-                  <ModuleSettings target="camera.events" scope={scope} />
-                </SettingGroup>
-                <DetectionGroup deviceId={device.id} scope={scope} />
-                <SettingGroup title="Live view">
-                  <ChoiceSetting
-                    scope={scope}
-                    layer="camera"
-                    path="liveview.quality"
-                    label="Live quality"
-                    info={LIVE_QUALITY_INFO}
-                    choices={LIVE_QUALITY_CHOICES}
-                  />
-                  <ChoiceSetting
-                    scope={scope}
-                    layer="camera"
-                    path="liveview.fit"
-                    label="Picture"
-                    info={FIT_INFO}
-                    choices={FIT_CHOICES}
-                  />
-                </SettingGroup>
-                <PtzSettings deviceId={device.id} scope={scope} />
-                <Collapsible
-                  title="Advanced"
-                  variant="card"
-                  forceOpen={
-                    scope.errors['cameras.tls_trust'] !== undefined ||
-                    scope.errors['cameras.timestamps'] !== undefined
-                  }
-                >
-                  <ChoiceSetting
-                    scope={scope}
-                    layer="camera"
-                    path="cameras.tls_trust"
-                    label="Certificate trust"
-                    info={TLS_TRUST_INFO}
-                    look="radios"
-                    choices={TLS_TRUST_CHOICES}
-                  />
-                  <ChoiceSetting
-                    scope={scope}
-                    layer="camera"
-                    path="cameras.timestamps"
-                    label="Camera clock"
-                    info={TIMESTAMPS_INFO}
-                    choices={TIMESTAMPS_CHOICES}
-                  />
-                </Collapsible>
-              </div>
-            </SectionForm>
-          </div>
-        </CompactRows>
+          )}
+          <SectionForm scope={scope} name={`${device.name} settings`} savesWithBar>
+            <div className={styles.panelForm}>
+              <SettingGroup title="Retention">
+                <RetentionRows
+                  scope={scope}
+                  layer="camera"
+                  strategy={strategy}
+                  cameraId={device.id}
+                />
+              </SettingGroup>
+              <SettingGroup title="Recording">
+                <RecordingRows scope={scope} layer="camera" strategy={strategy} />
+              </SettingGroup>
+              <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
+                <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
+                <ModuleSettings target="camera.events" scope={scope} />
+              </SettingGroup>
+              <DetectionGroup deviceId={device.id} scope={scope} />
+              <SettingGroup title="Live view">
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="liveview.quality"
+                  label="Live quality"
+                  info={LIVE_QUALITY_INFO}
+                  choices={LIVE_QUALITY_CHOICES}
+                />
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="liveview.fit"
+                  label="Picture"
+                  info={FIT_INFO}
+                  choices={FIT_CHOICES}
+                />
+              </SettingGroup>
+              <PtzSettings deviceId={device.id} scope={scope} />
+              <Collapsible
+                title="Advanced"
+                variant="card"
+                forceOpen={
+                  scope.errors['cameras.tls_trust'] !== undefined ||
+                  scope.errors['cameras.timestamps'] !== undefined
+                }
+              >
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="cameras.tls_trust"
+                  label="Certificate trust"
+                  info={TLS_TRUST_INFO}
+                  look="radios"
+                  choices={TLS_TRUST_CHOICES}
+                />
+                <ChoiceSetting
+                  scope={scope}
+                  layer="camera"
+                  path="cameras.timestamps"
+                  label="Camera clock"
+                  info={TIMESTAMPS_INFO}
+                  choices={TIMESTAMPS_CHOICES}
+                />
+              </Collapsible>
+            </div>
+          </SectionForm>
+        </div>
       )}
     </SidePanel>
   );

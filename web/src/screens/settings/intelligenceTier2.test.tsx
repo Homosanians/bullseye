@@ -10,6 +10,8 @@ import { AsAdmin } from '../../test/asAdmin';
 import i18n from 'i18next';
 import { formatClock } from '../../time/boxTime';
 import { resumeWords } from './ModulesBudget';
+import { footageOn } from './CameraPanel';
+import { PLATES_MODULE } from '../../api/mockPhase1f';
 import { Settings } from '../Settings';
 
 /*
@@ -173,8 +175,14 @@ test('a run shows its progress as it goes', async () => {
   expect(within(runs).getByText('Running')).toBeInTheDocument();
 }, 20_000);
 
-test('a running run can be cancelled', async () => {
-  const { api } = await renderPage();
+test('a running run can be cancelled, and the hours of older versions are read again', async () => {
+  let staleRead = 0;
+  const { api } = await renderPage({
+    read: (target) => {
+      if (target === 'reindex/stale') staleRead += 1;
+      return undefined;
+    },
+  });
   await api.startReindex({
     module: 'plates',
     allCameras: true,
@@ -191,7 +199,35 @@ test('a running run can be cancelled', async () => {
   );
   expect(await within(runs).findByText('Cancelled')).toBeInTheDocument();
   expect(within(runs).queryByRole('button', { name: /Cancel re-analysing/ })).toBeNull();
+  // Read once with the page, and again as the run ended: some of its hours were read again.
+  await waitFor(() => {
+    expect(staleRead).toBe(2);
+  });
 });
+
+test("a camera's panel has its own hourly budget only while a module of footage is on for it", async () => {
+  // Plates on for the gate alone.
+  await renderPage({ cameras: ['gate'] });
+  const user = userEvent.setup();
+  /** The camera panel's Detection group, once the plates rows the module list brings are in it. */
+  const detection = async (name: string) => {
+    window.location.hash = `#/settings/cameras/${name.toLowerCase()}`;
+    const panel = await screen.findByRole('complementary', { name }, { timeout: 5000 });
+    await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+    const group = await within(panel).findByRole(
+      'region',
+      { name: 'Detection' },
+      { timeout: 5000 },
+    );
+    // Text, not roles: the page behind is large and a role query over it is slow.
+    await waitFor(() => {
+      expect(group.textContent).toContain('Minimum plate height');
+    });
+    return group;
+  };
+  expect((await detection('Gate')).textContent).toContain('Hourly budget');
+  expect((await detection('Yard')).textContent).not.toContain('Hourly budget');
+}, 60_000);
 
 test('a camera the module is off for is refused at the cameras, and the dialog stays', async () => {
   // Plates on for the gate alone; the run asks for it and another camera the box turns down.
@@ -286,3 +322,11 @@ test('a model installed on Intelligence reads the modules again, so Needs models
   });
   expect(within(row).getByText('All')).toBeInTheDocument();
 }, 25_000);
+
+test('a footage module whose switch is global only, on, is on for every camera', () => {
+  const module = { ...PLATES_MODULE, on: true, onCameras: [], state: 'on' as const };
+  // A switch of both levels lists the cameras it is on for; one that is global only lists none.
+  expect(footageOn([module], 'gate')).toBe(false);
+  expect(footageOn([{ ...module, switchScopes: ['global'] }], 'gate')).toBe(true);
+  expect(footageOn([{ ...module, on: false, switchScopes: ['global'] }], 'gate')).toBe(false);
+});

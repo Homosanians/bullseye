@@ -567,7 +567,6 @@ function ReindexDialog({
         </form>
       ) : (
         <>
-          {failures.announcer}
           <ReindexConfirm
             module={module?.name ?? ''}
             cameras={cameraWords}
@@ -583,6 +582,7 @@ function ReindexDialog({
               void start();
             }}
           />
+          {failures.announcer}
         </>
       )}
     </Modal>
