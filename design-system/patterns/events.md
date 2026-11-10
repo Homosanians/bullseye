@@ -44,6 +44,8 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 
 `EventResults` as Search had them: the count, day headings, list | grid, live rows while the range reaches now (`fresh` arrivals), Alerts in the accent and Detections muted (`.days[data-show]`), urgent alerts first under "Urgent". On a phone they are rows. The result playing has `aria-current` and `--color-surface-selected`.
 
+- **More results come by Load more, never a cap**: a secondary "Load more" button under the results, as in Logs and Notifications sent, `waiting` while its page is on the way (busy past the delay, its words kept); the next page also loads as the end of the list comes into view. Each page is asked by the server's cursor (the last result's id as `before`, the range fixed by the first page), so no result shows twice and none is skipped, however many pages are loaded. **Don't:** "Showing the first 500 results. Narrow the time range or filters" in place of the button.
+
 ## The player pane (E-R5)
 
 - **The selected result plays in the page**: `QuickPlayer` with `frame="pane"`, the same player as the dialog and the phone's sheet (`ClipPlayer`, [components.md](../components.md)): its clip window with the camera's pre- and post-roll round the whole event, played from the lead-in before it, the scrub bar with elapsed / length beside it, one playback row (play, frames, speed; sound and quality on the right), and in the pane's header previous and next (`[` `]`), the clip's download and "Open in timeline" (the camera at that moment): [components.md › Player controls](../components.md#player-controls), its Do and Don't on the page.

@@ -115,10 +115,8 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
   };
 }
 
-/** One page of the search; the server allows 200 at most. */
+/** One page of the search; the server allows 200 at most. Load more asks the next one by its cursor, with no cap on how many are kept. */
 export const PAGE_SIZE = 50;
-/** At most this many results are kept on the page (D14); past it the person narrows the search. */
-export const KEEP_MAX = 500;
 
 export interface SearchTotal {
   count: number;
@@ -136,8 +134,6 @@ interface Held {
   /** The range, fixed when the first page was asked, so that the pages that follow ask the same; no start (empty) for any time. */
   from: string;
   to: string;
-  /** The page is full: more exists that is not kept. */
-  capped: boolean;
   failed: unknown;
   /** The results a refresh of the top brought in after the first page (they show their arrival). */
   fresh: ReadonlySet<string>;
@@ -155,7 +151,6 @@ export interface EventSearch {
   total: SearchTotal | null;
   /** More pages exist and can be loaded. */
   hasMore: boolean;
-  capped: boolean;
   error: unknown;
   loadingMore: boolean;
   moreError: unknown;
@@ -174,25 +169,24 @@ export interface EventSearch {
 
 /**
  * The newest page merged into the results held: what is new goes in by its start (newest first),
- * the count is the server's new one and at most `KEEP_MAX` are kept. A full page that is all new
+ * the count is the server's new one, and the pages loaded below stay with their cursor. A full page that is all new
  * leaves a gap of unknown results under it, so it starts the list over instead.
  */
 export function mergeTop(
-  held: Pick<Held, 'items' | 'next' | 'total' | 'capped' | 'fresh'>,
+  held: Pick<Held, 'items' | 'next' | 'total' | 'fresh'>,
   page: { items: readonly EventHit[]; next?: string; total?: SearchTotal },
-): Pick<Held, 'items' | 'next' | 'total' | 'capped' | 'fresh'> {
+): Pick<Held, 'items' | 'next' | 'total' | 'fresh'> {
   const seen = new Set(held.items.map((hit) => hit.event.id));
   const added = page.items.filter((hit) => !seen.has(hit.event.id));
   const total = page.total ?? held.total;
   if (added.length === 0) return { ...held, total };
   const fresh = new Set([...held.fresh, ...added.map((hit) => hit.event.id)]);
   if (page.next !== undefined && added.length === page.items.length) {
-    return { items: [...page.items], next: page.next, total, capped: false, fresh };
+    return { items: [...page.items], next: page.next, total, fresh };
   }
   // A stable sort: results with the same start keep the server's order, the new ones first.
   const merged = [...added, ...held.items].sort((a, b) => startOf(b) - startOf(a));
-  if (merged.length <= KEEP_MAX) return { ...held, items: merged, total, fresh };
-  return { items: merged.slice(0, KEEP_MAX), next: null, total, capped: true, fresh };
+  return { ...held, items: merged, total, fresh };
 }
 
 /**
@@ -280,7 +274,6 @@ export function useEventSearch(
           total: page.total ?? null,
           from: fromIso,
           to: toIso,
-          capped: false,
           failed: null,
           fresh: NONE_FRESH,
         });
@@ -295,7 +288,6 @@ export function useEventSearch(
           total: null,
           from: fromIso,
           to: toIso,
-          capped: false,
           failed: error,
           fresh: NONE_FRESH,
         });
@@ -331,13 +323,10 @@ export function useEventSearch(
           if (last?.key !== base.key || last.next !== next) return last;
           // A late event can come on a second page too: no result is kept twice.
           const seen = new Set(last.items.map((hit) => hit.event.id));
-          const merged = [...last.items, ...page.items.filter((hit) => !seen.has(hit.event.id))];
-          const over = merged.length >= KEEP_MAX;
           return {
             ...last,
-            items: merged.slice(0, KEEP_MAX),
-            next: over ? null : (page.next ?? null),
-            capped: over && (merged.length > KEEP_MAX || page.next !== undefined),
+            items: [...last.items, ...page.items.filter((hit) => !seen.has(hit.event.id))],
+            next: page.next ?? null,
           };
         });
         setLoadingFor(null);
@@ -406,7 +395,6 @@ export function useEventSearch(
       items: [],
       total: { count: 0, more: false },
       hasMore: false,
-      capped: false,
       error: null,
       loadingMore: false,
       moreError: null,
@@ -428,7 +416,6 @@ export function useEventSearch(
     items: shown?.items ?? [],
     total: shown?.total ?? null,
     hasMore: shown !== null && !stale && shown.next !== null,
-    capped: shown?.capped ?? false,
     error: held?.failed ?? null,
     loadingMore,
     moreError: moreFailed?.key === key ? moreFailed.error : null,

@@ -1,8 +1,11 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
-import type { EventHit } from '../../api/types';
+import type { ApiClient } from '../../api/client';
+import type { EventHit, EventSearchQuery, EventSearchResponse } from '../../api/types';
 import { FAKE_DETECTIONS } from '../../feed/feedFakeBox';
 import { clipWindowOf } from './clipWindow';
-import { hitOfRow, KEEP_MAX, mergeTop } from './useEventSearch';
+import { hitOfRow, mergeTop, PAGE_SIZE, useEventSearch } from './useEventSearch';
+import type { EventSearchState } from './searchAddress';
 
 const T0 = Date.parse('2026-10-24T12:00:00Z');
 
@@ -26,7 +29,6 @@ const held = (items: EventHit[], next: string | null = 'cursor') => ({
   items,
   next,
   total: { count: items.length, more: false },
-  capped: false,
   fresh: new Set<string>(),
 });
 
@@ -59,15 +61,54 @@ test('a full newest page that is all new starts the list over, since what lies u
   expect(after.next).toBe('y');
 });
 
-test('no more than the kept most stay, and the list says it is capped', () => {
-  const items = Array.from({ length: KEEP_MAX }, (_, index) =>
-    hit(`old-${String(index)}`, index + 10),
-  );
+test('a refresh of the top past five hundred keeps every result and the way to the next page', () => {
+  const items = Array.from({ length: 500 }, (_, index) => hit(`old-${String(index)}`, index + 10));
   const after = mergeTop(held(items), { items: [hit('new', 1), items[0] as EventHit], next: 'n' });
-  expect(after.items).toHaveLength(KEEP_MAX);
+  expect(after.items).toHaveLength(501);
   expect(after.items[0]?.event.id).toBe('new');
-  expect(after.capped).toBe(true);
-  expect(after.next).toBeNull();
+  expect(after.next).toBe('cursor');
+});
+
+test('load more goes on past five hundred: each page once, by the cursor, nothing skipped', async () => {
+  const PAGES = 12;
+  const all = PAGES * PAGE_SIZE;
+  const asked: (string | undefined)[] = [];
+  const api = {
+    searchEvents: (query: EventSearchQuery): Promise<EventSearchResponse> => {
+      asked.push(query.before);
+      // Numbered newest first; the cursor is the id of the last one given.
+      const start = query.before === undefined ? 0 : Number(query.before.slice(2)) + 1;
+      const items = Array.from({ length: Math.min(PAGE_SIZE, all - start) }, (_, offset) =>
+        hit(`n-${String(start + offset)}`, start + offset + 1),
+      );
+      const end = start + items.length;
+      return Promise.resolve({ items, ...(end < all ? { next: `n-${String(end - 1)}` } : {}) });
+    },
+  } as unknown as ApiClient;
+  const state: EventSearchState = { range: '30d', cameras: [], sources: [], types: [] };
+  const { result } = renderHook(() => useEventSearch(api, state, 'UTC'));
+  await waitFor(() => {
+    expect(result.current.items).toHaveLength(PAGE_SIZE);
+  });
+  for (let page = 2; page <= PAGES; page++) {
+    expect(result.current.hasMore).toBe(true);
+    act(() => {
+      result.current.more();
+    });
+    expect(result.current.loadingMore).toBe(true);
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(page * PAGE_SIZE);
+    });
+  }
+  expect(ids(result.current.items)).toEqual(
+    Array.from({ length: all }, (_, index) => `n-${String(index)}`),
+  );
+  expect(asked).toEqual([
+    undefined,
+    ...Array.from({ length: PAGES - 1 }, (_, page) => `n-${String((page + 1) * PAGE_SIZE - 1)}`),
+  ]);
+  expect(result.current.hasMore).toBe(false);
+  expect(result.current.loadingMore).toBe(false);
 });
 
 test("a feed row (a filter's or Detections') plays in its camera's own pre-roll and post-roll", () => {
