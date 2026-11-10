@@ -48,8 +48,11 @@ public sealed class PlateTier2Family : ITier2Family
     /// <summary>The fewest characters a read must have to be a plate's (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 
-    /// <summary>The largest share of a read one character may take (<see cref="Plausible"/>): gravel and car paint read as one digit over and over.</summary>
-    public const double MaxRepeatedShare = 0.6;
+    /// <summary>
+    /// The largest share of a read one character may take (<see cref="Plausible"/>): gravel and car paint read as one digit over and
+    /// over. 0.7, not lower: a prized plate of nine may hold one digit six times (two thirds).
+    /// </summary>
+    public const double MaxRepeatedShare = 0.7;
 
     /// <summary>
     /// The plate of the track among those found: the cut-out is twice the track's box, so it may show a neighbour's plate, or gravel or
@@ -83,7 +86,9 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// Whether a read can be a plate's: at least <see cref="MinCharacters"/> characters, and no one character more than
-    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored.
+    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored. A stopgap until per-country
+    /// plate formats come (owner's decision: formats as data, tried in a priority order, the country found from the plate's features;
+    /// Russian first), which will tell a plate from noise far better than its length and repeats can.
     /// </summary>
     public static bool Plausible(string text)
     {

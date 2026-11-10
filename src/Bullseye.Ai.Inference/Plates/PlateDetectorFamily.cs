@@ -19,7 +19,7 @@ public static class PlateDetectorFamily
 
     /// <summary>
     /// The least score a box is kept at. Task 1 measured oim-v9t-384's recall at 0.25 (0.92 on 640 x 480 cut-outs); on the owner's
-    /// dune clips (2026-11-11) every box read with at most 3 characters wrong scored 0.7 or more, and a parked car's bonnet read as
+    /// dune clips (2026-11-10) every box read with at most 3 characters wrong scored 0.7 or more, and a parked car's bonnet read as
     /// a plate scored 0.25 to 0.29. Higher floors cost the synthetic set (<c>PlatePipelineTests</c>, plates of 24 px and up) its
     /// stroke-font plates: 0.3 loses 4 of 373 folded reads, 0.4 loses 16 and 0.5 loses 45. So 0.3, and the read's plausibility
     /// (<see cref="PlateTier2Family.Plausible"/>) and the track's box (<see cref="PlateTier2Family.Pick"/>) do the rest.
