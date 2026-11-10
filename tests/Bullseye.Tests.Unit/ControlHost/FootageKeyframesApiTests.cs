@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Bullseye.Contracts.Media;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Media;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -123,5 +127,43 @@ public sealed class FootageKeyframesApiTests
         Assert.NotNull(other);
         first!.Dispose();
         Assert.NotNull(limit.TryEnter("token-a"));
+    }
+
+    [Fact]
+    public async Task The_keyframe_relay_keeps_the_servers_least_response_rate_so_a_stalled_reader_is_cut_off()
+    {
+        var rate = new RateFeature();
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpMinResponseDataRateFeature>(rate);
+        context.Response.Body = new MemoryStream();
+        using HttpResponseMessage answer = Ok();
+
+        CopyEnd end = await VideoRelay.CopyAsync(answer, context.Response, CancellationToken.None, readerMayPause: false);
+
+        Assert.Equal(CopyEnd.Done, end);
+        Assert.False(rate.Cleared);
+        Assert.True(FootageSearchApi.KeyframeRelayDeadline <= TimeSpan.FromSeconds(30));
+
+        // A player's segment, which pauses its reads, still turns it off.
+        using HttpResponseMessage segment = Ok();
+        await VideoRelay.CopyAsync(segment, context.Response, CancellationToken.None);
+        Assert.True(rate.Cleared);
+    }
+
+    private sealed class RateFeature : IHttpMinResponseDataRateFeature
+    {
+        private MinDataRate? _rate = new(240, TimeSpan.FromSeconds(5));
+
+        public bool Cleared { get; private set; }
+
+        public MinDataRate? MinDataRate
+        {
+            get => _rate;
+            set
+            {
+                _rate = value;
+                Cleared = value is null;
+            }
+        }
     }
 }

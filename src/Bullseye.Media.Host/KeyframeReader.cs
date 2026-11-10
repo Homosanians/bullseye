@@ -42,7 +42,7 @@ public static class KeyframeReader
     /// and the avcC or hvcC record WebCodecs takes, with the track's number and its NAL length size. Null when it holds no video
     /// track this reader knows.
     /// </summary>
-    public static SegmentVideo? Video(Stream file, StillPlace place)
+    public static async Task<SegmentVideo?> VideoAsync(Stream file, StillPlace place, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(place);
@@ -53,7 +53,7 @@ public static class KeyframeReader
 
         byte[] init = new byte[place.InitLength];
         file.Position = 0;
-        if (file.ReadAtLeast(init, init.Length, throwOnEndOfStream: false) < init.Length
+        if (await file.ReadAtLeastAsync(init, init.Length, throwOnEndOfStream: false, cancellation).ConfigureAwait(false) < init.Length
             || RecordedSamples.VideoTrack(init) is not { } track)
         {
             return null;

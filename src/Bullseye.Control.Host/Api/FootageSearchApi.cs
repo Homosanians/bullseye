@@ -224,20 +224,30 @@ public static class FootageSearchApi
 
         long started = time.GetTimestamp();
         HttpResponseMessage? upstream = null;
+        // The whole relay is bounded, as the media core's answer is: a reader that stops frees its place soon.
+        using var deadline = new CancellationTokenSource(KeyframeRelayDeadline, time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, deadline.Token);
+        CancellationToken cancellation = bounded.Token;
         try
         {
-            upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), context.RequestAborted).ConfigureAwait(false);
+            upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), cancellation).ConfigureAwait(false);
             if (upstream.StatusCode == HttpStatusCode.Unauthorized && VideoApi.Reload(tickets, measurements))
             {
                 upstream.Dispose();
-                upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), context.RequestAborted).ConfigureAwait(false);
+                upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), cancellation).ConfigureAwait(false);
             }
 
             switch ((int)upstream.StatusCode)
             {
                 case StatusCodes.Status200OK:
                     long sent = 0;
-                    await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted, bytes => sent = bytes).ConfigureAwait(false);
+                    CopyEnd end = await VideoRelay.CopyAsync(upstream, context.Response, cancellation, bytes => sent = bytes, readerMayPause: false).ConfigureAwait(false);
+                    if (end != CopyEnd.Done && deadline.IsCancellationRequested)
+                    {
+                        // Not taken within the deadline: the connection goes, and with it the session's place.
+                        context.Abort();
+                    }
+
                     long took = (long)time.GetElapsedTime(started).TotalMilliseconds;
                     string who = context.SignedInUser()?.Name ?? "-";
                     ControlLog.KeyframesServed(logger, id, stream, moments.Length, sent, took, who);
@@ -257,8 +267,13 @@ public static class FootageSearchApi
         {
             return AdoptionApi.MediaDown();
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            if (deadline.IsCancellationRequested)
+            {
+                context.Abort();
+            }
+
             return Results.Empty;
         }
         finally
@@ -266,6 +281,9 @@ public static class FootageSearchApi
             upstream?.Dispose();
         }
     }
+
+    /// <summary>The longest a keyframe answer is relayed for (the media core's own deadline, and a little more).</summary>
+    internal static readonly TimeSpan KeyframeRelayDeadline = TimeSpan.FromSeconds(20);
 
     /// <summary>A place among the stills a session may have in the making at once (<see cref="StillRelayLimit.PerSession"/>); null when it has them all, counted and logged.</summary>
     internal static IDisposable? EnterStill(HttpContext context, StillRelayLimit limit, StillMeasurements measurements, ILoggerFactory loggers)

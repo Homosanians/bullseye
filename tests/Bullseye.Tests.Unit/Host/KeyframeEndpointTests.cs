@@ -214,6 +214,40 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
     }
 
     [Fact]
+    public async Task Viewers_that_never_read_their_answers_hold_no_read_place()
+    {
+        (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2], durationSeconds: 4);
+        Record(_index, _store, file);
+        var stalled = new List<HttpResponseMessage>();
+        for (int i = 0; i < StillReads.AtOnce + 2; i++)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/keyframes/gate/sub?{At(1, 3)}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tickets.Issue("gate", "sub", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
+            // The headers are taken, the body never read.
+            stalled.Add(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead));
+        }
+
+        // Every read place is free again: the answers were read before a byte of them was written.
+        var places = new List<Task<IDisposable?>>();
+        for (int i = 0; i < StillReads.AtOnce; i++)
+        {
+            places.Add(_reads.EnterAsync(CancellationToken.None));
+        }
+
+        Assert.All(places, place => Assert.True(place.IsCompletedSuccessfully));
+        Assert.All(stalled, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.All(stalled, response => Assert.NotNull(response.Content.Headers.ContentLength));
+        foreach (Task<IDisposable?> place in places)
+        {
+            IDisposable taken = Assert.IsAssignableFrom<IDisposable>(await place);
+            taken.Dispose();
+        }
+
+        stalled.ForEach(response => response.Dispose());
+        Assert.True(KeyframeEndpoint.AnswerDeadline <= TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
     public async Task With_every_read_place_taken_the_answer_is_busy()
     {
         (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2], durationSeconds: 4);

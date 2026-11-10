@@ -14,9 +14,10 @@ namespace Bullseye.Media.Host;
 /// is (the index's keyframe offsets, or the file's box headers); of its fragment only the <c>moof</c> and the keyframe's own bytes
 /// are read, and the decoder configuration comes from the segment's init segment. The media core decodes nothing.
 /// <para>
-/// The reads take one place among the still reads (<see cref="StillReads"/>: four at once, eight waiting two seconds), held for
-/// the whole answer, so trick play and stills together never take more of the disk than stills alone did; recording is never
-/// waited on. A segment being written is not read (its moments say <see cref="KeyframeMiss.NotYet"/>).
+/// The reads take one place among the still reads (<see cref="StillReads"/>: four at once, eight waiting two seconds) while the
+/// answer is read, never while it is written, so trick play and stills together never take more of the disk than stills alone
+/// did, and a viewer that stops reading holds no place; recording is never waited on. The answer, reads and writes, takes at
+/// most <see cref="AnswerDeadline"/>. A segment being written is not read (its moments say <see cref="KeyframeMiss.NotYet"/>).
 /// </para>
 /// <list type="bullet">
 /// <item>400: no moment, more than <see cref="KeyframeWire.MaxMoments"/>, or one that is not a whole number of milliseconds.</item>
@@ -29,6 +30,9 @@ public static class KeyframeEndpoint
 {
     /// <summary>The timescale the recorder writes its files with.</summary>
     private const uint Timescale = (uint)MediaTime.ClockRate;
+
+    /// <summary>The longest an answer may take, its reads and its writes: past it the connection is closed.</summary>
+    public static readonly TimeSpan AnswerDeadline = TimeSpan.FromSeconds(15);
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -66,7 +70,16 @@ public static class KeyframeEndpoint
             return;
         }
 
-        using IDisposable? turn = await services.GetRequiredService<StillReads>().EnterAsync(context.RequestAborted).ConfigureAwait(false);
+        ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
+        TimeProvider time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        // The whole answer, reads and writes, is bounded: a viewer that stops reading cannot keep a read place, nor the
+        // connection, for longer than this.
+        using var deadline = new CancellationTokenSource(AnswerDeadline, time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, deadline.Token);
+        CancellationToken cancellation = bounded.Token;
+
+        List<ReadOnlyMemory<byte>> parts;
+        IDisposable? turn = await services.GetRequiredService<StillReads>().EnterAsync(cancellation).ConfigureAwait(false);
         if (turn is null)
         {
             context.Response.Headers.RetryAfter = "1";
@@ -74,40 +87,65 @@ public static class KeyframeEndpoint
             return;
         }
 
-        ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
         var answer = new Answer(services.GetRequiredService<ISegmentStore>(), index, camera, role);
-        HttpResponse response = context.Response;
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = KeyframeWire.ContentType;
-        response.Headers.CacheControl = "no-store";
         try
         {
-            await response.Body.WriteAsync(KeyframeWire.Magic.ToArray(), context.RequestAborted).ConfigureAwait(false);
-            long written = KeyframeWire.Magic.Length;
+            // Read whole (at most MaxAnswerBytes) under the read place, which goes before a byte is written: a slow reader
+            // of the answer holds no place among the still reads.
+            parts = [KeyframeWire.Magic.ToArray()];
+            long length = KeyframeWire.Magic.Length;
             bool cut = false;
             foreach (long atMs in moments)
             {
-                if (written >= KeyframeWire.MaxAnswerBytes)
+                if (length >= KeyframeWire.MaxAnswerBytes)
                 {
                     cut = true;
                     break;
                 }
 
-                foreach (ReadOnlyMemory<byte> part in await answer.ForAsync(atMs, logger, context.RequestAborted).ConfigureAwait(false))
+                foreach (ReadOnlyMemory<byte> part in await answer.ForAsync(atMs, logger, cancellation).ConfigureAwait(false))
                 {
-                    await response.Body.WriteAsync(part, context.RequestAborted).ConfigureAwait(false);
-                    written += part.Length;
+                    parts.Add(part);
+                    length += part.Length;
                 }
             }
 
-            await response.Body.WriteAsync(KeyframeWire.EndRecord(cut), context.RequestAborted).ConfigureAwait(false);
+            parts.Add(KeyframeWire.EndRecord(cut));
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            // Gone, or past the deadline: nothing has been sent.
+            context.Abort();
+            return;
         }
         finally
         {
             answer.Dispose();
+            turn.Dispose();
+        }
+
+        HttpResponse response = context.Response;
+        response.StatusCode = StatusCodes.Status200OK;
+        response.ContentType = KeyframeWire.ContentType;
+        response.Headers.CacheControl = "no-store";
+        response.ContentLength = parts.Sum(part => (long)part.Length);
+        try
+        {
+            foreach (ReadOnlyMemory<byte> part in parts)
+            {
+                await response.Body.WriteAsync(part, cancellation).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // A reader that did not take the answer within the deadline: the connection goes.
+            HostLog.KeyframesNotTaken(logger, camera, role == StreamRole.Sub ? "sub" : "main");
+            context.Abort();
+        }
+        catch (IOException error)
+        {
+            // The viewer's connection was reset while the answer went out.
+            HostLog.KeyframesConnectionLost(logger, error, camera, role == StreamRole.Sub ? "sub" : "main");
         }
     }
 
@@ -174,7 +212,7 @@ public static class KeyframeEndpoint
 
             if (!_videos.TryGetValue(segment, out SegmentVideo? video))
             {
-                video = KeyframeReader.Video(file, place);
+                video = await KeyframeReader.VideoAsync(file, place, cancellation).ConfigureAwait(false);
                 _videos[segment] = video;
             }
 

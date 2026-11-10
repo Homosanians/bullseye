@@ -66,7 +66,7 @@ public sealed class TrickPlayCostTests(ITestOutputHelper output)
 
             // The keyframe path, as the media core runs it for each moment.
             await using var stream = new MemoryStream(file, writable: false);
-            SegmentVideo video = KeyframeReader.Video(stream, Place(1)) ?? throw new InvalidOperationException("no video track");
+            SegmentVideo video = await KeyframeReader.VideoAsync(stream, Place(1), CancellationToken.None) ?? throw new InvalidOperationException("no video track");
             long keyframeBytes = 0;
             long fragmentBytes = 0;
             for (int i = 1; i <= Fragments; i++)
@@ -83,7 +83,7 @@ public sealed class TrickPlayCostTests(ITestOutputHelper output)
                 for (int i = 1; i <= Fragments; i++)
                 {
                     StillPlace place = Place(i);
-                    _ = KeyframeReader.Video(stream, place);
+                    _ = await KeyframeReader.VideoAsync(stream, place, CancellationToken.None);
                     _ = await KeyframeReader.ReadAsync(stream, place, video, CancellationToken.None);
                 }
             }
