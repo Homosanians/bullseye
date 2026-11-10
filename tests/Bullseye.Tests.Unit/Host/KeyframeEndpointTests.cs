@@ -37,6 +37,7 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
     private SegmentIndex _index = null!;
     private MediaCore _core = null!;
     private StillReads _reads = null!;
+    private readonly KeyframeAnswers _answers = new();
     private WebApplication _app = null!;
     private HttpClient _http = null!;
 
@@ -58,7 +59,7 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ILoggerFactory>(new RecordedLogFactory(_log));
-        builder.Services.AddSingleton(_core).AddSingleton<ISegmentStore>(_store).AddSingleton(_tickets).AddSingleton(_reads)
+        builder.Services.AddSingleton(_core).AddSingleton<ISegmentStore>(_store).AddSingleton(_tickets).AddSingleton(_reads).AddSingleton(_answers)
             .AddSingleton<TimeProvider>(_time).AddSingleton(new VideoMetrics(_core.Meter));
         _app = builder.Build();
         MediaEndpoints.Map(_app);
@@ -78,7 +79,7 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
     ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync());
 
     /// <summary>A segment the recorder's writer made: a fragment at each of <paramref name="seconds"/>, each a keyframe and four deltas.</summary>
-    private static (StillFile File, byte[][] Keyframes, CodecConfiguration Configuration) Segment(VideoCodec codec, int[] seconds, int durationSeconds)
+    private static (StillFile File, byte[][] Keyframes, CodecConfiguration Configuration) Segment(VideoCodec codec, int[] seconds, int durationSeconds, int keyframeBytes = 40)
     {
         byte[] key = codec == VideoCodec.H264 ? TestStreams.Keyframe264() : TestStreams.Keyframe265();
         var configuration = CodecConfiguration.FromAnnexB(codec, key);
@@ -91,7 +92,7 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
             long start = seconds[i] * Second;
             long end = (i + 1 < seconds.Length ? seconds[i + 1] : durationSeconds) * Second;
             // A keyframe of its own size each, so that one is told from another.
-            byte[] idr = codec == VideoCodec.H264 ? TestStreams.Keyframe264(40 + i) : TestStreams.Keyframe265(40 + i);
+            byte[] idr = codec == VideoCodec.H264 ? TestStreams.Keyframe264(keyframeBytes + i) : TestStreams.Keyframe265(keyframeBytes + i);
             keyframes.Add(idr);
             var units = new List<AccessUnit> { new(new MediaTime(start), true, idr) };
             for (int frame = 1; frame < 5; frame++)
@@ -213,21 +214,30 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
+    /// <summary>A keyframe of about 300 KB: an answer that fills what a connection takes before its reader reads.</summary>
+    private const int LargeKeyframe = 300 * 1024;
+
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    /// <summary>Asks for the keyframes of the moments and takes the headers only: the body is never read.</summary>
+    private Task<HttpResponseMessage> AskWithoutReadingAsync(params double[] seconds)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/keyframes/gate/sub?{At(seconds)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tickets.Issue("gate", "sub", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
+        return _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task Viewers_that_never_read_their_answers_hold_no_read_place()
     {
-        (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2], durationSeconds: 4);
+        (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2, 4], durationSeconds: 6, keyframeBytes: LargeKeyframe);
         Record(_index, _store, file);
-        var stalled = new List<HttpResponseMessage>();
-        for (int i = 0; i < StillReads.AtOnce + 2; i++)
-        {
-            var request = new HttpRequestMessage(HttpMethod.Get, $"/keyframes/gate/sub?{At(1, 3)}");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tickets.Issue("gate", "sub", MediaTicket.UseRecordings, TimeSpan.FromSeconds(60)));
-            // The headers are taken, the body never read.
-            stalled.Add(await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead));
-        }
 
-        // Every read place is free again: the answers were read before a byte of them was written.
+        // More viewers than read places, none reading: each answer is far larger than a connection takes unread.
+        HttpResponseMessage[] stalled = await Task.WhenAll(
+            Enumerable.Range(0, StillReads.AtOnce + 2).Select(_ => AskWithoutReadingAsync(1, 3, 5))).WaitAsync(Patience);
+
+        // Every read place is free: the answers were read before a byte of them was written.
         var places = new List<Task<IDisposable?>>();
         for (int i = 0; i < StillReads.AtOnce; i++)
         {
@@ -236,15 +246,82 @@ public sealed class KeyframeEndpointTests : IAsyncLifetime, IAsyncDisposable
 
         Assert.All(places, place => Assert.True(place.IsCompletedSuccessfully));
         Assert.All(stalled, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
-        Assert.All(stalled, response => Assert.NotNull(response.Content.Headers.ContentLength));
+        Assert.All(stalled, response => Assert.True(response.Content.Headers.ContentLength > 3 * LargeKeyframe));
         foreach (Task<IDisposable?> place in places)
         {
             IDisposable taken = Assert.IsAssignableFrom<IDisposable>(await place);
             taken.Dispose();
         }
 
-        stalled.ForEach(response => response.Dispose());
-        Assert.True(KeyframeEndpoint.AnswerDeadline <= TimeSpan.FromSeconds(15));
+        foreach (HttpResponseMessage response in stalled)
+        {
+            response.Dispose();
+        }
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task A_write_no_one_reads_is_cut_at_the_deadline_and_frees_its_answer()
+    {
+        (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2, 4], durationSeconds: 6, keyframeBytes: LargeKeyframe);
+        Record(_index, _store, file);
+
+        using HttpResponseMessage stalled = await AskWithoutReadingAsync(1, 3, 5).WaitAsync(Patience);
+        long promised = stalled.Content.Headers.ContentLength ?? 0;
+
+        // Stalled in its write: it holds an answer's place, and none of the read places.
+        Assert.Equal(1, _answers.Open);
+        Task<IDisposable?>[] places = [.. Enumerable.Range(0, StillReads.AtOnce).Select(_ => _reads.EnterAsync(CancellationToken.None))];
+        Assert.All(places, place => Assert.True(place.IsCompletedSuccessfully));
+        foreach (Task<IDisposable?> place in places)
+        {
+            (await place)?.Dispose();
+        }
+
+        _time.Advance(KeyframeEndpoint.AnswerDeadline + TimeSpan.FromSeconds(1));
+        DateTime giveUp = DateTime.UtcNow + Patience;
+        while (_answers.Open > 0 && DateTime.UtcNow < giveUp)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(0, _answers.Open);
+        // The body the viewer finally reads is cut short of what was promised, or broken off.
+        long got = 0;
+        try
+        {
+            await using Stream body = await stalled.Content.ReadAsStreamAsync();
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = await body.ReadAsync(buffer).AsTask().WaitAsync(Patience)) > 0)
+            {
+                got += read;
+            }
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException)
+        {
+        }
+
+        Assert.True(got < promised, $"{got} of {promised} bytes");
+    }
+
+    [Fact]
+    public async Task Past_the_answers_under_way_at_once_another_is_turned_away()
+    {
+        (StillFile file, _, _) = Segment(VideoCodec.H264, [0, 2], durationSeconds: 4);
+        Record(_index, _store, file);
+        var held = new List<IDisposable>();
+        for (int i = 0; i < KeyframeAnswers.AtOnce; i++)
+        {
+            held.Add(_answers.TryEnter()!);
+        }
+
+        using HttpResponseMessage response = await AskAsync(At(1));
+        held.ForEach(answer => answer.Dispose());
+        using HttpResponseMessage after = await AskAsync(At(1));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("1", response.Headers.RetryAfter?.ToString());
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
     }
 
     [Fact]

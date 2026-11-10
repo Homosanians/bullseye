@@ -21,12 +21,12 @@ const config = (codec: string): KeyframeConfig => ({
   description: new Uint8Array([1]),
 });
 
-function pool(options: { refuse?: string; maxSide?: number } = {}) {
+function pool(options: { refuse?: string; maxSide?: number; max?: number } = {}) {
   const timers: { work: () => void; ms: number; cleared: boolean }[] = [];
   const decoders: { closed: boolean }[] = [];
   const sizes: { width: number; height: number }[] = [];
   const pool = new KeyframeDecoders({
-    max: 2,
+    max: options.max ?? 2,
     ...(options.maxSide === undefined ? {} : { maxSide: options.maxSide }),
     chunk: (data) => ({ data }) as unknown as EncodedVideoChunk,
     toImage: (_frame, size) => {
@@ -118,4 +118,19 @@ test('a decoder that refuses its configuration at once is closed, and the keyfra
 
   expect(made.map((each) => each.closed)).toEqual([true]);
   vi.restoreAllMocks();
+});
+
+test('a decoder that refuses the configuration of another camera is let go of, not kept under its key', async () => {
+  const { pool: decoders, decoders: made } = pool({ refuse: 'hvc1.bad', max: 1 });
+  await decoders.decode(config('hvc1.a'), new Uint8Array([1]));
+
+  // The one decoder is reconfigured for the other camera, which it refuses.
+  await expect(decoders.decode(config('hvc1.bad'), new Uint8Array([1]))).rejects.toThrow();
+  expect(made.map((each) => each.closed)).toEqual([true]);
+
+  // The first camera gets a decoder that works again.
+  await expect(decoders.decode(config('hvc1.a'), new Uint8Array([1]))).resolves.toHaveProperty(
+    'image',
+  );
+  expect(made.at(-1)?.closed).toBe(false);
 });

@@ -10,6 +10,7 @@ import { DECODE_FAILURES, IN_FLIGHT, KeyframeSource, type KeyframeAnswer } from 
 
 interface Asked {
   url: string;
+  signal: AbortSignal;
   answer: (answer: KeyframeAnswer) => void;
 }
 
@@ -17,9 +18,9 @@ function setup(unsupported: string[] = [], keepBytes?: number) {
   const asked: Asked[] = [];
   const pictures = new FakePictures(unsupported);
   const source = new KeyframeSource({
-    fetch: (url) =>
+    fetch: (url, signal) =>
       new Promise((resolve) => {
-        asked.push({ url, answer: resolve });
+        asked.push({ url, signal, answer: resolve });
       }),
     address: (deviceId, moments, stream) => `${deviceId}/${stream}?at=${moments.join(',')}`,
     pictures,
@@ -193,4 +194,23 @@ test('a box that refuses for now (a restart) is asked again, the camera keeping 
   void source.load('gate', 'sub', 1_000, live());
   await turn();
   expect(asked).toHaveLength(2);
+});
+
+test('closing the source (its session ended) aborts what is on its way, and a late answer decodes nothing', async () => {
+  const { source, asked, pictures, reply } = setup();
+  const waiting = source.load('gate', 'sub', 1_000, live());
+  await turn();
+  expect(asked).toHaveLength(1);
+
+  source.close();
+  expect(asked[0]?.signal.aborted).toBe(true);
+  await reply(0, [{ keyframe: [1_000, 0, 2_000] }, { end: false }]);
+
+  expect(await waiting).toEqual({ kind: 'none', reason: 'aborted' });
+  expect(pictures.decoded).toEqual([]);
+  // Opened again (a remount), it asks anew with a live request.
+  source.open();
+  void source.load('gate', 'sub', 1_000, live());
+  await turn();
+  expect(asked[1]?.signal.aborted).toBe(false);
 });

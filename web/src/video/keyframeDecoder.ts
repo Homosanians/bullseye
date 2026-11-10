@@ -237,7 +237,17 @@ export class KeyframeDecoders {
       oldest.key = key;
       oldest.used = this.clock;
       oldest.queue = oldest.queue.then(() => {
-        if (!oldest.dead) oldest.decoder.configure(decoderConfig(config));
+        if (oldest.dead) return;
+        try {
+          oldest.decoder.configure(decoderConfig(config));
+        } catch {
+          // Refused: the decoder holds the old configuration under the new key, so it is let go of,
+          // and the next keyframe of that camera gets a decoder of its own.
+          oldest.dead = true;
+          const at = this.slots.indexOf(oldest);
+          if (at >= 0) this.slots.splice(at, 1);
+          this.retire(oldest);
+        }
       });
       return oldest;
     }

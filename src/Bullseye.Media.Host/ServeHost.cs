@@ -472,6 +472,7 @@ public static class ServeHost
             services.GetRequiredService<ILogger<AudioTranscodes>>(),
             services.GetRequiredService<MediaCore>().Meter));
         builder.Services.AddSingleton(services => new StillReads(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(new KeyframeAnswers());
         builder.Services.AddSingleton(services =>
         {
             // Talk (Phase 1e): a camera's speaker is dialled under the rule every stream is.
