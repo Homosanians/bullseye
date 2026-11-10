@@ -41,6 +41,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   window.localStorage.clear();
+  // jsdom draws nothing: a keyframe is drawn over the last on a canvas (`HeldPicture`).
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: () => undefined,
+  } as unknown as CanvasRenderingContext2D);
 });
 
 afterEach(() => {
@@ -151,7 +155,7 @@ async function pickSpeed(bar: HTMLElement, from: string, to: string) {
 }
 
 const keyframePicture = () => screen.queryByTestId('keyframe-picture');
-const shownAt = () => Number(keyframePicture()?.getAttribute('src')?.split(':')[1]);
+const shownAt = () => Number(keyframePicture()?.getAttribute('data-picture')?.split(':')[1]);
 
 test('the speed menu goes to 128× on a computer', async () => {
   const user = userEvent.setup();

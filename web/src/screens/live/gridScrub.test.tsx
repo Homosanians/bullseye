@@ -28,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 interface Asked {
@@ -39,7 +40,7 @@ interface Asked {
 function setup(visible: string[] = ['gate', 'yard']) {
   const asked: Asked[] = [];
   const loader = {
-    load: (url: string, signal: AbortSignal) =>
+    loadOwn: (url: string, signal: AbortSignal) =>
       new Promise<StillResult>((resolve) => {
         asked.push({ url, signal, answer: resolve });
       }),
@@ -193,7 +194,7 @@ test('only the tiles within the viewport are on screen', () => {
 test('a camera with no footage at the moment is not asked, and its tile keeps its own picture', () => {
   const asked: string[] = [];
   const loader = {
-    load: (url: string) => {
+    loadOwn: (url: string) => {
       asked.push(url);
       return new Promise<StillResult>(() => undefined);
     },
@@ -281,4 +282,51 @@ test('in a box that scrolls on its own, only the tiles within the box are on scr
       { top: 120, bottom: 420, left: 16, right: 374 },
     ),
   ).toEqual(['gate', 'hall']);
+});
+
+test('the pictures are the scrub’s own: one replaced, and all at the end, are let go', async () => {
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  const { result, asked } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  await act(async () => {
+    asked[0]?.answer(picture('blob:first'));
+    await Promise.resolve();
+  });
+  act(() => {
+    result.current.preview(NOW - 50_000);
+    vi.advanceTimersByTime(SCRUB_EVERY_MS);
+  });
+  await act(async () => {
+    asked[1]?.answer(picture('blob:second'));
+    await Promise.resolve();
+  });
+  // The tile has drawn the first (HeldPicture): its address goes once the next one is there.
+  expect(result.current.stills.get('gate')).toBe('blob:second');
+  expect(revoke.mock.calls.map(([url]) => url)).toEqual(['blob:first']);
+  act(() => {
+    result.current.cancel();
+  });
+  expect(revoke.mock.calls.map(([url]) => url)).toEqual(['blob:first', 'blob:second']);
+  expect(result.current.stills.size).toBe(0);
+});
+
+test('a picture that comes after its moment was cancelled is let go, never shown', async () => {
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  const { result, asked } = setup(['gate']);
+  act(() => {
+    result.current.preview(NOW - 60_000);
+    vi.advanceTimersByTime(0);
+  });
+  act(() => {
+    result.current.cancel();
+  });
+  await act(async () => {
+    asked[0]?.answer(picture('blob:late'));
+    await Promise.resolve();
+  });
+  expect(result.current.stills.size).toBe(0);
+  expect(revoke).toHaveBeenCalledWith('blob:late');
 });

@@ -530,7 +530,8 @@ export function usePlayback({
                 pictureHold.set(false);
               }
             };
-            if (typeof image.decode === 'function') image.decode().then(show, show);
+            // A picture that cannot be decoded is not shown: the last one stays.
+            if (typeof image.decode === 'function') image.decode().then(show, () => undefined);
             else show();
           },
           onEdge: (atMs) => {

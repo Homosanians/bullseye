@@ -10,6 +10,11 @@ import { useStillLoader } from '../../search/stills';
  * release the final moment is asked for and the tiles seek as before; each tile keeps its still
  * until its own picture is at that moment (or `SCRUB_HOLD_MS` passes), so it does not flash back
  * to the old moment.
+ *
+ * The pictures are the scrub's own (`StillLoader.loadOwn`): a drag over many tiles would push the
+ * strip's and Search's pictures out of the loader's list, and their addresses with them. A tile's
+ * picture goes when the next one for it comes, and all of them when the scrub ends; the tile has
+ * drawn it by then (`HeldPicture`), so nothing on screen reads a picture that is gone.
  */
 
 /** The least time between two moments asked for while the handle moves: about four a second. */
@@ -34,6 +39,11 @@ export interface GridScrub {
 }
 
 const NONE: ReadonlyMap<string, string> = new Map();
+
+/** Lets go of a picture's object address (a test's page may have other addresses). */
+function letGo(url: string | undefined): void {
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+}
 
 /** A tile's picture this near the released moment has landed there (Live's `SEEK_LANDED_MS`). */
 export const SCRUB_LANDED_MS = 1000;
@@ -100,6 +110,29 @@ export function useGridScrub(
   useEffect(() => {
     latest.current = { visible, footage };
   });
+  /** The scrub's own picture of each tile, let go when replaced or when the scrub ends. */
+  const own = useRef(new Map<string, string>());
+  /** A tile's picture now (null: none); the one it replaces goes. */
+  const put = useCallback((id: string, url: string | null) => {
+    const before = own.current.get(id);
+    if (before === url) return;
+    if (url === null) own.current.delete(id);
+    else own.current.set(id, url);
+    letGo(before);
+    setStills((last) => {
+      if (url === null && !last.has(id)) return last;
+      const next = new Map(last);
+      if (url === null) next.delete(id);
+      else next.set(id, url);
+      return next;
+    });
+  }, []);
+  /** Every picture goes. */
+  const clearAll = useCallback(() => {
+    for (const url of own.current.values()) letGo(url);
+    own.current.clear();
+    setStills(NONE);
+  }, []);
 
   const clearTimers = () => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -118,24 +151,21 @@ export function useGridScrub(
       const ids = latest.current.visible();
       for (const id of ids) {
         if (latest.current.footage?.(id, atMs) === false) {
-          setStills((last) => {
-            if (!last.has(id)) return last;
-            const next = new Map(last);
-            next.delete(id);
-            return next;
-          });
+          put(id, null);
           continue;
         }
-        void loader.load(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
-          if (controller.signal.aborted) return;
-          if (result.kind === 'picture') {
-            setStills((last) => new Map(last).set(id, result.url));
+        void loader.loadOwn(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
+          if (result.kind !== 'picture') return;
+          if (controller.signal.aborted) {
+            letGo(result.url);
+            return;
           }
+          put(id, result.url);
         });
       }
-      if (final && ids.length === 0) setStills(NONE);
+      if (final && ids.length === 0) clearAll();
     },
-    [api, loader],
+    [api, loader, put, clearAll],
   );
 
   const preview = useCallback(
@@ -170,11 +200,11 @@ export function useGridScrub(
       hold.current = setTimeout(() => {
         hold.current = null;
         asking.current?.abort();
-        setStills(NONE);
+        clearAll();
         setReleasedAt(null);
       }, SCRUB_HOLD_MS);
     },
-    [ask],
+    [ask, clearAll],
   );
 
   const cancel = useCallback(() => {
@@ -183,19 +213,21 @@ export function useGridScrub(
     pending.current = null;
     asking.current?.abort();
     asking.current = null;
-    setStills(NONE);
+    clearAll();
     setReleasedAt(null);
-  }, []);
+  }, [clearAll]);
 
-  // Leaving the grid lets go of what is on its way.
-  useEffect(
-    () => () => {
+  // Leaving the grid lets go of what is on its way, and of the pictures.
+  useEffect(() => {
+    const pictures = own.current;
+    return () => {
       if (timer.current !== null) clearTimeout(timer.current);
       if (hold.current !== null) clearTimeout(hold.current);
       asking.current?.abort();
-    },
-    [],
-  );
+      for (const url of pictures.values()) letGo(url);
+      pictures.clear();
+    };
+  }, []);
 
   return { stills, releasedAt, preview, release, cancel };
 }
