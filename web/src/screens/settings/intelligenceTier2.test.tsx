@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { ModelLibrary, Tier2Backlog } from '../../api/types';
+import type { Tier2Backlog } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { formatClock } from '../../time/boxTime';
 import { Settings } from '../Settings';
@@ -71,16 +71,7 @@ async function renderPage({
   return { writes, api };
 }
 
-const modulesTable = () => screen.findByRole('table', { name: 'Modules' });
-
-async function moduleRow(name: string) {
-  const cell = await within(await modulesTable()).findByRole('cell', { name });
-  const row = cell.closest('tr');
-  if (!row) throw new Error(`no row for ${name}`);
-  return row;
-}
-
-// ---------- The plan's tests (1f Task 19) ----------
+// ---------- The plan's tests (1f Task 19; "plates show needs models" is on the Modules page) ----------
 
 test('a spent cap shows the held count and when work resumes', async () => {
   const resumes = new Date(Date.now() + 40 * 60_000).toISOString();
@@ -122,39 +113,6 @@ test("the backlog shows the oldest item's age", async () => {
   expect(row).not.toBeNull();
   if (!row) return;
   expect(within(row).getByRole('cell', { name: 'Licence plates' })).toBeInTheDocument();
-});
-
-test('plates show needs models until both are present', async () => {
-  const withInstalled =
-    (...names: string[]) =>
-    (target: string, body: unknown) =>
-      target === 'intelligence/models'
-        ? ({
-            ...(body as ModelLibrary),
-            models: (body as ModelLibrary).models.map((model) =>
-              names.includes(model.name) ? { ...model, state: 'installed' as const } : model,
-            ),
-          } satisfies ModelLibrary)
-        : undefined;
-
-  await renderPage({ read: withInstalled() });
-  let row = await moduleRow('Licence plates');
-  expect(await within(row).findByText('Needs models')).toBeInTheDocument();
-  // "Download" takes the reader to the module's models in the library.
-  expect(
-    within(row).getByRole('button', { name: 'Download the models of Licence plates' }),
-  ).toBeInTheDocument();
-  document.body.innerHTML = '';
-
-  await renderPage({ read: withInstalled('oim-v9t-384') });
-  row = await moduleRow('Licence plates');
-  expect(await within(row).findByText('Needs models')).toBeInTheDocument();
-  document.body.innerHTML = '';
-
-  await renderPage({ read: withInstalled('oim-v9t-384', 'fpo-cct-xs-v1') });
-  row = await moduleRow('Licence plates');
-  expect(await within(row).findByText('On')).toBeInTheDocument();
-  expect(within(row).queryByText('Needs models')).toBeNull();
 });
 
 // ---------- Re-analyse footage ----------

@@ -151,9 +151,6 @@ function stateBadge(t: T, model: ModelCard) {
   }
 }
 
-/** The id of a module's models in the library: where a "Needs models" download link takes the reader. */
-export const moduleModelsId = (module: string) => `module-models-${module}`;
-
 /** The library, read now and again while the page shows: every second while a download runs. */
 export function useModelLibrary() {
   const api = useApi();
@@ -859,7 +856,7 @@ export function ModelLibrarySection({
         </CompactRows>
       )}
       {byModule.map(({ module, models: own }) => (
-        <div key={module.id} id={moduleModelsId(module.id)}>
+        <div key={module.id}>
           <SettingSubheading>{module.name}</SettingSubheading>
           {tiles(own)}
         </div>

@@ -47,8 +47,8 @@ import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
 import { modulesOn, useModules } from '../../modules/useModules';
 import { navigate } from '../../navigation';
 import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
-import { ModelLibrarySection, useModelLibrary } from './ModelLibrary';
-import { BacklogCard, BudgetCard, ModulesCard, useTier2 } from './ModulesBudget';
+import { ModelLibrarySection } from './ModelLibrary';
+import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
@@ -883,7 +883,6 @@ export function IntelligenceSection({
   // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;
   const { backlog, stale } = useTier2(tier2 && admin);
-  const { library } = useModelLibrary();
   return (
     <div className={styles.page}>
       {(detecting || tier2) && (
@@ -894,14 +893,6 @@ export function IntelligenceSection({
         />
       )}
       {!detecting && !contributed && !tier2 && <DetectionOff />}
-      {(detecting || tier2) && (
-        // The modules that are on: the Modules page lists every one and switches them.
-        <ModulesCard
-          modules={modules.filter((module) => module.on)}
-          library={admin ? library : null}
-          phone={phone}
-        />
-      )}
       <SectionForm scope={scope} name="Intelligence">
         {(detecting || tier2) && <ModelLibrarySection scope={scope} detector={detecting} />}
         <DetectionCard scope={scope} />

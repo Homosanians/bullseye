@@ -1,5 +1,16 @@
 import type { TFunction } from 'i18next';
-import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CircleAlert,
+  Cpu,
+  Gauge,
+  Info,
+  KeyRound,
+  MemoryStick,
+  RotateCcw,
+  ShieldAlert,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -7,8 +18,10 @@ import { ApiError } from '../../api/client';
 import {
   PROBLEM_MODULE_DATA_DEPENDENTS,
   type Device,
+  type ModelLibrary,
   type ModuleDataDependent,
   type ModuleInfo,
+  type ModuleStateName,
 } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Badge } from '../../components/Badge';
@@ -28,6 +41,9 @@ import { areaHref } from '../areas';
 import { describeError } from '../errors';
 import { CameraScopesProvider, LayersSaveBar, useCameraScopes } from './cameraScopes';
 import { current, OnOffSetting } from './fields';
+import { keyframeHintOf } from '../../modules/cameraHints';
+import { useModelLibrary } from './ModelLibrary';
+import { spanWords } from './spanWords';
 import { SectionForm } from './SectionForm';
 import { moduleSwitches, sectionPaths, settingPlaces } from './sectionPaths';
 import styles from './settings.module.css';
@@ -123,18 +139,47 @@ function reachText(
   return `${String(on.length)} ${on.length === 1 ? 'camera' : 'cameras'}`;
 }
 
+/**
+ * Whether a module still lacks a model it needs (1f Q7): a task its manifest lists that no model
+ * of the library has present and verified (installed, or built in). A download running or a model
+ * not yet confirmed does not count. Null while the library is not read.
+ */
+export function needsModels(module: ModuleInfo, library: ModelLibrary | null): boolean | null {
+  if (module.models.length === 0) return false;
+  if (library === null) return null;
+  return module.models.some(
+    (task) =>
+      !library.models.some(
+        (model) =>
+          model.task === task && (model.state === 'installed' || model.state === 'built_in'),
+      ),
+  );
+}
+
+/**
+ * The state a module shows: the box's, or "Needs models" while a model it needs is not in the
+ * library yet (1f Q7; the box does not report that state, the web reads it from the library).
+ */
+export function shownState(module: ModuleInfo, library: ModelLibrary | null): ModuleStateName {
+  return (module.state === 'on' || module.state === 'off') && needsModels(module, library) === true
+    ? 'needs_models'
+    : module.state;
+}
+
 function CamerasCell({
   module,
   global,
   cameraIds,
+  library,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
   cameraIds: readonly string[];
+  library: ModelLibrary | null;
 }) {
   const on = useReach(module, global, cameraIds);
   const { t } = useTranslation('core');
-  const state = stateWords(t)[module.state];
+  const state = stateWords(t)[shownState(module, library)];
   if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
@@ -190,11 +235,20 @@ function CamerasList({
   global: SettingsScope;
   devices: readonly Device[];
 }) {
+  const { t } = useTranslation('core');
   const cameras = useCameraScopes();
   const path = module.switch;
   const ids = devices.map((device) => device.id);
   const ticked = ids.filter((id) => onForCamera(cameras.get(id), global, path));
   const checked = new Set([...ticked, ...(ticked.length > 0 ? [ALL_CAMERAS] : [])]);
+  // A module read a keyframe gap late says so of the ticked cameras whose gap is long (1f Task 1).
+  const hint = keyframeHintOf(module.id);
+  const late = devices.flatMap((device) => {
+    const gop = device.streams.find((stream) => stream.role === 'main')?.gopSeconds ?? null;
+    return hint !== null && ticked.includes(device.id) && gop !== null && gop > hint.ceilingSeconds
+      ? [t('tier2.modules.keyframeGap', { camera: device.name, seconds: gop })]
+      : [];
+  });
   if (cameras.size < ids.length || ids.some((id) => !cameras.get(id)?.settings)) {
     return null;
   }
@@ -216,21 +270,24 @@ function CamerasList({
   }
 
   return (
-    <CheckboxTree
-      label={`Cameras ${module.name} runs on`}
-      tickParents
-      mixedTicksAll
-      items={[
-        {
-          id: ALL_CAMERAS,
-          label: 'All cameras',
-          data: { 'setting-path': path },
-          children: devices.map((device) => ({ id: device.id, label: device.name })),
-        },
-      ]}
-      checked={checked}
-      onChange={choose}
-    />
+    <>
+      <CheckboxTree
+        label={`Cameras ${module.name} runs on`}
+        tickParents
+        mixedTicksAll
+        items={[
+          {
+            id: ALL_CAMERAS,
+            label: 'All cameras',
+            data: { 'setting-path': path },
+            children: devices.map((device) => ({ id: device.id, label: device.name })),
+          },
+        ]}
+        checked={checked}
+        onChange={choose}
+      />
+      {hint !== null && late.length > 0 && <SettingNote>{hint.words(t, late)}</SettingNote>}
+    </>
   );
 }
 
@@ -242,6 +299,7 @@ function ModulePanel({
   modal,
   footer,
   onClose,
+  library,
 }: {
   module: ModuleInfo;
   global: SettingsScope;
@@ -250,6 +308,8 @@ function ModulePanel({
   /** The Save bar, when the panel is over the page (a phone). */
   footer?: ReactNode;
   onClose: () => void;
+  /** The model library, for "Needs models" (1f Q7); null while not read. */
+  library: ModelLibrary | null;
 }) {
   const api = useApi();
   const { t, i18n } = useTranslation('core');
@@ -263,7 +323,17 @@ function ModulePanel({
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
-  const state = stateWords(t)[module.state];
+  const shown = shownState(module, library);
+  const state = stateWords(t)[shown];
+  // Needs models (1f Q7): its models are in the library on Intelligence while it is on.
+  const download =
+    shown !== 'needs_models' ? null : module.on ? (
+      <a href={`${areaHref('settings')}/intelligence`} className={styles.link}>
+        {t('tier2.modules.downloadModels')}
+      </a>
+    ) : (
+      t('tier2.modules.downloadWhenOn')
+    );
 
   async function deleteData() {
     setDeleting(true);
@@ -320,7 +390,7 @@ function ModulePanel({
                   label={module.name}
                   badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
                   disabled={blocked}
-                  note={why}
+                  note={why ?? download}
                 />
               </SettingGroup>
             )}
@@ -397,6 +467,7 @@ function ModulePanel({
             />
           </FactList>
         </SettingGroup>
+        <ModuleResources module={module} />
         {module.permissions.length > 0 && (
           <SettingGroup title="Permissions">
             <FactList label="Permissions">
@@ -436,6 +507,63 @@ function ModulePanel({
         )}
       </div>
     </SidePanel>
+  );
+}
+
+/**
+ * What a module costs (1f Task 19): the memory, CPU and accelerator time its manifest declares,
+ * marked estimated until they were measured on a box (1f D6b), and its restarts. A figure that is
+ * not declared, or that the system does not report, says so.
+ */
+function ModuleResources({ module }: { module: ModuleInfo }) {
+  const { t } = useTranslation('core');
+  const declared = (value: number, words: string) =>
+    value <= 0
+      ? t('tier2.modules.notDeclared')
+      : module.measured
+        ? words
+        : t('tier2.modules.estimate', { value: words });
+  const { memoryMiB, cpuShare, gpuSecondsPerHour } = module.budget;
+  const title = t('tier2.modules.resources');
+  return (
+    <SettingGroup title={title} info={t('tier2.modules.figuresInfo')}>
+      <FactList label={title}>
+        <FactRow
+          icon={MemoryStick}
+          tone="neutral"
+          mark={t('tier2.modules.memory')}
+          label={t('tier2.modules.memory')}
+          value={declared(memoryMiB, t('tier2.modules.mib', { count: memoryMiB }))}
+        />
+        <FactRow
+          icon={Cpu}
+          tone="neutral"
+          mark={t('tier2.modules.cpu')}
+          label={t('tier2.modules.cpu')}
+          value={declared(
+            cpuShare,
+            t('tier2.modules.cpuShare', { share: Math.round(cpuShare * 100) }),
+          )}
+        />
+        <FactRow
+          icon={Gauge}
+          tone="neutral"
+          mark={t('tier2.modules.gpu')}
+          label={t('tier2.modules.gpu')}
+          value={declared(
+            gpuSecondsPerHour,
+            t('tier2.modules.perHour', { span: spanWords(t, gpuSecondsPerHour) }),
+          )}
+        />
+        <FactRow
+          icon={RotateCcw}
+          tone="neutral"
+          mark={t('tier2.modules.restarts')}
+          label={t('tier2.modules.restarts')}
+          value={t('tier2.modules.notReported')}
+        />
+      </FactList>
+    </SettingGroup>
   );
 }
 
@@ -555,6 +683,8 @@ export function ModulesSection({
 }: ModulesSectionProps) {
   const { t } = useTranslation('core');
   const modules = useModules();
+  // "Needs models" is read from the library (1f Q7): the box does not report it.
+  const { library } = useModelLibrary();
   const phone = useMediaQuery(PHONE_QUERY);
   const open = modules.find((module) => module.id === openId) ?? null;
   const cameraIds = useMemo(() => (devices ?? []).map((device) => device.id), [devices]);
@@ -593,7 +723,9 @@ export function ModulesSection({
       header: 'Cameras',
       width: 112,
       wrap: true,
-      render: (module) => <CamerasCell module={module} global={scope} cameraIds={cameraIds} />,
+      render: (module) => (
+        <CamerasCell module={module} global={scope} cameraIds={cameraIds} library={library} />
+      ),
     },
     {
       key: 'licence',
@@ -652,6 +784,7 @@ export function ModulesSection({
             module={open}
             global={scope}
             devices={devices ?? []}
+            library={library}
             modal={phone}
             footer={modalBar ? saveBar('panel') : undefined}
             onClose={() => {
