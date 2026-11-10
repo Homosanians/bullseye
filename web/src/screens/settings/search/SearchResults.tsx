@@ -217,7 +217,8 @@ export function CardView({
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
     case 'intelligence.budget':
-      return <BudgetCard scope={scope} backlog={null} />;
+      // The settings alone: no backlog, so no time is said.
+      return <BudgetCard scope={scope} backlog={null} readAt={0} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.email':

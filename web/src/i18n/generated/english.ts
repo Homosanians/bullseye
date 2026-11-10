@@ -621,7 +621,6 @@ export const english = {
         resumesToday: 'at {time}',
         resumesTomorrow: 'tomorrow at {time}',
         resumesOn: 'on {date} at {time}',
-        cameraHourly: 'Hourly budget',
         hourly: 'Hourly budget',
         nightFrom: 'Night starts',
         nightTo: 'Night ends',
@@ -697,6 +696,11 @@ export const english = {
       stepBack: 'Back {step} (hold or press Up for steps)',
       stepBackTitle: 'Back {step} (←)',
       stepMenu: 'Back step',
+    },
+    cases: {
+      viewLabel: 'Show clips as',
+      viewGrid: 'Grid',
+      viewList: 'List',
     },
   },
 } as const;

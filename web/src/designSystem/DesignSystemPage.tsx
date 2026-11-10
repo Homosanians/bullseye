@@ -119,9 +119,11 @@ import styles from './designSystem.module.css';
 import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
+import { CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
+import { Tier2Specimen } from './Tier2Specimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -416,11 +418,13 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
+      ['analysis-budget', 'Analysis budget and re-analysis'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
+      ['case-clips', "A case's clips"],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
       ['alert-rules', 'Alert rules'],
@@ -751,6 +755,7 @@ export function DesignSystemPage() {
         <EventTypesPattern />
         <CheckboxListsPattern />
         <ModulesPattern />
+        <AnalysisBudgetPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -761,6 +766,7 @@ export function DesignSystemPage() {
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
         <LiveStepPattern />
+        <CaseClipsPattern />
         <PictureSwapPattern />
         <TrickPlayPattern />
         <TalkPattern />
@@ -2641,6 +2647,18 @@ function PictureSwapPattern() {
   );
 }
 
+function AnalysisBudgetPattern() {
+  return (
+    <Block
+      id="analysis-budget"
+      title="Analysis budget and re-analysis"
+      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
+    >
+      <Tier2Specimen />
+    </Block>
+  );
+}
+
 function TrickPlayPattern() {
   return (
     <Block
@@ -2661,6 +2679,18 @@ function StreamFallbackPattern() {
       rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On a phone held upright “⋯” carries the same dot and says why in its name (“More controls, main stream couldn't start”), and its tray has the reason as one short muted line directly under LQ/HQ: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
     >
       <StreamFallbackSpecimen />
+    </Block>
+  );
+}
+
+function CaseClipsPattern() {
+  return (
+    <Block
+      id="case-clips"
+      title="A case's clips"
+      rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows the box's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
+    >
+      <CaseClipsSpecimen />
     </Block>
   );
 }

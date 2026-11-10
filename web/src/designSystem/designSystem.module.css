@@ -130,6 +130,11 @@
   max-width: 390px;
 }
 
+/* A docked side panel's content width, for a specimen of a row inside one. */
+.panelFrame {
+  max-width: 340px;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -460,6 +465,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: var(--space-group);
+}
+
+.doDontStacked {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .doDontCase {

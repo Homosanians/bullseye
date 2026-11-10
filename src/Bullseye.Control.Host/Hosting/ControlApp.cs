@@ -1416,7 +1416,6 @@ public static class ControlApp
         }
     }
 
-    /// <summary>The control host's word on whether a module is on for a camera: its switch, and not failed; the core always.</summary>
     /// <summary>Whether the library has a present model of every task the module's manifest names (1f: its jobs need them on the AI host).</summary>
     internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
     {
@@ -1424,6 +1423,7 @@ public static class ControlApp
         return module.Models.All(task => entries.Any(entry => entry.Present && entry.Model.Task == task));
     }
 
+    /// <summary>The control host's word on whether a module is on for a camera: its switch, and not failed; the core always.</summary>
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
     {
         if (module == Domain.Modules.ModuleTableRules.Core)
