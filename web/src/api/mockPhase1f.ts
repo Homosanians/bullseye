@@ -723,8 +723,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
             .map((camera) => ({ camera, hours: 3, objects: 12 }));
           return {
             module: module.id,
-            model: 'fpo-cct-xs-v1',
-            modelVersion: '2026-11-04',
+            model: 'fpo-cct-xs-v2',
+            modelVersion: '2026-11-10',
             hours: cameras.reduce((sum, one) => sum + one.hours, 0),
             cameras,
           };
