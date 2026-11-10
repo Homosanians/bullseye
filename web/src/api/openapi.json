@@ -16023,6 +16023,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "list",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -20746,6 +20763,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "object",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {
@@ -22572,6 +22599,12 @@
             "format": "double"
           },
           "timeSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "objectId": {
             "type": [
               "null",
               "string"

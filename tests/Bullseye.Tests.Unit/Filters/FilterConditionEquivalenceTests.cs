@@ -124,6 +124,10 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["list match, one list"] = (Of(new ListMatchCondition(["l-vip"])), false),
         ["list match, either of two, one gone"] = (Of(new ListMatchCondition(["l-banned", "l-gone"])), false),
         ["list match in an OR group, or a person"] = (Of(new AnyOfCondition([[new ListMatchCondition(["l-vip"])], [new KindCondition(Pick.Only("person"))]])), false),
+        ["text match: as read, with similar characters, one off"] = (Of(new TextMatchCondition("QX7KZ93")), false),
+        ["text match: one character any"] = (Of(new TextMatchCondition("qx7k?93")), false),
+        ["text match: a run of any"] = (Of(new TextMatchCondition("WW*")), false),
+        ["text match and a list"] = (Of(new TextMatchCondition("QX7KZ93"), new ListMatchCondition(["l-banned"])), false),
         ["Stays as backfilled: label, zone and dwell"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch"))), new DwellCondition([ZonePick.ByName("Porch")], 30)), false),
         ["OR group of facts"] = (Of(new AnyOfCondition([[new FirstStepCondition()], [new CountedCondition()]])), false),
         ["F3: moving into a zone with the score at the entry"] = (Of(new MovingCondition([ZonePick.ByName("Street"), ZonePick.ByName("Porch")], MinScore: 0.5)), false),
@@ -429,6 +433,22 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             data[ListMatchCondition.DataKey] = lists;
         }
 
+        // 1f Task 18: the read the event shows, by its text and its enrichments row: as read, with a similar character (Z read as 2), one
+        // character short, another plate, or none.
+        string? text = (i / 5 % 5) switch
+        {
+            0 => "QX7KZ93",
+            1 => "QX7K293",
+            2 => "QX7KZ9",
+            3 => "WW1234",
+            _ => null,
+        };
+        if (text is not null)
+        {
+            data[TextMatchCondition.DataKey] = text;
+            data[TextMatchCondition.ReadKey] = $"n{i:00}";
+        }
+
         return data;
     }
 
@@ -462,6 +482,21 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         command.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data));
         command.ExecuteNonQuery();
+        if (e.Data.TryGetValue(TextMatchCondition.ReadKey, out string? readId) && e.Data.TryGetValue(TextMatchCondition.DataKey, out string? text))
+        {
+            using SqliteCommand read = connection.CreateCommand();
+            read.Transaction = transaction;
+            read.CommandText = """
+                INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
+                VALUES ($id, $object, 'm', 'text', 'recorded', 'ocr', 'v1', $value, 0.9, $key, $start, $start);
+                """;
+            read.Parameters.AddWithValue("$id", readId);
+            read.Parameters.AddWithValue("$object", $"{e.Id}-o0");
+            read.Parameters.AddWithValue("$value", JsonSerializer.Serialize(new { text }));
+            read.Parameters.AddWithValue("$key", Bullseye.Control.Domain.Tier2.EnrichmentText.Fold(text));
+            read.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
+            read.ExecuteNonQuery();
+        }
         for (int n = 0; n < e.Objects.Count; n++)
         {
             FilterObject o = e.Objects[n];

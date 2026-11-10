@@ -15,11 +15,16 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
 
     /// <summary>
     /// The filter condition kinds a module may contribute (1f Task 14): a condition of one of these is offered, and accepted in a filter that
-    /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists.
+    /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists; <c>text_match</c>
+    /// (1f Task 18) its tier-2 reads with text.
     /// </summary>
-    public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal) { Filters.ListMatchCondition.Name };
+    public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Filters.ListMatchCondition.Name,
+        Filters.TextMatchCondition.Name,
+    };
 
-    /// <summary>The filter condition kinds the module adds (schema 2): its lists' <c>list_match</c>. Empty for most modules.</summary>
+    /// <summary>The filter condition kinds the module adds (schema 2): its lists' <c>list_match</c>, its reads' <c>text_match</c>. Empty for most modules.</summary>
     public IReadOnlyList<string> FilterConditions { get; init; } = [];
 
     public bool IsEmpty => Settings.Count == 0 && FilterConditions.Count == 0;
@@ -134,6 +139,10 @@ public static class ModuleContributionRules
             else if (kind == Filters.ListMatchCondition.Name && manifest.Identities is null)
             {
                 yield return $"{who} contributes the filter condition {kind} but declares no identities, so it has no lists.";
+            }
+            else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
+            {
+                yield return $"{who} contributes the filter condition {kind} but reads no text, so it has none to match.";
             }
         }
     }

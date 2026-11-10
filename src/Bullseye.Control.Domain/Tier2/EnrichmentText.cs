@@ -89,6 +89,49 @@ public static class EnrichmentText
     }
 
     /// <summary>
+    /// The folded keys and <c>GLOB</c> patterns that find every text within <see cref="Distance"/> of <paramref name="query"/> in one look-up
+    /// of the search key: the folded pattern itself with a wildcard; without one, the folded text, each character changed (<c>?</c> in its
+    /// place), each one left out, and one more anywhere (D9). Empty when the query has no letter or digit.
+    /// </summary>
+    public static IReadOnlyList<string> SearchPatterns(string? query)
+    {
+        string folded = FoldPattern(query);
+        if (folded.Trim(Any).Length == 0)
+        {
+            return [];
+        }
+
+        if (HasWildcard(folded))
+        {
+            return [folded];
+        }
+
+        var patterns = new List<string> { folded };
+        void Add(string pattern)
+        {
+            if (!patterns.Contains(pattern, StringComparer.Ordinal))
+            {
+                patterns.Add(pattern);
+            }
+        }
+
+        for (int i = 0; i <= folded.Length; i++)
+        {
+            Add(folded.Insert(i, "?"));
+            if (i < folded.Length)
+            {
+                Add(string.Concat(folded.AsSpan(0, i), "?", folded.AsSpan(i + 1)));
+                if (folded.Length > 1)
+                {
+                    Add(folded.Remove(i, 1));
+                }
+            }
+        }
+
+        return patterns;
+    }
+
+    /// <summary>
     /// The items whose text is within <see cref="Distance"/> of the query, exact matches first, then one edit away; newest first within
     /// each. The one pure function Search ranks by (D9).
     /// </summary>

@@ -28,16 +28,16 @@ public sealed class TextReadStore(LogDatabase database)
     /// Up to <paramref name="limit"/> best reads on <paramref name="cameras"/>, newest first, from <paramref name="from"/> (inclusive) to
     /// <paramref name="to"/> (exclusive), after <paramref name="after"/>. With <paramref name="keyPatterns"/>, only reads whose search key is
     /// one of them or matches it (none given is every read; an empty list is none); with <paramref name="keyLength"/>, only keys of that
-    /// length range.
+    /// length range; with <paramref name="objects"/>, only the reads of those tracks (an empty list is none).
     /// </summary>
     public IReadOnlyList<TextRead> Page(string module, string kind, IReadOnlyCollection<string> cameras, DateTimeOffset? from, DateTimeOffset? to,
-        TextReadCursor? after, IReadOnlyCollection<string>? keyPatterns, (int Least, int Most)? keyLength, int limit)
+        TextReadCursor? after, IReadOnlyCollection<string>? keyPatterns, (int Least, int Most)? keyLength, int limit, IReadOnlyCollection<string>? objects = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        if (cameras.Count == 0 || keyPatterns is { Count: 0 })
+        if (cameras.Count == 0 || keyPatterns is { Count: 0 } || objects is { Count: 0 })
         {
             return [];
         }
@@ -55,6 +55,7 @@ public sealed class TextReadStore(LogDatabase database)
                   FROM enrichments n JOIN objects o ON o.id = n.object_id
                   WHERE n.module = $module AND n.kind = $kind
                   AND o.camera_id IN (SELECT value FROM json_each($cameras))
+                  AND ($objects IS NULL OR n.object_id IN (SELECT value FROM json_each($objects)))
                   AND ($from IS NULL OR COALESCE(n.at_ms, o.start_ms) >= $from) AND ($to IS NULL OR COALESCE(n.at_ms, o.start_ms) < $to)
                   AND ($patterns IS NULL OR n.search_key IN (SELECT value FROM json_each($keys))
                        OR EXISTS (SELECT 1 FROM json_each($globs) p WHERE n.search_key GLOB p.value))
@@ -68,6 +69,7 @@ public sealed class TextReadStore(LogDatabase database)
         command.Parameters.AddWithValue("$module", module);
         command.Parameters.AddWithValue("$kind", kind);
         command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(cameras));
+        command.Parameters.AddWithValue("$objects", objects is null ? DBNull.Value : JsonSerializer.Serialize(objects));
         command.Parameters.AddWithValue("$from", (object?)from?.ToUnixTimeMilliseconds() ?? DBNull.Value);
         command.Parameters.AddWithValue("$to", (object?)to?.ToUnixTimeMilliseconds() ?? DBNull.Value);
         command.Parameters.AddWithValue("$afterAt", (object?)after?.AtMs ?? DBNull.Value);
