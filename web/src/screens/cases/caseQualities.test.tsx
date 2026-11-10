@@ -112,6 +112,18 @@ test('a clip whose HQ is kept stays HQ and says nothing', async () => {
   expect(screen.queryByText(/quality is kept for this clip/)).toBeNull();
 });
 
+test('a clip whose span kept no footage at all claims no quality', async () => {
+  const { api } = box([]);
+  renderWith(api, <CasePage caseId="shed-break-in" />);
+  await screen.findAllByRole('button', { name: /^Play the clip/ });
+  const list = screen.getByRole('region', { name: 'Clips' });
+  await waitFor(() => {
+    expect(within(list).queryByText('LQ')).toBeNull();
+  });
+  expect(within(list).queryByText('HQ')).toBeNull();
+  expect(screen.queryByText(/quality is kept for this clip/)).toBeNull();
+});
+
 test('the player of a clip with only LQ kept offers no HQ', async () => {
   vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
   vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue(undefined);

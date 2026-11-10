@@ -73,7 +73,7 @@ public static class CaseArchiveWriter
             // Retention by space keeps main fewer days than sub: a clip whose stream kept nothing of the span takes the other one.
             if (listed[index].Count == 0)
             {
-                streams[index] = Api.ClipApi.OtherStream(clip.Stream);
+                streams[index] = SegmentReader.OtherStream(clip.Stream);
                 listed[index] = await segments.ListAsync(clip.CameraId, streams[index], clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
             }
         }
@@ -91,7 +91,7 @@ public static class CaseArchiveWriter
                 // The stream's segments are listed, but none could be read: the other stream is tried, as for an empty listing.
                 if (written[index].Count == 0 && listed[index].Count > 0 && streams[index] == clip.Stream)
                 {
-                    streams[index] = Api.ClipApi.OtherStream(clip.Stream);
+                    streams[index] = SegmentReader.OtherStream(clip.Stream);
                     IReadOnlyList<Wire.Segment> other = await segments.ListAsync(clip.CameraId, streams[index], clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
                     written[index] = await WriteClipAsync(zip, index + 1, clip, streams[index], other, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
                 }

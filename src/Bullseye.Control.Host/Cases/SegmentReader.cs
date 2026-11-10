@@ -83,6 +83,12 @@ public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
         }
     }
 
+    /// <summary>
+    /// The other stream of a camera: what a clip, a download or an archive takes where the one asked for kept nothing of the span
+    /// (retention by space keeps main fewer days than sub).
+    /// </summary>
+    public static string OtherStream(string stream) => stream == "sub" ? "main" : "sub";
+
     private static Wire.StreamRole RoleOf(string stream) => stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main;
 
     /// <summary>A read-only stream that disposes the response its body belongs to.</summary>

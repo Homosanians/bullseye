@@ -93,7 +93,7 @@ public static class ClipApi
         try
         {
             string chosen = stream ?? "main";
-            string other = OtherStream(chosen);
+            string other = SegmentReader.OtherStream(chosen);
             IReadOnlyList<Wire.Segment> listed = await segments.ListAsync(id, chosen, start, end, context.RequestAborted).ConfigureAwait(false);
             if (listed.Count == 0)
             {
@@ -172,8 +172,6 @@ public static class ClipApi
         string suffix = stream == "sub" ? "-sub" : string.Empty;
         return $"{CasesApi.Slug(cameraName)}-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}{suffix}.mp4";
     }
-
-    internal static string OtherStream(string stream) => stream == "sub" ? "main" : "sub";
 
     private static bool TrySpan(string? from, string? to, out DateTimeOffset start, out DateTimeOffset end, out IResult problem)
     {
