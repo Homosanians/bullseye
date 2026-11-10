@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
@@ -46,6 +47,14 @@ public static class FootageSearchApi
             .Produces(StatusCodes.Status200OK, contentType: "image/jpeg")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        api.MapGet("devices/{id}/footage/keyframes", KeyframesAsync)
+            .WithName("GetFootageKeyframes").WithTags("Video")
+            .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
+            .Produces(StatusCodes.Status200OK, contentType: Wire.KeyframeWire.ContentType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -184,6 +193,78 @@ public static class FootageSearchApi
 
         StillResult result = await stills.GetAsync(context.SignedInUser()?.Name ?? "-", id, stream, atMs, StillWidths.Default, context.RequestAborted).ConfigureAwait(false);
         return await AnswerStillAsync(context, result, "private, max-age=3600").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The recording's own keyframes at up to <see cref="Wire.KeyframeWire.MaxMoments"/> moments (<c>at</c>, comma-separated Unix
+    /// milliseconds), for the browser to decode (trick play: the scrub preview and 32× to 128×), relayed from the media core as it
+    /// sends them (<see cref="Wire.KeyframeWire"/>). Nothing is decoded or encoded on the box. A session has at most
+    /// <see cref="KeyframeRelayLimit.PerSession"/> answers under way at once; the media core reads them within its still reads.
+    /// </summary>
+    private static async Task<IResult> KeyframesAsync(string id, string? at, string? stream, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, KeyframeRelayLimit limit, VideoMeasurements measurements, ILoggerFactory loggers, TimeProvider time)
+    {
+        stream ??= "sub";
+        if (!CameraIds.IsCanonical(id) || cameras.Find(id) is null || stream is not ("main" or "sub"))
+        {
+            return Problems.Missing("The recording");
+        }
+
+        if (Wire.KeyframeWire.Moments(at) is not { } moments)
+        {
+            return Problems.Invalid(new FieldError("at", $"at must be 1 to {Wire.KeyframeWire.MaxMoments} whole numbers of Unix milliseconds, comma-separated."));
+        }
+
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        using IDisposable? place = SessionMiddleware.SessionToken(context) is { } token ? limit.TryEnter(token) : null;
+        if (place is null)
+        {
+            ControlLog.KeyframesBusy(logger, KeyframeRelayLimit.PerSession);
+            return Busy(context);
+        }
+
+        long started = time.GetTimestamp();
+        HttpResponseMessage? upstream = null;
+        try
+        {
+            upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), context.RequestAborted).ConfigureAwait(false);
+            if (upstream.StatusCode == HttpStatusCode.Unauthorized && VideoApi.Reload(tickets, measurements))
+            {
+                upstream.Dispose();
+                upstream = await media.GetKeyframesAsync(id, stream, moments, tickets.Issue(id, stream, MediaTicket.UseRecordings), context.RequestAborted).ConfigureAwait(false);
+            }
+
+            switch ((int)upstream.StatusCode)
+            {
+                case StatusCodes.Status200OK:
+                    long sent = 0;
+                    await VideoRelay.CopyAsync(upstream, context.Response, context.RequestAborted, bytes => sent = bytes).ConfigureAwait(false);
+                    long took = (long)time.GetElapsedTime(started).TotalMilliseconds;
+                    string who = context.SignedInUser()?.Name ?? "-";
+                    ControlLog.KeyframesServed(logger, id, stream, moments.Length, sent, took, who);
+                    return Results.Empty;
+                case StatusCodes.Status503ServiceUnavailable when upstream.Headers.RetryAfter is not null:
+                    // The media core's reads are all taken: the page asks again in a moment.
+                    return Busy(context);
+                case StatusCodes.Status401Unauthorized:
+                    ControlLog.TicketRefused(logger, "keyframes", id, stream);
+                    return AdoptionApi.MediaDown();
+                default:
+                    ControlLog.VideoRefused(logger, "keyframes", id, stream, (int)upstream.StatusCode);
+                    return AdoptionApi.MediaDown();
+            }
+        }
+        catch (MediaUnavailableException)
+        {
+            return AdoptionApi.MediaDown();
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            return Results.Empty;
+        }
+        finally
+        {
+            upstream?.Dispose();
+        }
     }
 
     /// <summary>A place among the stills a session may have in the making at once (<see cref="StillRelayLimit.PerSession"/>); null when it has them all, counted and logged.</summary>

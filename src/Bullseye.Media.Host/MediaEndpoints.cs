@@ -54,6 +54,7 @@ public static class MediaEndpoints
         app.MapGet("/preview/{camera}/{stream}", context => LiveAsync(context, preview: true));
         app.MapGet("/recordings/{camera}/{stream}/{startMs}", AudioEndpoints.RecordingAsync);
         StillEndpoint.Map(app);
+        KeyframeEndpoint.Map(app);
         AudioEndpoints.Map(app);
         TalkEndpoint.Map(app);
     }

@@ -290,6 +290,36 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         }
     }
 
+    /// <summary>The media core's keyframe answer for some moments. Like <see cref="GetStillAsync"/>, the time limit covers the headers only.</summary>
+    public async Task<HttpResponseMessage> GetKeyframesAsync(string camera, string stream, IReadOnlyList<long> moments, string ticket, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(moments);
+        ArgumentNullException.ThrowIfNull(ticket);
+        string at = string.Join(',', moments.Select(moment => moment.ToString(CultureInfo.InvariantCulture)));
+        string path = string.Create(CultureInfo.InvariantCulture, $"/keyframes/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}?at={at}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ticket);
+
+        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+        try
+        {
+            HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            timeout.Dispose();
+            return response;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            throw new MediaUnavailableException("The media core did not answer in time.");
+        }
+        catch (HttpRequestException error)
+        {
+            throw new MediaUnavailableException("The media core did not answer.", error);
+        }
+    }
+
     public void Dispose()
     {
         _channel.Dispose();

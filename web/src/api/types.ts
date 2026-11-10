@@ -3984,6 +3984,9 @@ export const MEDIA_ROUTES = [
   'GET shared/download',
   // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).
   'GET devices/{id}/footage/still',
+  // Trick play: the recording's own keyframes at up to 16 moments (query `at`, comma-separated ms,
+  // `stream`), for the browser to decode (video/keyframeWire.ts).
+  'GET devices/{id}/footage/keyframes',
   // Phase 1d: a JPEG of an object's best frame (query `width`: 320, 480 or the stored size; 404 when gone).
   'GET objects/{id}/best-frame',
   // Phase 1d: a JPEG of the last keyframe of the newest closed sub-stream segment (query `width`: 320 or 640).
