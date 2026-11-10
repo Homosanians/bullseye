@@ -52,8 +52,15 @@ public sealed class PlateOutput
 
     public int Slots { get; }
 
-    /// <summary>The probability of the alphabet's <paramref name="character"/>th character in slot <paramref name="slot"/>, 0 to 1.</summary>
-    public double Probability(int slot, int character) => Math.Clamp(_probabilities[(slot * Alphabet.Length) + character], 0f, 1f);
+    /// <summary>
+    /// The probability of the alphabet's <paramref name="character"/>th character in slot <paramref name="slot"/>, 0 to 1. A value that is
+    /// not a number or is infinite (a model fault) counts as 0, so one bad value costs its read, never the job.
+    /// </summary>
+    public double Probability(int slot, int character)
+    {
+        float probability = _probabilities[(slot * Alphabet.Length) + character];
+        return float.IsFinite(probability) ? Math.Clamp(probability, 0f, 1f) : 0;
+    }
 
     /// <summary>The likeliest character of each slot with its probability: the read with no format.</summary>
     public PlateRead Greedy()

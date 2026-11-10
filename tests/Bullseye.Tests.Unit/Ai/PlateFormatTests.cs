@@ -101,6 +101,7 @@ public sealed class PlateFormatTests
     [Theory]
     [InlineData("""{"version": 2, "formats": []}""", "version 1")]
     [InlineData("""{"version": 1}""", "no formats")]
+    [InlineData("""{"version": 1.5, "formats": []}""", "version 1")]
     [InlineData("not json", "not JSON")]
     public void A_file_of_the_wrong_shape_is_refused(string json, string reason)
     {
@@ -116,7 +117,8 @@ public sealed class PlateFormatTests
     [InlineData("""{"layout": {"lines": 1, "aspect": 40, "regionBox": "none"}}""", "0.5 to 10")]
     [InlineData("""{"layout": {"lines": 1, "aspect": 4, "regionBox": "left"}}""", "none or right")]
     [InlineData("""{"sets": [{"name": "W", "characters": "QQ"}]}""", "none twice")]
-    [InlineData("""{"sets": [{"name": "W", "characters": "Q_"}]}""", "never _")]
+    // A fold of one of its own characters would make it unreachable (a 0 folded onto O).
+    [InlineData("""{"fold": [{"from": "1", "to": "Q"}]}""", "one of the format's own characters")]
     [InlineData("""{"sets": [{"name": "w", "characters": "Q"}]}""", "one capital letter")]
     [InlineData("""{"fields": [{"name": "main", "pattern": ["V"]}]}""", "names the set V")]
     [InlineData("""{"fields": [{"name": "main", "pattern": ["W?"]}]}""", "only optional")]

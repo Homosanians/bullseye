@@ -1,19 +1,44 @@
-import type { FieldSpec } from '../fieldSpecs';
+import type { FieldSpec, FieldWords } from '../fieldSpecs';
 import formats from './plate-formats.json';
 
-/** A country's English name ("Russia"), from its ISO 3166-1 alpha-2 code: a new country needs no code. */
-const REGIONS = new Intl.DisplayNames(['en'], { type: 'region' });
+/** Country names in the UI's language; English for a language `Intl` does not take (the pseudo-locale). */
+export function regionNames(language: string): Intl.DisplayNames {
+  try {
+    return new Intl.DisplayNames([language], { type: 'region' });
+  } catch {
+    return new Intl.DisplayNames(['en'], { type: 'region' });
+  }
+}
+
+/** A format's kind in words: one literal catalog key per kind the formats schema allows. */
+function kindWord({ t }: FieldWords, kind: string): string {
+  switch (kind) {
+    case 'car':
+      return t('plates.formatKind.car');
+    case 'motorcycle':
+      return t('plates.formatKind.motorcycle');
+    case 'trailer':
+      return t('plates.formatKind.trailer');
+    default:
+      return kind;
+  }
+}
 
 /**
- * The plate formats the reads may be fitted to, from the formats file (the server's own copy):
- * each said by its country and its kind, "Russia, car".
+ * The plate formats the reads may be fitted to, from the formats file (the server's own copy), in
+ * the UI's language: each said by its country's name and its kind ("Russia, car"), so a new
+ * country needs no code.
  */
-export const FORMAT_CHOICES: readonly { value: string; label: string }[] = formats.formats.map(
-  (format) => ({
+export function formatChoices(words: FieldWords): readonly { value: string; label: string }[] {
+  const regions = regionNames(words.language);
+  return formats.formats.map((format) => ({
     value: format.id,
-    label: `${REGIONS.of(format.country) ?? format.country}, ${format.kind}`,
-  }),
-);
+    label: words.t('plates.formatChoice', {
+      country: regions.of(format.country) ?? format.country,
+      kind: kindWord(words, format.kind),
+    }),
+  }));
+}
 
 /*
  * How the licence plates module's settings draw (1f D10). Where they go is its manifest's
@@ -55,8 +80,8 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'plates.formats': {
     control: 'ranked',
     label: 'Plate formats',
-    choices: FORMAT_CHOICES,
-    empty: 'None: every read is kept as unknown format',
+    choices: formatChoices,
+    empty: ({ t }) => t('plates.formatsEmpty'),
     keywords: ['plates', 'plate format', 'country', 'countries', 'foreign plates', 'region'],
   },
 };

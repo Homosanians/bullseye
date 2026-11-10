@@ -133,11 +133,8 @@ test("a module's field specs are its own: another module's folder cannot describ
     min: 50,
     max: 99,
   });
-  // The plate formats are an ordered preference, their choices the formats file's, in its words.
-  expect(fieldOf('plates', 'plates.formats')).toMatchObject({
-    control: 'ranked',
-    choices: [{ value: 'ru-car', label: 'Russia, car' }],
-  });
+  // The plate formats are an ordered preference (their choices: the plates module's own test).
+  expect(fieldOf('plates', 'plates.formats')).toMatchObject({ control: 'ranked' });
   expect(fieldOf('plates', 'detection.model')).toBeUndefined();
   const specs = specsByModule({
     './plates/fields.ts': {

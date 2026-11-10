@@ -41,6 +41,20 @@ public sealed class PlateModelFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_reader_the_formats_are_not_calibrated_for_is_refused_with_the_one_to_install()
+    {
+        // A box upgraded from cct-xs-v1 keeps its entry (9 slots, its first output) in the cache.
+        string finder = File("finder"), old = File("v1 reader");
+        List(Entry("finder", "plate_detect", "plate-yolo-e2e", finder), Entry("fpo-cct-xs-v1", "plate_ocr", "plate-ocr-slots", old, slots: 9, outputs: "[]"));
+
+        DetectorLoadException refused = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
+
+        Assert.Contains("install fpo-cct-xs-v2", refused.Message, StringComparison.Ordinal);
+        Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Calibrated(PlateModelFiles.Entries(_cache)[1] with { Slots = 10 }));
+        PlateModelFiles.Calibrated(PlateModelFiles.Entries(_cache)[1] with { Slots = 10, OutputNames = ["plate"] });
+    }
+
+    [Fact]
     public void An_empty_cache_names_the_model_to_install()
     {
         DetectorLoadException none = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.Load(_cache, new DetectorOptions(), default));
@@ -69,9 +83,9 @@ public sealed class PlateModelFilesTests : IDisposable
     private void List(params string[] entries) =>
         System.IO.File.WriteAllText(Path.Combine(_cache, "models.json"), "{ \"models\": [" + string.Join(",", entries) + "] }");
 
-    private static string Entry(string name, string task, string family, string sha) => $$"""
+    private static string Entry(string name, string task, string family, string sha, int slots = 10, string outputs = """["plate"]""") => $$"""
         { "name": "{{name}}", "version": "1", "task": "{{task}}", "family": "{{family}}", "file": "{{sha}}.onnx", "sha256": "{{sha}}",
-          "inputWidth": 128, "inputHeight": 64, "resize": "stretch", "channelOrder": "rgb", "scale": 1, "classes": [],
-          "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", "slots": 10, "pad": "_", "licence": "MIT" }
+          "inputWidth": 128, "inputHeight": 64, "resize": "stretch", "channelOrder": "rgb", "scale": 1, "classes": [], "outputNames": {{outputs}},
+          "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", "slots": {{slots}}, "pad": "_", "licence": "MIT" }
         """;
 }

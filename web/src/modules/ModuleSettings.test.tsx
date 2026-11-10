@@ -18,12 +18,12 @@ const DEMO_FIELDS: Readonly<Record<string, FieldSpec>> = {
     control: 'ranked',
     label: 'Demo order',
     keywords: [],
-    choices: [
+    choices: () => [
       { value: 'aa-one', label: 'First kind' },
       { value: 'aa-two', label: 'Second kind' },
       { value: 'aa-three', label: 'Third kind' },
     ],
-    empty: 'None: nothing is ordered',
+    empty: () => 'None: nothing is ordered',
   },
 };
 

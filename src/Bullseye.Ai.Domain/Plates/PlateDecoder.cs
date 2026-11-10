@@ -67,7 +67,7 @@ public static class PlateDecoder
         }
 
         double least = fits.Count == 0 ? double.PositiveInfinity : fits.Min(fit => fit.Gap);
-        if (least > Gate)
+        if (!(least <= Gate))
         {
             return new PlateDecoded(own, null, least);
         }
@@ -148,5 +148,5 @@ public static class PlateDecoder
         return (allowed[best], Math.Min(1, sums[best]));
     }
 
-    private static double Log(double probability) => Math.Log(Math.Max(Floor, probability));
+    private static double Log(double probability) => Math.Log(double.IsFinite(probability) ? Math.Max(Floor, probability) : Floor);
 }

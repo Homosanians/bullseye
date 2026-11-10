@@ -19,6 +19,13 @@ public static class PlateOcrFamily
 {
     public const string Name = "plate-ocr-slots";
 
+    /// <summary>The reader the plate decoder's gate is calibrated for, and what marks its entry: its slots and its plate output's name.</summary>
+    public const string CalibratedModel = "fpo-cct-xs-v2";
+
+    public const int CalibratedSlots = 10;
+
+    public const string CalibratedOutput = "plate";
+
     /// <summary>How much of the box's size is added on each side before reading: Task 1's end-to-end figure was measured with 4 %.</summary>
     public const double CropMargin = 0.04;
 

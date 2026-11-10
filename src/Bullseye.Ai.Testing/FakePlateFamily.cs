@@ -12,7 +12,7 @@ namespace Bullseye.Ai.Testing;
 /// </summary>
 public sealed class FakePlateFamily : ITier2Family
 {
-    /// <summary>The fake reader's characters: fast-plate-ocr's, the pad last.</summary>
+    /// <summary>The fake reader's characters: fast-plate-ocr's, its pad last (as its model entry would give it).</summary>
     public const string Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_";
 
     private readonly Lazy<PlateTier2Family> _family;
@@ -68,7 +68,7 @@ public sealed class FakePlateFamily : ITier2Family
         float[] probabilities = new float[slots * Alphabet.Length];
         for (int s = 0; s < slots; s++)
         {
-            (char character, double sure) = s < text.Length ? (text[s], confidence) : ('_', 0.99);
+            (char character, double sure) = s < text.Length ? (text[s], confidence) : (Alphabet[^1], 0.99);
             int at = Alphabet.IndexOf(character, StringComparison.Ordinal);
             for (int c = 0; c < Alphabet.Length; c++)
             {
@@ -76,7 +76,7 @@ public sealed class FakePlateFamily : ITier2Family
             }
         }
 
-        return new PlateOutput(Alphabet, '_', slots, probabilities);
+        return new PlateOutput(Alphabet, Alphabet[^1], slots, probabilities);
     }
 
     private sealed class Finder(FakePlateFamily owner) : IPlateFinder

@@ -10,17 +10,15 @@ public sealed class PlateFormatException(string message) : Exception(message);
 /// <summary>
 /// The plate formats: the module's data file <c>plate-formats.json</c>, shipped in this build, read and checked once.
 /// Its shape is <c>plate-formats.schema.json</c>; <see cref="Parse"/> checks that and what a schema cannot say: ids unique, a pattern
-/// names only its format's sets, a set holds no character twice and never the reader's pad, a fold lands on one of the format's
-/// characters, and a field has a position that is not optional. <see cref="Enabled"/> turns <c>plates.formats</c> into the formats tried,
-/// in the admin's order.
+/// names only its format's sets, a set holds no character twice, a fold lands on one of the format's characters and never folds away
+/// one of them, and a field has a position that is not optional. The reader's pad is the reader's (its model entry's), not the formats':
+/// the decoder never counts it as a character. <see cref="Enabled"/> turns <c>plates.formats</c> into the formats tried, in the admin's
+/// order.
 /// </summary>
 public static partial class PlateFormats
 {
     /// <summary>The file's name, as embedded.</summary>
     public const string FileName = "plate-formats.json";
-
-    /// <summary>The character no format may use: the fixed-slot reader's pad.</summary>
-    public const char Pad = '_';
 
     private static readonly Lazy<IReadOnlyList<PlateFormat>> Shipped = new(() =>
     {
@@ -79,7 +77,7 @@ public static partial class PlateFormats
         using (document)
         {
             JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement version) || version.ValueKind != JsonValueKind.Number || version.GetInt32() != 1)
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 1)
             {
                 throw new PlateFormatException("The plate formats must be an object of version 1.");
             }
@@ -221,9 +219,9 @@ public static partial class PlateFormats
                 throw new PlateFormatException($"{where}: the set name {name} must be one capital letter.");
             }
 
-            if (characters.Length == 0 || characters.Distinct().Count() != characters.Length || characters.Contains(Pad, StringComparison.Ordinal))
+            if (characters.Length == 0 || characters.Distinct().Count() != characters.Length)
             {
-                throw new PlateFormatException($"{where}: the set {name} must hold at least one character, none twice and never {Pad}.");
+                throw new PlateFormatException($"{where}: the set {name} must hold at least one character, none twice.");
             }
 
             if (!sets.TryAdd(name, characters))
@@ -254,6 +252,12 @@ public static partial class PlateFormats
             if (!sets.Values.Any(characters => characters.Contains(to[0], StringComparison.Ordinal)))
             {
                 throw new PlateFormatException($"{where}: the fold {from} lands on {to}, which no set of the format holds.");
+            }
+
+            // A character of the format's own folded onto another would never be read as itself: a "0" folded onto "O" makes 0 unreachable.
+            if (sets.Values.Any(characters => characters.Contains(from[0], StringComparison.Ordinal)))
+            {
+                throw new PlateFormatException($"{where}: the fold {from} is one of the format's own characters, which could then never be read.");
             }
 
             if (!fold.TryAdd(from[0], to[0]))

@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import i18next from 'i18next';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -127,11 +128,17 @@ test("a read's plate format is said in words: its country, Unknown format, or no
 test('the plate formats setting offers every format of the formats file, by country and kind', () => {
   const spec = FIELDS['plates.formats'];
   if (spec?.control !== 'ranked') throw new Error('plates.formats is not a ranked list');
-  expect(spec.choices.map((choice) => choice.value)).toEqual(
+  const english = { t: i18next.t.bind(i18next), language: 'en' };
+  expect(spec.choices(english).map((choice) => choice.value)).toEqual(
     formats.formats.map((format) => format.id),
   );
-  expect(spec.choices).toContainEqual({ value: 'ru-car', label: 'Russia, car' });
-  expect(spec.empty).not.toBe('');
+  expect(spec.choices(english)).toContainEqual({ value: 'ru-car', label: 'Russia, car' });
+  expect(spec.empty(english)).toBe('None: every read is kept as unknown format');
+  // The country follows the UI's language, as the read rows' does.
+  expect(spec.choices({ ...english, language: 'de' })).toContainEqual({
+    value: 'ru-car',
+    label: 'Russland, car',
+  });
 });
 
 test('a search sends the text as typed and says how each read matched', async () => {

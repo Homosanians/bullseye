@@ -149,14 +149,40 @@ public sealed class PlateDecoderTests
     [Fact]
     public void A_letter_the_reader_mistakes_for_a_digit_comes_back_as_the_letter()
     {
-        // The usual confusion: O read as 0 where the format puts a letter, with O close behind.
+        // The usual confusion: a letter read as 0 where the format puts a letter, the letter close behind. Generated from the format's
+        // own sets, not a real plate.
         PlateFormat russian = PlateFormats.Builtin[0];
-        PlateOutput output = Output(10, ("0", 0.6, "O", 0.35), "1", "2", "3", "A", "B", "4", "5");
+        PlateOutput output = Output(10, ("0", 0.6, "X", 0.35), "0", "0", "0", "X", "X", "0", "0");
 
         PlateDecoded decoded = PlateDecoder.Decode(output, [russian]);
 
-        Assert.Equal("O123AB45", decoded.Read.Text);
+        Assert.Equal("X000XX00", decoded.Read.Text);
         Assert.Same(russian, decoded.Format);
+    }
+
+    [Fact]
+    public void A_probability_that_is_not_a_number_counts_as_none_and_never_fails_the_read()
+    {
+        // A model fault: one slot's values are NaN and infinity. The read goes on, that slot taken as having no character it is sure of.
+        PlateOutput sound = Output(Slots, "Q", "1", "2", "W");
+        float[] values = new float[Slots * FakePlateFamily.Alphabet.Length];
+        for (int s = 0; s < Slots; s++)
+        {
+            for (int c = 0; c < FakePlateFamily.Alphabet.Length; c++)
+            {
+                values[(s * FakePlateFamily.Alphabet.Length) + c] = (float)sound.Probability(s, c);
+            }
+        }
+
+        values[0] = float.NaN;
+        values[1] = float.PositiveInfinity;
+        var faulty = new PlateOutput(FakePlateFamily.Alphabet, '_', Slots, values);
+        float[] all = [.. values.Select(_ => float.NaN)];
+
+        Assert.Equal(0, faulty.Probability(0, 0));
+        Assert.Equal(0, faulty.Probability(0, 1));
+        Assert.Equal("Q12W", PlateDecoder.Decode(faulty, [Zz]).Read.Text);
+        Assert.Equal(0, PlateDecoder.Decode(new PlateOutput(FakePlateFamily.Alphabet, '_', Slots, all), [Zz]).Read.Confidence);
     }
 
     /// <summary>A text generated from a template of the format's sets.</summary>

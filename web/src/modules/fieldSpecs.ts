@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+
 /*
  * How a module's setting draws, by its path: a field spec. Each module keeps its own in its folder,
  * `web/src/modules/<id>/fields.ts`, exporting `FIELDS`; they are found here by file, so adding a
@@ -35,9 +37,16 @@ export interface OnOffFieldSpec extends FieldBase {
  */
 export interface RankedFieldSpec extends FieldBase {
   control: 'ranked';
-  choices: readonly { value: string; label: string }[];
-  /** What an empty list means, said on the control's line, never an error. */
-  empty: string;
+  /** The values, said in the UI's language (its catalog and `language` for `Intl`). */
+  choices: (words: FieldWords) => readonly { value: string; label: string }[];
+  /** What an empty list means, in the UI's language, said on the control's line, never an error. */
+  empty: (words: FieldWords) => string;
+}
+
+/** What a spec's words are made with: the `core` catalog's `t` and the UI's language. */
+export interface FieldWords {
+  t: TFunction;
+  language: string;
 }
 
 export type FieldSpec = NumberFieldSpec | OnOffFieldSpec | RankedFieldSpec;

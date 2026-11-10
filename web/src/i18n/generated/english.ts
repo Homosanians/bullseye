@@ -537,6 +537,13 @@ export const english = {
       unsure: 'Unsure',
       sure: 'Sure',
       unknownFormat: 'Unknown format',
+      formatChoice: '{country}, {kind}',
+      formatKind: {
+        car: 'car',
+        motorcycle: 'motorcycle',
+        trailer: 'trailer',
+      },
+      formatsEmpty: 'None: every read is kept as unknown format',
       addToList: 'Add to list',
       nameIt: 'Give it a name.',
       name: 'Name',

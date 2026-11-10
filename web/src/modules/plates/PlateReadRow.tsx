@@ -7,16 +7,8 @@ import { leadInOf, playFromMs } from '../../events/playFrom';
 import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
+import { regionNames } from './fields';
 import styles from './plates.module.css';
-
-/** Country names in the user's language; English for a language `Intl` does not take (the pseudo-locale). */
-function regionNames(language: string): Intl.DisplayNames {
-  try {
-    return new Intl.DisplayNames([language], { type: 'region' });
-  } catch {
-    return new Intl.DisplayNames(['en'], { type: 'region' });
-  }
-}
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
 const CROP_ASPECT = '4 / 1';

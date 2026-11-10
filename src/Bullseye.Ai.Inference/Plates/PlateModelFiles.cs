@@ -29,6 +29,7 @@ public static class PlateModelFiles
         IReadOnlyList<ModelEntry> entries = Entries(directory);
         (ModelEntry finderEntry, string finderPath) = Pick(entries, directory, PlateModule.DetectTask, PlateDetectorFamily.Name);
         (ModelEntry readerEntry, string readerPath) = Pick(entries, directory, PlateModule.ReadTask, PlateOcrFamily.Name);
+        Calibrated(readerEntry);
         IPlateFinder finder = PlateDetectorFamily.Create(finderEntry, finderPath, options, cancellation);
         try
         {
@@ -38,6 +39,20 @@ public static class PlateModelFiles
         {
             finder.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a reader the plate decoder is not calibrated for (<see cref="PlateDecoder.Gate"/> was set on cct-xs-v2: 10 slots, its
+    /// <c>plate</c> output). A box upgraded from cct-xs-v1 keeps that file in its cache: read with the new decoder, nearly every read
+    /// would be of unknown format, so the module fails "model" with the way out instead.
+    /// </summary>
+    internal static void Calibrated(ModelEntry reader)
+    {
+        if (reader.Slots != PlateOcrFamily.CalibratedSlots || reader.OutputNames is not [PlateOcrFamily.CalibratedOutput])
+        {
+            throw new DetectorLoadException(
+                $"The plate reader {reader.Name} is not one the plate formats are calibrated for: install {PlateOcrFamily.CalibratedModel} from the model library.");
         }
     }
 
