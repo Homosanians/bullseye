@@ -22,8 +22,8 @@ export interface PictureLayerOptions {
   decode: (src: string) => Promise<ReadyPicture>;
   /** Draws a picture over the last one; false when it could not be drawn. */
   paint: (picture: ReadyPicture) => boolean;
-  /** The picture on screen now (its address), or null once there is none. */
-  onShown: (src: string | null) => void;
+  /** The picture on screen now (its address and what was drawn), or null once there is none. */
+  onShown: (src: string | null, picture?: ReadyPicture) => void;
 }
 
 /**
@@ -63,7 +63,7 @@ export class PictureLayer {
           if (order <= this.drawn || !this.options.paint(picture)) return;
           this.drawn = order;
           this.shown = src;
-          this.options.onShown(src);
+          this.options.onShown(src, picture);
         } finally {
           picture.release?.();
         }
@@ -104,14 +104,13 @@ export function paintPicture(canvas: HTMLCanvasElement | null, picture: ReadyPic
   if (!context) return false;
   const width = Math.max(1, picture.width);
   const height = Math.max(1, picture.height);
+  // A canvas not shown yet (the first picture) has no box of its own: it fills its parent's.
+  const boxWidth = canvas.clientWidth || canvas.parentElement?.clientWidth || 0;
+  const boxHeight = canvas.clientHeight || canvas.parentElement?.clientHeight || 0;
   let scale = 1;
-  if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+  if (boxWidth > 0 && boxHeight > 0) {
     const ratio = window.devicePixelRatio || 1;
-    scale = Math.min(
-      1,
-      (canvas.clientWidth * ratio) / width,
-      (canvas.clientHeight * ratio) / height,
-    );
+    scale = Math.min(1, (boxWidth * ratio) / width, (boxHeight * ratio) / height);
   }
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));

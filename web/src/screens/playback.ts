@@ -197,6 +197,8 @@ export interface PlaybackView {
    * the video, which is not played; null otherwise (`video/keyframeWalk.ts`).
    */
   keyframe?: string | null;
+  /** The tile tells it has drawn a keyframe of the walk (`HeldPicture`'s `onShown`). */
+  keyframeShown?: (src: string, picture: { image: CanvasImageSource }) => void;
 }
 
 /** The sound of a playback run: the view's `audio=` and the audio's MSE type (`recordedFormatFor`). */
@@ -407,6 +409,8 @@ export function usePlayback({
    * it at once): it is the picture held when the video takes over.
    */
   const keyframeImage = useRef<HTMLImageElement | null>(null);
+  /** The video's frame is held until the walk's first keyframe is on screen. */
+  const walkHeldUntilShown = useRef(false);
   /** The walk was paused by a drag of the handle (a preview): it goes on after the drag. */
   const walkOnAfterPreview = useRef(false);
   /** The walk was paused because the tab was hidden. */
@@ -415,6 +419,18 @@ export function usePlayback({
   const holdForNext = useRef(false);
   /** The walk's own pictures: a few, never among those the app keeps for the strip and Search. */
   const walkPictures = useRef<WalkPictures | null>(null);
+  /** The tile drew a keyframe of the walk: it is the picture held on leaving, and the hold may go. */
+  const keyframeShown = useCallback(
+    (_src: string, picture: { image: CanvasImageSource }) => {
+      if (walk.current === null) return;
+      if (picture.image instanceof HTMLImageElement) keyframeImage.current = picture.image;
+      if (walkHeldUntilShown.current) {
+        walkHeldUntilShown.current = false;
+        pictureHold.set(false);
+      }
+    },
+    [pictureHold],
+  );
   const stopWalk = useCallback(() => {
     walk.current?.stop();
     walk.current = null;
@@ -480,9 +496,8 @@ export function usePlayback({
       walkPictures.current = pictures;
       walkOnAfterPreview.current = false;
       time.set(fromMs);
-      let first = true;
-      let asked = 0;
-      let shownOrder = 0;
+      // The video's last frame stays held until the walk's first keyframe is on screen.
+      walkHeldUntilShown.current = true;
       // Null while it is made: the walk says its first moment from its constructor.
       let made: KeyframeWalk | null = null;
       made = new KeyframeWalk(
@@ -515,24 +530,10 @@ export function usePlayback({
           },
           onPicture: (url) => {
             if (walk.current !== made) return;
+            // Decoded and drawn by the tile (HeldPicture), which says when it is on screen
+            // (`keyframeShown`); a late or broken one never replaces the picture there.
             pictures.show(url);
-            const image = new Image();
-            image.src = url;
-            const order = (asked += 1);
-            const show = () => {
-              // A picture decoded after a newer one was shown is late.
-              if (walk.current !== made || order <= shownOrder) return;
-              shownOrder = order;
-              keyframeImage.current = image;
-              setKeyframe(url);
-              if (first) {
-                first = false;
-                pictureHold.set(false);
-              }
-            };
-            // A picture that cannot be decoded is not shown: the last one stays.
-            if (typeof image.decode === 'function') image.decode().then(show, () => undefined);
-            else show();
+            setKeyframe(url);
           },
           onEdge: (atMs) => {
             if (walk.current !== made) return;
@@ -1149,6 +1150,7 @@ export function usePlayback({
       current?.setRate(next);
     },
     keyframe,
+    keyframeShown,
     lastFetch: () => lastFetched.current,
     soundFiles: () => player.current?.player.soundFiles ?? null,
     audio: heard.audio,
