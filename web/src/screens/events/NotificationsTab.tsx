@@ -19,7 +19,7 @@ import { Icon } from '../../components/Icon';
 import { SearchField } from '../../components/SearchField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { CompactRows, SettingGroup, SettingRow } from '../../components/SettingRow';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import {
   CHANNEL_WORDS,
@@ -318,103 +318,106 @@ export function OthersSubscriptionsCard() {
   if (users.length === 0) return null;
   return (
     <SettingGroup title="Subscriptions of others">
-      <SettingRow label={t('othersSubscriptions.user')}>
-        {(ids) => (
-          <Select
-            id={ids.controlId}
-            label={t('othersSubscriptions.user')}
-            hideLabel
-            options={users.map((user) => ({ value: user.id, label: user.name }))}
-            value={chosen}
-            onChange={(event) => {
-              setUserId(event.target.value);
-            }}
-          />
-        )}
-      </SettingRow>
-      {all === null ? null : (
-        <ul className={styles.subscriptionList} aria-label="Their subscriptions">
-          {theirs.length === 0 && (
-            <li>
-              <EmptyState icon={BellOff} compact>
-                No subscriptions yet
-              </EmptyState>
-            </li>
+      {/* Label left, control at the right end: one edge with the subscriptions listed under it. */}
+      <CompactRows value>
+        <SettingRow label={t('othersSubscriptions.user')}>
+          {(ids) => (
+            <Select
+              id={ids.controlId}
+              label={t('othersSubscriptions.user')}
+              hideLabel
+              options={users.map((user) => ({ value: user.id, label: user.name }))}
+              value={chosen}
+              onChange={(event) => {
+                setUserId(event.target.value);
+              }}
+            />
           )}
-          {theirs.map((subscription) => {
-            const filter = nameOf(subscription.filterId);
-            return (
-              <SubscriptionRow
-                key={subscription.id}
-                filter={filter}
-                filterName={filter ? plainFilterName(filter) : 'A filter'}
-                subscription={subscription}
-                pause={false}
-                others
-                leaveLabel="Remove"
-                onSave={async (draft) => {
-                  await api.putSubscription({
-                    userId: chosen,
-                    filterId: subscription.filterId,
-                    channels: draft.channels,
-                    ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
-                    breakSeconds: draft.breakSeconds ?? null,
-                    quietHours: draft.quietHours ?? null,
-                  });
-                  read();
-                }}
-                onLeave={async () => {
-                  await api.deleteSubscription(subscription.id);
-                  read();
-                }}
-              />
-            );
-          })}
-        </ul>
-      )}
-      <SettingRow label={t('othersSubscriptions.subscribeTo')}>
-        {(ids) => (
-          <Select
-            id={ids.controlId}
-            label={t('othersSubscriptions.subscribeTo')}
-            hideLabel
-            options={[
-              { value: '', label: t('othersSubscriptions.chooseFilter') },
-              ...offered
-                .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
-                .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
-            ]}
-            value={adding}
-            onChange={(event) => {
-              setAdding(event.target.value);
+        </SettingRow>
+        {all === null ? null : (
+          <ul className={styles.subscriptionList} aria-label="Their subscriptions">
+            {theirs.length === 0 && (
+              <li>
+                <EmptyState icon={BellOff} compact>
+                  No subscriptions yet
+                </EmptyState>
+              </li>
+            )}
+            {theirs.map((subscription) => {
+              const filter = nameOf(subscription.filterId);
+              return (
+                <SubscriptionRow
+                  key={subscription.id}
+                  filter={filter}
+                  filterName={filter ? plainFilterName(filter) : 'A filter'}
+                  subscription={subscription}
+                  pause={false}
+                  others
+                  leaveLabel="Remove"
+                  onSave={async (draft) => {
+                    await api.putSubscription({
+                      userId: chosen,
+                      filterId: subscription.filterId,
+                      channels: draft.channels,
+                      ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
+                      breakSeconds: draft.breakSeconds ?? null,
+                      quietHours: draft.quietHours ?? null,
+                    });
+                    read();
+                  }}
+                  onLeave={async () => {
+                    await api.deleteSubscription(subscription.id);
+                    read();
+                  }}
+                />
+              );
+            })}
+          </ul>
+        )}
+        <SettingRow label={t('othersSubscriptions.subscribeTo')}>
+          {(ids) => (
+            <Select
+              id={ids.controlId}
+              label={t('othersSubscriptions.subscribeTo')}
+              hideLabel
+              options={[
+                { value: '', label: t('othersSubscriptions.chooseFilter') },
+                ...offered
+                  .filter((filter) => !theirs.some((one) => one.filterId === filter.id))
+                  .map((filter) => ({ value: filter.id, label: plainFilterName(filter) })),
+              ]}
+              value={adding}
+              onChange={(event) => {
+                setAdding(event.target.value);
+              }}
+            />
+          )}
+        </SettingRow>
+        {adding !== '' && (
+          <SubscriptionForm
+            key={`${chosen}:${adding}`}
+            value={null}
+            pause={false}
+            newLabel="Subscribe them"
+            whose="theirs"
+            onCancel={() => {
+              setAdding('');
+            }}
+            onSave={async (draft) => {
+              await api.putSubscription({
+                userId: chosen,
+                filterId: adding,
+                channels: draft.channels,
+                ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
+                breakSeconds: draft.breakSeconds ?? null,
+                quietHours: draft.quietHours ?? null,
+              });
+              setAdding('');
+              read();
             }}
           />
         )}
-      </SettingRow>
-      {adding !== '' && (
-        <SubscriptionForm
-          key={`${chosen}:${adding}`}
-          value={null}
-          pause={false}
-          newLabel="Subscribe them"
-          whose="theirs"
-          onCancel={() => {
-            setAdding('');
-          }}
-          onSave={async (draft) => {
-            await api.putSubscription({
-              userId: chosen,
-              filterId: adding,
-              channels: draft.channels,
-              ...(draft.nudge === undefined ? {} : { nudge: draft.nudge }),
-              breakSeconds: draft.breakSeconds ?? null,
-              quietHours: draft.quietHours ?? null,
-            });
-            setAdding('');
-            read();
-          }}
-        />
-      )}
+      </CompactRows>
     </SettingGroup>
   );
 }
@@ -532,7 +535,7 @@ export function NoticeLogCard() {
         </div>
       )}
       {next !== undefined && (
-        <div className={styles.noticeMore}>
+        <div className={tab.noticeMore}>
           <Button onClick={more}>Load more</Button>
         </div>
       )}

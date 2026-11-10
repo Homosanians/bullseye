@@ -22,10 +22,11 @@
   min-width: 0;
 }
 
+/* The form is as wide as the search field it holds (its layout width), so the (i) after it sits
+   beside the field, never after an empty stretch of the row. */
 .search {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 420px;
 }
 
 .head {
