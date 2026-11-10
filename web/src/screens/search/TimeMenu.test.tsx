@@ -5,23 +5,27 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { stubViewportWidth } from '../../test/viewport';
 import { chooseOption } from '../../test/chooseOption';
 import type { EventRange } from './searchAddress';
-import { TimeMenu } from './TimeMenu';
+import type { TimeOfDay } from './timeOfDay';
+import { TimeMenu, type TimeChoice } from './TimeMenu';
 
 const ZONE = 'Europe/Berlin';
 const NOW = Date.parse('2026-11-10T12:00:00Z');
 
-function renderMenu(initial: EventRange = '24h') {
+function renderMenu(initial: EventRange = '24h', hours?: TimeOfDay) {
   const onChange = vi.fn();
   function Harness() {
-    const [range, setRange] = useState<EventRange>(initial);
+    const [choice, setChoice] = useState<TimeChoice>(
+      hours === undefined ? { range: initial } : { range: initial, timeOfDay: hours },
+    );
     return (
       <TimeMenu
         zone={ZONE}
         now={NOW}
-        range={range}
+        range={choice.range}
+        {...(choice.timeOfDay === undefined ? {} : { timeOfDay: choice.timeOfDay })}
         onChange={(next) => {
           onChange(next);
-          setRange(next);
+          setChoice(next);
         }}
       />
     );
@@ -70,10 +74,9 @@ test('two days picked show those whole days; the field reads them back as days',
   // The from day picked, the to day is next.
   expect(within(menu()).getByRole('radio', { name: /^To / })).toBeChecked();
   await pickDay(user, /November 10/);
-  await user.click(within(menu()).getByRole('button', { name: 'Show these days' }));
+  await user.click(within(menu()).getByRole('button', { name: 'Show' }));
   expect(onChange).toHaveBeenLastCalledWith({
-    from: Date.parse('2026-11-04T23:00:00Z'),
-    to: Date.parse('2026-11-10T23:00:00Z'),
+    range: { from: Date.parse('2026-11-04T23:00:00Z'), to: Date.parse('2026-11-10T23:00:00Z') },
   });
   // Applied: the menu closes, and the field says the days.
   expect(screen.queryByRole('dialog', { name: 'Time' })).toBeNull();
@@ -86,20 +89,19 @@ test('times are optional, and a time the clocks skip keeps the button off with t
     to: Date.parse('2026-03-29T22:00:00Z'),
   });
   await user.click(field());
-  const show = within(menu()).getByRole('button', { name: 'Show these days' });
+  const show = within(menu()).getByRole('button', { name: 'Show' });
   expect(show).toBeEnabled();
-  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+  fireEvent.change(within(menu()).getByLabelText('Start time on the first day (optional)'), {
     target: { value: '02:30' },
   });
   expect(show).toBeDisabled();
   expect(within(menu()).getByText(/skip this time/)).toBeInTheDocument();
-  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+  fireEvent.change(within(menu()).getByLabelText('Start time on the first day (optional)'), {
     target: { value: '04:00' },
   });
   await user.click(show);
   expect(onChange).toHaveBeenLastCalledWith({
-    from: Date.parse('2026-03-29T02:00:00Z'),
-    to: Date.parse('2026-03-29T22:00:00Z'),
+    range: { from: Date.parse('2026-03-29T02:00:00Z'), to: Date.parse('2026-03-29T22:00:00Z') },
   });
 });
 
@@ -107,7 +109,7 @@ test('a preset applies at once and closes the menu', async () => {
   const { onChange, user } = renderMenu();
   await user.click(field());
   await chooseOption('Quick ranges', 'Last 7 days', user);
-  expect(onChange).toHaveBeenLastCalledWith('7d');
+  expect(onChange).toHaveBeenLastCalledWith({ range: '7d' });
   expect(screen.queryByRole('dialog', { name: 'Time' })).toBeNull();
   expect(field()).toHaveTextContent('Last 7 days');
 });
@@ -169,13 +171,13 @@ test('an end before the start keeps the button off and says why on the end time'
     to: Date.parse('2026-11-05T23:00:00Z'),
   });
   await user.click(field());
-  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+  fireEvent.change(within(menu()).getByLabelText('Start time on the first day (optional)'), {
     target: { value: '12:00' },
   });
-  fireEvent.change(within(menu()).getByLabelText('End time (optional)'), {
+  fireEvent.change(within(menu()).getByLabelText('End time on the last day (optional)'), {
     target: { value: '11:00' },
   });
-  expect(within(menu()).getByRole('button', { name: 'Show these days' })).toBeDisabled();
+  expect(within(menu()).getByRole('button', { name: 'Show' })).toBeDisabled();
   expect(within(menu()).getByText('The end must be after the start.')).toBeInTheDocument();
 });
 
@@ -185,13 +187,12 @@ test('times are typed on the box clock, 12-hour words too', async () => {
     to: Date.parse('2026-11-05T23:00:00Z'),
   });
   await user.click(field());
-  fireEvent.change(within(menu()).getByLabelText('Start time (optional)'), {
+  fireEvent.change(within(menu()).getByLabelText('Start time on the first day (optional)'), {
     target: { value: '8:00 PM' },
   });
-  await user.click(within(menu()).getByRole('button', { name: 'Show these days' }));
+  await user.click(within(menu()).getByRole('button', { name: 'Show' }));
   expect(onChange).toHaveBeenLastCalledWith({
-    from: Date.parse('2026-11-05T19:00:00Z'),
-    to: Date.parse('2026-11-05T23:00:00Z'),
+    range: { from: Date.parse('2026-11-05T19:00:00Z'), to: Date.parse('2026-11-05T23:00:00Z') },
   });
 });
 
@@ -209,5 +210,72 @@ test('on a phone the time menu is a bottom sheet', async () => {
   await user.click(field());
   expect(document.querySelector('[data-popover]')).toBeNull();
   expect(menu()).toBeInTheDocument();
-  expect(within(menu()).getByRole('button', { name: 'Show these days' })).toBeInTheDocument();
+  expect(within(menu()).getByRole('button', { name: 'Show' })).toBeInTheDocument();
+});
+
+test('one Show applies the days and the hours of each day together', async () => {
+  const { onChange, user } = renderMenu();
+  await user.click(field());
+  await pickDay(user, /November 5,/);
+  await pickDay(user, /November 10,/);
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: from'), {
+    target: { value: '20:00' },
+  });
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: to'), {
+    target: { value: '02:30' },
+  });
+  await user.click(within(menu()).getByRole('button', { name: 'Show' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    range: { from: Date.parse('2026-11-04T23:00:00Z'), to: Date.parse('2026-11-10T23:00:00Z') },
+    timeOfDay: { from: '20:00', to: '02:30' },
+  });
+  // On the box's clock: 24 hours, or 12 as here.
+  expect(field()).toHaveAccessibleName(
+    /^Time: (5 to 10 Nov|Nov 5 to 10)\. Every day, 8:00 PM to 2:30 AM$/,
+  );
+});
+
+test('hours alone keep a quick range a quick range', async () => {
+  const { onChange, user } = renderMenu('7d');
+  await user.click(field());
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: from'), {
+    target: { value: '8:00 PM' },
+  });
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: to'), {
+    target: { value: '2:30 AM' },
+  });
+  await user.click(within(menu()).getByRole('button', { name: 'Show' }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    range: '7d',
+    timeOfDay: { from: '20:00', to: '02:30' },
+  });
+});
+
+test('half the hours keep Show off and say why; a quick range does not drop the hours typed', async () => {
+  const { onChange, user } = renderMenu('24h', { from: '20:00', to: '02:30' });
+  await user.click(field());
+  const to = within(menu()).getByLabelText('Hours each day: to');
+  fireEvent.change(to, { target: { value: '' } });
+  expect(within(menu()).getByRole('button', { name: 'Show' })).toBeDisabled();
+  expect(within(menu()).getByText('Give both hours, or neither.')).toBeInTheDocument();
+  fireEvent.change(to, { target: { value: '03:00' } });
+  await chooseOption('Quick ranges', 'Last 7 days', user);
+  expect(onChange).toHaveBeenLastCalledWith({
+    range: '7d',
+    timeOfDay: { from: '20:00', to: '03:00' },
+  });
+});
+
+test('emptying both hours takes the window away', async () => {
+  const { onChange, user } = renderMenu('24h', { from: '20:00', to: '02:30' });
+  await user.click(field());
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: from'), {
+    target: { value: '' },
+  });
+  fireEvent.change(within(menu()).getByLabelText('Hours each day: to'), {
+    target: { value: '' },
+  });
+  await user.click(within(menu()).getByRole('button', { name: 'Show' }));
+  expect(onChange).toHaveBeenLastCalledWith({ range: '24h' });
+  expect(field()).toHaveAccessibleName('Time: Last 24 hours');
 });

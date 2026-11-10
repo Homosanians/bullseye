@@ -107,3 +107,25 @@ test('an old footage address is still read', () => {
     cameras: ['gate'],
   });
 });
+
+test('a time of day is kept in the address as the API names it and comes back the same', () => {
+  const state: EventSearchState = {
+    range: { from: Date.parse('2026-11-04T23:00:00Z'), to: Date.parse('2026-11-10T23:00:00Z') },
+    cameras: [],
+    sources: [],
+    types: [],
+    timeOfDay: { from: '20:00', to: '02:30' },
+  };
+  const href = eventsHref('all', state);
+  expect(href).toContain('timeOfDayFrom=20%3A00&timeOfDayTo=02%3A30');
+  expect(parseSearch(queryOf(href)).events).toEqual(state);
+  // Half of one, a time that is no time, or the same twice: no window.
+  for (const query of [
+    'timeOfDayFrom=20:00',
+    'timeOfDayFrom=8pm&timeOfDayTo=02:30',
+    'timeOfDayFrom=24:00&timeOfDayTo=02:30',
+    'timeOfDayFrom=20:00&timeOfDayTo=20:00',
+  ]) {
+    expect(parseSearch(query).events.timeOfDay).toBeUndefined();
+  }
+});

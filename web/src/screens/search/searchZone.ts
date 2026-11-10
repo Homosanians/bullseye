@@ -15,10 +15,16 @@ const DAY_MS = 86_400_000;
 /**
  * The instant at which the wall clock of `zone` shows `day` (`YYYY-MM-DD`) and `time` (`HH:MM`),
  * or null when the clock never shows it (the hour a change to summer time skips) or the values
- * are no day and time. Where it shows it twice (the hour a change back repeats) it is the first.
+ * are no day and time. Where it shows it twice (the hour a change back repeats) it is the first,
+ * or the second with `pass` 'second' (where a window of the hours closes, as the box reads it).
  * Read through the zone's own offsets, so a day of 23 or 25 hours is as long as it is.
  */
-export function wallInstant(zone: string, day: string, time: string): number | null {
+export function wallInstant(
+  zone: string,
+  day: string,
+  time: string,
+  pass: 'first' | 'second' = 'first',
+): number | null {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
   const clock = /^(\d{2}):(\d{2})$/.exec(time);
   if (!date || !clock) return null;
@@ -43,5 +49,5 @@ export function wallInstant(zone: string, day: string, time: string): number | n
     );
   };
   const valid = [...guesses].filter(shows).sort((a, b) => a - b);
-  return valid[0] ?? null;
+  return (pass === 'first' ? valid[0] : valid.at(-1)) ?? null;
 }

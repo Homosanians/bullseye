@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { LayoutGrid, List, ListFilter } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
@@ -34,7 +35,7 @@ import { useNow } from '../useNow';
 import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
 import { neighboursOf } from '../search/clipWindow';
-import { TimeMenu } from '../search/TimeMenu';
+import { TimeMenu, timeOfDayWords } from '../search/TimeMenu';
 import { EventResults, daysOf, type ResultsView } from '../search/EventResults';
 import { QuickPlayer } from '../search/QuickPlayer';
 import { SearchFilters } from '../search/SearchFilters';
@@ -107,6 +108,13 @@ function typeChips(
   return [...chips.values()].map((chip) => [chip.label, chip.types]);
 }
 
+/** The conditions with no hours: every hour of the days. */
+function withoutTimeOfDay(conditions: EventSearchState): EventSearchState {
+  const rest = { ...conditions };
+  delete rest.timeOfDay;
+  return rest;
+}
+
 /** The words of a list: All events, Detections or the filter's name. */
 function listWords(choice: FeedChoice, state: FeedState): string {
   if (state.saved !== null) return state.saved.name;
@@ -159,6 +167,7 @@ export function EventsBrowser({
   const zone = useBoxFormat()?.zone ?? searchZone();
   const clock = useZoneClock();
   const now = useNow(60_000);
+  const { t } = useTranslation('core');
   const layout = useEventsLayout();
   const phone = useMediaQuery(PHONE_QUERY);
 
@@ -292,12 +301,16 @@ export function EventsBrowser({
     setAddressList(null);
     feedState.choose(next);
   };
-  // A filter just saved from the search holds its cameras and kinds now; only the time stays, as a
-  // filter keeps what, and Time picks when.
+  // A filter just saved from the search holds its cameras and kinds now; only the time stays (the
+  // range and the hours), as a filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
     setAddressList(null);
     feedState.choose(next);
-    setConditions({ ...LIST_AS_IS, range: conditions.range });
+    setConditions({
+      ...LIST_AS_IS,
+      range: conditions.range,
+      ...(conditions.timeOfDay === undefined ? {} : { timeOfDay: conditions.timeOfDay }),
+    });
   };
 
   const chips = [
@@ -331,13 +344,25 @@ export function EventsBrowser({
         });
       },
     })),
+    // "Every day, 20:00 to 02:30": the hours over the days, chosen in the time menu.
+    ...(conditions.timeOfDay === undefined
+      ? []
+      : [
+          {
+            id: 'time-of-day',
+            label: timeOfDayWords(conditions.timeOfDay, t),
+            remove: () => {
+              setConditions(withoutTimeOfDay(conditions));
+            },
+          },
+        ]),
   ];
   // Every event type or every camera cleared counts as a filter too: it is not the default.
   const activeCount =
     chips.length + (conditions.none === true ? 1 : 0) + (conditions.noCameras === true ? 1 : 0);
   const clearFilters = () => {
     setConditions({
-      ...conditions,
+      ...withoutTimeOfDay(conditions),
       cameras: [],
       sources: [],
       types: [],
@@ -353,8 +378,11 @@ export function EventsBrowser({
       range={conditions.range}
       hideLabel={layout !== 'wide'}
       className={styles.eventsTime}
-      onChange={(range) => {
-        setConditions({ ...conditions, range });
+      {...(conditions.timeOfDay === undefined ? {} : { timeOfDay: conditions.timeOfDay })}
+      onChange={({ range, timeOfDay }) => {
+        // The range and the hours come together: one Show applies both.
+        const rest = withoutTimeOfDay(conditions);
+        setConditions(timeOfDay === undefined ? { ...rest, range } : { ...rest, range, timeOfDay });
       }}
     />
   );

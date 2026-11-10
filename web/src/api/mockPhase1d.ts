@@ -56,6 +56,7 @@ import {
   type Zone,
 } from './types';
 import type { MockEventFacts } from './mockFilters';
+import { mockOverlapsTimeOfDay, mockTimeOfDayOf } from './mockTimeOfDay';
 import { catalogueModel, createMockModels } from './mockModels';
 import {
   MOCK_ALERT_RULES,
@@ -95,6 +96,8 @@ export interface Phase1dEnv {
   hasCamera(cameraId: string): boolean;
   /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
+  zone?: () => string;
   /** The model `detection.model` names now (the model library's In use); the default's when not given. */
   detectionModel?: () => string;
   /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
@@ -670,7 +673,16 @@ export function createMockPhase1d(env: Phase1dEnv): {
     const urgency = query.get('urgency');
     const from = query.get('from');
     const to = query.get('to');
+    const timeOfDay = mockTimeOfDayOf(query);
     return (
+      (timeOfDay === null ||
+        (timeOfDay !== 'invalid' &&
+          mockOverlapsTimeOfDay(
+            Date.parse(row.start),
+            row.end === null ? env.now : Date.parse(row.end),
+            timeOfDay,
+            env.zone?.() ?? 'UTC',
+          ))) &&
       (from === null || Date.parse(row.start) >= Date.parse(from)) &&
       (to === null || Date.parse(row.start) < Date.parse(to)) &&
       pick('camera', row.cameraId) &&

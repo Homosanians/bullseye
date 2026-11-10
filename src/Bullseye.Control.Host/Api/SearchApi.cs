@@ -42,7 +42,8 @@ public static class SearchApi
     private static async Task<IResult> SearchEventsAsync(
         HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,
         string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
-        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter)
+        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter,
+        string? timeOfDayFrom, string? timeOfDayTo)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -99,6 +100,8 @@ public static class SearchApi
             errors.Add(new FieldError("source", $"At most {EventFilter.MaxSources.ToString(CultureInfo.InvariantCulture)} sources."));
         }
 
+        TimeOfDayWindow? timeOfDay = TimeOfDayOf(timeOfDayFrom, timeOfDayTo, errors);
+
         // An event id is 28 characters; anything much longer is not one.
         if (before is { Length: > MaxBeforeLength })
         {
@@ -125,6 +128,8 @@ public static class SearchApi
         {
             Narrow = feedFilter.Resolve(FeedApi.ZonesOf(cameraStore, zones)),
             Saved = saved,
+            TimeOfDay = timeOfDay,
+            Zone = settings.ResolveGlobal().Settings.TimeZone,
         };
         EventSearchResult result = await search.RunAsync(viewer, query, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
@@ -135,5 +140,21 @@ public static class SearchApi
             .. result.Items.Select(hit => rolls.Of(hit.Event.CameraId) is { } own ? hit with { PreRollMs = own.Pre, PostRollMs = own.Post } : hit),
         ];
         return Results.Ok(new EventSearchResponseModel(items, result.Next, result.Total));
+    }
+
+    /// <summary>
+    /// "Every day from 20:00 to 02:30": <c>timeOfDayFrom</c> and <c>timeOfDayTo</c> ("HH:mm", on the box's wall clock), both or neither;
+    /// a "to" before the "from" crosses midnight. Null for none, and when refused (the error is added).
+    /// </summary>
+    public static TimeOfDayWindow? TimeOfDayOf(string? from, string? to, List<FieldError> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (TimeOfDayWindow.TryParse(from, to, out TimeOfDayWindow? window, out string? refused))
+        {
+            return window;
+        }
+
+        errors.Add(new FieldError(refused!, "Give both timeOfDayFrom and timeOfDayTo as HH:mm (00:00 to 23:59), and not the same time."));
+        return null;
     }
 }

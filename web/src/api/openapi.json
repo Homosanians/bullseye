@@ -12667,6 +12667,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "timeOfDayFrom",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeOfDayTo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15894,6 +15908,20 @@
           },
           {
             "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeOfDayFrom",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeOfDayTo",
             "in": "query",
             "schema": {
               "type": "string"
