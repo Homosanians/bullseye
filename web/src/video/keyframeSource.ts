@@ -267,6 +267,9 @@ export class KeyframeSource {
     // Nobody may abort a request others wait on: it is the box's work, kept for the next ask. Only
     // the source's close aborts it.
     const controller = this.aborting;
+    // This request's own close, read again after each wait: a source closed and opened again
+    // meanwhile has a new controller, and nothing of this request may reach its new session.
+    const given = () => controller.signal.aborted;
     let answer: KeyframeAnswer;
     try {
       answer = await this.options.fetch(
@@ -274,10 +277,10 @@ export class KeyframeSource {
         controller.signal,
       );
     } catch {
-      settle(() => ({ kind: 'none', reason: 'failed' }));
+      settle(() => (given() ? ABORTED : { kind: 'none', reason: 'failed' }));
       return;
     }
-    if (this.shut) {
+    if (given()) {
       settle(() => ABORTED);
       return;
     }
@@ -300,17 +303,22 @@ export class KeyframeSource {
     try {
       records = parseKeyframeAnswer(new Uint8Array(await answer.arrayBuffer()));
     } catch {
-      settle(() => ({ kind: 'none', reason: 'failed' }));
+      settle(() => (given() ? ABORTED : { kind: 'none', reason: 'failed' }));
       return;
     }
-    if (this.closedNow()) {
+    if (given()) {
       settle(() => ABORTED);
       return;
     }
     const misses = new Map<number, KeyframeResult>();
     for (const record of records) {
       if (record.kind === 'keyframe') {
-        if (!(await this.options.pictures.supported(record.config))) {
+        const supported = await this.options.pictures.supported(record.config);
+        if (given()) {
+          settle(() => ABORTED);
+          return;
+        }
+        if (!supported) {
           this.off.add(key);
           settle(() => UNSUPPORTED);
           return;

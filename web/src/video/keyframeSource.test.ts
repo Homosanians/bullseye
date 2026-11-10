@@ -14,13 +14,20 @@ interface Asked {
   answer: (answer: KeyframeAnswer) => void;
 }
 
-function setup(unsupported: string[] = [], keepBytes?: number) {
+function setup(
+  unsupported: string[] = [],
+  keepBytes?: number,
+  pictures = new FakePictures(unsupported),
+) {
   const asked: Asked[] = [];
-  const pictures = new FakePictures(unsupported);
   const source = new KeyframeSource({
+    // As the browser's fetch: an abort rejects it.
     fetch: (url, signal) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         asked.push({ url, signal, answer: resolve });
+        signal.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
       }),
     address: (deviceId, moments, stream) => `${deviceId}/${stream}?at=${moments.join(',')}`,
     pictures,
@@ -213,4 +220,45 @@ test('closing the source (its session ended) aborts what is on its way, and a la
   void source.load('gate', 'sub', 1_000, live());
   await turn();
   expect(asked[1]?.signal.aborted).toBe(false);
+});
+
+test('a request aborted by the close says aborted, not failed, to whoever still waits', async () => {
+  const { source, asked } = setup();
+  const waiting = new AbortController();
+  const result = source.load('gate', 'sub', 1_000, waiting.signal);
+  await turn();
+  // The waiter has not let go; the source is closed under it, and the fetch is rejected.
+  const settled = new Promise((resolve) => {
+    void result.then(resolve);
+  });
+  source.close();
+  await turn();
+
+  expect(asked[0]?.signal.aborted).toBe(true);
+  expect(await settled).toEqual({ kind: 'none', reason: 'aborted' });
+});
+
+test('closed and opened again while support is asked, the old request keeps nothing for the new session', async () => {
+  let answerSupport: (yes: boolean) => void = () => undefined;
+  const pictures = new FakePictures();
+  pictures.supported = () =>
+    new Promise<boolean>((resolve) => {
+      answerSupport = resolve;
+    });
+  const { source, asked, reply } = setup([], undefined, pictures);
+  const old = source.load('gate', 'sub', 1_000, live());
+  await turn();
+  await reply(0, [{ keyframe: [1_000, 0, 2_000] }, { end: false }]);
+
+  // The session ends and another begins while the old answer waits on support.
+  source.close();
+  source.open();
+  answerSupport(true);
+  expect(await old).toEqual({ kind: 'none', reason: 'aborted' });
+
+  // The new session has no keyframe of the old one: the moment is asked for again.
+  void source.load('gate', 'sub', 1_000, live());
+  await turn();
+  expect(asked).toHaveLength(2);
+  expect(pictures.decoded).toEqual([]);
 });
