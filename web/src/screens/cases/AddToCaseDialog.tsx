@@ -1,6 +1,7 @@
 import { FolderPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { CaseSummary, StreamRole } from '../../api/types';
@@ -17,8 +18,16 @@ import { useZoneClock } from '../useZoneClock';
 import { browserZone } from '../zoneClock';
 import { AROUND_MS, type ClipRange } from '../timeline/rangeSelect';
 import styles from './cases.module.css';
+import { keptStream, readKept } from './clipQualities';
 
 const NEW_CASE = 'new';
+
+/** The qualities kept of one span; `roles` null when the recorder did not say. */
+interface KeptSpan {
+  fromMs: number;
+  toMs: number;
+  roles: StreamRole[] | null;
+}
 const TOAST_MS = 8000;
 
 export interface AddToCaseDialogProps {
@@ -51,6 +60,7 @@ export function AddToCaseDialog({
   onAdded,
 }: AddToCaseDialogProps) {
   const api = useApi();
+  const { t } = useTranslation();
   const [open, setOpen] = useState<CaseSummary[] | null>(null);
   const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [caseId, setCaseId] = useState<string>(NEW_CASE);
@@ -67,6 +77,25 @@ export function AddToCaseDialog({
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The qualities the recorder still has of the span in the fields: retention by space keeps HQ
+  // fewer days than LQ, so a span seen in HQ may have only LQ left, and the clip takes that.
+  const spanFromMs = fromZoneInput(start, clock);
+  const spanToMs = fromZoneInput(end, clock);
+  const [kept, setKept] = useState<KeptSpan | null>(null);
+  useEffect(() => {
+    if (Number.isNaN(spanFromMs) || Number.isNaN(spanToMs) || spanToMs <= spanFromMs) return;
+    let alive = true;
+    void readKept(api, cameraId, spanFromMs, spanToMs).then((roles) => {
+      if (alive) setKept({ fromMs: spanFromMs, toMs: spanToMs, roles });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, cameraId, spanFromMs, spanToMs]);
+  const keptNow =
+    kept !== null && kept.fromMs === spanFromMs && kept.toMs === spanToMs ? kept.roles : null;
+  const shownStream = keptStream(stream, keptNow);
 
   useEffect(() => {
     let alive = true;
@@ -126,9 +155,11 @@ export function AddToCaseDialog({
         ]);
         setCaseId(made.id);
       }
+      // The quality kept of the very span added; asked again if the fields moved since.
+      const roles = keptNow ?? (await readKept(api, cameraId, startMs, endMs));
       await api.addClip(target, {
         cameraId,
-        stream,
+        stream: keptStream(stream, roles),
         start: new Date(startMs).toISOString(),
         end: new Date(endMs).toISOString(),
         ...(note.trim() === '' ? {} : { note: note.trim() }),
@@ -158,7 +189,10 @@ export function AddToCaseDialog({
         }}
       >
         <p className={styles.hint}>
-          {cameraName}, {stream === 'main' ? 'HQ' : 'LQ'}. {KEPT_LINE}
+          {cameraName}, {shownStream === 'main' ? 'HQ' : 'LQ'}.{' '}
+          {shownStream !== stream &&
+            `${shownStream === 'sub' ? t('caseQuality.spanOnlyStandard') : t('caseQuality.spanOnlyHigh')} `}
+          {KEPT_LINE}
         </p>
         <div className={styles.timesRow}>
           <TextInput

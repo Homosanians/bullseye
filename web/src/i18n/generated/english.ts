@@ -464,5 +464,11 @@ export const english = {
         modeOff: '{days} with the mode off',
       },
     },
+    caseQuality: {
+      clipOnlyStandard: 'Only standard quality is kept for this clip.',
+      clipOnlyHigh: 'Only high quality is kept for this clip.',
+      spanOnlyStandard: 'Only standard quality is kept for this span.',
+      spanOnlyHigh: 'Only high quality is kept for this span.',
+    },
   },
 } as const;
