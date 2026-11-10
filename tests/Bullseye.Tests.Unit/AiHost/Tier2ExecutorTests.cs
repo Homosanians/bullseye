@@ -68,7 +68,8 @@ public sealed class Tier2ExecutorTests : IDisposable
             ["reference 10", "decode 11", "decode 12", "decode 50"],
             _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal) || c.StartsWith("reference", StringComparison.Ordinal)));
         Assert.Equal(2, _plates.Runs);
-        Assert.Equal([T0.AddMilliseconds(1250).ToUnixTimeMilliseconds(), T0.AddMilliseconds(5000).ToUnixTimeMilliseconds()], reply.Enrichments.Select(e => e.AtUnixMs));
+        // Each read carries its frame's own time: 1.25 s falls on the frame of 1.2 s.
+        Assert.Equal([T0.AddMilliseconds(1200).ToUnixTimeMilliseconds(), T0.AddMilliseconds(5000).ToUnixTimeMilliseconds()], reply.Enrichments.Select(e => e.AtUnixMs));
         Enrichment first = reply.Enrichments[0];
         Assert.Equal("plate", first.Kind);
         Assert.Equal("fake-plates", first.Model);
@@ -371,9 +372,11 @@ public sealed class Tier2ExecutorTests : IDisposable
         return job;
     }
 
-    /// <summary>A recorded main stream: 10 fps from <see cref="T0"/> for 10 s, a keyframe every 10 frames, read as the media core reads.</summary>
-    private sealed class FakeRecording : IRecordedReader
+    /// <summary>A recorded main stream: 10 fps from <see cref="T0"/> (or the origin given) for 10 s, a keyframe every 10 frames, read as the media core reads.</summary>
+    internal sealed class FakeRecording(DateTimeOffset? origin = null) : IRecordedReader
     {
+        private readonly DateTimeOffset _origin = origin ?? T0;
+
         public List<RecordedWindow> Windows { get; } = [];
 
         public string Reason { get; set; } = string.Empty;
@@ -391,11 +394,11 @@ public sealed class Tier2ExecutorTests : IDisposable
                 Windows.Add(window);
             }
 
-            int first = (int)((window.From - T0).TotalMilliseconds / 100) / 10 * 10;
+            int first = (int)((window.From - _origin).TotalMilliseconds / 100) / 10 * 10;
             var units = new List<EncodedUnit>();
-            for (int i = Math.Max(0, first); !Empty && i < 100 && T0.AddMilliseconds(i * 100) < window.To; i++)
+            for (int i = Math.Max(0, first); !Empty && i < 100 && _origin.AddMilliseconds(i * 100) < window.To; i++)
             {
-                units.Add(new EncodedUnit((ulong)i, T0.AddMilliseconds(i * 100), i % 10 == 0, false, Damaged.Contains(i) ? Array.Empty<byte>() : new byte[] { 0, 0, 1, 0x65 }));
+                units.Add(new EncodedUnit((ulong)i, _origin.AddMilliseconds(i * 100), i % 10 == 0, false, Damaged.Contains(i) ? Array.Empty<byte>() : new byte[] { 0, 0, 1, 0x65 }));
             }
 
             var format = new StreamFormat(StreamFormat.H264, 1920, 1080, ReadOnlyMemory<byte>.Empty, [new byte[] { 0, 0, 1, 0x67 }]);
@@ -408,7 +411,7 @@ public sealed class Tier2ExecutorTests : IDisposable
         public byte[] Encode(DecodedFrame frame, PixelRect area) => throw new KeyNotFoundException("a bug");
     }
 
-    private sealed class FakeJpeg : ICropEncoder
+    internal sealed class FakeJpeg : ICropEncoder
     {
         public byte[] Encode(DecodedFrame frame, PixelRect area) => [0xFF, 0xD8, (byte)area.Width];
     }

@@ -126,4 +126,8 @@ internal static partial class AiLog
     /// <summary>Where a job's time went when it ran out, so a timeout can be told apart: loading, waiting for footage, decoding or the models.</summary>
     [LoggerMessage(EventId = 41, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module} ran out of time after {LoadSeconds:0.0} s loading its models, {WaitSeconds:0.0} s waiting for footage, {Decoded} units decoded, {Run} frames run, {ModelSeconds:0.0} s in the models")]
     public static partial void Tier2JobTimedOut(ILogger logger, string jobId, string module, double loadSeconds, double waitSeconds, int decoded, int run, double modelSeconds);
+
+    /// <summary>A job that finished just as its time ran out: its answer stands, and where its time went is said for tuning.</summary>
+    [LoggerMessage(EventId = 42, Level = LogLevel.Information, Message = "Tier-2 job {JobId} of module {Module} finished at its time limit after {LoadSeconds:0.0} s loading its models, {WaitSeconds:0.0} s waiting for footage, {Decoded} units decoded, {Run} frames run, {ModelSeconds:0.0} s in the models")]
+    public static partial void Tier2JobAtLimit(ILogger logger, string jobId, string module, double loadSeconds, double waitSeconds, int decoded, int run, double modelSeconds);
 }

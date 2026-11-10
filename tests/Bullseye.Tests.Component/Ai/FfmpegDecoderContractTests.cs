@@ -290,10 +290,11 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
             DecodedFrame? expected = null;
             for (int i = key; i <= last; i++)
             {
-                expected = whole.Decode(units.Units[i]);
+                expected = whole.Decode(units.Units[i]) ?? expected;
             }
 
-            byte[] wanted = expected!.Bgr.ToArray();
+            Assert.True(expected is not null, $"{Path.GetFileName(file)}: a full decode of the GOP gave no frame");
+            byte[] wanted = expected.Bgr.ToArray();
             byte[] wantedGrey = expected.Grey.Pixels.ToArray();
 
             using FfmpegDecoder references = Make();

@@ -120,7 +120,8 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
         DateTimeOffset now = _time.GetUtcNow();
         IReadOnlyList<DateTimeOffset> moments;
-        (DateTimeOffset From, DateTimeOffset To)? firstWindow;
+        (DateTimeOffset From, DateTimeOffset To) window = (stored.Start - Tier2Tracks.FirstPassBefore, (now > stored.Start ? now : stored.Start) + Tier2Tracks.FirstPassAfter);
+        Dictionary<string, (DateTimeOffset From, DateTimeOffset To)> read;
         HashSet<string> firstFor = new(StringComparer.Ordinal);
         lock (_gate)
         {
@@ -146,12 +147,10 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
                         firstFor.Add(module.Id);
                     }
                 }
-
-                held.FirstWindow ??= (stored.Start - Tier2Tracks.FirstPassBefore, (now > stored.Start ? now : stored.Start) + Tier2Tracks.FirstPassAfter);
             }
 
             moments = [.. held.Moments.OrderDescending()];
-            firstWindow = held.FirstWindow;
+            read = new Dictionary<string, (DateTimeOffset From, DateTimeOffset To)>(held.FirstWindows, StringComparer.Ordinal);
             if (phase == "ended")
             {
                 _held.Remove(stored.Id);
@@ -176,11 +175,20 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
                 if (phase == "ended")
                 {
-                    SecondPass(stored, module, settings, moments, firstWindow);
+                    SecondPass(stored, module, settings, moments, read.TryGetValue(module.Id, out var first) ? first : null);
                 }
-                else if (firstFor.Contains(module.Id) && firstWindow is { } window)
+                else if (firstFor.Contains(module.Id))
                 {
                     _queue.Enqueue(stored.Id, stored.CameraId, module.Id, Klass(stored, module), window.From, window.To);
+
+                    // Only a first pass really queued keeps the second pass's moments clear of its window.
+                    lock (_gate)
+                    {
+                        if (_held.TryGetValue(stored.Id, out Held? queued))
+                        {
+                            queued.FirstWindows[module.Id] = window;
+                        }
+                    }
                 }
             }
         }
@@ -237,7 +245,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow);
         if (best.Count == 0)
         {
-            // No box of the path is wholly inside the picture: the best frames instead.
+            // No box of the path is wholly inside the picture outside the first pass's window (or no path): the best frames instead.
             best = [.. moments.Take(tier2.Moments)];
         }
 
@@ -283,7 +291,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
         public DateTimeOffset Seen { get; set; }
 
-        /// <summary>The first pass's window, set when the track is confirmed: the second pass's moments keep clear of it.</summary>
-        public (DateTimeOffset From, DateTimeOffset To)? FirstWindow { get; set; }
+        /// <summary>Each module's first-pass window, once that job is queued: the second pass's moments keep clear of it.</summary>
+        public Dictionary<string, (DateTimeOffset From, DateTimeOffset To)> FirstWindows { get; } = new(StringComparer.Ordinal);
     }
 }

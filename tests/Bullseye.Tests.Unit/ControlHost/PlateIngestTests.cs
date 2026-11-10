@@ -560,12 +560,77 @@ public sealed class PlateIngestTests : IDisposable
         Assert.Equal(B.ToUnixTimeMilliseconds(), wire.PathStartUnixMs);
         Assert.Equal((640f, 360f), (wire.SubWidth, wire.SubHeight));
 
-        // What the AI host's executor does with it: the box at the moment is the near one, not the path's first.
-        Bullseye.Ai.Domain.Detection.Box? atMoment = Bullseye.Ai.Domain.Tier2.CutOut.At(
-            Bullseye.Ai.Domain.Paths.PathCodec.ReadBoxes(wire.BoxPath.Span),
-            DateTimeOffset.FromUnixTimeMilliseconds(wire.PathStartUnixMs),
-            DateTimeOffset.FromUnixTimeMilliseconds(wire.MomentsUnixMs[0]));
-        Assert.Equal(near.Y2, atMoment!.Value.Y2, 3);
+        // The wire job through the AI host's executor: the area and the target sit around the near box at the moment, never the
+        // bottom-centre square the whole frame gives without a path.
+        var plates = new Bullseye.Ai.Testing.FakeTier2Family("plates");
+        var frames = new List<Bullseye.Ai.Domain.Tier2.Tier2Frame>();
+        plates.OnRun = frame => frames.Add(frame);
+        using var pool = new Bullseye.Ai.Host.Tier2.Tier2ModelPool([plates], new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance, residentBytes: () => 0);
+        var configuration = new Bullseye.Contracts.Ai.AnalysisConfiguration
+        {
+            HwDecode = "software",
+            Cameras = { new Bullseye.Contracts.Ai.CameraAnalysis { CameraId = wire.CameraId, Modules = { "plates" } } },
+        };
+        var executor = new Bullseye.Ai.Host.Tier2.Tier2Executor(pool, new AiHost.Tier2ExecutorTests.FakeRecording(B), _ => new Ai.FakeDecoder(),
+            new AiHost.Tier2ExecutorTests.FakeJpeg(), () => configuration, new Bullseye.Ai.Host.Tier2.Tier2Limits(), _harness.Time, NullLogger.Instance);
+
+        Tier2Reply reply = await executor.RunAsync(wire, CancellationToken.None);
+
+        Assert.Equal("done", reply.State);
+        Bullseye.Ai.Domain.Tier2.Tier2Frame run = Assert.Single(frames);
+        Bullseye.Ai.Domain.Tier2.PixelRect target = run.Target!.Value;
+        Assert.Equal((384, 432, 960), (target.X, target.Y, target.Width));
+        Assert.InRange(target.Height, 540, 541);
+        Bullseye.Ai.Domain.Tier2.CutOutArea expected = Bullseye.Ai.Domain.Tier2.CutOut.Around(near, run.Frame.Width, run.Frame.Height, plates.InputSize, plates.MaxCutOutSide);
+        Bullseye.Ai.Domain.Tier2.CutOutArea whole = Bullseye.Ai.Domain.Tier2.CutOut.Around(new Bullseye.Ai.Domain.Detection.Box(0f, 0f, 1f, 1f), run.Frame.Width, run.Frame.Height, plates.InputSize, plates.MaxCutOutSide);
+        Assert.Equal(expected, run.Area);
+        Assert.NotEqual(whole.Source, run.Area.Source);
+    }
+
+    [Fact]
+    public async Task A_path_lookup_that_throws_sends_the_job_without_a_path_and_counts_it()
+    {
+        Apply(Car("confirmed"));
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        var sent = new List<Tier2Job>();
+        var runner = new ReplyRunner(job =>
+        {
+            sent.Add(job);
+            return new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };
+        });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, new ReadGrants(keys, _harness.Time, new NoAudit(), _meter), _settings, _harness.Time,
+            NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Objects = _ => throw new IOException("the store is busy"),
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Tier2Job wire = Assert.Single(sent);
+        Assert.True(wire.BoxPath.IsEmpty);
+        Assert.Equal(1, dispatcher.WithoutPath);
+        Assert.False(_jobs.Any());
+    }
+
+    [Fact]
+    public void A_first_pass_never_queued_keeps_no_moment_out_of_the_second()
+    {
+        // Without the models at confirmation no first pass was queued, so the car's largest moment, early in its stay, is read after all.
+        _modelsPresent = false;
+        Apply(Car("confirmed"));
+        _modelsPresent = true;
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+
+        TrackChange ended = Car("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([
+            (2000, new Bullseye.Ai.Domain.Detection.Box(0.10f, 0.10f, 0.90f, 0.90f)),
+        ]));
+        Apply(ended);
+
+        // Not the best frame (B + 1 s), which a window kept would have fallen back to.
+        Assert.Equal([B.AddSeconds(2)], Jobs().Select(job => job.Moments[0]));
     }
 
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner

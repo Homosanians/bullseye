@@ -148,14 +148,14 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void The_ended_change_stores_the_whole_path_and_the_zones()
     {
-        Apply(Track("confirmed", box: [1], zones: ["z1"]));
-        Apply(Track("updated", box: [2], zones: ["z2"]));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath);
+        Apply(Track("confirmed", box: BoxPath(0), zones: ["z1"]));
+        Apply(Track("updated", box: BoxPath(1000), zones: ["z2"]));
+        Assert.Equal([0, 1000], Ms(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath));
 
-        Apply(Track("ended", end: B.AddSeconds(9), box: [1, 2, 3], zones: ["z2", "z3"]));
+        Apply(Track("ended", end: B.AddSeconds(9), box: BoxPath(0, 1000, 2000), zones: ["z2", "z3"]));
 
         ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
-        Assert.Equal([1, 2, 3], row.BoxPath);
+        Assert.Equal(BoxPath(0, 1000, 2000), row.BoxPath);
         Assert.Equal([9], row.GroundPointPath);
         Assert.Equal(["z1", "z2", "z3"], row.ZonesEntered);
         Assert.Equal((B.AddSeconds(9), ObjectStore.EndedByEvent), (row.End, row.EndReason));
@@ -187,25 +187,25 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void A_change_seen_twice_changes_nothing()
     {
-        Apply(Track("confirmed", box: [1], jpeg: [0xff, 0xd8, 1]));
-        Apply(Track("updated", box: [2]));
+        Apply(Track("confirmed", box: BoxPath(0), jpeg: [0xff, 0xd8, 1]));
+        Apply(Track("updated", box: BoxPath(1000)));
         Dictionary<string, string> objects = _harness.Rows("objects");
         Dictionary<string, string> events = _harness.Rows("events");
         _harness.Time.Advance(TimeSpan.FromSeconds(1));
 
-        Apply(Track("confirmed", box: [1], jpeg: [0xff, 0xd8, 1]));
-        Apply(Track("updated", box: [2]));
+        Apply(Track("confirmed", box: BoxPath(0), jpeg: [0xff, 0xd8, 1]));
+        Apply(Track("updated", box: BoxPath(1000)));
         Assert.Equal(objects, _harness.Rows("objects"));
         Assert.Equal(events, _harness.Rows("events"));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath);
+        Assert.Equal([0, 1000], Ms(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath));
 
-        Apply(Track("ended", end: B.AddSeconds(3), box: [1, 2]));
+        Apply(Track("ended", end: B.AddSeconds(3), box: BoxPath(0, 1000)));
         objects = _harness.Rows("objects");
         events = _harness.Rows("events");
         _harness.Time.Advance(TimeSpan.FromSeconds(1));
-        Apply(Track("ended", end: B.AddSeconds(3), box: [1, 2]));
-        Apply(Track("updated", box: [3]));
-        Apply(Track("confirmed", box: [1]));
+        Apply(Track("ended", end: B.AddSeconds(3), box: BoxPath(0, 1000)));
+        Apply(Track("updated", box: BoxPath(2000)));
+        Apply(Track("confirmed", box: BoxPath(0)));
 
         Assert.Equal(objects, _harness.Rows("objects"));
         Assert.Equal(events, _harness.Rows("events"));
@@ -276,17 +276,49 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void The_newer_start_s_updates_and_end_still_apply_after_a_late_older_result()
     {
-        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", box: [1]));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", box: BoxPath(0)));
         Apply(Track("confirmed", trackId: $"{Site}:{S1}:9"));
 
-        Apply(Track("updated", trackId: $"{Site}:{S2}:1", box: [2]));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S2}:1", B)!.BoxPath);
-        Apply(Track("ended", trackId: $"{Site}:{S2}:1", end: B.AddSeconds(8), box: [1, 2, 3]));
+        Apply(Track("updated", trackId: $"{Site}:{S2}:1", box: BoxPath(1000)));
+        Assert.Equal([0, 1000], Ms(_objects.ByTrack(Camera, $"{Site}:{S2}:1", B)!.BoxPath));
+        Apply(Track("ended", trackId: $"{Site}:{S2}:1", end: B.AddSeconds(8), box: BoxPath(0, 1000, 2000)));
 
         ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S2}:1", B)!;
         Assert.Equal((B.AddSeconds(8), ObjectStore.EndedByEvent), (row.End, row.EndReason));
-        Assert.Equal([1, 2, 3], row.BoxPath);
+        Assert.Equal(BoxPath(0, 1000, 2000), row.BoxPath);
     }
+
+    [Fact]
+    public void An_open_track_s_path_reads_back_whole_across_its_updates()
+    {
+        // Each update carries its own tail, encoded with its own version byte: the stored path must stay one encoding.
+        Apply(Track("confirmed", box: BoxPath(0, 200)));
+        Apply(Track("updated", box: BoxPath(400, 600)));
+        Apply(Track("updated", box: BoxPath(1400)));
+
+        byte[] stored = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath!;
+
+        Assert.Equal(BoxPath(0, 200, 400, 600, 1400), stored);
+        Assert.Equal([0, 200, 400, 600, 1400], Ms(stored));
+    }
+
+    [Fact]
+    public void Appending_keeps_one_version_byte_and_ignores_a_tail_seen_already()
+    {
+        byte[] head = BoxPath(0, 200);
+
+        Assert.Equal(BoxPath(0, 200, 400), AnalysisResultsIngest.Append(head, BoxPath(400)));
+        Assert.Equal(head, AnalysisResultsIngest.Append(head, BoxPath(200)));
+        Assert.Equal(head, AnalysisResultsIngest.Append(head, BoxPath(0)));
+        Assert.Equal(head, AnalysisResultsIngest.Append(head, [1]));
+        Assert.Equal(BoxPath(400), AnalysisResultsIngest.Append(null, BoxPath(400)));
+    }
+
+    /// <summary>A box path in D8's encoding with one record per millisecond mark.</summary>
+    private static byte[] BoxPath(params int[] ms) =>
+        Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([.. ms.Select(at => (at, new Bullseye.Ai.Domain.Detection.Box(0.1f, 0.2f, 0.3f, 0.4f + (at / 100_000f))))]);
+
+    private static int[] Ms(byte[]? path) => [.. Bullseye.Ai.Domain.Paths.PathCodec.ReadBoxes(path ?? []).Select(record => record.Ms)];
 
     [Fact]
     public void An_unchanged_change_writes_no_best_frame_file()
