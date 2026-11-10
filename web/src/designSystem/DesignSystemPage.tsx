@@ -121,6 +121,7 @@ import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
+import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -421,6 +422,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
       ['picture-swap', 'Picture swap'],
+      ['trick-play', 'Drag preview'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
       ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
@@ -760,6 +762,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <LiveStepPattern />
         <PictureSwapPattern />
+        <TrickPlayPattern />
         <TalkPattern />
         <FeedbackPattern />
         <ModuleSpecimens />
@@ -2562,6 +2565,18 @@ function PictureSwapPattern() {
       rule="A picture is replaced only by a loaded one (a phone's slow drag flickered the background between two pictures). The grid's scrub preview and the keyframes of 32× and above load and decode the next picture off the screen and draw it over the last on one canvas (HeldPicture); the canvas is shown only once it holds a picture and is never cleared between two; a picture that comes late or cannot be decoded is dropped and the last one stays. Never an <img> whose address is swapped in place, and never a loading text."
     >
       <PictureSwapSpecimen />
+    </Block>
+  );
+}
+
+function TrickPlayPattern() {
+  return (
+    <Block
+      id="trick-play"
+      title="Drag preview"
+      rule="The grid's drag preview and 32× to 128× show the cameras' own keyframes, which the box sends as recorded and the browser decodes (scrubbing by the handle was slow). Ten moments a second, the next keyframes fetched in the drag's direction, a moment within a keyframe's span already here costing no request. A camera the browser cannot decode (H.265 in some browsers), or a browser without WebCodecs, keeps the box's stills at four a second. The release plays the exact moment in the video."
+    >
+      <TrickPlaySpecimen />
     </Block>
   );
 }

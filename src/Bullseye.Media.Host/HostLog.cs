@@ -305,6 +305,12 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Segment {Start} of {Camera} {Stream} could not be served: the recordings location or the index did not answer; the player asks again")]
     public static partial void SegmentUnavailable(ILogger logger, Exception error, string camera, string stream, long start);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The keyframes of {Camera} {Stream} were not taken within the answer's deadline; the connection was closed")]
+    public static partial void KeyframesNotTaken(ILogger logger, string camera, string stream);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The connection asking for the keyframes of {Camera} {Stream} was reset while they were sent")]
+    public static partial void KeyframesConnectionLost(ILogger logger, Exception error, string camera, string stream);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The picture of {Camera} {Stream} could not be cut from its recording: the recordings location or the index did not answer; the control plane asks again")]
     public static partial void StillUnavailable(ILogger logger, Exception error, string camera, string stream);
 

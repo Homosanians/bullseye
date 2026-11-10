@@ -6,7 +6,17 @@
  * it holds one. The grid's scrub preview and the keyframes of 32× and above use it
  * (`HeldPicture`), as the recorded picture holds its last frame across a change of source
  * (`usePictureHold`).
+ *
+ * A picture is an address (a still, loaded and decoded here) or a keyframe this browser decoded
+ * already (`DecodedPicture`, trick play), which is drawn as it is and stays its owner's to close.
  */
+import type { DecodedPicture } from '../video/keyframeDecoder';
+
+/** What a layer shows: a still's address, or a decoded keyframe. */
+export type PictureSource = string | DecodedPicture;
+
+/** The name of a picture: its address, or its key. */
+export const pictureKey = (src: PictureSource): string => (typeof src === 'string' ? src : src.key);
 
 /** A picture ready to be drawn: decoded, with its size. */
 export interface ReadyPicture {
@@ -18,7 +28,7 @@ export interface ReadyPicture {
 }
 
 export interface PictureLayerOptions {
-  /** Loads and decodes a picture; rejects when it cannot be shown. */
+  /** Loads and decodes a still's address; rejects when it cannot be shown. */
   decode: (src: string) => Promise<ReadyPicture>;
   /** Draws a picture over the last one; false when it could not be drawn. */
   paint: (picture: ReadyPicture) => boolean;
@@ -43,9 +53,10 @@ export class PictureLayer {
     return this.shown;
   }
 
-  show(src: string | null): void {
+  show(source: PictureSource | null): void {
     const order = (this.asked += 1);
-    if (src === null) {
+    const src = source === null ? null : pictureKey(source);
+    if (source === null || src === null) {
       this.drawn = order;
       if (this.shown === null) return;
       this.shown = null;
@@ -57,7 +68,12 @@ export class PictureLayer {
       this.drawn = order;
       return;
     }
-    this.options.decode(src).then(
+    const ready: Promise<ReadyPicture> =
+      typeof source === 'string'
+        ? this.options.decode(source)
+        : // Decoded already, and its owner's: drawn as it is, never let go of here.
+          Promise.resolve({ image: source.image, width: source.width, height: source.height });
+    ready.then(
       (picture) => {
         try {
           if (order <= this.drawn || !this.options.paint(picture)) return;

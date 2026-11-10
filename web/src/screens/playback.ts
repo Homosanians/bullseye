@@ -40,7 +40,16 @@ import {
   type PlaybackSpeed,
 } from './stepping';
 import { useStillLoader } from '../search/stills';
-import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
+import {
+  KeyframeWalk,
+  WALK_AHEAD,
+  WALK_AHEAD_DECODED,
+  WalkPictures,
+  type WalkFootage,
+} from '../video/keyframeWalk';
+import { useKeyframeSource } from '../video/keyframeSource';
+import type { PictureSource } from './pictureLayer';
+import type { HeldFrame } from './StageControls';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import { heardSegments, indexingRefused, isIndexingProblem } from './recordingsIndexing';
 import type { ZoneClock } from './zoneClock';
@@ -86,7 +95,7 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  */
 export class PictureHold {
   private readonly listeners = new Set<
-    (on: boolean, discard: boolean, from?: HTMLImageElement) => void
+    (on: boolean, discard: boolean, from?: HTMLImageElement | HeldFrame) => void
   >();
   private held = false;
 
@@ -101,7 +110,7 @@ export class PictureHold {
    * not the next one (another camera). `from`: the picture to copy when it is not the video's (the
    * keyframe shown at 32× and above).
    */
-  set(on: boolean, discard = false, from?: HTMLImageElement): void {
+  set(on: boolean, discard = false, from?: HTMLImageElement | HeldFrame): void {
     if (on && this.held) return;
     this.held = on;
     for (const listener of this.listeners) {
@@ -111,7 +120,7 @@ export class PictureHold {
   }
 
   subscribe(
-    listener: (on: boolean, discard: boolean, from?: HTMLImageElement) => void,
+    listener: (on: boolean, discard: boolean, from?: HTMLImageElement | HeldFrame) => void,
   ): () => void {
     this.listeners.add(listener);
     return () => {
@@ -193,12 +202,13 @@ export interface PlaybackView {
    */
   setSound?: (sound: RecordedSound | null) => void;
   /**
-   * At 32× and above (the one-camera view): the keyframe on screen, an address of its still, over
-   * the video, which is not played; null otherwise (`video/keyframeWalk.ts`).
+   * At 32× and above (the one-camera view): the keyframe on screen, an address of its still or a
+   * keyframe decoded here (`keyframeSource.ts`), over the video, which is not played; null
+   * otherwise (`video/keyframeWalk.ts`).
    */
-  keyframe?: string | null;
+  keyframe?: PictureSource | null;
   /** The tile tells it has drawn a keyframe of the walk (`HeldPicture`'s `onShown`). */
-  keyframeShown?: (src: string, picture: { image: CanvasImageSource }) => void;
+  keyframeShown?: (src: string, picture: HeldFrame) => void;
 }
 
 /** The sound of a playback run: the view's `audio=` and the audio's MSE type (`recordedFormatFor`). */
@@ -402,13 +412,15 @@ export function usePlayback({
 
   // 32× and above in the one-camera view: a walk of keyframes instead of the video.
   const stills = useStillLoader();
+  // Where this browser decodes the camera's keyframes, the walk shows them instead of stills.
+  const keyframeSource = useKeyframeSource();
   const walk = useRef<KeyframeWalk | null>(null);
-  const [keyframe, setKeyframe] = useState<string | null>(null);
+  const [keyframe, setKeyframe] = useState<PictureSource | null>(null);
   /**
    * The keyframe on screen as an image of its own, decoded before it is shown (so the tile's shows
    * it at once): it is the picture held when the video takes over.
    */
-  const keyframeImage = useRef<HTMLImageElement | null>(null);
+  const keyframeImage = useRef<HTMLImageElement | HeldFrame | null>(null);
   /** The video's frame is held until the walk's first keyframe is on screen. */
   const walkHeldUntilShown = useRef(false);
   /** The walk was paused by a drag of the handle (a preview): it goes on after the drag. */
@@ -421,9 +433,10 @@ export function usePlayback({
   const walkPictures = useRef<WalkPictures | null>(null);
   /** The tile drew a keyframe of the walk: it is the picture held on leaving, and the hold may go. */
   const keyframeShown = useCallback(
-    (_src: string, picture: { image: CanvasImageSource }) => {
+    (_src: string, picture: HeldFrame) => {
       if (walk.current === null) return;
-      if (picture.image instanceof HTMLImageElement) keyframeImage.current = picture.image;
+      // What the tile drew (a still's image, or a keyframe decoded here) is the picture held.
+      keyframeImage.current = picture;
       if (walkHeldUntilShown.current) {
         walkHeldUntilShown.current = false;
         pictureHold.set(false);
@@ -515,10 +528,18 @@ export function usePlayback({
           // Through the app's one loader (within the stills a session may have in the making), but
           // kept by the walk alone: the strip's and Search's pictures stay cached.
           load: async (atMs, signal) => {
-            const result = await stills.loadOwn(
-              api.footageStillUrl(deviceId, atMs, roleAt(atMs)),
-              signal,
-            );
+            const role = roleAt(atMs);
+            if (keyframeSource && !keyframeSource.unsupported(deviceId, role)) {
+              // The recording's own keyframe, decoded here; the stills where it cannot be.
+              const got = await keyframeSource.load(deviceId, role, atMs, signal);
+              if (got.kind === 'picture') {
+                pictures.add(got.picture);
+                if (walkPictures.current !== pictures) pictures.clear();
+                return { kind: 'picture', url: got.picture.key, keyframeAt: got.keyframeAt };
+              }
+              if (got.reason !== 'unsupported') return { kind: 'none', reason: got.reason };
+            }
+            const result = await stills.loadOwn(api.footageStillUrl(deviceId, atMs, role), signal);
             if (result.kind !== 'picture') return result;
             // The walk is over: its pictures went with it, and so does this one.
             pictures.add(result.url);
@@ -533,7 +554,9 @@ export function usePlayback({
             // Decoded and drawn by the tile (HeldPicture), which says when it is on screen
             // (`keyframeShown`); a late or broken one never replaces the picture there.
             pictures.show(url);
-            setKeyframe(url);
+            // A picture let go of already (past the few the walk keeps) is not shown.
+            const picture = pictures.get(url);
+            if (picture !== null) setKeyframe(picture);
           },
           onEdge: (atMs) => {
             if (walk.current !== made) return;
@@ -542,6 +565,12 @@ export function usePlayback({
             setSpeedState(1);
             leaveWalk.current(atMs, false);
           },
+          // Keyframes decoded here come quickly and cost the box no picture: more steps are asked
+          // for ahead. A camera that cannot be decoded here keeps the stills' pace.
+          ahead: () =>
+            keyframeSource && !keyframeSource.unsupported(deviceId, lowFirst)
+              ? WALK_AHEAD_DECODED
+              : WALK_AHEAD,
         },
         fromMs,
         speedRef.current,
@@ -550,7 +579,7 @@ export function usePlayback({
       walk.current = made;
       setShown({ state: paused ? 'paused' : 'playing', paused });
     },
-    [api, deviceId, pictureHold, stills, stopPlayer, time],
+    [api, deviceId, keyframeSource, pictureHold, stills, stopPlayer, time],
   );
 
   // The player of one stream, made when something is played; another stream is a new one.

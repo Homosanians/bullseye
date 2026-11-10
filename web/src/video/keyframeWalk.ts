@@ -11,14 +11,21 @@
  * the same keyframe twice: an answer that comes late is dropped, and a busy box skips a step
  * rather than queue it. At now, or at the segment being written (which has no still yet, 409), the
  * walk ends and says so (`onEdge`): the decoded player takes over there.
+ *
+ * Where this browser decodes the camera's keyframes (WebCodecs, `keyframeSource.ts`), a step's
+ * picture is the recording's own keyframe, decoded here, instead of the box's still: the box
+ * makes no picture, so 64× and 128× keep up. Its picture's address is then the keyframe's key.
  */
 import type { StillResult } from '../search/stills';
+import type { DecodedPicture } from './keyframeDecoder';
 import { around, type Span } from './playbackSchedule';
 
 /** One picture every this long: eight a second. */
 export const WALK_PICTURE_MS = 125;
 /** The steps after the one due that are asked for ahead. */
 export const WALK_AHEAD = 2;
+/** The steps asked for ahead when this browser decodes the keyframes: they cost the box no picture. */
+export const WALK_AHEAD_DECODED = 5;
 
 /**
  * The most pictures the walk holds at once: the one shown, the steps asked ahead and those still
@@ -27,40 +34,56 @@ export const WALK_AHEAD = 2;
  */
 export const WALK_PICTURES_KEPT = 8;
 
-/** The walk's own pictures (object addresses): the oldest go past WALK_PICTURES_KEPT, never the one shown. */
+/** A picture of the walk: a still's object address, or a keyframe decoded here. */
+export type WalkPicture = string | DecodedPicture;
+
+const keyOfPicture = (picture: WalkPicture): string =>
+  typeof picture === 'string' ? picture : picture.key;
+
+/** Lets go of a picture: a still's address is revoked, a decoded keyframe closed. */
+function letGoOf(picture: WalkPicture): void {
+  if (typeof picture !== 'string') picture.close();
+  // A test's page may have no object addresses.
+  else if (picture.startsWith('blob:')) URL.revokeObjectURL(picture);
+}
+
+/**
+ * The walk's own pictures (object addresses, or keyframes decoded here): the oldest go past
+ * WALK_PICTURES_KEPT, never the one shown.
+ */
 export class WalkPictures {
-  private readonly held: string[] = [];
+  private readonly held: WalkPicture[] = [];
   private shown: string | null = null;
 
-  constructor(
-    private readonly revoke: (url: string) => void = (url) => {
-      // A test's page may have no object addresses.
-      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-    },
-  ) {}
+  constructor(private readonly revoke: (picture: WalkPicture) => void = letGoOf) {}
 
   get size(): number {
     return this.held.length;
   }
 
-  add(url: string): void {
-    this.held.push(url);
+  add(picture: WalkPicture): void {
+    this.held.push(picture);
     while (this.held.length > WALK_PICTURES_KEPT) {
-      const at = this.held.findIndex((each) => each !== this.shown);
+      const at = this.held.findIndex((each) => keyOfPicture(each) !== this.shown);
       if (at < 0) return;
       const [gone] = this.held.splice(at, 1);
       if (gone !== undefined) this.revoke(gone);
     }
   }
 
-  /** The picture on screen now: kept until another is shown. */
-  show(url: string): void {
-    this.shown = url;
+  /** The picture held under an address or key, if it is still held. */
+  get(key: string): WalkPicture | null {
+    return this.held.find((each) => keyOfPicture(each) === key) ?? null;
+  }
+
+  /** The picture on screen now (its address or key): kept until another is shown. */
+  show(key: string): void {
+    this.shown = key;
   }
 
   /** The walk is over: every picture goes. */
   clear(): void {
-    for (const url of this.held.splice(0)) this.revoke(url);
+    for (const picture of this.held.splice(0)) this.revoke(picture);
     this.shown = null;
   }
 }
@@ -122,6 +145,8 @@ export interface KeyframeWalkOptions {
   onEdge: (atMs: number) => void;
   setTimer?: (work: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
+  /** The steps asked for ahead of the one due, now; `WALK_AHEAD` unless said. */
+  ahead?: () => number;
 }
 
 interface Asked {
@@ -255,7 +280,8 @@ export class KeyframeWalk {
     }
     this.options.onTime(at);
     const due = Math.floor(elapsed / WALK_PICTURE_MS);
-    for (let n = due; n <= due + WALK_AHEAD; n++) {
+    const ahead = this.options.ahead?.() ?? WALK_AHEAD;
+    for (let n = due; n <= due + ahead; n++) {
       const step = this.step(n);
       if (step < edge) this.ask(step);
     }

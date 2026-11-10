@@ -21,6 +21,7 @@ import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { StillLoader, StillLoaderContext } from './search/stills';
+import { KeyframeSourceProvider } from './video/KeyframeSourceProvider';
 import { FetchBytesContext, LiveSocketContext } from './video/context';
 import type { WebSocketLike } from './video/liveStream';
 import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
@@ -271,9 +272,16 @@ async function start() {
                     <Root>
                       <SessionGate>
                         {(session, signOut) => (
-                          <BoxTimeProvider>
-                            <App session={session} onSignOut={signOut} />
-                          </BoxTimeProvider>
+                          // Trick play's keyframes are the session's: another user starts anew.
+                          // The mocked box has none to decode: its stills stand in.
+                          <KeyframeSourceProvider
+                            key={session.userName ?? ''}
+                            off={stillLoader !== null}
+                          >
+                            <BoxTimeProvider>
+                              <App session={session} onSignOut={signOut} />
+                            </BoxTimeProvider>
+                          </KeyframeSourceProvider>
                         )}
                       </SessionGate>
                     </Root>

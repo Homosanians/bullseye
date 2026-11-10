@@ -702,6 +702,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Stills: {Limit} stills of one session are in the making at once; another was turned away")]
     public static partial void StillsBusy(ILogger logger, int limit);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Keyframes: {Limit} keyframe answers of one session are under way at once; another was turned away")]
+    public static partial void KeyframesBusy(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Keyframes of {Camera}/{Stream} served: {Moments} moments, {Bytes} bytes in {Milliseconds} ms, for {User}")]
+    public static partial void KeyframesServed(ILogger logger, string camera, string stream, int moments, long bytes, long milliseconds, string user);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The still encoder runs {Runs} at a time and {Waiting} more wait; another was turned away")]
     public static partial void StillEncoderBusy(ILogger logger, int runs, int waiting);
 

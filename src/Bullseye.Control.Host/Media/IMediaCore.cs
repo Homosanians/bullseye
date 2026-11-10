@@ -184,4 +184,11 @@ public interface IMediaCore
     /// Headers read, body not yet; the status is the media core's as it is, 401 included. The caller disposes it.
     /// </summary>
     Task<HttpResponseMessage> GetStillAsync(string camera, string stream, long atMs, string ticket, bool head, CancellationToken cancellation);
+
+    /// <summary>
+    /// The media core's keyframe answer for some moments (Unix milliseconds, at most <c>KeyframeWire.MaxMoments</c>): the recording's
+    /// own keyframes and decoder configuration for the browser to decode (trick play). Headers read, body not yet; the status is the
+    /// media core's as it is, 401 included. The caller disposes it.
+    /// </summary>
+    Task<HttpResponseMessage> GetKeyframesAsync(string camera, string stream, IReadOnlyList<long> moments, string ticket, CancellationToken cancellation);
 }

@@ -124,7 +124,11 @@ public static class VideoRelay
     /// the body, streamed through one buffer at the browser's pace. Nothing else of the media core's answer is passed on.
     /// </summary>
     /// <param name="relayed">Told, once, however the copy ends, how many bytes of the body were handed to the browser's connection.</param>
-    public static async Task<CopyEnd> CopyAsync(HttpResponseMessage upstream, HttpResponse response, CancellationToken cancellation, Action<long>? relayed = null)
+    /// <param name="readerMayPause">
+    /// A player pauses its reads for as long as it holds enough, so Kestrel's least response rate is turned off for it; an answer
+    /// read whole at once (trick play's keyframes) keeps it, so a reader that stops is cut off.
+    /// </param>
+    public static async Task<CopyEnd> CopyAsync(HttpResponseMessage upstream, HttpResponse response, CancellationToken cancellation, Action<long>? relayed = null, bool readerMayPause = true)
     {
         ArgumentNullException.ThrowIfNull(upstream);
         ArgumentNullException.ThrowIfNull(response);
@@ -139,7 +143,7 @@ public static class VideoRelay
         // A player that holds enough stops reading for as long as it is paused, and relies on that
         // backpressure; Kestrel's least response rate would cut it off after a few seconds. The
         // feature is there on HTTP/1.1; HTTP/2 has no per-request rate to turn off.
-        if (context.Features.Get<IHttpMinResponseDataRateFeature>() is { } rate)
+        if (readerMayPause && context.Features.Get<IHttpMinResponseDataRateFeature>() is { } rate)
         {
             try
             {

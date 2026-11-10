@@ -63,6 +63,32 @@ public sealed class RecordedSamplesTests
         Assert.Throws<InvalidDataException>(() => RecordedSamples.ToAnnexB([0, 0, 0, 9, 0x65], nalLengthSize: 4));
     }
 
+    [Theory]
+    [InlineData(VideoCodec.H264)]
+    [InlineData(VideoCodec.H265)]
+    public void The_first_sample_is_found_from_the_moof_alone_with_the_fragments_length(VideoCodec codec)
+    {
+        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(codec, Key(codec)));
+        RecordedVideoTrack track = RecordedSamples.VideoTrack(writer.CreateInitSegment().Span)!;
+        byte[] fragment = writer.WriteFragment([new AccessUnit(new MediaTime(2 * Frame), true, Key(codec)), new AccessUnit(new MediaTime(3 * Frame), false, Delta(codec))], new MediaTime(5 * Frame)).ToArray();
+        int moofLength = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(fragment);
+
+        RecordedSampleRange range = Assert.IsType<RecordedSampleRange>(RecordedSamples.FirstSample(fragment.AsSpan(0, moofLength), moofOffset: 1000, track.TrackId));
+
+        RecordedFragment whole = RecordedSamples.Read(fragment, 1000, track)!;
+        Assert.Equal(whole.Samples[0].AnnexB, RecordedSamples.ToAnnexB(fragment.AsSpan((int)range.Offset, range.Size), track.NalLengthSize));
+        Assert.Equal((whole.BaseDecodeTime, 3 * Frame, true), (range.DecodeTime, range.FragmentDuration, range.Keyframe));
+        Assert.Null(RecordedSamples.FirstSample(fragment.AsSpan(0, moofLength), 1000, track.TrackId + 1));
+        Assert.Null(RecordedSamples.FirstSample(fragment.AsSpan(0, 20), 1000, track.TrackId));
+    }
+
+    [Fact]
+    public void Two_byte_nal_lengths_become_four_byte_ones()
+    {
+        Assert.Equal(new byte[] { 0, 0, 0, 2, 0x65, 7, 0, 0, 0, 1, 0x41 }, RecordedSamples.ToLengthPrefixed([0, 2, 0x65, 7, 0, 1, 0x41], nalLengthSize: 2));
+        Assert.Equal(new byte[] { 0, 0, 0, 1, 0x41 }, RecordedSamples.ToLengthPrefixed([0, 0, 0, 1, 0x41], nalLengthSize: 4));
+    }
+
     private static byte[] Key(VideoCodec codec) => codec == VideoCodec.H264 ? TestStreams.Keyframe264() : TestStreams.Keyframe265();
 
     private static byte[] Delta(VideoCodec codec) => codec == VideoCodec.H264 ? TestStreams.Delta264() : TestStreams.Delta265();

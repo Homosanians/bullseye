@@ -166,6 +166,7 @@ public static class ControlApp
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
         // Stills for search (Phase 1c Task 5): a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
         builder.Services.AddSingleton(_ => new StillRelayLimit());
+        builder.Services.AddSingleton(_ => new KeyframeRelayLimit());
         builder.Services.AddSingleton(services => new StillCache(
             options.DataDirectory,
             services.GetRequiredService<TimeProvider>(),

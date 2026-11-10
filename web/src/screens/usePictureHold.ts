@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import type { PictureHold } from './playback';
-import { holdFrame } from './StageControls';
+import { holdFrame, type HeldFrame } from './StageControls';
 
 /**
  * Keeps the last frame of a recording on a canvas over its video while the player changes source
@@ -30,7 +30,7 @@ export function usePictureHold(
       element.width = 0;
       element.height = 0;
     };
-    const show = (on: boolean, discard = false, from?: HTMLImageElement) => {
+    const show = (on: boolean, discard = false, from?: HTMLImageElement | HeldFrame) => {
       clearTimeout(shrink);
       if (on) {
         // Held already: the copy stays. A second switch before the first has a frame finds an

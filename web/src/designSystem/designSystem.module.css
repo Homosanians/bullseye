@@ -495,6 +495,20 @@
   gap: var(--space-2);
 }
 
+/* One second of a drag in a specimen: a dark box per picture shown, as wide as it stays up. */
+.trickSecond {
+  display: flex;
+  gap: var(--space-0-5);
+  width: calc(var(--size-control) * 8);
+}
+
+.trickFrame {
+  flex: 1;
+  height: var(--size-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+}
+
 /* A player's picture in a specimen: the last frame as a dark 16:9 box, the wait's spinner over it. */
 .doDontPicture {
   position: relative;

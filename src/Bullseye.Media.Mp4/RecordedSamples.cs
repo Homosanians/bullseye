@@ -16,6 +16,14 @@ public sealed record RecordedVideoTrack(VideoCodec Codec, uint TrackId, int NalL
 public sealed record RecordedSample(long DecodeTime, bool Keyframe, byte[] AnnexB);
 
 /// <summary>
+/// Where the first sample of a fragment is, from its <c>moof</c> alone (the keyframe the recorder starts every fragment with):
+/// <paramref name="Offset"/> bytes from the start of the <c>moof</c>, <paramref name="Size"/> bytes long. <paramref name="DecodeTime"/>
+/// is its time and <paramref name="FragmentDuration"/> how long the whole fragment lasts, both in the track's timescale, so the
+/// next keyframe is at their sum.
+/// </summary>
+public sealed record RecordedSampleRange(long Offset, int Size, long DecodeTime, long FragmentDuration, bool Keyframe);
+
+/// <summary>
 /// One fragment (a <c>moof</c> and its <c>mdat</c>) as <see cref="RecordedSamples.Read"/> found it. A fragment of another
 /// track than the video (a segment's audio, Phase 1e D3) has its <see cref="TrackId"/> and no samples.
 /// </summary>
@@ -212,6 +220,130 @@ public static class RecordedSamples
         }
 
         return new RecordedFragment(trackId, baseTime, samples);
+    }
+
+    /// <summary>
+    /// The first sample of a fragment of <paramref name="trackId"/>, read from the <c>moof</c> box alone (<paramref name="moof"/>, header
+    /// included, which starts at <paramref name="moofOffset"/> in the file): the mdat need not be read to find it, so a reader can take
+    /// the keyframe's bytes and nothing more. Null when the box is not such a fragment, is another track's, or states no size for it.
+    /// </summary>
+    public static RecordedSampleRange? FirstSample(ReadOnlySpan<byte> moof, long moofOffset, uint trackId)
+    {
+        if (!TryBox(moof, Moof, out ReadOnlySpan<byte> body) || !TryBox(body, Traf, out ReadOnlySpan<byte> traf)
+            || !TryBox(traf, Tfhd, out ReadOnlySpan<byte> tfhd) || tfhd.Length < 8
+            || !TryBox(traf, Tfdt, out ReadOnlySpan<byte> tfdt) || !ReadTfdt(tfdt, out long baseTime))
+        {
+            return null;
+        }
+
+        uint tfhdFlags = BinaryPrimitives.ReadUInt32BigEndian(tfhd) & 0xFFFFFF;
+        if (BinaryPrimitives.ReadUInt32BigEndian(tfhd[4..]) != trackId)
+        {
+            return null;
+        }
+
+        int at = 8;
+        long baseOffset = 0;
+        if ((tfhdFlags & TfhdBaseDataOffset) != 0)
+        {
+            if (tfhd.Length < at + 8)
+            {
+                return null;
+            }
+
+            baseOffset = unchecked((long)BinaryPrimitives.ReadUInt64BigEndian(tfhd[at..])) - moofOffset;
+            at += 8;
+        }
+
+        at += (tfhdFlags & TfhdSampleDescriptionIndex) != 0 ? 4 : 0;
+        uint? defaultDuration = Optional(tfhd, ref at, (tfhdFlags & TfhdDefaultDuration) != 0);
+        uint? defaultSize = Optional(tfhd, ref at, (tfhdFlags & TfhdDefaultSize) != 0);
+        uint? defaultFlags = Optional(tfhd, ref at, (tfhdFlags & TfhdDefaultFlags) != 0);
+        if (at > tfhd.Length || !TryBox(traf, Trun, out ReadOnlySpan<byte> trun) || trun.Length < 8)
+        {
+            return null;
+        }
+
+        uint trunFlags = BinaryPrimitives.ReadUInt32BigEndian(trun) & 0xFFFFFF;
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(trun[4..]);
+        int field = 8;
+        long dataOffset = 0;
+        if ((trunFlags & TrunDataOffset) != 0)
+        {
+            if (trun.Length < field + 4)
+            {
+                return null;
+            }
+
+            dataOffset = BinaryPrimitives.ReadInt32BigEndian(trun[field..]);
+            field += 4;
+        }
+
+        uint? firstFlags = Optional(trun, ref field, (trunFlags & TrunFirstSampleFlags) != 0);
+        int perSample = (((trunFlags & TrunDuration) != 0) ? 4 : 0) + (((trunFlags & TrunSize) != 0) ? 4 : 0)
+            + (((trunFlags & TrunFlags) != 0) ? 4 : 0) + (((trunFlags & TrunCompositionOffset) != 0) ? 4 : 0);
+        if (count == 0 || field > trun.Length || (perSample > 0 && count > (uint)((trun.Length - field) / perSample)))
+        {
+            return null;
+        }
+
+        uint? size = null;
+        uint? flags = null;
+        long duration = 0;
+        for (int i = 0; i < count; i++)
+        {
+            uint each = (trunFlags & TrunDuration) != 0 ? Next(trun, ref field) : defaultDuration ?? 0;
+            uint? sampleSize = (trunFlags & TrunSize) != 0 ? Next(trun, ref field) : defaultSize;
+            uint? sampleFlags = (trunFlags & TrunFlags) != 0 ? Next(trun, ref field) : i == 0 && firstFlags is not null ? firstFlags : defaultFlags;
+            field += (trunFlags & TrunCompositionOffset) != 0 ? 4 : 0;
+            if (i == 0)
+            {
+                size = sampleSize;
+                flags = sampleFlags;
+            }
+
+            duration += each;
+            if (perSample == 0)
+            {
+                // Every sample is as the defaults say: the duration of all is the default times their count.
+                duration = (long)(defaultDuration ?? 0) * count;
+                break;
+            }
+        }
+
+        long offset = baseOffset + dataOffset;
+        if (size is not { } bytes || bytes == 0 || bytes > int.MaxValue || offset < moof.Length)
+        {
+            return null;
+        }
+
+        bool keyframe = flags is { } stated ? (stated & SampleIsNonSync) == 0 : true;
+        return new RecordedSampleRange(offset, (int)bytes, baseTime, duration, keyframe);
+    }
+
+    /// <summary>
+    /// A sample's NAL units with four-byte length prefixes, as an avcC or hvcC record that says four (the records
+    /// <see cref="CodecConfiguration"/> writes) needs them: the sample itself when its prefixes are four bytes already.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A length runs past the sample.</exception>
+    public static byte[] ToLengthPrefixed(ReadOnlySpan<byte> sample, int nalLengthSize)
+    {
+        if (nalLengthSize == 4)
+        {
+            return sample.ToArray();
+        }
+
+        // Annex B with four-byte start codes has the same layout: each start code becomes its unit's length.
+        byte[] output = ToAnnexB(sample, nalLengthSize);
+        for (int at = 0, unit = 0; at < sample.Length; unit++)
+        {
+            int length = (int)LengthAt(sample, at, nalLengthSize);
+            int written = at + (unit * (StartCode.Length - nalLengthSize));
+            BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(written), (uint)length);
+            at += nalLengthSize + length;
+        }
+
+        return output;
     }
 
     /// <summary>A sample's length-prefixed NAL units with each prefix replaced by a four-byte start code.</summary>

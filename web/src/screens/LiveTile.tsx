@@ -45,6 +45,7 @@ import { useTime, type PlaybackView } from './playback';
 import { useGridTile, type GridTilePlayback } from './gridTile';
 import { scrubStillShown } from './live/gridScrub';
 import { HeldPicture } from './HeldPicture';
+import type { PictureSource } from './pictureLayer';
 import { holdFrame, StageControls, type StagePause, type StageQuality } from './StageControls';
 import { StatsOverlay } from './StatsOverlay';
 import { useStatsOpen } from './statsLogic';
@@ -81,9 +82,10 @@ export interface LiveTileProps {
   deviceId: string;
   /**
    * The grid's scrub preview: the camera's picture at the moment the grid's handle is dragged to
-   * (a still's object URL), over the tile's own picture; null or absent otherwise.
+   * (a still's object URL, or a keyframe decoded here), over the tile's own picture; null or absent
+   * otherwise.
    */
-  scrubStill?: string | null;
+  scrubStill?: PictureSource | null;
   /**
    * The moment the grid's handle was let go at, while the scrub stills wait for the tiles: this
    * tile drops its still once its own picture is at that moment. Null during a drag.

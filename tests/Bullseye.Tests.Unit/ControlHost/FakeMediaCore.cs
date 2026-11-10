@@ -49,6 +49,12 @@ internal sealed class FakeMediaCore : IMediaCore
     /// <summary>Every still request made, oldest first: the moment and whether it was a HEAD.</summary>
     public List<(long AtMs, bool Head)> StillRequests { get; } = [];
 
+    /// <summary>The keyframe answer for a camera, stream and moments; 404 unless a test sets one.</summary>
+    public Func<string, string, IReadOnlyList<long>, HttpResponseMessage> Keyframes { get; set; } = static (_, _, _) => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+
+    /// <summary>Every keyframe request: its stream and moments.</summary>
+    public List<(string Stream, long[] Moments)> KeyframeRequests { get; } = [];
+
     /// <summary>The ticket of the last live or segment request, for tests that read it.</summary>
     public string? LastTicket { get; private set; }
 
@@ -511,6 +517,17 @@ internal sealed class FakeMediaCore : IMediaCore
         }
 
         return Still(camera, stream, atMs, head);
+    }));
+
+    public Task<HttpResponseMessage> GetKeyframesAsync(string camera, string stream, IReadOnlyList<long> moments, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        lock (_gate)
+        {
+            KeyframeRequests.Add((stream, [.. moments]));
+        }
+
+        return Keyframes(camera, stream, moments);
     }));
 
     private T Up<T>(Func<T> answer)
