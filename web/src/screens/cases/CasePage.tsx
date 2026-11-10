@@ -98,6 +98,11 @@ function ClipPicture({ clip, onPlay }: { clip: CaseClip; onPlay: (clip: CaseClip
       className={styles.clipPicture}
       tabIndex={-1}
       aria-hidden="true"
+      data-clip-picture=""
+      // A click takes no focus: the player hands it back to the row's Play, never to this hidden button.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
       onClick={() => {
         onPlay(clip);
       }}
@@ -433,7 +438,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                   />
                 </div>
               )}
-              <ol className={view === 'grid' ? styles.clipGrid : styles.clipList}>
+              <ol className={view === 'grid' ? styles.clipGrid : styles.clipList} data-view={view}>
                 {data.clips.map((clip) => (
                   <ClipRow
                     key={clip.id}

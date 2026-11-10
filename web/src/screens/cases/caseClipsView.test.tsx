@@ -33,8 +33,8 @@ function renderCase() {
   return api;
 }
 
-const pictures = () =>
-  document.querySelectorAll<HTMLButtonElement>('section button[tabindex="-1"]');
+const pictures = () => document.querySelectorAll<HTMLButtonElement>('[data-clip-picture]');
+const clipList = () => within(screen.getByRole('region', { name: 'Clips' })).getByRole('list');
 
 test('each clip of the list has its picture, and a click on the picture plays that clip', async () => {
   vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
@@ -62,18 +62,16 @@ test('the grid shows a card per clip, and the choice is kept for the next visit'
   const user = userEvent.setup();
   renderCase();
   const view = await screen.findByRole('radiogroup', { name: 'Show clips as' });
-  const list = within(screen.getByRole('region', { name: 'Clips' })).getByRole('list');
-  expect(list.querySelectorAll(':scope > li')).toHaveLength(3);
+  expect(clipList()).toHaveAttribute('data-view', 'list');
+  expect(clipList().querySelectorAll(':scope > li')).toHaveLength(3);
   // The list at first: each clip on the case's line.
   expect(within(view).getByRole('radio', { name: 'List' })).toBeChecked();
 
   await user.click(within(view).getByRole('radio', { name: 'Grid' }));
   expect(within(view).getByRole('radio', { name: 'Grid' })).toBeChecked();
-  expect(
-    within(screen.getByRole('region', { name: 'Clips' }))
-      .getByRole('list')
-      .querySelectorAll(':scope > li'),
-  ).toHaveLength(3);
+  // The cards replace the line's rows: the same three clips, no dot on a line.
+  expect(clipList()).toHaveAttribute('data-view', 'grid');
+  expect(clipList().querySelectorAll(':scope > li')).toHaveLength(3);
   // Every card keeps its notes and its actions.
   expect(screen.getAllByRole('textbox', { name: /^Note for the clip/ })).toHaveLength(3);
   expect(screen.getAllByRole('button', { name: /^Play the clip/ })).toHaveLength(3);
@@ -92,4 +90,6 @@ test('a phone shows the list with its pictures and no switch', async () => {
   await screen.findAllByRole('button', { name: /^Play the clip/ });
   expect(screen.queryByRole('radiogroup', { name: 'Show clips as' })).not.toBeInTheDocument();
   expect(pictures()).toHaveLength(3);
+  // The grid chosen on a wider screen is not the phone's: it shows the line.
+  expect(clipList()).toHaveAttribute('data-view', 'list');
 });

@@ -1,4 +1,5 @@
 import { Cctv } from 'lucide-react';
+import { useMemo } from 'react';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
@@ -7,6 +8,8 @@ import { Badge } from '../components/Badge';
 import { Icon } from '../components/Icon';
 import { ClipRow, type ClipsView } from '../screens/cases/CasePage';
 import { formatMoment, formatSpan } from '../screens/cases/caseText';
+import { mockStillFetch } from '../search/mockStills';
+import { StillLoader, StillLoaderContext } from '../search/stills';
 import cases from '../screens/cases/cases.module.css';
 import { DoDont } from './DoDont';
 
@@ -41,24 +44,28 @@ const CLIPS: readonly CaseClip[] = [
 
 /** The case's clips as the page draws them: the real rows, on the demo box's stills. */
 function Clips({ view }: { view: ClipsView }) {
+  // The page has no box: the stills come from the demo pictures, as the picture swap's do.
+  const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
   return (
     <ApiContext value={DS_CASE_API}>
-      <ol className={view === 'grid' ? cases.clipGrid : cases.clipList}>
-        {CLIPS.map((clip) => (
-          <ClipRow
-            key={clip.id}
-            clip={clip}
-            view={view}
-            choice={{ stream: 'main', reason: 'own' }}
-            mayDownload
-            downloading={false}
-            onPlay={noop}
-            onDownload={noop}
-            onNote={quiet}
-            onRemove={noop}
-          />
-        ))}
-      </ol>
+      <StillLoaderContext value={loader}>
+        <ol className={view === 'grid' ? cases.clipGrid : cases.clipList}>
+          {CLIPS.map((clip) => (
+            <ClipRow
+              key={clip.id}
+              clip={clip}
+              view={view}
+              choice={{ stream: 'main', reason: 'own' }}
+              mayDownload
+              downloading={false}
+              onPlay={noop}
+              onDownload={noop}
+              onNote={quiet}
+              onRemove={noop}
+            />
+          ))}
+        </ol>
+      </StillLoaderContext>
     </ApiContext>
   );
 }
