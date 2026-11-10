@@ -145,8 +145,8 @@ export interface KeyframeWalkOptions {
   onEdge: (atMs: number) => void;
   setTimer?: (work: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
-  /** The steps asked for ahead of the one due; `WALK_AHEAD` unless said. */
-  ahead?: number;
+  /** The steps asked for ahead of the one due, now; `WALK_AHEAD` unless said. */
+  ahead?: () => number;
 }
 
 interface Asked {
@@ -280,7 +280,8 @@ export class KeyframeWalk {
     }
     this.options.onTime(at);
     const due = Math.floor(elapsed / WALK_PICTURE_MS);
-    for (let n = due; n <= due + (this.options.ahead ?? WALK_AHEAD); n++) {
+    const ahead = this.options.ahead?.() ?? WALK_AHEAD;
+    for (let n = due; n <= due + ahead; n++) {
       const step = this.step(n);
       if (step < edge) this.ask(step);
     }

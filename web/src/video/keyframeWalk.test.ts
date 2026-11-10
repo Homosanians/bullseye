@@ -10,6 +10,7 @@ import {
   KeyframeWalk,
   walkThrough,
   WALK_AHEAD,
+  WALK_AHEAD_DECODED,
   WALK_PICTURE_MS,
   WALK_PICTURES_KEPT,
   WalkPictures,
@@ -305,4 +306,20 @@ test('a 64× walk of a minute keeps its pictures to itself: a strip picture cach
   pictures.clear();
   expect([...live]).toEqual([before.url]);
   vi.unstubAllGlobals();
+});
+
+test('the steps asked ahead are read at each tick: more for keyframes decoded here, the stills’ two otherwise', async () => {
+  const stills = stillsEvery(2 * SECOND);
+  let ahead = WALK_AHEAD_DECODED;
+  const { walk } = walkWith({ load: stills.load, ahead: () => ahead }, T0, 64);
+  await vi.advanceTimersByTimeAsync(WALK_PICTURE_MS);
+  const step = 64 * WALK_PICTURE_MS;
+  expect(Math.max(...stills.asked) - T0).toBe((1 + WALK_AHEAD_DECODED) * step);
+
+  // The camera went back to its stills: no step further ahead than the stills' two is asked.
+  ahead = WALK_AHEAD;
+  const furthest = Math.max(...stills.asked);
+  await vi.advanceTimersByTimeAsync(WALK_PICTURE_MS);
+  expect(Math.max(...stills.asked)).toBe(furthest);
+  walk.stop();
 });

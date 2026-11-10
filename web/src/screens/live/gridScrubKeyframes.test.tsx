@@ -7,7 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { StillLoaderContext, type StillLoader, type StillResult } from '../../search/stills';
 import { FakeKeyframeSource } from '../../video/keyframeFakes';
 import { KeyframeSourceContext } from '../../video/keyframeSource';
-import { SCRUB_AHEAD, SCRUB_KEYFRAME_EVERY_MS, useGridScrub } from './gridScrub';
+import { SCRUB_AHEAD, SCRUB_EVERY_MS, SCRUB_KEYFRAME_EVERY_MS, useGridScrub } from './gridScrub';
 
 /*
  * The grid's scrub preview where this browser decodes the keyframes: the recording's own keyframes instead of the box's stills, about ten
@@ -29,9 +29,11 @@ afterEach(() => {
 function setup(visible: string[] = ['gate']) {
   const keyframes = new FakeKeyframeSource();
   const stillsAsked: string[] = [];
+  const stillSignals: AbortSignal[] = [];
   const loader = {
-    loadOwn: (url: string) => {
+    loadOwn: (url: string, signal: AbortSignal) => {
       stillsAsked.push(url);
+      stillSignals.push(signal);
       return new Promise<StillResult>(() => undefined);
     },
   } as unknown as StillLoader;
@@ -56,8 +58,27 @@ function setup(visible: string[] = ['gate']) {
       await Promise.resolve();
     });
   };
-  return { ...view, keyframes, stillsAsked, drag, answer };
+  return { ...view, keyframes, stillsAsked, stillSignals, drag, answer };
 }
+
+test('a camera on the stills keeps their pace of four a second, each newer moment cancelling the one on its way', () => {
+  const { keyframes, stillsAsked, stillSignals, drag } = setup(['gate', 'yard']);
+  keyframes.refused.add('yard');
+  drag(NOW - 60_000, 0);
+  expect(stillsAsked).toHaveLength(1);
+
+  // Ten keyframe moments a second, but the still waits for its quarter second.
+  drag(NOW - 59_000);
+  drag(NOW - 58_000);
+  expect(stillsAsked).toHaveLength(1);
+  expect(keyframes.asked.filter((each) => each.deviceId === 'gate')).toHaveLength(3);
+  drag(NOW - 57_000, SCRUB_EVERY_MS - 2 * SCRUB_KEYFRAME_EVERY_MS);
+
+  expect(stillsAsked).toHaveLength(2);
+  // The newest moment when its quarter second came.
+  expect(stillsAsked[1]).toContain(`at=${String(NOW - 58_000)}`);
+  expect(stillSignals[0]?.aborted).toBe(true);
+});
 
 test('a drag asks for the keyframes about ten times a second, and none of the box’s stills', () => {
   const { keyframes, stillsAsked, drag } = setup(['gate', 'yard']);

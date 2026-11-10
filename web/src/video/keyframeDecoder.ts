@@ -160,9 +160,15 @@ export class KeyframeDecoders {
     }
     for (const slot of this.slots.filter((each) => each.dead)) this.drop(slot);
     if (this.slots.length >= this.max) {
-      // The least recently used decoder goes; a decode it runs finishes first.
+      // The least recently used decoder is configured anew, after the decodes it runs: no
+      // decoder is closed and made again for every camera (a phone has few, the live tiles too).
       const oldest = this.slots.reduce((a, b) => (a.used <= b.used ? a : b));
-      this.drop(oldest);
+      oldest.key = key;
+      oldest.used = this.clock;
+      oldest.queue = oldest.queue.then(() => {
+        if (!oldest.dead) oldest.decoder.configure(decoderConfig(config));
+      });
+      return oldest;
     }
     const slot: Slot = {
       key,

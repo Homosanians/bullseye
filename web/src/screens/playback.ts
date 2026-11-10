@@ -42,6 +42,7 @@ import {
 import { useStillLoader } from '../search/stills';
 import {
   KeyframeWalk,
+  WALK_AHEAD,
   WALK_AHEAD_DECODED,
   WalkPictures,
   type WalkFootage,
@@ -572,8 +573,12 @@ export function usePlayback({
             setSpeedState(1);
             leaveWalk.current(atMs, false);
           },
-          // Keyframes decoded here come quickly and cheaply: more steps are asked for ahead.
-          ...(keyframeSource ? { ahead: WALK_AHEAD_DECODED } : {}),
+          // Keyframes decoded here come quickly and cost the box no picture: more steps are asked
+          // for ahead. A camera that cannot be decoded here keeps the stills' pace.
+          ahead: () =>
+            keyframeSource && !keyframeSource.unsupported(deviceId, lowFirst)
+              ? WALK_AHEAD_DECODED
+              : WALK_AHEAD,
         },
         fromMs,
         speedRef.current,

@@ -17,14 +17,17 @@ import { KEYFRAME_MAX_MOMENTS, parseKeyframeAnswer, type KeyframeConfig } from '
  * - The moments asked for one camera in the same turn go in one request (at most
  *   `KEYFRAME_MAX_MOMENTS`), with those ahead in the drag's or the walk's direction; at most
  *   `IN_FLIGHT` requests are under way (the box's limit for a session).
- * - A camera whose codec this browser cannot decode (H.265 in some browsers), or a box without
- *   the route, is `unsupported`: its tiles use the stills, as before.
+ * - A camera whose codec this browser cannot decode (H.265 in some browsers), a box without the
+ *   route, or keyframes that fail to decode `DECODE_FAILURES` times in a row, is `unsupported`:
+ *   its tiles use the stills, as before. A busy or restarting box is only asked again.
  */
 
 /** The most encoded keyframes kept, in bytes. */
 export const KEEP_BYTES = 16 * 1024 * 1024;
 /** The requests under way at once (the box's `KeyframeRelayLimit.PerSession`). */
 export const IN_FLIGHT = 2;
+/** The decodes in a row that may fail before a camera goes back to its stills. */
+export const DECODE_FAILURES = 3;
 /** A camera's keyframes are taken to be this far apart until some have come. */
 export const DEFAULT_SPACING_MS = 2000;
 
@@ -93,6 +96,8 @@ export class KeyframeSource {
   private heldBytes = 0;
   private readonly batches = new Map<string, Batch>();
   private readonly off = new Set<string>();
+  /** The decodes in a row that failed, by camera stream. */
+  private readonly failures = new Map<string, number>();
   private inFlight = 0;
   private clock = 0;
   private made = 0;
@@ -250,10 +255,15 @@ export class KeyframeSource {
       settle(() => ({ kind: 'none', reason: 'busy' }));
       return;
     }
-    if (answer.status !== 200) {
-      // A box without the route, or one that refuses it: this camera's stills, as before.
+    if (answer.status === 404 || answer.status === 405) {
+      // A box without the route: this camera's stills, as before.
       this.off.add(key);
       settle(() => UNSUPPORTED);
+      return;
+    }
+    if (answer.status !== 200) {
+      // A box restarting or refusing for now: the next ask tries again.
+      settle(() => ({ kind: 'none', reason: 'failed' }));
       return;
     }
     let records: ReturnType<typeof parseKeyframeAnswer>;
@@ -336,10 +346,17 @@ export class KeyframeSource {
     try {
       decoded = await this.options.pictures.decode(held.config, held.sample);
     } catch {
-      // A decoder that fails on the camera's keyframes: its stills, as before.
-      this.off.add(streamKey(deviceId, stream));
+      // A decoder can fail for a while (a browser takes the codecs of a hidden tab back): the next
+      // keyframe gets a new one. Only a camera whose keyframes fail again and again goes back to
+      // its stills.
+      const key = streamKey(deviceId, stream);
+      const failures = (this.failures.get(key) ?? 0) + 1;
+      this.failures.set(key, failures);
+      if (failures < DECODE_FAILURES) return { kind: 'none', reason: 'failed' };
+      this.off.add(key);
       return UNSUPPORTED;
     }
+    this.failures.delete(streamKey(deviceId, stream));
     const { image } = decoded;
     const close = () => {
       image.close?.();

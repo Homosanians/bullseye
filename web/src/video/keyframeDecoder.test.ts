@@ -78,7 +78,7 @@ test('a keyframe comes out as a picture of its own, and the decoder’s frame is
   expect(frames[0]?.closed).toBe(true);
 });
 
-test('one decoder serves a configuration; past the most, the least used one goes', async () => {
+test('one decoder serves a configuration; past the most, the least used one is configured anew, none closed', async () => {
   const { decoders, made } = pool({ max: 2 });
   const sample = new Uint8Array([1]);
 
@@ -89,9 +89,9 @@ test('one decoder serves a configuration; past the most, the least used one goes
   await decoders.decode(config('avc1.c', 3), sample);
   await Promise.resolve();
 
-  expect(made.map((each) => each.codec)).toEqual(['avc1.a', 'avc1.b', 'avc1.c']);
-  // b was the least recently used when c came.
-  expect(made.map((each) => each.closed)).toEqual([false, true, false]);
+  // b was the least recently used when c came: its decoder took c's configuration.
+  expect(made.map((each) => each.configured)).toEqual([['avc1.a'], ['avc1.b', 'avc1.c']]);
+  expect(made.map((each) => each.closed)).toEqual([false, false]);
 });
 
 test('a decoder that fails rejects its keyframe, and the next one gets a new decoder', async () => {

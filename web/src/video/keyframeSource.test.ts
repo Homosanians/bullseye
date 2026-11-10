@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { answerOf, FakePictures, keyframeAnswer, type FakeRecord } from './keyframeFakes';
-import { IN_FLIGHT, KeyframeSource, type KeyframeAnswer } from './keyframeSource';
+import { DECODE_FAILURES, IN_FLIGHT, KeyframeSource, type KeyframeAnswer } from './keyframeSource';
 
 /*
  * Trick play's keyframes: the moments asked for one camera in a turn go in one request, a moment
@@ -156,13 +156,41 @@ test('the keyframes kept stay within their bytes, the least recently used going 
   expect(asked).toHaveLength(4);
 });
 
-test('a decoder that fails sends the camera back to the stills', async () => {
+test(`a decoder that fails is tried again; ${String(DECODE_FAILURES)} failures in a row send the camera back to the stills`, async () => {
   const { source, reply, pictures } = setup();
   pictures.failing = true;
   const first = source.load('gate', 'sub', 1_000, live());
   await turn();
   await reply(0, [{ keyframe: [1_000, 0, 2_000] }, { end: false }]);
 
-  expect(await first).toEqual({ kind: 'none', reason: 'unsupported' });
+  expect(await first).toEqual({ kind: 'none', reason: 'failed' });
+  expect(source.unsupported('gate', 'sub')).toBe(false);
+  // A success in between starts the count again.
+  pictures.failing = false;
+  expect(await source.load('gate', 'sub', 1_000, live())).toMatchObject({ kind: 'picture' });
+  pictures.failing = true;
+  for (let n = 1; n < DECODE_FAILURES; n++) {
+    expect(await source.load('gate', 'sub', 1_000, live())).toEqual({
+      kind: 'none',
+      reason: 'failed',
+    });
+  }
+  expect(await source.load('gate', 'sub', 1_000, live())).toEqual({
+    kind: 'none',
+    reason: 'unsupported',
+  });
   expect(source.unsupported('gate', 'sub')).toBe(true);
+});
+
+test('a box that refuses for now (a restart) is asked again, the camera keeping its keyframes', async () => {
+  const { source, asked, reply } = setup();
+  const refused = source.load('gate', 'sub', 1_000, live());
+  await turn();
+  await reply(0, [], 502);
+
+  expect(await refused).toEqual({ kind: 'none', reason: 'failed' });
+  expect(source.unsupported('gate', 'sub')).toBe(false);
+  void source.load('gate', 'sub', 1_000, live());
+  await turn();
+  expect(asked).toHaveLength(2);
 });

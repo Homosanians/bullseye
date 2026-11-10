@@ -125,9 +125,14 @@ export function useGridScrub(
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastAsked = useRef(-Infinity);
+  /** The newest ask of keyframes decoded here, and the one before it, left on its way. */
   const asking = useRef<AbortController | null>(null);
-  /** The ask before the newest, left on its way where the keyframes are decoded here. */
   const before = useRef<AbortController | null>(null);
+  /** The stills on their way (each newer moment cancels them), and when they were last asked. */
+  const stillAsking = useRef<AbortController | null>(null);
+  const lastStillAsk = useRef(-Infinity);
+  /** The stills of a moment asked sooner than their pace allows, asked when it does. */
+  const stillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Each tile's newest ask whose picture is on it: an older answer is late. */
   const shownAsk = useRef(new Map<string, number>());
   const asks = useRef(0);
@@ -169,6 +174,10 @@ export function useGridScrub(
     asking.current = null;
     before.current?.abort();
     before.current = null;
+    stillAsking.current?.abort();
+    stillAsking.current = null;
+    if (stillTimer.current !== null) clearTimeout(stillTimer.current);
+    stillTimer.current = null;
   }, []);
 
   const clearTimers = () => {
@@ -184,49 +193,77 @@ export function useGridScrub(
    */
   const ask = useCallback(
     (atMs: number, final: boolean) => {
-      // Keyframes cost the box no picture: the ask before may still bring one to a slow tile.
-      before.current?.abort();
-      before.current = keyframes ? asking.current : null;
-      if (!keyframes) asking.current?.abort();
-      const controller = new AbortController();
-      asking.current = controller;
       lastAsked.current = Date.now();
       const order = (asks.current += 1);
       const direction = lastMoment.current === null ? 0 : Math.sign(atMs - lastMoment.current);
       lastMoment.current = atMs;
-      /** A tile's answer: shown unless a newer ask's is on the tile already. */
-      const land = (id: string, picture: PictureSource) => {
-        if (controller.signal.aborted || (shownAsk.current.get(id) ?? 0) > order) {
+      /** A tile's answer: shown unless its ask was given up or a newer ask's is on the tile. */
+      const land = (id: string, picture: PictureSource, signal: AbortSignal) => {
+        if (signal.aborted || (shownAsk.current.get(id) ?? 0) > order) {
           letGo(picture);
           return;
         }
         shownAsk.current.set(id, order);
         put(id, picture);
       };
-      const still = (id: string) => {
-        void loader.loadOwn(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
-          if (result.kind === 'picture') land(id, result.url);
-        });
+      /** The box's stills of some tiles, on the stills' own controller (`stillAsking`). */
+      const stills = (ids: readonly string[], controller: AbortController) => {
+        for (const id of ids) {
+          void loader.loadOwn(api.footageStillUrl(id, atMs), controller.signal).then((result) => {
+            if (result.kind === 'picture') land(id, result.url, controller.signal);
+          });
+        }
       };
       const ids = latest.current.visible();
+      const stillTiles: string[] = [];
+      let keyframeController: AbortController | null = null;
       for (const id of ids) {
         if (latest.current.footage?.(id, atMs) === false) {
           put(id, null);
           continue;
         }
         if (!keyframes || keyframes.unsupported(id, 'sub')) {
-          still(id);
+          stillTiles.push(id);
           continue;
         }
+        if (keyframeController === null) {
+          // Keyframes cost the box no picture: the ask before may still bring one to a slow tile.
+          before.current?.abort();
+          before.current = asking.current;
+          keyframeController = new AbortController();
+          asking.current = keyframeController;
+        }
+        const controller = keyframeController;
         const spacing = keyframes.spacing(id, 'sub');
         const ahead =
           direction === 0
             ? []
             : Array.from({ length: SCRUB_AHEAD }, (_, n) => atMs + direction * (n + 1) * spacing);
         void keyframes.load(id, 'sub', atMs, controller.signal, ahead).then((result) => {
-          if (result.kind === 'picture') land(id, result.picture);
-          else if (result.reason === 'unsupported' && !controller.signal.aborted) still(id);
+          if (result.kind === 'picture') land(id, result.picture, controller.signal);
+          else if (result.reason === 'unsupported' && !controller.signal.aborted) {
+            // This camera cannot be decoded here: its still, with the stills on their way.
+            stillAsking.current ??= new AbortController();
+            stills([id], stillAsking.current);
+          }
         });
+      }
+      if (stillTiles.length > 0) {
+        // The stills keep their own pace (four a second) and cancel what is on its way, as ever:
+        // each costs the box a picture.
+        const owed = () => {
+          stillTimer.current = null;
+          stillAsking.current?.abort();
+          const controller = new AbortController();
+          stillAsking.current = controller;
+          lastStillAsk.current = Date.now();
+          stills(stillTiles, controller);
+        };
+        if (stillTimer.current !== null) clearTimeout(stillTimer.current);
+        stillTimer.current = null;
+        const wait = final ? 0 : lastStillAsk.current + SCRUB_EVERY_MS - Date.now();
+        if (wait <= 0) owed();
+        else stillTimer.current = setTimeout(owed, wait);
       }
       if (final && ids.length === 0) clearAll();
     },
@@ -290,6 +327,8 @@ export function useGridScrub(
       if (hold.current !== null) clearTimeout(hold.current);
       asking.current?.abort();
       before.current?.abort();
+      stillAsking.current?.abort();
+      if (stillTimer.current !== null) clearTimeout(stillTimer.current);
       for (const url of pictures.values()) letGo(url);
       pictures.clear();
     };
