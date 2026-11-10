@@ -64,7 +64,6 @@ export function useFeedResults(
     items,
     total: null,
     hasMore: read && !none && !feed.done && !failedFirst,
-    capped: false,
     error: failedFirst ? new Error('The list could not be loaded') : null,
     loadingMore: feed.loading,
     moreError: feed.failed && !failedFirst ? new Error('The list could not be loaded') : null,

@@ -84,7 +84,7 @@
   "screens/ptz/PtzSelfTest.tsx": 12,
   "screens/Recordings.tsx": 1,
   "screens/search/CustomRange.tsx": 8,
-  "screens/search/EventResults.tsx": 16,
+  "screens/search/EventResults.tsx": 14,
   "screens/search/QuickPlayer.tsx": 25,
   "screens/search/ResultRow.tsx": 2,
   "screens/search/ScrubBar.tsx": 1,
