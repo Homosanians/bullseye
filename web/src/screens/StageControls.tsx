@@ -1,5 +1,5 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { type ReactNode, type RefObject } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
@@ -17,7 +17,8 @@ import type { PtzControl } from './ptz/usePtz';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
-import { DEFAULT_STEP, readStep, stepOf } from './stepping';
+import { LiveStepButton, liveStep } from './LiveStepButton';
+import { MINUTE, readStep, stepOf, type StepId } from './stepping';
 import { ZoomControl } from './ZoomControl';
 
 export interface StageQuality {
@@ -141,8 +142,8 @@ export interface StageControlsProps {
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
   /**
-   * A phone held upright: a step back from live plays the recording that far back (the scroller's
-   * own pick). Without it the step is not offered.
+   * A step back from live plays the recording that far back (the scroller's own pick): the phone's
+   * row and the wide bar's step button, and the left arrow. Without it the step is not offered.
    */
   seekBack?: (stepMs: number) => void;
   /**
@@ -225,7 +226,8 @@ export function holdFrame(
 }
 
 /**
- * The one-camera view's bottom control bar: the time in its own capsule, play/pause, LQ/HQ
+ * The one-camera view's bottom control bar: the time in its own capsule, play/pause, a step back
+ * into Playback (its menu of steps, as Playback's), LQ/HQ
  * and full screen. Pause is offered only while there is a picture to hold, as on the timeline;
  * full screen only where the browser can do it. The speaker (`speaker`) is the bar's mute, for a
  * camera with sound.
@@ -272,8 +274,19 @@ export function StageControls({
     announce?.(`${name}: paused.`);
   };
 
-  // Space pauses and resumes; L resumes, as the LIVE pill of the scroller does.
+  // The step back is Playback's own step (its memory too); a frame is no step from live, so 10 s.
+  const [backStep, setBackStep] = useState<StepId>(() => liveStep(readStep('back')));
+  const stepWords = stepOf(backStep);
+  const stepMs = stepWords.ms ?? 0;
+
+  // Space pauses and resumes; L resumes, as the LIVE pill of the scroller does; the left arrow
+  // steps back into Playback (Shift: a minute).
   useStageKeys('live', (action) => {
+    if (action.type === 'step' || action.type === 'stepMinute') {
+      if (!seekBack || action.direction !== 'back') return false;
+      seekBack(action.type === 'step' ? stepMs : MINUTE);
+      return true;
+    }
     if (!pause || !(picture || paused)) return false;
     if (action.type === 'togglePause') {
       togglePause();
@@ -322,9 +335,6 @@ export function StageControls({
     // the same in Playback), full screen, never in "⋯", and "⋯" at the end. PTZ is in its tray: a
     // ninth target would not fit at 360 px. The zoom button is not shown (a pinch zooms) but stays
     // mounted, so that the level is still said.
-    const step = stepOf(readStep('back'));
-    const stepMs = step.ms ?? stepOf(DEFAULT_STEP).ms ?? 0;
-    const stepWords = step.ms === null ? stepOf(DEFAULT_STEP) : step;
     return (
       <>
         <div
@@ -449,6 +459,15 @@ export function StageControls({
           >
             <Icon icon={paused ? Play : Pause} />
           </button>
+        )}
+        {seekBack && (
+          <LiveStepButton
+            step={backStep}
+            onStep={(ms) => {
+              seekBack(ms);
+            }}
+            onChoose={setBackStep}
+          />
         )}
         {speaker}
         {talk}
