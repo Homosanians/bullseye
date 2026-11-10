@@ -118,6 +118,7 @@ import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
+import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -417,6 +418,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
+      ['live-step-back', 'Step back from live'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
       ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
@@ -754,6 +756,7 @@ export function DesignSystemPage() {
         <PlayerControlsPattern />
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
+        <LiveStepPattern />
         <TalkPattern />
         <FeedbackPattern />
         <ModuleSpecimens />
@@ -2556,6 +2559,18 @@ function StreamFallbackPattern() {
       rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On a phone held upright “⋯” carries the same dot and says why in its name (“More controls, main stream couldn't start”), and its tray has the reason as one short muted line directly under LQ/HQ: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
     >
       <StreamFallbackSpecimen />
+    </Block>
+  );
+}
+
+function LiveStepPattern() {
+  return (
+    <Block
+      id="live-step-back"
+      title="Step back from live"
+      rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
+    >
+      <LiveStepSpecimen />
     </Block>
   );
 }

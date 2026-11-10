@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -112,4 +112,29 @@ test('Shift and the left arrow go a minute back from live', async () => {
   await waitFor(() => {
     expect(hashAt()).toBe(NOW - MINUTE);
   });
+});
+
+test('a step picked from the live menu steps that far back and becomes Playback’s back step', async () => {
+  const user = userEvent.setup();
+  renderLive();
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  const back = within(bar).getByRole('button', {
+    name: 'Back 10 seconds (hold or press Up for steps)',
+  });
+  act(() => {
+    back.focus();
+  });
+  await user.keyboard('{ArrowUp}');
+  const menu = await screen.findByRole('menu', { name: 'Back step' });
+  // Live offers no frame step: 1 s is the first.
+  expect(within(menu).queryByRole('menuitemradio', { name: '1 frame' })).not.toBeInTheDocument();
+  expect(within(menu).getAllByRole('menuitemradio')[0]).toHaveAccessibleName('1 s');
+  await waitFor(() => {
+    expect(within(menu).getByRole('menuitemradio', { name: '10 s' })).toHaveFocus();
+  });
+  await user.keyboard('{ArrowDown}{Enter}');
+  await waitFor(() => {
+    expect(hashAt()).toBe(NOW - 30 * SECOND);
+  });
+  expect(window.localStorage.getItem('bullseye.playback.step.back')).toBe('30s');
 });
