@@ -631,7 +631,8 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory),
-            services.GetRequiredService<ModuleRegistry>()));
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<Library.ModelLibrary>().Catalogue));
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 
         // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.

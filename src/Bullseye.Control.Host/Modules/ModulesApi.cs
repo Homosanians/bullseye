@@ -262,15 +262,22 @@ public static class ModulesApi
     ];
 
     /// <summary>
-    /// Whether the model catalogue (and the custom models) has a model of every task the module names, present or not: a module with a
-    /// task nothing in the catalogue does is not available yet (<see cref="StateUnavailable"/>), since there is nothing to download.
+    /// Whether the model catalogue has a model of every task the module names, downloaded or not: a module with a task nothing in the
+    /// catalogue does is not available yet (<see cref="StateUnavailable"/>), since there is nothing to download. Read from the catalogue
+    /// alone, with no look at the library's files, as the module gate asks it on every write.
     /// </summary>
     public static bool ModelsCatalogued(Library.ModelLibrary library, ModuleManifest module)
     {
         ArgumentNullException.ThrowIfNull(library);
+        return ModelsCatalogued(library.Catalogue, module);
+    }
+
+    /// <summary>Whether the catalogue has a model of every task the module names (<see cref="ModelsCatalogued(Library.ModelLibrary, ModuleManifest)"/>).</summary>
+    public static bool ModelsCatalogued(Library.ModelCatalogue catalogue, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(catalogue);
         ArgumentNullException.ThrowIfNull(module);
-        IReadOnlyList<Library.LibraryEntry> entries = library.List();
-        return module.Models.All(task => entries.Any(entry => entry.Model.Task == task));
+        return module.Models.All(task => catalogue.Models.Any(model => model.Task == task));
     }
 
     /// <summary>

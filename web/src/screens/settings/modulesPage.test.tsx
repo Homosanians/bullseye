@@ -91,6 +91,23 @@ test('a module the catalogue has no models for is coming later: its switch canno
   expect(within(panel).queryByRole('link', { name: /Download its models/ })).toBeNull();
 });
 
+test('a module switched on before it became unavailable draws nothing, and its switch can still be turned off', async () => {
+  const storedOn = (module: ModuleInfo) =>
+    module.id === 'faces'
+      ? { ...module, on: true, onCameras: ['gate'], state: 'unavailable' as const }
+      : module;
+  renderApp('#/settings/intelligence', storedOn);
+  await screen.findByRole('region', { name: 'Detection' });
+  expect(screen.queryByRole('region', { name: 'Face recognition' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: 'Match threshold' })).toBeNull();
+  cleanup();
+
+  renderApp('#/settings/modules/faces', storedOn);
+  const panel = await screen.findByRole('complementary', { name: 'Face recognition' });
+  expect(await within(panel).findByText('Coming later')).toBeInTheDocument();
+  expect(within(panel).getByRole('switch', { name: 'Face recognition' })).toBeEnabled();
+});
+
 test("ticking some cameras turns the switch on for each of them, through the page's Save bar", async () => {
   const user = userEvent.setup();
   const api = renderApp('#/settings/modules/plates');
