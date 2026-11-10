@@ -136,7 +136,7 @@ public class ModuleManifestTests
     public void The_plates_settings_start_off_with_the_spikes_values_and_take_a_camera_override()
     {
         Assert.False(BuiltInDefaults.Settings.Plates);
-        Assert.Equal(0.9, BuiltInDefaults.Settings.PlateMinConfidence);
+        Assert.Equal(0.6, BuiltInDefaults.Settings.PlateMinConfidence);
         Assert.Equal(24, BuiltInDefaults.Settings.PlateMinHeight);
         foreach (string path in new[] { SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight })
         {

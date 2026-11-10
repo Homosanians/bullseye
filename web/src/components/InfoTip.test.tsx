@@ -158,3 +158,23 @@ test('a badge shows its glyph and words, or the glyph alone, under the button na
   const compact = screen.getByRole('button', { name: 'Alert on Gate' });
   expect(compact).not.toHaveTextContent('Alert');
 });
+
+test('an area draws no mark: its button is named by buttonLabel and the tip is its description', async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <InfoTip area about="Package" buttonLabel="Package 0.71">
+      A label this camera does not look for
+    </InfoTip>,
+  );
+  const area = screen.getByRole('button', { name: 'Package 0.71' });
+  expect(area).toBeEmptyDOMElement();
+  expect(area.querySelector('svg')).toBeNull();
+  expect(area).toHaveAccessibleDescription('A label this camera does not look for');
+  await user.hover(area);
+  expect(tip()).toHaveAttribute('data-open');
+
+  // Without `area`, the (i) is still drawn.
+  rerender(<InfoTip about="Package">A label this camera does not look for</InfoTip>);
+  const mark = screen.getByRole('button', { name: 'More about Package' });
+  expect(mark.querySelector('svg')).not.toBeNull();
+});

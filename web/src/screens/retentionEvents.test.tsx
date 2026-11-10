@@ -90,11 +90,16 @@ test('fixed days reveal each quality its days and the quality, preview the cost 
   expect(within(form).getByRole('spinbutton', { name: 'High-quality event days' })).toHaveValue(30);
   expect(within(form).getByRole('spinbutton', { name: 'Low-quality event days' })).toHaveValue(30);
   expect(within(qualityOf(form)).getByRole('radio', { name: 'Both' })).toBeChecked();
-  expect(
-    within(form).getByText(
-      /^Regular footage: high quality .*\. Event footage: high quality \d+\.\d days, low quality \d+\.\d days$/,
-    ),
-  ).toBeVisible();
+  // The cost is four cards: regular and event footage, each quality.
+  for (const name of [
+    'Regular, high quality',
+    'Regular, low quality',
+    'Events, high quality',
+    'Events, low quality',
+  ]) {
+    expect(within(form).getByText(name)).toBeVisible();
+  }
+  expect(within(form).getAllByText(/^About \d/).length).toBeGreaterThanOrEqual(4);
 
   // Only the high quality kept: the low quality days have nothing to say.
   await user.click(within(qualityOf(form)).getByRole('radio', { name: 'High only' }));
@@ -164,7 +169,7 @@ test('a camera keeps its own event footage from its panel, with the cost of its 
       },
     ),
   );
-  expect(await within(form).findByText(/^Regular footage: .*\. Event footage: /)).toBeVisible();
+  expect(await within(form).findByText('Events, high quality')).toBeVisible();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(

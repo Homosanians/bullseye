@@ -248,10 +248,9 @@ export function eventCostText(cost: EventCost): string {
 /** One card of the cost under the mode: a name, one line per stream class, and an optional hint. */
 export interface EventCostCard {
   key: 'regular' | 'events';
-  name: string;
-  lines: { name: string; days: number }[];
+  lines: { role: 'main' | 'sub'; days: number }[];
   /** Regular footage: how long it would be kept with the mode off, when that differs. */
-  off: { name: string; days: number }[] | null;
+  off: { role: 'main' | 'sub'; days: number }[] | null;
 }
 
 /**
@@ -261,23 +260,21 @@ export interface EventCostCard {
  */
 export function eventCostCards(cost: EventCost): EventCostCard[] | null {
   if (cost.mode === 'off') return null;
-  const named: [string, StreamCost][] = [];
-  if (cost.main) named.push(['High quality', cost.main]);
-  if (cost.sub) named.push(['Low quality', cost.sub]);
+  const named: ['main' | 'sub', StreamCost][] = [];
+  if (cost.main) named.push(['main', cost.main]);
+  if (cost.sub) named.push(['sub', cost.sub]);
   const changed = named.some(
     ([, stream]) => oneDecimal(stream.regular) !== oneDecimal(stream.regularOff),
   );
   return [
     {
       key: 'regular',
-      name: 'Regular footage',
-      lines: named.map(([name, stream]) => ({ name, days: stream.regular })),
-      off: changed ? named.map(([name, stream]) => ({ name, days: stream.regularOff })) : null,
+      lines: named.map(([role, stream]) => ({ role, days: stream.regular })),
+      off: changed ? named.map(([role, stream]) => ({ role, days: stream.regularOff })) : null,
     },
     {
       key: 'events',
-      name: 'Event footage',
-      lines: named.map(([name, stream]) => ({ name, days: stream.events })),
+      lines: named.map(([role, stream]) => ({ role, days: stream.events })),
       off: null,
     },
   ];

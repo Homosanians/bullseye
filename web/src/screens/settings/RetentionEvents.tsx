@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { Health, SettingData } from '../../api/types';
@@ -349,10 +350,18 @@ export function EventFootageRows({
  * kept with the mode off, when that differs.
  */
 function EventCostCards({ cards }: { cards: EventCostCard[] }) {
+  const { t } = useTranslation();
   const tiles = cards.flatMap((card) =>
     card.lines.map((line, index) => ({
-      key: `${card.key}-${line.name}`,
-      name: `${card.key === 'regular' ? 'Regular' : 'Events'}, ${line.name.toLowerCase()}`,
+      key: `${card.key}-${line.role}`,
+      name:
+        card.key === 'regular'
+          ? line.role === 'main'
+            ? t('retentionEvents.cost.regular.main')
+            : t('retentionEvents.cost.regular.sub')
+          : line.role === 'main'
+            ? t('retentionEvents.cost.events.main')
+            : t('retentionEvents.cost.events.sub'),
       days: line.days,
       off: card.off?.[index]?.days ?? null,
     })),
@@ -363,10 +372,12 @@ function EventCostCards({ cards }: { cards: EventCostCard[] }) {
         {tiles.map((tile) => (
           <div key={tile.key} className={styles.estimate}>
             <span className={styles.estimateName}>{tile.name}</span>
-            <span className={styles.estimateValue}>About {formatHistory(tile.days)}</span>
+            <span className={styles.estimateValue}>
+              {t('retentionEvents.cost.about', { days: formatHistory(tile.days) })}
+            </span>
             {tile.off !== null && (
               <span className={styles.estimateHint}>
-                {formatHistory(tile.off)} with the mode off
+                {t('retentionEvents.cost.modeOff', { days: formatHistory(tile.off) })}
               </span>
             )}
           </div>

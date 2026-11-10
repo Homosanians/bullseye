@@ -1,0 +1,158 @@
+/*
+ * An analysis replay's overlay (ReplayOverlay). It lies over the video, so it keeps the video
+ * area's dark colours in both themes (README rule 19): white lines and words on the overlay's
+ * dark backing. Only a box with a reason takes the pointer; the picture's own gestures pass
+ * through the rest.
+ */
+/* No clip: a box's words stay inside the picture by their own placing (the edge flips below), and a focused box's ring is never cut. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Motion: the 16 by 9 grid of the sample, its changed cells a light heat area. */
+.motion {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+}
+
+.cell {
+  background: var(--color-replay-motion);
+}
+
+.zones {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* A zone's outline: no fill, so the boxes under it stay clear; an exclude zone or a mask dashed. */
+.zoneLine {
+  fill: none;
+  stroke: var(--color-text-on-overlay);
+  stroke-width: calc(var(--border-width) * 2);
+  stroke-linejoin: round;
+}
+
+[data-kind='exclude'] .zoneLine,
+[data-kind='motion_mask'] .zoneLine {
+  stroke-dasharray: var(--space-1) var(--space-1);
+}
+
+/* A zone's name at its middle, on the overlay's backing (as the zone editor writes it). */
+.zoneName {
+  position: absolute;
+  max-width: 50%;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A kept box: a solid line, its label and score on its top line. */
+.box,
+.dropped,
+.weak,
+.trackOnly {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.box {
+  border: calc(var(--border-width) * 2) solid var(--color-text-on-overlay);
+}
+
+/* A dropped box: dashed and muted; it takes the pointer for its reason. */
+.dropped {
+  border: calc(var(--border-width) * 2) dashed var(--color-replay-muted);
+  pointer-events: auto;
+}
+
+/* A weak detection: dotted, muted, its own layer. */
+.weak {
+  border: calc(var(--border-width) * 2) dotted var(--color-replay-muted);
+  pointer-events: auto;
+}
+
+/* The label on the box's top line, outside it so the box's inside stays clear. */
+.tag,
+.trackTag {
+  position: absolute;
+  left: calc(var(--border-width) * -2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+.tag {
+  bottom: 100%;
+}
+
+/* The track's number under the box, with its marks. */
+.trackTag {
+  top: 100%;
+  font-weight: var(--font-weight-bold);
+}
+
+/* At the picture's edges the words go inside the box: its top line at the top, its track at the bottom, both ending at its right edge on the right. */
+[data-top] > .tag {
+  top: 0;
+  bottom: auto;
+}
+
+[data-bottom] > .trackTag {
+  top: auto;
+  bottom: 0;
+}
+
+[data-right] > .tag,
+[data-right] > .trackTag {
+  right: calc(var(--border-width) * -2);
+  left: auto;
+}
+
+/* A focused box's ring inside its line, so the picture's edge never cuts it. */
+.dropped :focus-visible,
+.weak :focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Reported: a dot, as on the strip. */
+.reportDot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-text-on-overlay);
+}
+
+/* The layers' chips (ReplayLayerChips): a wrap in the page's colours (they are not over the video). */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-row);
+}

@@ -35,6 +35,12 @@ export interface InfoTipProps {
    */
   text?: string;
   buttonLabel?: string;
+  /**
+   * No mark at all: the button covers its positioned parent, which is the thing explained (a box
+   * on a replay's picture, whose reason it opens on hover or a tap). The button's name is then
+   * `buttonLabel`.
+   */
+  area?: boolean;
 }
 
 /** How long the tip stays after the pointer leaves, so it can cross to the tip (WCAG 1.4.13). */
@@ -67,6 +73,7 @@ export function InfoTip({
   badge,
   text,
   buttonLabel,
+  area = false,
 }: InfoTipProps) {
   const tipId = useId();
   const wrap = useRef<HTMLSpanElement>(null);
@@ -135,7 +142,7 @@ export function InfoTip({
     // them through the portal, so the open tip counts as inside the wrap.
     <span
       ref={wrap}
-      className={cx(styles.wrap, className)}
+      className={cx(styles.wrap, area && styles.areaWrap, className)}
       onPointerEnter={(event) => {
         // A touch has no hover: a tap toggles the tip instead.
         if (event.pointerType === 'touch') return;
@@ -159,6 +166,7 @@ export function InfoTip({
           badge && styles.badge,
           badge?.compact && styles.badgeCompact,
           text !== undefined && styles.text,
+          area && styles.area,
         )}
         aria-label={buttonLabel ?? `More about ${about}`}
         aria-describedby={tipId}
@@ -195,7 +203,7 @@ export function InfoTip({
           }
         }}
       >
-        {text === undefined ? (
+        {area ? null : text === undefined ? (
           <>
             <Icon icon={badge?.icon ?? Info} size="sm" />
             {badge && !badge.compact && <span>{badge.text}</span>}

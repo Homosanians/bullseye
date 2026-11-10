@@ -13,8 +13,9 @@ export interface ToggleChipProps {
 }
 
 /**
- * A round chip that is on or off (`aria-pressed`): the feed's picker on a phone and the kinds of
- * today's alerts. One look for every such chip; a row of them is the screen's (a strip or a wrap).
+ * A round chip that is on or off (`aria-pressed`): the feed's picker on a phone, the kinds of
+ * today's alerts, and an analysis replay's overlay layers (`ReplayLayerChips`). One look for every
+ * such chip; a row of them is the screen's (a strip or a wrap).
  */
 export function ToggleChip({
   pressed,

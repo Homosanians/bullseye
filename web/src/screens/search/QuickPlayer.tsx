@@ -850,7 +850,7 @@ function PlayerBody({
               </button>
             </span>
             {/* The clip as the download takes it, into a case. */}
-            {playable && cameraId !== null && (
+            {playable && (
               <AddToCaseButton
                 cameraId={cameraId}
                 cameraName={title}

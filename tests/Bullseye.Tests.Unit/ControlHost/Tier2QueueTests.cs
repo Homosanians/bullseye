@@ -252,7 +252,7 @@ public sealed class Tier2QueueTests : IDisposable
 
         Assert.Equal(plates.Settings.Order(StringComparer.Ordinal), values.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("24", values[SettingPaths.PlateMinHeight]);
-        Assert.Equal("0.9", values[SettingPaths.PlateMinConfidence]);
+        Assert.Equal("0.6", values[SettingPaths.PlateMinConfidence]);
     }
 
     [Fact]
