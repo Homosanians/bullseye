@@ -39,6 +39,7 @@ export_yolo26() {
   case "$size" in
     n) fetch_checked yolo26n.pt https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt 9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef ;;
     s) fetch_checked yolo26s.pt https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26s.pt 646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b ;;
+    *) echo "export_yolo26: no checked weights for size '$size' (n or s)" >&2; exit 2 ;;
   esac
   # end2end=True: the one-to-one head ([1, 300, 6]); without it this Ultralytics exports the one-to-many head with NMS left to us.
   yolo export model="yolo26${size}.pt" format=onnx opset=$OPSET imgsz=640 simplify=True dynamic=False end2end=True
@@ -99,7 +100,7 @@ case "${1:-all}" in
   rfdetr-s) export_rfdetr s ;;
   freeze) pip freeze; python --version ;;
   all)
-    for m in yolo11n yolo11s rtdetr-r18 dfine-n dfine-s rfdetr-n rfdetr-s; do
+    for m in yolo11n yolo11s yolo26n yolo26s rtdetr-r18 dfine-n dfine-s rfdetr-n rfdetr-s; do
       bash /export.sh "$m" || echo "EXPORT FAILED: $m"
     done ;;
   *) echo "unknown model $1" >&2; exit 2 ;;

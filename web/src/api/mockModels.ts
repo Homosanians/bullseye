@@ -48,7 +48,7 @@ function catalogue(): ModelCard[] {
       family: 'yolo-e2e',
       size: 9_942_036,
       licence: 'Ultralytics licence, or the Ultralytics Enterprise licence',
-      licenceUrl: 'https://github.com/ultralytics/ultralytics/blob/main/LICENSE',
+      licenceUrl: 'https://github.com/ultralytics/ultralytics/blob/v8.4.188/LICENSE',
       trainingData: 'COCO train2017 (80 classes)',
       state: 'built_in',
       offered: true,
@@ -61,7 +61,7 @@ function catalogue(): ModelCard[] {
       family: 'yolo-e2e',
       size: 38_291_209,
       licence: 'Ultralytics licence, or the Ultralytics Enterprise licence',
-      licenceUrl: 'https://github.com/ultralytics/ultralytics/blob/main/LICENSE',
+      licenceUrl: 'https://github.com/ultralytics/ultralytics/blob/v8.4.188/LICENSE',
       trainingData: 'COCO train2017 (80 classes)',
     }),
     card({
