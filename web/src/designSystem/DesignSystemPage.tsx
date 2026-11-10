@@ -122,7 +122,6 @@ import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
-import { Tier2Specimen } from './Tier2Specimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -417,7 +416,6 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
-      ['tier2', 'Analysis budget and re-analysis'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
@@ -753,7 +751,6 @@ export function DesignSystemPage() {
         <EventTypesPattern />
         <CheckboxListsPattern />
         <ModulesPattern />
-        <Tier2Pattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -2604,18 +2601,6 @@ function PictureSwapPattern() {
       rule="A picture is replaced only by a loaded one (a phone's slow drag flickered the background between two pictures). The grid's scrub preview and the keyframes of 32× and above load and decode the next picture off the screen and draw it over the last on one canvas (HeldPicture); the canvas is shown only once it holds a picture and is never cleared between two; a picture that comes late or cannot be decoded is dropped and the last one stays. Never an <img> whose address is swapped in place, and never a loading text."
     >
       <PictureSwapSpecimen />
-    </Block>
-  );
-}
-
-function Tier2Pattern() {
-  return (
-    <Block
-      id="tier2"
-      title="Analysis budget and re-analysis"
-      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's own state, resources and hints stay in its panel on Settings › Modules (patterns/settings.md, Budget meters)."
-    >
-      <Tier2Specimen />
     </Block>
   );
 }
