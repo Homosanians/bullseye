@@ -251,7 +251,7 @@ public sealed class Tier2QueueTests : IDisposable
         IReadOnlyDictionary<string, string> values = ModuleSettingValues.For(plates, BuiltInDefaults.Settings);
 
         Assert.Equal(plates.Settings.Order(StringComparer.Ordinal), values.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal("24", values[SettingPaths.PlateMinHeight]);
+        Assert.Equal("38", values[SettingPaths.PlateMinHeight]);
         Assert.Equal("0.6", values[SettingPaths.PlateMinConfidence]);
     }
 

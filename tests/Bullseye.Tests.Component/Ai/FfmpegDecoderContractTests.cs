@@ -275,6 +275,45 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
     public void H265_and_h264_sub_streams_decode() => DecoderContract.H265_and_h264_sub_streams_decode(Make);
 
     [FfmpegFact]
+    public void A_gop_decoded_for_its_references_gives_its_last_frame_as_a_full_decode_does()
+    {
+        foreach (string file in (string[])[HubUnits.H264, HubUnits.H265])
+        {
+            HubUnits units = HubUnits.Read(file);
+            int key = units.Units.FindIndex(unit => unit.Keyframe);
+            int next = units.Units.FindIndex(key + 1, unit => unit.Keyframe);
+            int last = (next < 0 ? units.Units.Count : next) - 1;
+            Assert.True(last - key >= 5, $"{Path.GetFileName(file)}: the fixture's first GOP is too short to test");
+
+            using FfmpegDecoder whole = Make();
+            whole.Open(units.Format, units.Format.Width);
+            DecodedFrame? expected = null;
+            for (int i = key; i <= last; i++)
+            {
+                expected = whole.Decode(units.Units[i]);
+            }
+
+            byte[] wanted = expected!.Bgr.ToArray();
+            byte[] wantedGrey = expected.Grey.Pixels.ToArray();
+
+            using FfmpegDecoder references = Make();
+            references.Open(units.Format, units.Format.Width);
+            for (int i = key; i < last; i++)
+            {
+                references.DecodeReference(units.Units[i]);
+            }
+
+            DecodedFrame? got = references.Decode(units.Units[last]);
+
+            Assert.NotNull(got);
+            Assert.Equal(expected.At, got.At);
+            Assert.True(wanted.AsSpan().SequenceEqual(got.Bgr.Span), $"{Path.GetFileName(file)}: the frame differs from a full decode's");
+            Assert.True(wantedGrey.AsSpan().SequenceEqual(got.Grey.Pixels.Span), $"{Path.GetFileName(file)}: the grey plane differs from a full decode's");
+            Assert.Equal(0, references.Failures);
+        }
+    }
+
+    [FfmpegFact]
     public void The_hub_own_units_decode_with_the_annex_b_parameter_sets() => DecoderContract.The_hub_own_units_decode_with_the_annex_b_parameter_sets(Make, output);
 
     [FfmpegFact]

@@ -80,7 +80,9 @@ public sealed class PlateVoteTests
         PlateRead voted = PlateVote.Of([Read("PL5591", 0.9), Read("PL55591", 0.9), Read("PL5591", 0.9)])!;
 
         Assert.Equal("PL5591", voted.Text);
-        Assert.Equal(0.9, voted.Confidence, 6);
+
+        // The character the anchor lacks is dissent: its weight joins the whole weight of the character before it.
+        Assert.Equal(3 * 0.9 * 0.9 / (4 * 0.9), voted.Confidence, 6);
     }
 
     [Fact]
@@ -89,7 +91,48 @@ public sealed class PlateVoteTests
         PlateRead voted = PlateVote.Of([Read("RT88Z", 0.9), Read("RT8Z", 0.9), Read("RT8Z", 0.9), Read("RT8Z", 0.9)])!;
 
         Assert.Equal("RT8Z", voted.Text);
+        Assert.Equal(4 * 0.9 * 0.9 / (5 * 0.9), voted.Confidence, 6);
+    }
+
+    [Fact]
+    public void The_order_the_frames_came_in_does_not_change_the_vote()
+    {
+        // Two equally sure reads, one a character longer: the anchors tie, and the longer one is taken whatever the order.
+        PlateRead first = PlateVote.Of([Read("QB", 0.9), Read("B", 0.9)])!;
+        PlateRead second = PlateVote.Of([Read("B", 0.9), Read("QB", 0.9)])!;
+
+        Assert.Equal("QB", first.Text);
+        Assert.Equal(first.Text, second.Text);
+        Assert.Equal(first.Confidence, second.Confidence, 9);
+
+        PlateRead[] reads = [Read("ZZ42QQB", 0.9), Read("Z42QQB", 0.8), Read("ZZ42Q0B", 0.7), Read("ZZ442QQB", 0.6)];
+        PlateRead forward = PlateVote.Of(reads)!;
+        PlateRead backward = PlateVote.Of([.. reads.Reverse()])!;
+        Assert.Equal(forward.Text, backward.Text);
+        Assert.Equal(forward.Confidence, backward.Confidence, 9);
+    }
+
+    [Fact]
+    public void Only_reads_of_the_slot_count_most_reads_have_are_counted()
+    {
+        PlateRead seven = new([.. "WW11XX7".Select(c => new PlateSlot(c, 0.99))], '_');
+
+        PlateRead voted = PlateVote.Of([seven, Read("ZZ42QQB", 0.9), Read("ZZ42QQB", 0.9)])!;
+
+        Assert.Equal("ZZ42QQB", voted.Text);
         Assert.Equal(0.9, voted.Confidence, 6);
+        Assert.Equal(9, voted.Slots.Count);
+    }
+
+    [Fact]
+    public void The_pad_and_slots_come_from_a_read_with_characters()
+    {
+        PlateRead empty = new([.. Enumerable.Repeat(new PlateSlot('#', 0.99), 9)], '#');
+
+        PlateRead voted = PlateVote.Of([empty, Read("ZZ42QQB", 0.9)])!;
+
+        Assert.Equal('_', voted.Pad);
+        Assert.Equal("ZZ42QQB", voted.Text);
     }
 
     [Fact]

@@ -25,6 +25,9 @@ public sealed class Tier2Executor
     /// <summary>The media core's longest wait for fragments still being written.</summary>
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
+    /// <summary>How many units up to a moment are decoded whole (the rest for their references only), so that one which gives no frame leaves the one before it.</summary>
+    private const int WholeAtMoment = 2;
+
     private readonly Tier2ModelPool _pool;
     private readonly IRecordedReader? _reader;
     private readonly Func<string, IDecoder>? _decoders;
@@ -132,11 +135,15 @@ public sealed class Tier2Executor
             await CancelQuietly(stop).ConfigureAwait(false);
             lease.Stuck();
             AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
+            (TimeSpan load, TimeSpan waited, int decoded, int ran, TimeSpan inModels) = run.Progress;
+            AiLog.Tier2JobTimedOut(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
             outcome = new Outcome(Tier2States.Failed, Tier2Reasons.Timeout, [], TimeSpan.Zero);
         }
         catch (TimeoutException)
         {
-            // The work finished as the time ran out: its own outcome stands.
+            // The work finished as the time ran out: its own outcome stands, and where its time went is said all the same.
+            (TimeSpan load, TimeSpan waited, int decoded, int ran, TimeSpan inModels) = run.Progress;
+            AiLog.Tier2JobTimedOut(_logger, job.JobId, job.Module, load.TotalSeconds, waited.TotalSeconds, decoded, ran, inModels.TotalSeconds);
             outcome = await work.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -316,7 +323,25 @@ public sealed class Tier2Executor
         private ITier2Models? _models;
         private TimeSpan _inModels;
         private int _frames;
+        private int _decoded;
         private string _readReason = string.Empty;
+
+        private long _loadTicks;
+        private long _waitedTicks;
+        private long _modelTicks;
+
+        /// <summary>How far the work got, for the log when its time runs out; read from another thread, so each figure is read whole.</summary>
+        public (TimeSpan Load, TimeSpan Waited, int Decoded, int Run, TimeSpan InModels) Progress =>
+            (TimeSpan.FromTicks(Interlocked.Read(ref _loadTicks)), TimeSpan.FromTicks(Interlocked.Read(ref _waitedTicks)), Volatile.Read(ref _decoded),
+                Volatile.Read(ref _frames), TimeSpan.FromTicks(Interlocked.Read(ref _modelTicks)));
+
+        private static void AddTicks(ref long total, TimeSpan more) => Interlocked.Add(ref total, more.Ticks);
+
+        private void InModels(TimeSpan spent)
+        {
+            _inModels += spent;
+            AddTicks(ref _modelTicks, spent);
+        }
 
         public async Task<Outcome> ExecuteAsync(CancellationToken cancellation)
         {
@@ -324,7 +349,9 @@ public sealed class Tier2Executor
             {
                 try
                 {
+                    long loading = owner._time.GetTimestamp();
                     _models = lease.Models(cancellation);
+                    AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -427,7 +454,7 @@ public sealed class Tier2Executor
             }
             finally
             {
-                _inModels += owner._time.GetElapsedTime(started);
+                InModels(owner._time.GetElapsedTime(started));
             }
 
             var answer = new List<Enrichment>(conclusions.Count);
@@ -462,12 +489,24 @@ public sealed class Tier2Executor
                 }
             }
 
+            // The units before the last few are decoded for their references only, so a full-resolution frame is converted only near
+            // the moment. The last few are decoded whole and the latest frame out is run: the moment's own unit can give none (a unit
+            // that does not decode, or a picture the decoder still holds back for reordering).
             DecodedFrame? last = null;
-            foreach ((StreamFormat? format, EncodedUnit unit) in units)
+            for (int i = 0; i < units.Count; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
+                (StreamFormat? format, EncodedUnit unit) = units[i];
                 Open(format);
-                last = _decoder?.Decode(unit) ?? last;
+                _decoded++;
+                if (i < units.Count - WholeAtMoment)
+                {
+                    _decoder?.DecodeReference(unit);
+                }
+                else
+                {
+                    last = _decoder?.Decode(unit) ?? last;
+                }
             }
 
             if (last is not null)
@@ -488,6 +527,14 @@ public sealed class Tier2Executor
                 foreach (EncodedUnit unit in part.Units)
                 {
                     cancellation.ThrowIfCancellationRequested();
+                    _decoded++;
+                    if (unit.At < from || (lastRun is { } before && unit.At - before < owner._limits.ScanStep))
+                    {
+                        // Not one the scan runs: decoded for its references only, never converted.
+                        _decoder?.DecodeReference(unit);
+                        continue;
+                    }
+
                     DecodedFrame? frame = _decoder?.Decode(unit);
                     if (frame is null || frame.At < from || (lastRun is { } ran && frame.At - ran < owner._limits.ScanStep))
                     {
@@ -505,9 +552,13 @@ public sealed class Tier2Executor
             TimeSpan ahead = to - owner._time.GetUtcNow();
             TimeSpan wait = ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead;
             var window = new RecordedWindow(job.CameraId, from, to, wait, job.ReadGrant.Length > 0 ? job.ReadGrant : null);
+            long asked = owner._time.GetTimestamp();
             await foreach (RecordedPart part in owner._reader!.ReadAsync(window, cancellation).ConfigureAwait(false))
             {
+                // The time in the reader: waiting for the footage to be written, and reading it.
+                AddTicks(ref _waitedTicks, owner._time.GetElapsedTime(asked));
                 yield return part;
+                asked = owner._time.GetTimestamp();
                 if (part.End)
                 {
                     // A later window's reason wins only over none, so a moment that is gone is not hidden by one that was read.
@@ -560,7 +611,7 @@ public sealed class Tier2Executor
             }
             finally
             {
-                _inModels += owner._time.GetElapsedTime(started);
+                InModels(owner._time.GetElapsedTime(started));
             }
 
             if (findings.Count == 0)

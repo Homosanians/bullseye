@@ -28,6 +28,13 @@ public interface IDecoder : IDisposable
     /// </summary>
     DecodedFrame? Decode(in EncodedUnit unit);
 
+    /// <summary>
+    /// Decodes one unit only as a reference for the units after it: no frame is converted or returned. Tier 2 passes the units it
+    /// will not run this way, so converting a full-resolution frame is paid only for the frames it runs. The default decodes as
+    /// <see cref="Decode"/> does and drops the frame.
+    /// </summary>
+    void DecodeReference(in EncodedUnit unit) => Decode(unit);
+
     /// <summary>Forgets every reference picture. Use it after a cut, a seek or a format change; the next frame comes from a keyframe.</summary>
     void Flush();
 }

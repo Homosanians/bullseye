@@ -44,13 +44,29 @@ public sealed class Tier2ExecutorTests : IDisposable
     public void Dispose() => _pool.Dispose();
 
     [Fact]
+    public async Task A_moment_whose_own_unit_gives_no_frame_runs_the_frame_before_it()
+    {
+        // 1.25 s is unit 12; it does not decode, so unit 11, decoded whole, is the frame run.
+        _recording.Damaged.Add(12);
+
+        Tier2Reply reply = await _executor.RunAsync(Job(moments: [1250]), default);
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Equal(1, _plates.Runs);
+        Assert.Contains("decode 11", _decoders.SelectMany(d => d.Calls));
+    }
+
+    [Fact]
     public async Task A_job_decodes_only_the_moments_it_asks_for_plus_their_GOP()
     {
         // 10 fps, a keyframe every second. 1.25 s needs frames 10-12; 5.0 s is a keyframe and needs only itself.
         Tier2Reply reply = await _executor.RunAsync(Job(moments: [1250, 5000]), default);
 
         Assert.Equal(Tier2States.Done, reply.State);
-        Assert.Equal(["decode 10", "decode 11", "decode 12", "decode 50"], _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal)));
+        // The units before the last two of a moment are decoded for their references only.
+        Assert.Equal(
+            ["reference 10", "decode 11", "decode 12", "decode 50"],
+            _decoders.SelectMany(d => d.Calls).Where(c => c.StartsWith("decode", StringComparison.Ordinal) || c.StartsWith("reference", StringComparison.Ordinal)));
         Assert.Equal(2, _plates.Runs);
         Assert.Equal([T0.AddMilliseconds(1250).ToUnixTimeMilliseconds(), T0.AddMilliseconds(5000).ToUnixTimeMilliseconds()], reply.Enrichments.Select(e => e.AtUnixMs));
         Enrichment first = reply.Enrichments[0];
@@ -364,6 +380,9 @@ public sealed class Tier2ExecutorTests : IDisposable
 
         public bool Empty { get; set; }
 
+        /// <summary>Units sent without bytes, which a decoder refuses: no frame comes of them.</summary>
+        public HashSet<int> Damaged { get; } = [];
+
         public async IAsyncEnumerable<RecordedPart> ReadAsync(RecordedWindow window, [EnumeratorCancellation] CancellationToken cancellation)
         {
             await Task.Yield();
@@ -376,7 +395,7 @@ public sealed class Tier2ExecutorTests : IDisposable
             var units = new List<EncodedUnit>();
             for (int i = Math.Max(0, first); !Empty && i < 100 && T0.AddMilliseconds(i * 100) < window.To; i++)
             {
-                units.Add(new EncodedUnit((ulong)i, T0.AddMilliseconds(i * 100), i % 10 == 0, false, new byte[] { 0, 0, 1, 0x65 }));
+                units.Add(new EncodedUnit((ulong)i, T0.AddMilliseconds(i * 100), i % 10 == 0, false, Damaged.Contains(i) ? Array.Empty<byte>() : new byte[] { 0, 0, 1, 0x65 }));
             }
 
             var format = new StreamFormat(StreamFormat.H264, 1920, 1080, ReadOnlyMemory<byte>.Empty, [new byte[] { 0, 0, 1, 0x67 }]);

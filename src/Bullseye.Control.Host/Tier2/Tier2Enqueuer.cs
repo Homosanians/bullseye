@@ -17,8 +17,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// <item>At <c>confirmed</c>, once per track: a window of [start - 0.5 s, now + 1 s], so its read comes about one keyframe gap after the
 /// frame (D8, Task 1: accepted) and an alert can come seconds late.</item>
 /// <item>At <c>ended</c>, when none of the track's reads is at or above the module's confidence setting yet: up to its
-/// <see cref="ModuleTier2.Moments"/> best moments, the best-frame times the track held over its life (each one a new peak of the
-/// best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
+/// <see cref="ModuleTier2.Moments"/> moments where the track's box was largest while wholly inside the picture (<see cref="Tier2Moments"/>:
+/// the vehicle nearest, its plate most legible). Without such a box, the best-frame times the track held over its life (each one a new
+/// peak of the best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
 /// moment, so a car parked for hours never asks for (nor is granted) its whole stay.</item>
 /// </list>
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
@@ -119,6 +120,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
         DateTimeOffset now = _time.GetUtcNow();
         IReadOnlyList<DateTimeOffset> moments;
+        (DateTimeOffset From, DateTimeOffset To)? firstWindow;
         HashSet<string> firstFor = new(StringComparer.Ordinal);
         lock (_gate)
         {
@@ -144,9 +146,12 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
                         firstFor.Add(module.Id);
                     }
                 }
+
+                held.FirstWindow ??= (stored.Start - Tier2Tracks.FirstPassBefore, (now > stored.Start ? now : stored.Start) + Tier2Tracks.FirstPassAfter);
             }
 
             moments = [.. held.Moments.OrderDescending()];
+            firstWindow = held.FirstWindow;
             if (phase == "ended")
             {
                 _held.Remove(stored.Id);
@@ -171,12 +176,11 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
 
                 if (phase == "ended")
                 {
-                    SecondPass(stored, module, settings, moments);
+                    SecondPass(stored, module, settings, moments, firstWindow);
                 }
-                else if (firstFor.Contains(module.Id))
+                else if (firstFor.Contains(module.Id) && firstWindow is { } window)
                 {
-                    DateTimeOffset to = (now > stored.Start ? now : stored.Start) + Tier2Tracks.FirstPassAfter;
-                    _queue.Enqueue(stored.Id, stored.CameraId, module.Id, Klass(stored, module), stored.Start - Tier2Tracks.FirstPassBefore, to);
+                    _queue.Enqueue(stored.Id, stored.CameraId, module.Id, Klass(stored, module), window.From, window.To);
                 }
             }
         }
@@ -219,8 +223,9 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         return present;
     }
 
-    /// <summary>The ended pass: the best moments, unless a read of the track is good enough already.</summary>
-    private void SecondPass(ObjectRow stored, ModuleManifest module, EffectiveSettings settings, IReadOnlyList<DateTimeOffset> moments)
+    /// <summary>The ended pass: the best moments outside the first pass's window, unless a read of the track is good enough already.</summary>
+    private void SecondPass(ObjectRow stored, ModuleManifest module, EffectiveSettings settings, IReadOnlyList<DateTimeOffset> moments,
+        (DateTimeOffset From, DateTimeOffset To)? firstWindow)
     {
         ModuleTier2 tier2 = module.Tier2!;
         double least = LeastConfidence(tier2, settings);
@@ -229,10 +234,16 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
             return;
         }
 
-        IReadOnlyList<DateTimeOffset> best = [.. moments.Take(tier2.Moments)];
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow);
         if (best.Count == 0)
         {
-            // Nothing to aim at: no best frame was ever taken.
+            // No box of the path is wholly inside the picture: the best frames instead.
+            best = [.. moments.Take(tier2.Moments)];
+        }
+
+        if (best.Count == 0)
+        {
+            // Nothing to aim at: no path and no best frame.
             return;
         }
 
@@ -271,5 +282,8 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         public HashSet<string> FirstQueued { get; } = new(StringComparer.Ordinal);
 
         public DateTimeOffset Seen { get; set; }
+
+        /// <summary>The first pass's window, set when the track is confirmed: the second pass's moments keep clear of it.</summary>
+        public (DateTimeOffset From, DateTimeOffset To)? FirstWindow { get; set; }
     }
 }

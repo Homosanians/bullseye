@@ -227,6 +227,31 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void The_second_pass_reads_where_the_car_was_largest_inside_the_picture_not_its_best_frame()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Reply(first, (Plate, 0.1)));
+        _jobs.Complete(first.Id);
+
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        // The first pass read up to a second past its confirmation (here the harness clock, half an hour on). Past it: far (small),
+        // nearer, nearest inside the picture, and nearest of all but cut by the bottom edge; and one large box inside the first window.
+        const int After = 1_810_000;
+        TrackChange ended = Car("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([
+            (1000, new Bullseye.Ai.Domain.Detection.Box(0.10f, 0.10f, 0.90f, 0.90f)),
+            (After + 1000, new Bullseye.Ai.Domain.Detection.Box(0.40f, 0.20f, 0.50f, 0.30f)),
+            (After + 3000, new Bullseye.Ai.Domain.Detection.Box(0.30f, 0.30f, 0.60f, 0.70f)),
+            (After + 4000, new Bullseye.Ai.Domain.Detection.Box(0.20f, 0.40f, 0.70f, 0.95f)),
+            (After + 5000, new Bullseye.Ai.Domain.Detection.Box(0.10f, 0.40f, 0.80f, 1.00f)),
+        ]));
+        Apply(ended);
+
+        Tier2QueuedJob[] second = Jobs();
+        Assert.Equal([B.AddMilliseconds(After + 1000), B.AddMilliseconds(After + 3000), B.AddMilliseconds(After + 4000)], second.Select(job => job.Moments[0]).Order());
+    }
+
+    [Fact]
     public void Each_best_moment_is_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
     {
         Tier2QueuedJob first = ConfirmedCar();
