@@ -1457,6 +1457,7 @@ export function LiveTile({
               className={`${styles.stageHold} ${styles.tileScrubStill}`}
               testId="keyframe-picture"
               src={playback.view.keyframe ?? null}
+              {...(playback.view.keyframeShown ? { onShown: playback.view.keyframeShown } : {})}
             />
           )}
           {(playback || gridShown) && (

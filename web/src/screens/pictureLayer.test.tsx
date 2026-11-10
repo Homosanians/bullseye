@@ -11,7 +11,22 @@ import { PictureLayer, type ReadyPicture } from './pictureLayer';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  // A test that stood in for the browser's decode takes it away again, whatever it came to.
+  delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
 });
+
+/** The browser's decode of each picture, let through one by one by the test. */
+function holdDecodes(): (() => void)[] {
+  const waits: (() => void)[] = [];
+  Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+    configurable: true,
+    value: () =>
+      new Promise<void>((resolve) => {
+        waits.push(resolve);
+      }),
+  });
+  return waits;
+}
 
 interface Decoding {
   src: string;
@@ -147,15 +162,7 @@ test('the canvas is shown only once it holds a picture, and is never emptied bet
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     drawImage: draw,
   } as unknown as CanvasRenderingContext2D);
-  // The browser's decode of each picture, let through one by one.
-  const waits: (() => void)[] = [];
-  Object.defineProperty(HTMLImageElement.prototype, 'decode', {
-    configurable: true,
-    value: () =>
-      new Promise<void>((resolve) => {
-        waits.push(resolve);
-      }),
-  });
+  const waits = holdDecodes();
   const view = render(<HeldPicture className="layer" testId="picture" src="blob:1" />);
   const canvas = () => screen.queryByTestId('picture');
   // Made to be drawn on, but not shown: no background stands where the video was.
@@ -181,5 +188,30 @@ test('the canvas is shown only once it holds a picture, and is never emptied bet
 
   view.rerender(<HeldPicture className="layer" testId="picture" src={null} />);
   expect(canvas()).not.toBeInTheDocument();
-  delete (HTMLImageElement.prototype as Partial<HTMLImageElement>).decode;
+});
+
+test('the picture is told on screen only once the canvas shows it, so a hold over it can go then', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  const waits = holdDecodes();
+  const seen: (string | null)[] = [];
+  const onShown = vi.fn((src: string) => {
+    // Shown in the same task as it was drawn, before any render: no frame without a picture.
+    seen.push(screen.getByTestId('picture').getAttribute('data-held'));
+    expect(screen.getByTestId('picture')).toHaveAttribute('data-picture', src);
+  });
+  render(<HeldPicture className="layer" testId="picture" src="blob:1" onShown={onShown} />);
+  expect(onShown).not.toHaveBeenCalled();
+
+  await act(async () => {
+    waits[0]?.();
+    await Promise.resolve();
+  });
+
+  expect(onShown).toHaveBeenCalledWith(
+    'blob:1',
+    expect.objectContaining({ image: expect.any(HTMLImageElement) as unknown }),
+  );
+  expect(seen).toEqual(['']);
 });

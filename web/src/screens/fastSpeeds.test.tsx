@@ -239,9 +239,11 @@ test('back to 16× the video plays on from the walk’s moment, the last keyfram
 
   // The keyframe on screen (the last one shown) is the picture held, not the video's old frame.
   const held = hold.mock.calls.find(([on, , from]) => on && from !== undefined)?.[2];
-  expect(held).toBeInstanceOf(HTMLImageElement);
+  // What the tile drew: the still's decoded image.
+  const image = (held as { image: unknown } | undefined)?.image;
+  expect(image).toBeInstanceOf(HTMLImageElement);
   expect(
-    Number((held as HTMLImageElement).getAttribute('src')?.split(':')[1]),
+    Number((image as HTMLImageElement).getAttribute('src')?.split(':')[1]),
   ).toBeGreaterThanOrEqual(walked);
   expect(keyframePicture()).not.toBeInTheDocument();
   expect(seek).toHaveBeenCalledTimes(1);
@@ -370,6 +372,7 @@ test('where the browser decodes the keyframes, 64× shows the recording’s own 
   await pickSpeed(bar, '64×', '16×');
   // The decoded keyframe on screen is the picture held for the video, and then every one is closed.
   const held = hold.mock.calls.find(([on, , from]) => on && from !== undefined)?.[2];
-  expect(held).toMatchObject({ key: expect.stringMatching(/^keyframe:/) as unknown });
+  expect(held).toMatchObject({ width: 640, height: 360 });
+  expect((held as { image: unknown }).image).not.toBeInstanceOf(HTMLImageElement);
   expect(keyframePicture()).not.toBeInTheDocument();
 });
