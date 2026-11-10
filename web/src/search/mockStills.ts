@@ -25,9 +25,23 @@ function snapshot(camera: string): Response {
   return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
 }
 
+/** What a module's folder draws for the demo box (`web/src/modules/<id>/mockStills.ts`): its pictures, or null for another address. */
+interface ModuleStills {
+  mockStill(path: string): Response | null;
+}
+
+/** The modules' own demo pictures (a read's crop), found by file, so the core names no module. */
+const MODULE_STILLS = Object.values(
+  import.meta.glob<ModuleStills>('../modules/*/mockStills.ts', { eager: true }),
+);
+
 export const mockStillFetch: StillFetch = (url, signal) => {
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   const parsed = new URL(url, 'http://mock.invalid/');
+  for (const module of MODULE_STILLS) {
+    const drawn = module.mockStill(parsed.pathname);
+    if (drawn !== null) return Promise.resolve(drawn);
+  }
   const snapshotOf = /devices\/([^/]+)\/snapshot$/.exec(parsed.pathname)?.[1];
   if (snapshotOf !== undefined) return Promise.resolve(snapshot(decodeURIComponent(snapshotOf)));
   const camera = decodeURIComponent(

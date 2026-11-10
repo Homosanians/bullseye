@@ -36,6 +36,7 @@ import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
+import { ChipInput } from '../components/ChipInput';
 import { Collapsible } from '../components/Collapsible';
 import { FactList, FactRow } from '../components/FactRow';
 import { IconTile } from '../components/IconTile';
@@ -369,6 +370,21 @@ const LAYERS = [
 const MOTIONS = ['--motion-fast', '--motion-base', '--motion-slow'] as const;
 const TOKENS = [...ALL_COLOURS, ...SPACES, ...SIZES, ...RADII, ...SHADOWS, ...LAYERS, ...MOTIONS];
 
+/** A module's specimen block (`web/src/modules/<id>/specimens.tsx`): its anchor, title, rule and drawing. */
+interface ModuleSpecimen {
+  id: string;
+  title: string;
+  rule: string;
+  draw: () => ReactNode;
+}
+
+/** The modules' own specimens (their screens' rows and dialogs), found by file: the core names no module. */
+const MODULE_SPECIMENS: readonly ModuleSpecimen[] = Object.values(
+  import.meta.glob<{ SPECIMENS: readonly ModuleSpecimen[] }>('../modules/*/specimens.tsx', {
+    eager: true,
+  }),
+).flatMap((module) => module.SPECIMENS);
+
 const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
   {
     group: 'Foundations',
@@ -405,6 +421,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['picture-swap', 'Picture swap'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
+      ...MODULE_SPECIMENS.map((specimen): [string, string] => [specimen.id, specimen.title]),
     ],
   },
 ];
@@ -456,6 +473,20 @@ function KindSpecimen() {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The modules' specimens, each its block, their pictures from the demo box's stills. */
+function ModuleSpecimens() {
+  const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
+  return (
+    <StillLoaderContext value={loader}>
+      {MODULE_SPECIMENS.map((specimen) => (
+        <Block key={specimen.id} id={specimen.id} title={specimen.title} rule={specimen.rule}>
+          {specimen.draw()}
+        </Block>
+      ))}
+    </StillLoaderContext>
   );
 }
 
@@ -728,6 +759,7 @@ export function DesignSystemPage() {
         <PictureSwapPattern />
         <TalkPattern />
         <FeedbackPattern />
+        <ModuleSpecimens />
       </main>
     </div>
   );
@@ -1161,6 +1193,29 @@ function Molecules() {
           note="The filter has no conditions: every event is in it."
         />
       </div>
+      <h3 className={styles.sub}>A refused chip field</h3>
+      <DoDont
+        good={{
+          example: (
+            <ChipInput
+              label="Plates"
+              values={[]}
+              onChange={() => undefined}
+              error="Enter a plate."
+            />
+          ),
+          why: "ChipInput's own error: the field marked and the words under it, as TextInput says one.",
+        }}
+        bad={{
+          example: (
+            <div>
+              <ChipInput label="Plates" values={[]} onChange={() => undefined} invalid />
+              <p className={styles.caption}>Enter a plate.</p>
+            </div>
+          ),
+          why: 'a line the screen draws beside the field, in its own look and not tied to it (review of 1f Task 17: fix the shared component).',
+        }}
+      />
     </Block>
   );
 }

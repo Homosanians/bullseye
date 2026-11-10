@@ -1,0 +1,6 @@
+/* The dialog's fields, one under the other at the form's rhythm. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

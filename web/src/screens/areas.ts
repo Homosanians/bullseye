@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
+import { MODULE_MANIFESTS, MODULE_SCREENS, moduleAreas } from '../modules/screens';
 import { Devices } from './Devices';
 import { Events } from './events/Events';
 import { legacyEventsHref } from './events/eventsAddress';
@@ -49,10 +50,11 @@ export interface Area {
 /**
  * The areas of the tech spec's "Core screens": the rail, the routes and the screens
  * all come from this list. An area joins it when its screen is built: an unbuilt one is never
- * shown (on a "Plates: This area is not built yet" page). The plates module's
- * screen joins in 1f (Task 17), Automations (Phase 3's rules) in Phase 3.
+ * shown (on a "Plates: This area is not built yet" page). The modules' screens
+ * follow the core's, from their manifests and folders (`modules/screens.ts`); Automations (Phase
+ * 3's rules) joins in Phase 3.
  */
-export const AREAS: readonly Area[] = [
+const CORE_AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
   // Search and the feed as one page, second (the events page plan, E-R1; it replaces Alerts and
   // Search); its Rules tab is an administrator's.
@@ -97,6 +99,30 @@ export const AREAS: readonly Area[] = [
  * opens the Events page's Rules tab, which holds the alert rules (E-R6).
  */
 export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: '#/events/rules' };
+
+/**
+ * The addresses a module's screen may never take: the core's areas, the old ones that open
+ * another (`RENAMED_AREAS`, and Search and Alerts, which `legacyEventsHref` sends to Events) and
+ * the component gallery's.
+ */
+const TAKEN_ROUTES: ReadonlySet<string> = new Set([
+  ...CORE_AREAS.map((area) => area.id),
+  ...Object.keys(RENAMED_AREAS),
+  'search',
+  'alerts',
+  'gallery',
+]);
+
+/** The modules' screens, each at a route of its own. */
+const MODULE_AREAS = moduleAreas(MODULE_MANIFESTS, MODULE_SCREENS, TAKEN_ROUTES);
+
+/** The core's areas with the modules' after them: a module's main screens after the core's main ones. */
+export const AREAS: readonly Area[] = [
+  ...CORE_AREAS.filter((area) => area.group === 'main'),
+  ...MODULE_AREAS.filter((area) => area.group === 'main'),
+  ...CORE_AREAS.filter((area) => area.group === 'footer'),
+  ...MODULE_AREAS.filter((area) => area.group === 'footer'),
+];
 
 /**
  * Where an old address goes: a renamed area's (the rest of the address kept), or the Events

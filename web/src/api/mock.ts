@@ -1157,6 +1157,28 @@ export function createMockControlPlane(
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
     ...(options.modules ? { extraModules: options.modules } : {}),
+    // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
+    // condition is the box's; the mock's filter holds the plate reads.
+    listFilter: {
+      make: (name) => {
+        const made = filters.handlers['POST filters'](
+          {
+            name,
+            visibility: 'public',
+            conditions: {
+              version: 1,
+              all: [{ kind: 'kind', include: ['plate'], leaveOut: [] }],
+            },
+          },
+          '',
+          new URLSearchParams(),
+        );
+        return made.kind === 'ok' ? made.body.id : null;
+      },
+      drop: (filterId) => {
+        filters.handlers['DELETE filters/{id}'](undefined, filterId, new URLSearchParams());
+      },
+    },
   });
 
   /** The analysis replay: its canned trace plays on the replay's socket (src/video/mockLive.ts). */
