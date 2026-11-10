@@ -12,6 +12,8 @@ import { AREAS } from '../../screens/areas';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
 import { stubViewportWidth } from '../../test/viewport';
+import { FIELDS } from './fields';
+import formats from './plate-formats.json';
 import { Plates } from './Plates';
 
 /*
@@ -107,6 +109,29 @@ test('a read below the confidence setting is marked, a sure one says so in words
   expect(within(await rowOf('ZZ1001')).queryByText('Unsure')).toBeNull();
   // Words only: no percentage anywhere.
   expect((await readsList()).textContent).not.toMatch(/%/);
+});
+
+test("a read's plate format is said in words: its country, Unknown format, or nothing for an older read", async () => {
+  const { api } = await box();
+  renderPlates(api);
+  // X000XX00 is generated from ru-car's sets, not a real plate.
+  expect(within(await rowOf('X000XX00')).getByText('Russia')).toBeInTheDocument();
+  expect(within(await rowOf('XQ5507')).getByText('Unknown format')).toBeInTheDocument();
+  const older = await rowOf('ZZ1001');
+  expect(within(older).queryByText('Unknown format')).toBeNull();
+  expect(within(older).queryByText('Russia')).toBeNull();
+  // Words only: no percentage, no flag.
+  expect((await readsList()).textContent).not.toMatch(/%|\p{Regional_Indicator}/u);
+});
+
+test('the plate formats setting offers every format of the formats file, by country and kind', () => {
+  const spec = FIELDS['plates.formats'];
+  if (spec?.control !== 'ranked') throw new Error('plates.formats is not a ranked list');
+  expect(spec.choices.map((choice) => choice.value)).toEqual(
+    formats.formats.map((format) => format.id),
+  );
+  expect(spec.choices).toContainEqual({ value: 'ru-car', label: 'Russia, car' });
+  expect(spec.empty).not.toBe('');
 });
 
 test('a search sends the text as typed and says how each read matched', async () => {

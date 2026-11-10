@@ -45,6 +45,7 @@ public class SettingsResolverTests
     private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
     private static readonly IReadOnlyList<string>[] VideoCodecLists = [["H265", "H264"], [], ["MJPEG"]];
     private static readonly IReadOnlyList<string>[] AudioCodecLists = [["AAC"], [], ["G726", "G711"]];
+    private static readonly IReadOnlyList<string>[] PlateFormatLists = [["zz-car", "zy-car"], [], ["zy-car"]];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
@@ -132,6 +133,7 @@ public class SettingsResolverTests
         new(SettingCatalog.Plates, (l, n) => l with { Plates = n != 2 }, s => s.Plates, n => n != 2),
         new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
+        new(SettingCatalog.PlateFormats, (l, n) => l with { PlateFormats = PlateFormatLists[n - 1] }, s => s.PlateFormats, n => PlateFormatLists[n - 1]),
         new(SettingCatalog.Tier2HourlySeconds, (l, n) => l with { Tier2HourlySeconds = 100 + n }, s => s.Tier2HourlySeconds, n => 100 + n),
         new(SettingCatalog.OvernightFrom, (l, n) => l with { OvernightFrom = $"0{n % 10}:15" }, s => s.OvernightFrom, n => $"0{n % 10}:15"),
         new(SettingCatalog.OvernightTo, (l, n) => l with { OvernightTo = $"1{n % 10}:45" }, s => s.OvernightTo, n => $"1{n % 10}:45"),

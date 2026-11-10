@@ -28,7 +28,19 @@ export interface OnOffFieldSpec extends FieldBase {
   control: 'onoff';
 }
 
-export type FieldSpec = NumberFieldSpec | OnOffFieldSpec;
+/**
+ * An ordered preference, first preferred (`RankedListSetting`, its control `RankedList`): the
+ * values the list may hold, each with the words it is shown by, and the words for the empty list,
+ * which is a value of its own.
+ */
+export interface RankedFieldSpec extends FieldBase {
+  control: 'ranked';
+  choices: readonly { value: string; label: string }[];
+  /** What an empty list means, said on the control's line, never an error. */
+  empty: string;
+}
+
+export type FieldSpec = NumberFieldSpec | OnOffFieldSpec | RankedFieldSpec;
 
 /** What a module's `fields.ts` exports. */
 export interface FieldsModule {

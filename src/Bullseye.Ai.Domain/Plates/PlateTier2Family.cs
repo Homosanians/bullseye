@@ -7,20 +7,25 @@ namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
 /// The licence-plate module's tier-2 family (1f Task 11): in each frame's cut-out the plate detector finds the plates, the track's own
-/// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR, a read that cannot be a plate's
-/// (<see cref="Plausible"/>) is dropped, and once the job's frames are run its reads are voted per
-/// character (<see cref="PlateVote"/>) into the one read the job answers with, carrying the picture of the frame that read it best.
-/// A plate below the least height is not read at all. What loads the two models is given: ONNX Runtime on the model library's files in
-/// the product, fakes in tests and e2e.
+/// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
+/// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>). A read that fits none is kept as unknown format, unless it is
+/// junk (<see cref="Plausible"/>), with a confidence below any <c>plates.min_confidence</c> (<see cref="UnknownFormatConfidence"/>), so it is
+/// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
+/// within one format into the one read the job answers with, carrying the picture of the frame that read it best. A plate below the
+/// least height is not read at all. What loads the two models is given: ONNX Runtime on the model library's files in the product, fakes
+/// in tests and e2e.
 /// </summary>
 public sealed class PlateTier2Family : ITier2Family
 {
     private readonly Func<CancellationToken, PlateStages> _load;
+    private readonly IReadOnlyList<PlateFormat> _formats;
 
     /// <param name="load">Loads the detector and the reader; throws when they cannot be loaded (the job fails "model").</param>
-    public PlateTier2Family(Func<CancellationToken, PlateStages> load)
+    /// <param name="formats">The formats there are; the build's own (<see cref="PlateFormats.Builtin"/>) when left out.</param>
+    public PlateTier2Family(Func<CancellationToken, PlateStages> load, IReadOnlyList<PlateFormat>? formats = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
+        _formats = formats ?? PlateFormats.Builtin;
     }
 
     public string ModuleId => PlateModule.Id;
@@ -29,7 +34,7 @@ public sealed class PlateTier2Family : ITier2Family
 
     public int MaxCutOutSide => PlateModule.MaxCutOut;
 
-    public ITier2Models Load(CancellationToken cancellation) => new Models(_load(cancellation));
+    public ITier2Models Load(CancellationToken cancellation) => new Models(_load(cancellation), _formats);
 
     /// <summary>The least plate height of the job's settings; 0 (every plate is read) when it sent none.</summary>
     public static int MinHeight(IReadOnlyDictionary<string, string> settings)
@@ -45,14 +50,27 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double TargetMargin = 0.25;
 
-    /// <summary>The fewest characters a read must have to be a plate's (<see cref="Plausible"/>).</summary>
+    /// <summary>The fewest characters an unknown-format read must have to be kept (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 
     /// <summary>
-    /// The largest share of a read one character may take (<see cref="Plausible"/>): gravel and car paint read as one digit over and
-    /// over. 0.7, not lower: a prized plate of nine may hold one digit six times (two thirds).
+    /// The largest share of an unknown-format read one character may take (<see cref="Plausible"/>): gravel and car paint read as one
+    /// digit over and over. 0.7, not lower: a prized plate of nine may hold one digit six times (two thirds).
     /// </summary>
     public const double MaxRepeatedShare = 0.7;
+
+    /// <summary>
+    /// The highest confidence an unknown-format read is given: below 0.5, the least <c>plates.min_confidence</c> there is, so the ingest
+    /// marks it low whatever the setting. It is stored, shown and searchable, never offered to an alert as a sure read.
+    /// </summary>
+    public const double UnknownFormatConfidence = 0.49;
+
+    /// <summary>The formats <c>plates.formats</c> enables among <paramref name="formats"/>, in the admin's order (<see cref="PlateFormats.Enabled"/>).</summary>
+    public static IReadOnlyList<PlateFormat> Enabled(IReadOnlyList<PlateFormat> formats, IReadOnlyDictionary<string, string> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return PlateFormats.Enabled(formats, settings.TryGetValue(PlateModule.FormatsSetting, out string? text) ? text : null);
+    }
 
     /// <summary>
     /// The plate of the track among those found: the cut-out is twice the track's box, so it may show a neighbour's plate, or gravel or
@@ -85,10 +103,9 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// Whether a read can be a plate's: at least <see cref="MinCharacters"/> characters, and no one character more than
-    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored. A stopgap until per-country
-    /// plate formats come (owner's decision: formats as data, tried in a priority order, the country found from the plate's features;
-    /// Russian first), which will tell a plate from noise far better than its length and repeats can.
+    /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, and no one character more than
+    /// <see cref="MaxRepeatedShare"/> of them. A read that fails is dropped before the vote and never stored. A read that fits a format
+    /// is never put to it: the format is the far better test of a plate.
     /// </summary>
     public static bool Plausible(string text)
     {
@@ -122,13 +139,31 @@ public sealed class PlateTier2Family : ITier2Family
         return area == 0 ? 0 : (double)(w * h) / area;
     }
 
-    /// <summary>A read's value as the module stores it: <c>{"text": ...}</c>.</summary>
-    public static string ValueJson(string text) => JsonSerializer.Serialize(new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text });
-
-    private sealed class Models(PlateStages stages) : ITier2Models
+    /// <summary>
+    /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
+    /// that fits no format has the format <c>unknown</c> and no country.
+    /// </summary>
+    public static string ValueJson(string text, PlateFormat? format)
     {
-        // Each finding's read, for the vote: the finding is the key, so a job that fails before its end leaves nothing behind.
-        private readonly ConditionalWeakTable<Tier2Finding, PlateRead> _reads = [];
+        ArgumentNullException.ThrowIfNull(text);
+        var value = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
+        if (format is not null)
+        {
+            value["country"] = format.Country;
+        }
+
+        return JsonSerializer.Serialize(value);
+    }
+
+    /// <summary>A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format.</summary>
+    private static double Stored(PlateDecoded decoded, double confidence) =>
+        decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
+
+    private sealed class Models(PlateStages stages, IReadOnlyList<PlateFormat> formats) : ITier2Models
+    {
+        // Each finding's decoded read and its format's place in the admin's order, for the vote: the finding is the key, so a job that
+        // fails before its end leaves nothing behind.
+        private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
         public string Model { get; } = stages.Finder.Model + "+" + stages.Reader.Model;
 
@@ -146,41 +181,79 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             cancellation.ThrowIfCancellationRequested();
-            PlateRead read = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
-            if (!Plausible(read.Text))
+            IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
+            PlateDecoded decoded = PlateDecoder.Decode(stages.Reader.Read(frame.Frame, plate.Rect, cancellation), enabled);
+            string text = decoded.Read.Text;
+            if (decoded.Format is null && !Plausible(text))
             {
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(read.Text), read.Confidence, plate.Rect);
-            _reads.AddOrUpdate(finding, read);
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format), Stored(decoded, decoded.Read.Confidence), plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format)));
             return [finding];
         }
 
+        /// <summary>
+        /// The job's answer. Its frames vote within one format: the format the most confidence went to (a tie to the admin's order), and
+        /// unknown format only when no frame fitted one, so one frame that read the plate well outweighs blurred frames that fitted none.
+        /// The vote is per character among that format's reads; should it make a text the format does not allow (reads of different
+        /// lengths), the surest of them is taken.
+        /// </summary>
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
         {
             ArgumentNullException.ThrowIfNull(found);
-            var reads = new List<(int Index, PlateRead Read)>();
+            var reads = new List<(int Index, Decoded Read)>();
             for (int i = 0; i < found.Count; i++)
             {
-                if (_reads.TryGetValue(found[i], out PlateRead? read))
+                if (_reads.TryGetValue(found[i], out Decoded? read))
                 {
                     reads.Add((i, read));
                 }
             }
 
-            if (PlateVote.Of([.. reads.Select(each => each.Read)]) is not { } voted || voted.Text.Length == 0)
+            if (reads.Count == 0)
             {
                 return [];
             }
 
+            (int Index, Decoded Read)[] group = [.. reads
+                .GroupBy(each => each.Read.Value.FormatId, StringComparer.Ordinal)
+                .OrderBy(each => each.First().Read.Value.Format is null)
+                .ThenByDescending(each => each.Sum(read => read.Read.Value.Read.Confidence))
+                .ThenBy(each => each.First().Read.Rank)
+                .First()];
+            PlateFormat? format = group[0].Read.Value.Format;
+            if (PlateVote.Of([.. group.Select(each => each.Read.Value.Read)]) is not { } voted || voted.Text.Length == 0)
+            {
+                return [];
+            }
+
+            if (format is not null && !format.Fits(voted.Text))
+            {
+                voted = group.MaxBy(each => each.Read.Value.Read.Confidence).Read.Value.Read;
+            }
+
             // The picture is the one of the read that agrees with the vote and is surest; failing that, the surest read's.
             string text = voted.Text;
-            (int index, PlateRead _) = reads
-                .OrderByDescending(each => each.Read.Text == text)
-                .ThenByDescending(each => each.Read.Confidence)
+            (int index, Decoded chosen) = group
+                .OrderByDescending(each => each.Read.Value.Read.Text == text)
+                .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            return [new Tier2Conclusion(index, ValueJson(text), voted.Confidence)];
+            return [new Tier2Conclusion(index, ValueJson(text, format), Stored(chosen.Value, voted.Confidence))];
+        }
+
+        private static int IndexOf(IReadOnlyList<PlateFormat> enabled, PlateFormat format)
+        {
+            for (int i = 0; i < enabled.Count; i++)
+            {
+                if (enabled[i].Id == format.Id)
+                {
+                    return i;
+                }
+            }
+
+            return int.MaxValue;
         }
 
         public void Dispose()
@@ -188,5 +261,8 @@ public sealed class PlateTier2Family : ITier2Family
             stages.Finder.Dispose();
             stages.Reader.Dispose();
         }
+
+        /// <summary>A frame's decoded read and its format's place in the admin's order (unknown last).</summary>
+        private sealed record Decoded(PlateDecoded Value, int Rank);
     }
 }

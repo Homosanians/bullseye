@@ -156,15 +156,20 @@
       "trainingData": "not stated",
       "runtimes": [ "onnx" ]
     },
+    // The reader is cct-xs-v2 since the reader spike of 2026-11-10 (the reader comparison notes): with the
+    // Russian format's constrained decoding it read 138 of 212 frames of the owner's clips exactly and none falsely, against 0 exact for
+    // cct-xs-v1, at about the same cost (3.5 ms against 3.1). Its second output, "region", is a country head that lists no Russia and is
+    // not read. The release is the one fast-plate-ocr published as cnn-ocr-lp (the repository was renamed; the old address redirects);
+    // the SHA-256 is the release's own digest.
     {
-      "name": "fpo-cct-xs-v1",
-      "version": "2026-11-04-c1ae2ae0",
+      "name": "fpo-cct-xs-v2",
+      "version": "2026-11-10-8031afb5",
       "task": "plate_ocr",
       "family": "plate-ocr-slots",
-      "file": "cct_xs_v1_global.onnx",
-      "sha256": "c1ae2ae031b10f8ab7ed6e3cdaf8d9c753477e299dbad3579c8f705a7d882134",
-      "size": 2113942,
-      "source": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v1_global.onnx",
+      "file": "cct_xs_v2_global.onnx",
+      "sha256": "8031afb5fdc6b4d80462c9d542f1284ebd2cfddf5dbacd62609848d7e2855f44",
+      "size": 3344292,
+      "source": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v2_global.onnx",
       "inputWidth": 128,
       "inputHeight": 64,
       "resize": "stretch",
@@ -172,14 +177,14 @@
       "scale": 1,
       "mean": null,
       "std": null,
-      "outputNames": [],
+      "outputNames": [ "plate" ],
       "classes": [],
       "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_",
-      "slots": 9,
+      "slots": 10,
       "pad": "_",
       "licence": "MIT (ankandrew/fast-plate-ocr); no separate weights licence",
       "licenceUrl": "https://github.com/ankandrew/fast-plate-ocr/blob/master/LICENSE",
-      "trainingData": "not stated; 'global' (the v2 config lists 65 countries plus Unknown)",
+      "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
     }
   ]

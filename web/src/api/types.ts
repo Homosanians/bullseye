@@ -4225,6 +4225,14 @@ export interface PlateRead {
    * off (D9). Null without a text, absent from an older box.
    */
   match?: PlateReadMatch | null;
+  /**
+   * Add-only (plate formats, 2026-11-10): the plate format the read was fitted to, an id of the
+   * module's formats file (`ru-car`), or `unknown` for a read that fits no enabled format (kept,
+   * never alerts). Null or absent for a read stored before formats.
+   */
+  format?: string | null;
+  /** Add-only: the format's country, ISO 3166-1 alpha-2 (`RU`). Null or absent for `unknown` and older reads. */
+  country?: string | null;
 }
 
 /** How a plate read matched the text searched for (1f D9, Q4). */

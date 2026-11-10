@@ -118,7 +118,7 @@ public sealed class Tier2ExecutorTests : IDisposable
         Tier2Reply reply = await executor.RunAsync(job, default);
 
         Enrichment read = Assert.Single(reply.Enrichments);
-        Assert.Equal("""{"text":"AB12CD3"}""", read.ValueJson);
+        Assert.Equal("""{"text":"AB12CD3","format":"unknown"}""", read.ValueJson);
         Assert.Equal("fake-plate-detect+fake-plate-ocr", read.Model);
         Assert.Equal(T0.AddMilliseconds(1000).ToUnixTimeMilliseconds(), read.AtUnixMs);
         Assert.False(read.CropJpeg.IsEmpty);

@@ -105,7 +105,7 @@ public class ModuleManifestTests
         Assert.Equal("Licence plates", plates.Name);
         Assert.Equal(SettingPaths.Plates, plates.Switch.Setting);
         Assert.True(plates.Switch.PerCamera);
-        Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight], plates.Settings);
+        Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats], plates.Settings);
         Assert.Equal("/api/v1/plates", plates.ApiPrefix);
         Assert.Equal(["plate_detect", "plate_ocr"], plates.Models);
         Assert.All(plates.Tables, table => Assert.True(table.Shared));
@@ -149,6 +149,43 @@ public class ModuleManifestTests
         Assert.Contains(refused, problem => problem.Path == SettingPaths.PlateMinConfidence);
         Assert.Contains(refused, problem => problem.Path == SettingPaths.PlateMinHeight);
         Assert.Empty(SettingsValidator.Validate(new SettingsLayer { Plates = true, PlateMinConfidence = 0.8, PlateMinHeight = 30 }, SettingLayer.Camera));
+    }
+
+    [Fact]
+    public void The_plate_formats_setting_defaults_to_the_formats_file_s_and_takes_ids_each_once()
+    {
+        // The core never reads the plates module's data: its default is kept equal to the file's own "on by default" here.
+        Assert.Equal(
+            Bullseye.Ai.Domain.Plates.PlateFormats.Builtin.Where(format => format.EnabledByDefault).Select(format => format.Id),
+            BuiltInDefaults.Settings.PlateFormats);
+        SettingInfo info = SettingCatalog.All.Single(info => info.Path == SettingPaths.PlateFormats);
+        Assert.True(info.AllowedAt(SettingLayer.Global) && info.AllowedAt(SettingLayer.Camera));
+
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PlateFormats = ["zz-car", "zy-trailer-2"] }, SettingLayer.Camera));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [] }, SettingLayer.Global));
+        IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(new SettingsLayer { PlateFormats = ["zz-car", "ZZ-car", "zz-car", "zz", "zz-"] }, SettingLayer.Global);
+        Assert.Equal(["plates.formats[1]", "plates.formats[2]", "plates.formats[3]", "plates.formats[4]"], refused.Select(problem => problem.Path));
+        Assert.Contains("once", refused[1].Message, StringComparison.Ordinal);
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [.. Enumerable.Range(0, 33).Select(i => $"zz-car{i}")] }, SettingLayer.Global));
+    }
+
+    [Fact]
+    public void The_plate_formats_an_admin_sets_reach_the_decoder_as_set()
+    {
+        // Not the default on purpose: a value the AI side could not read would fall back to the default and pass unseen.
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateFormat> catalogue = Bullseye.Ai.Domain.Plates.PlateFormats.Parse("""
+            {"version": 1, "formats": [
+              {"id": "zz-car", "country": "ZZ", "kind": "car", "enabledByDefault": true, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
+               "sets": [{"name": "N", "characters": "123"}], "fold": [], "fields": [{"name": "main", "pattern": ["N"]}]},
+              {"id": "zy-car", "country": "ZY", "kind": "car", "enabledByDefault": false, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
+               "sets": [{"name": "N", "characters": "123"}], "fold": [], "fields": [{"name": "main", "pattern": ["N"]}]}
+            ]}
+            """);
+        string Sent(IReadOnlyList<string> formats) =>
+            ModuleSettingValues.For(PlatesManifest(), BuiltInDefaults.Settings with { PlateFormats = formats })[SettingPaths.PlateFormats];
+
+        Assert.Empty(Bullseye.Ai.Domain.Plates.PlateFormats.Enabled(catalogue, Sent([])));
+        Assert.Equal(["zy-car", "zz-car"], Bullseye.Ai.Domain.Plates.PlateFormats.Enabled(catalogue, Sent(["zy-car", "zz-car"])).Select(format => format.Id));
     }
 
     [Fact]

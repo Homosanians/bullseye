@@ -2116,6 +2116,7 @@ function WakeCellExample({
 function ModulesPattern() {
   const [plates, setPlates] = useState(true);
   const [confidence, setConfidence] = useState('90');
+  const [formats, setFormats] = useState<string[]>(['ru-car']);
   const rows = (
     <SettingRow label="Minimum confidence">
       <NumberField
@@ -2155,6 +2156,41 @@ function ModulesPattern() {
             </SettingGroup>
           ),
           why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <SettingRow label="Plate formats" labelFor="group">
+              {(ids) => (
+                <RankedList
+                  label="Plate formats"
+                  labelledBy={ids.labelId}
+                  choices={[
+                    { value: 'ru-car', label: 'Russia, car' },
+                    { value: 'xx-car', label: 'Another country, car' },
+                  ]}
+                  values={formats}
+                  empty="None: every read is kept as unknown format"
+                  onChange={setFormats}
+                />
+              )}
+            </SettingRow>
+          ),
+          why: "a module's ordered preference (a ranked field spec) as the shared RankedList: first preferred, move up or down, Add… for the rest; empty said in words.",
+        }}
+        bad={{
+          example: (
+            <>
+              <SettingRow label="Russia, car">
+                <Switch label="Russia, car" hideLabel checked onChange={() => undefined} />
+              </SettingRow>
+              <SettingRow label="Priority">
+                <NumberField label="Priority" hideLabel value="1" onChange={() => undefined} />
+              </SettingRow>
+            </>
+          ),
+          why: 'a list of on/off switches with a separate priority number: two controls for one ordered choice.',
         }}
       />
       <DoDont

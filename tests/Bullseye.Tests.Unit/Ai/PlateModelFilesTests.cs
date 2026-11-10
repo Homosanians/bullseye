@@ -23,7 +23,7 @@ public sealed class PlateModelFilesTests : IDisposable
 
         Assert.Equal("new-ocr", reader.Name);
         Assert.Equal(Path.Combine(_cache, newer + ".onnx"), path);
-        Assert.Equal(("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", 9, "_"), (reader.Alphabet, reader.Slots, reader.Pad));
+        Assert.Equal(("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", 10, "_"), (reader.Alphabet, reader.Slots, reader.Pad));
     }
 
     [Fact]
@@ -72,6 +72,6 @@ public sealed class PlateModelFilesTests : IDisposable
     private static string Entry(string name, string task, string family, string sha) => $$"""
         { "name": "{{name}}", "version": "1", "task": "{{task}}", "family": "{{family}}", "file": "{{sha}}.onnx", "sha256": "{{sha}}",
           "inputWidth": 128, "inputHeight": 64, "resize": "stretch", "channelOrder": "rgb", "scale": 1, "classes": [],
-          "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", "slots": 9, "pad": "_", "licence": "MIT" }
+          "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_", "slots": 10, "pad": "_", "licence": "MIT" }
         """;
 }

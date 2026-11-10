@@ -98,6 +98,19 @@ const detectorLabels = (value: SettingData) =>
     ? null
     : 'Must be a list of person, vehicle and animal.';
 
+/** A plate format's id (the server's `SettingsValidator.FormatIds`): two lower-case letters, then hyphenated parts. */
+const FORMAT_ID = /^[a-z]{2}(-[a-z0-9]+)+$/;
+
+/** `plates.formats`: at most 32 format ids, each once and at most 32 long; empty is allowed (every read is of unknown format). */
+const plateFormats = (value: SettingData) => {
+  if (!Array.isArray(value)) return 'Must be a list of format ids.';
+  if (value.length > 32) return 'At most 32 formats.';
+  if (!value.every((id) => typeof id === 'string' && id.length <= 32 && FORMAT_ID.test(id))) {
+    return 'Must be a format id, such as ru-car.';
+  }
+  return new Set(value).size === value.length ? null : 'Each format may be listed once.';
+};
+
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'];
 
 /** `detection.wake`: always alone, or a set of motion, camera_events and sound, each once, with at least one (the server's rule). */
@@ -854,6 +867,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description:
       "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.",
     check: between(8, 200, true),
+  },
+  {
+    path: 'plates.formats',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['plates.formats'] ?? null,
+    unit: 'plate formats',
+    description:
+      'The plate formats reads are fitted to, first preferred: each read takes the one it fits best, and the order settles only near-ties, so a foreign plate is never forced into the first. A read that fits none is kept as unknown format and never alerts. Empty fits none.',
+    check: plateFormats,
   },
   {
     path: 'playback.event_lead_in',

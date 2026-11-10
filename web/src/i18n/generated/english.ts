@@ -536,6 +536,7 @@ export const english = {
       matchNear: 'One character off',
       unsure: 'Unsure',
       sure: 'Sure',
+      unknownFormat: 'Unknown format',
       addToList: 'Add to list',
       nameIt: 'Give it a name.',
       name: 'Name',

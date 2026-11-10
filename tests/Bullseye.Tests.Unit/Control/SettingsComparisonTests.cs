@@ -93,6 +93,7 @@ public class SettingsComparisonTests
         [SettingPaths.Plates] = s => s with { Plates = true },
         [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
+        [SettingPaths.PlateFormats] = s => s with { PlateFormats = ["zz-car"] },
         [SettingPaths.Tier2HourlySeconds] = s => s with { Tier2HourlySeconds = 300 },
         [SettingPaths.OvernightFrom] = s => s with { OvernightFrom = "02:30" },
         [SettingPaths.OvernightTo] = s => s with { OvernightTo = "05:00" },

@@ -6,10 +6,12 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>
 /// One read of a module whose reads carry a text (its manifest's <c>tier2.text</c>): a track's best enrichment of the module's kind, with
 /// its object's camera. <see cref="At"/> is the moment of footage it was read at, else its object's start. <see cref="Low"/> is the ingest's
-/// mark of a read below the module's confidence setting as it stood then (kept, never alerts).
+/// mark of a read below the module's confidence setting as it stood then (kept, never alerts). <see cref="Format"/> and <see cref="Country"/>
+/// are the format the module fitted the text to and that format's country, as its value states them (<c>format</c>, <c>country</c>); null
+/// when it states none (an older read). A read that fitted no format has the format <c>unknown</c> and no country.
 /// </summary>
 public sealed record TextRead(string Id, string ObjectId, string CameraId, DateTimeOffset At, string Text, double Confidence, string? SearchKey, string? CropRef,
-    bool Low = false);
+    bool Low = false, string? Format = null, string? Country = null);
 
 /// <summary>Where a page of reads goes on from: the last read given, by its moment and id.</summary>
 public sealed record TextReadCursor(long AtMs, string Id);
@@ -45,9 +47,10 @@ public sealed class TextReadStore(LogDatabase database)
         // Every filter but the cursor narrows the rows before the window, so the camera, time and search-key indexes do the work and a track's
         // best read is its best among the reads asked for.
         command.CommandText = """
-            SELECT r.id, r.object_id, r.camera_id, r.at_ms, r.text, r.confidence, r.search_key, r.crop_ref, r.low
+            SELECT r.id, r.object_id, r.camera_id, r.at_ms, r.text, r.confidence, r.search_key, r.crop_ref, r.low, r.format, r.country
             FROM (SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms) AS at_ms, json_extract(n.value, '$.text') AS text,
                          n.confidence, n.search_key, n.crop_ref, json_extract(n.value, '$.low') AS low,
+                         json_extract(n.value, '$.format') AS format, json_extract(n.value, '$.country') AS country,
                          ROW_NUMBER() OVER (PARTITION BY n.object_id ORDER BY n.confidence DESC, n.id) AS rank
                   FROM enrichments n JOIN objects o ON o.id = n.object_id
                   WHERE n.module = $module AND n.kind = $kind
@@ -89,7 +92,7 @@ public sealed class TextReadStore(LogDatabase database)
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms), json_extract(n.value, '$.text'), n.confidence, n.search_key, n.crop_ref,
-                   json_extract(n.value, '$.low')
+                   json_extract(n.value, '$.low'), json_extract(n.value, '$.format'), json_extract(n.value, '$.country')
             FROM enrichments n JOIN objects o ON o.id = n.object_id
             WHERE n.id = $id AND n.module = $module AND n.kind = $kind AND json_extract(n.value, '$.text') IS NOT NULL;
             """;
@@ -116,9 +119,15 @@ public sealed class TextReadStore(LogDatabase database)
                 reader.IsDBNull(5) ? 0 : reader.GetDouble(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
-                !reader.IsDBNull(8) && reader.GetInt64(8) != 0));
+                !reader.IsDBNull(8) && reader.GetInt64(8) != 0,
+                Word(reader, 9),
+                Word(reader, 10)));
         }
 
         return rows;
     }
+
+    /// <summary>A column that should be a short text: null when it is absent or not text (a value written by hand).</summary>
+    private static string? Word(SqliteDataReader reader, int column) =>
+        reader.IsDBNull(column) || reader.GetFieldType(column) != typeof(string) ? null : reader.GetString(column);
 }

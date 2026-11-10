@@ -28,8 +28,8 @@ public interface IPlateReader : IDisposable
 
     string Device { get; }
 
-    /// <summary>Reads the plate at <paramref name="plate"/> (the frame's pixels).</summary>
-    PlateRead Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
+    /// <summary>Reads the plate at <paramref name="plate"/> (the frame's pixels): every slot's probabilities, for the formats to be decoded from.</summary>
+    PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
 }
 
 /// <summary>The plates' two models, loaded together.</summary>

@@ -16,3 +16,63 @@ public sealed record PlateRead(IReadOnlyList<PlateSlot> Slots, char Pad)
     /// <summary>The lowest confidence of a character that is not the pad; 0 when there is none.</summary>
     public double Confidence => Slots.Where(slot => slot.Character != Pad).Select(slot => slot.Confidence).DefaultIfEmpty(0).Min();
 }
+
+/// <summary>
+/// What a fixed-slot reader gives for one plate (D19): for each of its <see cref="Slots"/>, a probability for every character of its
+/// <see cref="Alphabet"/>, slot after slot; its <see cref="Pad"/> marks an empty slot. The formats are decoded from these
+/// (<see cref="PlateDecoder"/>), never from the likeliest characters alone.
+/// </summary>
+public sealed class PlateOutput
+{
+    private readonly float[] _probabilities;
+
+    /// <exception cref="ArgumentException">The probabilities are not <paramref name="slots"/> × the alphabet's length, or the pad is not in it.</exception>
+    public PlateOutput(string alphabet, char pad, int slots, ReadOnlySpan<float> probabilities)
+    {
+        ArgumentNullException.ThrowIfNull(alphabet);
+        if (slots < 0 || probabilities.Length != slots * alphabet.Length)
+        {
+            throw new ArgumentException($"The output has {probabilities.Length} values, not {slots} slots of {alphabet.Length}.", nameof(probabilities));
+        }
+
+        if (!alphabet.Contains(pad, StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The pad {pad} is not in the alphabet.", nameof(pad));
+        }
+
+        Alphabet = alphabet;
+        Pad = pad;
+        Slots = slots;
+        _probabilities = probabilities.ToArray();
+    }
+
+    public string Alphabet { get; }
+
+    public char Pad { get; }
+
+    public int Slots { get; }
+
+    /// <summary>The probability of the alphabet's <paramref name="character"/>th character in slot <paramref name="slot"/>, 0 to 1.</summary>
+    public double Probability(int slot, int character) => Math.Clamp(_probabilities[(slot * Alphabet.Length) + character], 0f, 1f);
+
+    /// <summary>The likeliest character of each slot with its probability: the read with no format.</summary>
+    public PlateRead Greedy()
+    {
+        var read = new PlateSlot[Slots];
+        for (int s = 0; s < Slots; s++)
+        {
+            int best = 0;
+            for (int c = 1; c < Alphabet.Length; c++)
+            {
+                if (Probability(s, c) > Probability(s, best))
+                {
+                    best = c;
+                }
+            }
+
+            read[s] = new PlateSlot(Alphabet[best], Probability(s, best));
+        }
+
+        return new PlateRead(read, Pad);
+    }
+}

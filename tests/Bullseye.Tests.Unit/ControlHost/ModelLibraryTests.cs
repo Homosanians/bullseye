@@ -625,11 +625,11 @@ public sealed class ModelLibraryTests : IDisposable
         ModelCatalogue catalogue = ModelCatalogue.Builtin();
 
         Assert.Equal("yolo26n", catalogue.Default);
-        Assert.Equal(["yolo26n", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v1"], catalogue.Models.Select(model => model.Name));
+        Assert.Equal(["yolo26n", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2"], catalogue.Models.Select(model => model.Name));
         Assert.True(catalogue.Find("yolo26n")!.BuiltIn);
         Assert.Single(catalogue.Models, model => model.BuiltIn);
         Assert.Equal("plate_detect", catalogue.Find("oim-v9t-384")!.Task);
-        Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v1")!.Task);
+        Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v2")!.Task);
         Assert.All(catalogue.Models, model => Assert.True(model.Size > 0));
         Assert.All(catalogue.Models.Where(model => model.Source is not null), model => Assert.Equal(Uri.UriSchemeHttps, model.Source!.Scheme));
     }
