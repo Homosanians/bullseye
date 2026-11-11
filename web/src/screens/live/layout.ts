@@ -279,7 +279,10 @@ export interface GridScreensInput {
   /** True when Columns has a number: exactly those columns, never another count. */
   chosen: boolean;
   gap: number;
-  /** The narrowest tile (`minTileWidth`): Auto takes no other columns with tiles under it. */
+  /**
+   * The least cell (`minTileWidth`): its width, and that width at the cameras' shape for its
+   * height. Cells under it make the grid scroll; Auto takes no count with cells under it.
+   */
   minTile: number;
   /** The width of the grid's scroll bar, taken from the room where the rows scroll; 0 by default. */
   scrollbar?: number;
@@ -291,72 +294,90 @@ export interface GridScreens {
   columns: number;
   /** The whole rows on one screen, at least 1 and at most every row: a PageDown's step. */
   rowsPerScreen: number;
-  /** One row's height, in px: the tiles' own height, never more (no room between the rows). */
+  /** One row's height, in px: `rowsPerScreen` rows and their gaps fill the room's height. */
   rowHeight: number;
-  /** The tiles' size, in px: as wide as a column (the columns share the width), 16:9. */
+  /** A cell's size, in px: a column's width by a row's height, any shape. */
   tileWidth: number;
   tileHeight: number;
   /** All the rows the cameras take. */
   rows: number;
   /** Screens of `rowsPerScreen` rows. */
   screens: number;
-  /** The rows are taller than the room: the grid scrolls. */
+  /** The cells would be under the least cell: the grid scrolls, in rows of whole cells. */
   scrolls: boolean;
 }
 
-/** Rows that miss the room's height by less than this still fit: the room is in whole px. */
+/** Cells that miss the least cell by less than this still hold it: the room is in whole px. */
 const FIT_SLACK_PX = 0.5;
 
-/** The rows' height at `columns` across `width`: the tiles as wide as the columns, 16:9. */
-function rowsAt(input: GridScreensInput, columns: number, width: number) {
-  const { count, gap, aspect = 16 / 9 } = input;
-  const tileWidth = Math.max(0, (width - (columns - 1) * gap) / columns);
-  const tileHeight = tileWidth / aspect;
-  const rows = Math.max(1, Math.ceil(count / columns));
-  return { tileWidth, tileHeight, rows, height: rows * tileHeight + (rows - 1) * gap };
-}
+/** The share of `length` that each of `parts` takes, `gap` between them. */
+const share = (length: number, parts: number, gap: number) =>
+  Math.max(0, (length - (parts - 1) * gap) / parts);
 
 /**
- * The Live grid at `columns` (of tiles narrower than their columns: "now there
- * is unused space on the right"; of rows taller than their tiles: "there is space in the middle"):
- * the columns share the room's width, each tile is as wide as its column at the cameras' shape,
- * and each row is as tall as its tiles. Rows taller than the room scroll (as another recorder's do); then
- * the scroll bar takes its width from the columns. Whether the rows scroll is found at the whole
- * width, once, so the narrower tiles under a scroll bar never turn it off again.
+ * The Live grid at `columns`, in cells that fill the room (cells fill the
+ * screen, as other recorders do): the columns share the room's width and the rows its
+ * height, nothing left over and nothing between the cells but the gap, every row as high as the
+ * others. A cell is any shape; the picture in it follows the Fit, Fill or Stretch option. Only
+ * where the cells would be lower than the least cell (`minTile` at the cameras' shape) does the
+ * grid scroll: then the rows are the whole rows of at least that height that fill the room's
+ * height, and the scroll bar takes its width from the columns.
  */
 function screensAt(input: GridScreensInput, columns: number): GridScreens {
-  const { box, gap, scrollbar = 0 } = input;
-  const whole = rowsAt(input, columns, box.width);
-  const scrolls = whole.height > box.height + FIT_SLACK_PX;
-  const at = scrolls && scrollbar > 0 ? rowsAt(input, columns, box.width - scrollbar) : whole;
-  const fit = Math.floor((box.height + gap + FIT_SLACK_PX) / (at.tileHeight + gap));
-  const rowsPerScreen = Math.min(at.rows, Math.max(1, fit));
+  const { box, count, gap, minTile, scrollbar = 0, aspect = 16 / 9 } = input;
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const allRows = share(box.height, rows, gap);
+  const leastHeight = minTile / aspect;
+  if (allRows + FIT_SLACK_PX >= leastHeight) {
+    const tileWidth = share(box.width, columns, gap);
+    return {
+      columns,
+      rowsPerScreen: rows,
+      rowHeight: allRows,
+      tileWidth,
+      tileHeight: allRows,
+      rows,
+      screens: 1,
+      scrolls: false,
+    };
+  }
+  const fit = Math.floor((box.height + gap + FIT_SLACK_PX) / (leastHeight + gap));
+  const rowsPerScreen = Math.min(rows, Math.max(1, fit));
+  const rowHeight = share(box.height, rowsPerScreen, gap);
   return {
     columns,
     rowsPerScreen,
-    rowHeight: at.tileHeight,
-    tileWidth: at.tileWidth,
-    tileHeight: at.tileHeight,
-    rows: at.rows,
-    screens: Math.ceil(at.rows / rowsPerScreen),
-    scrolls,
+    rowHeight,
+    tileWidth: share(box.width - scrollbar, columns, gap),
+    tileHeight: rowHeight,
+    rows,
+    screens: Math.ceil(rows / rowsPerScreen),
+    scrolls: true,
   };
 }
 
+/** The picture a cell shows whole (Fit): the biggest rectangle of the cameras' shape inside it. */
+function pictureArea(at: GridScreens, aspect: number): number {
+  const width = Math.min(at.tileWidth, at.tileHeight * aspect);
+  return width * (width / aspect);
+}
+
 /**
- * The Live grid's layout (`screensAt`) at the columns it shows: a number under Columns exactly.
- * On Auto, the count with the biggest tiles that shows every camera without scrolling, its tiles
- * at least `minTile`; where no count does, the width class's (or the full-screen wall's), which
- * then scrolls.
+ * The Live grid's cells (`screensAt`) at the columns it shows: a number under Columns exactly. On
+ * Auto, of the counts that show every camera on one screen in cells of at least `minTile`, the
+ * one whose cells hold the biggest picture of the cameras' shape (`pictureArea`: the cell's size
+ * and how near it is to 16:9 in one number), then the fewest empty cells, then the fewest
+ * columns. Where no count shows every camera, the width class's (or the full-screen wall's),
+ * which scrolls.
  */
 export function gridScreens(input: GridScreensInput): GridScreens {
-  const { box, count, minTile, chosen } = input;
+  const { box, count, minTile, chosen, aspect = 16 / 9 } = input;
   const kept = Math.max(1, Math.floor(input.columns));
   if (count <= 0 || box.width <= 0 || box.height <= 0) {
     return {
       columns: kept,
       rowsPerScreen: 1,
-      rowHeight: 0,
+      rowHeight: Math.max(0, box.height),
       tileWidth: 0,
       tileHeight: 0,
       rows: 1,
@@ -366,11 +387,17 @@ export function gridScreens(input: GridScreensInput): GridScreens {
   }
   const keptAt = screensAt(input, kept);
   if (chosen) return keptAt;
-  let best: GridScreens | null = null;
+  let best: { at: GridScreens; area: number; empty: number } | null = null;
   for (let columns = 1; columns <= count; columns += 1) {
     const at = screensAt(input, columns);
     if (at.scrolls || at.tileWidth + FIT_SLACK_PX < minTile) continue;
-    if (best === null || at.tileWidth > best.tileWidth + FIT_SLACK_PX) best = at;
+    const area = pictureArea(at, aspect);
+    const empty = columns * at.rows - count;
+    const better =
+      best === null ||
+      area > best.area * 1.005 ||
+      (area >= best.area * 0.995 && empty < best.empty);
+    if (better) best = { at, area, empty };
   }
-  return best ?? keptAt;
+  return best?.at ?? keptAt;
 }

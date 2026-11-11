@@ -1604,9 +1604,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         '--live-columns': rows.columns,
                         // Whole screens of rows: the last one's empty places keep their room, so
                         // the grid can come to rest on it.
-                        '--live-rows': rows.screens * rows.rowsPerScreen,
                         '--live-row-height': `${String(rows.rowHeight)}px`,
-                        '--live-tile-width': `${String(rows.tileWidth)}px`,
                         '--live-room': `${String(room.height)}px`,
                       } as CSSProperties)
                 }

@@ -592,3 +592,16 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
+
+/* A cell of the Live grid cells specimen: its whole cell, any shape. */
+.gridFillCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}

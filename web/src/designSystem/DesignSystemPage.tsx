@@ -426,7 +426,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
-      ['live-grid-fill', 'Live grid fill'],
+      ['live-grid-cells', 'Live grid cells'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
@@ -2728,9 +2728,9 @@ function LiveStepPattern() {
 function LiveGridFillPattern() {
   return (
     <Block
-      id="live-grid-fill"
-      title="Live grid fill"
-      rule="The Live grid's 16:9 tiles fill its width: equal columns, each tile as wide as its column, each row as tall as its tiles, from the top left, the last row from the left; rows taller than the room scroll (of tiles narrower than their columns: “now there is unused space on the right”; of rows taller than their tiles: “there is space in the middle. it was better before”). On Auto, the count with the biggest tiles that shows every camera; View options' Auto (N) is always that count."
+      id="live-grid-cells"
+      title="Live grid cells"
+      rule="The Live grid's cells fill its room, as other recorders do: the columns share its width and the rows its height, nothing left over and nothing between the cells but the gap, from the top left, the last row's empty cells empty. A cell is any shape; the picture in it follows Fit, Fill or Stretch, and one camera is the whole room. Only cells under the least cell scroll, in whole rows. On Auto, the count whose cell holds the biggest 16:9 picture with every camera on one screen; View options' Auto (N) is always that count."
     >
       <LiveGridFillSpecimen />
     </Block>

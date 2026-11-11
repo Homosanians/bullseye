@@ -12,42 +12,86 @@ const room: GridScreensInput = {
   chosen: true,
 };
 
-/** All the rows and their gaps, at the tiles' own height. */
-const tall = (fit: { rows: number; rowHeight: number }, gap: number) =>
-  fit.rows * fit.rowHeight + (fit.rows - 1) * gap;
+/** The cells as drawn: their width and height, and what they take of the room. */
+const across = (fit: { columns: number; tileWidth: number }, gap: number) =>
+  fit.columns * fit.tileWidth + (fit.columns - 1) * gap;
+const down = (rows: number, rowHeight: number, gap: number) => rows * rowHeight + (rows - 1) * gap;
 
 /*
- * The tiles fill the grid's width (of tiles narrower than their columns: "now
- * there is unused space on the right"; of rows taller than their tiles: "there is space in the
- * middle"): equal columns of the room's width, 16:9 tiles as wide as them, rows as tall as the
- * tiles. Rows taller than the room scroll, as another recorder's do.
+ * Cells that fill the room (cells fill the screen, as other recorders
+ * do): the columns share the room's width and the rows its height, nothing left over, no gap but
+ * the gap, the rows all as high. Only cells lower than the least cell (200 px at 16:9, 112.5 px)
+ * make the grid scroll, in whole rows that fill the room's height.
  */
 describe('gridScreens', () => {
-  it('fills the width: 7 cameras in 3 columns of 588 px, 331 px rows, scrolling by 39 px', () => {
+  it('fills the room: 7 cameras in 3 columns of 588 px, 3 rows of 318 px, no scroll', () => {
     const fit = gridScreens(room);
-    expect(fit).toMatchObject({ columns: 3, rows: 3, rowsPerScreen: 2, screens: 2, scrolls: true });
-    expect(fit.tileWidth).toBeCloseTo((1780 - 16) / 3, 6);
-    expect(fit.tileHeight).toBeCloseTo((((1780 - 16) / 3) * 9) / 16, 6);
-    expect(fit.rowHeight).toBe(fit.tileHeight);
+    expect(fit).toMatchObject({
+      columns: 3,
+      rows: 3,
+      rowsPerScreen: 3,
+      screens: 1,
+      scrolls: false,
+    });
+    expect(fit.tileWidth).toBeCloseTo(588, 6);
+    expect(fit.rowHeight).toBeCloseTo(318, 6);
+    expect(fit.tileHeight).toBe(fit.rowHeight);
+  });
+
+  it('fills the room in 2 columns and in 1, the cells any shape', () => {
+    expect(gridScreens({ ...room, columns: 2 })).toMatchObject({
+      rows: 4,
+      scrolls: false,
+      tileWidth: 886,
+      rowHeight: 236.5,
+    });
+    const one = gridScreens({ ...room, columns: 1 });
+    expect(one).toMatchObject({ rows: 7, scrolls: false, tileWidth: 1780 });
+    expect(one.rowHeight).toBeCloseTo(922 / 7, 6);
+  });
+
+  it('one camera is the whole room', () => {
+    for (const chosen of [true, false]) {
+      expect(gridScreens({ ...room, count: 1, columns: 1, chosen })).toMatchObject({
+        columns: 1,
+        rows: 1,
+        tileWidth: 1780,
+        tileHeight: 970,
+        scrolls: false,
+      });
+    }
+    // An ultrawide in full screen and a phone held sideways: still the whole room.
+    expect(
+      gridScreens({ ...room, box: { width: 2560, height: 1080 }, count: 1, chosen: false }),
+    ).toMatchObject({ columns: 1, tileWidth: 2560, tileHeight: 1080 });
+    expect(
+      gridScreens({
+        ...room,
+        box: { width: 600, height: 300 },
+        count: 1,
+        minTile: 160,
+        chosen: false,
+      }),
+    ).toMatchObject({ columns: 1, tileWidth: 600, tileHeight: 300 });
+  });
+
+  it('scrolls only below the least cell, in whole rows that fill the room', () => {
+    // 40 cameras in 4 columns: 10 rows would be 89.8 px; 8 rows of 114.25 px a screen instead.
+    const fit = gridScreens({ ...room, count: 40, columns: 4 });
+    expect(fit).toMatchObject({ rows: 10, rowsPerScreen: 8, screens: 2, scrolls: true });
+    expect(fit.rowHeight).toBeCloseTo(114.25, 6);
+    expect(fit.tileWidth).toBeCloseTo(439, 6);
+    const short = gridScreens({ ...room, box: { width: 1280, height: 100 }, count: 9 });
+    expect(short).toMatchObject({ rowsPerScreen: 1, scrolls: true, rowHeight: 100 });
   });
 
   it('takes the scroll bar from the width where the rows scroll, and only there', () => {
-    const fit = gridScreens({ ...room, scrollbar: 10 });
-    expect(fit.scrolls).toBe(true);
-    expect(fit.tileWidth).toBeCloseTo((1780 - 10 - 16) / 3, 6);
-    const fits = gridScreens({ ...room, columns: 5, scrollbar: 10 });
-    expect(fits.scrolls).toBe(false);
-    expect(fits.tileWidth).toBeCloseTo((1780 - 32) / 5, 6);
+    const fit = gridScreens({ ...room, count: 40, columns: 4, scrollbar: 10 });
+    expect(fit.tileWidth).toBeCloseTo((1770 - 24) / 4, 6);
+    expect(gridScreens({ ...room, scrollbar: 10 }).tileWidth).toBeCloseTo(588, 6);
   });
 
-  it('shows 7 cameras in 2 columns of 886 px, one row a screen', () => {
-    const fit = gridScreens({ ...room, columns: 2 });
-    expect(fit).toMatchObject({ columns: 2, rowsPerScreen: 1, rows: 4, scrolls: true });
-    expect(fit.tileWidth).toBeCloseTo(886, 6);
-    expect(fit.rowHeight).toBeCloseTo(498.375, 6);
-  });
-
-  it('keeps a chosen number of columns even where another would show bigger tiles', () => {
+  it('keeps a chosen number of columns even where another would show bigger pictures', () => {
     expect(gridScreens({ ...room, count: 4, columns: 3 })).toMatchObject({
       columns: 3,
       rows: 2,
@@ -55,50 +99,41 @@ describe('gridScreens', () => {
     });
   });
 
-  it('on Auto takes the columns with the biggest tiles that show every camera', () => {
-    // 4 cameras: 2 x 2 is 994 px high, over 970; 3 + 1 (588 px tiles) fits.
-    expect(gridScreens({ ...room, count: 4, chosen: false })).toMatchObject({
-      columns: 3,
+  it('on Auto takes the cells that hold the biggest 16:9 picture, every camera on one screen', () => {
+    // 4 cameras: 2 x 2 cells of 886 x 481 (a 855 x 481 picture) beat 3 + 1 and 4 in a row.
+    expect(gridScreens({ ...room, count: 4, chosen: false })).toMatchObject({ columns: 2 });
+    // 7 cameras: 3 x 3 cells of 588 x 318 beat 4 x 2 (439 x 481, a 439 x 247 picture).
+    expect(gridScreens({ ...room, chosen: false })).toMatchObject({ columns: 3, scrolls: false });
+    // 64 cameras: 8 columns of 8 rows of 114 px still hold the least cell.
+    expect(gridScreens({ ...room, count: 64, chosen: false })).toMatchObject({
+      columns: 8,
       scrolls: false,
     });
-    // 7 cameras: 3 columns need 1009 px; 4 columns (2 rows of 248 px) fit.
-    expect(gridScreens({ ...room, chosen: false })).toMatchObject({ columns: 4, scrolls: false });
-    // 2 cameras in a tall room: one column of 1780 px tiles, 2 rows fit 2010 px.
-    expect(
-      gridScreens({ ...room, box: { width: 1780, height: 2100 }, count: 2, chosen: false }),
-    ).toMatchObject({ columns: 1, scrolls: false });
   });
 
-  it('on Auto keeps the width class where no count shows every camera at the least tile', () => {
-    // 64 cameras: none fits on one screen at 200 px, so the width class's columns scroll.
-    expect(gridScreens({ ...room, count: 64, columns: 4, chosen: false })).toMatchObject({
+  it('on Auto keeps the width class where no count shows every camera at the least cell', () => {
+    expect(gridScreens({ ...room, count: 100, columns: 4, chosen: false })).toMatchObject({
       columns: 4,
       scrolls: true,
     });
   });
 
-  it('counts the rows that fit whole, at least 1', () => {
-    const one = gridScreens({ ...room, box: { width: 1280, height: 1000 }, columns: 1 });
-    expect(one).toMatchObject({ rowsPerScreen: 1, tileWidth: 1280, tileHeight: 720 });
-    const short = gridScreens({ ...room, box: { width: 1280, height: 100 }, count: 9 });
-    expect(short).toMatchObject({ rowsPerScreen: 1, scrolls: true });
-    expect(short.rowHeight).toBeCloseTo(((1280 - 16) / 3 / 16) * 9, 6);
-  });
-
-  it('always fills the width with 16:9 tiles, rows their height, scrolling only past the room', () => {
+  it('always fills the room, or scrolls whole rows of at least the least cell that fill its height', () => {
     for (const width of [360, 768, 1024, 1280, 1600, 1780, 1920, 2560]) {
       for (const height of [200, 480, 720, 970, 1080, 1440]) {
         for (const count of [1, 2, 3, 4, 5, 7, 9, 13, 40, 64]) {
           for (const columns of [1, 2, 3, 4, 5, 6]) {
             for (const chosen of [true, false]) {
               const fit = gridScreens({ ...room, box: { width, height }, count, columns, chosen });
-              const filledWidth = fit.columns * fit.tileWidth + (fit.columns - 1) * 8;
-              expect(filledWidth).toBeCloseTo(width, 6);
-              expect(fit.tileWidth / fit.tileHeight).toBeCloseTo(16 / 9, 6);
-              expect(fit.rowHeight).toBe(fit.tileHeight);
-              expect(fit.scrolls).toBe(tall(fit, 8) > height + 0.5);
-              expect(fit.rowsPerScreen).toBeGreaterThanOrEqual(1);
-              expect(fit.rowsPerScreen).toBeLessThanOrEqual(fit.rows);
+              expect(fit.tileHeight).toBe(fit.rowHeight);
+              expect(down(fit.rowsPerScreen, fit.rowHeight, 8)).toBeCloseTo(height, 6);
+              if (fit.scrolls) {
+                expect(fit.rowsPerScreen).toBeLessThan(fit.rows);
+                if (fit.rowsPerScreen > 1) expect(fit.rowHeight).toBeGreaterThanOrEqual(112);
+              } else {
+                expect(fit.rowsPerScreen).toBe(fit.rows);
+                expect(across(fit, 8)).toBeCloseTo(width, 6);
+              }
             }
           }
         }

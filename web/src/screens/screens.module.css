@@ -522,25 +522,31 @@
 }
 
 /*
- * The grid in rows of 16:9 tiles that fill its width (of tiles narrower than
- * their columns: "now there is unused space on the right"; of rows taller than their tiles: "there
- * is space in the middle. it was better before"): the grid is the room Live measured
- * (`--live-room`), its columns equal shares of its width, each tile as wide as its column at 16:9
- * (`.tile`'s aspect-ratio), and each row as tall as its tiles, so nothing lies between the rows
- * but the gap. The tiles start at the top left and fill the rows one by one, the last row from
- * the left; what is left of the room's height is under the last row. Rows taller than the room
- * scroll (`data-scrolls`), as another recorder's do, half a row a wheel notch (`useScreenSteps`).
+ * Cells that fill the screen (cells fill the screen, as other recorders
+ * do): the grid is the room Live measured (`--live-room`), its columns equal shares of its width
+ * and its rows of `--live-row-height` (`gridScreens`) equal shares of its height, nothing left
+ * over and nothing between the cells but the gap. A cell is any shape, and the picture in it
+ * follows the Fit, Fill or Stretch option (`data-fit`). The cells start at the top left and fill
+ * the rows one by one, the last row's empty cells left empty. Only cells under the least cell
+ * make the grid scroll (`data-scrolls`), in whole rows that fill the room's height, half a row a
+ * wheel notch (`useScreenSteps`).
  */
 .liveGrid[data-whole-rows] {
   height: var(--live-room);
   grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
-  grid-auto-rows: max-content;
+  grid-auto-rows: var(--live-row-height);
   justify-content: start;
   align-content: start;
 }
 
 .liveGrid[data-whole-rows] > li {
   min-height: 0;
+}
+
+/* The tile is its cell, whatever its shape: no 16:9 of its own here. */
+.liveGrid[data-whole-rows] > li > .tile {
+  height: 100%;
+  aspect-ratio: auto;
 }
 
 .liveGrid[data-whole-rows][data-scrolls] {

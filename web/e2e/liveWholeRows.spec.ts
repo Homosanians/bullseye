@@ -2,11 +2,12 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The Live grid in rows of 16:9 tiles that fill its width (no strip on the
- * right, no space between the rows), on the mocked box: every tile 16:9 and as wide as its column,
- * the rows their tiles' height, from the grid's top left, the grid's bottom on the room's bottom,
- * no option and no pages; with rows taller than the room the grid scrolls itself, half a row a
- * wheel notch and a screen of whole rows a PageDown.
+ * The Live grid in cells that fill the screen (cells fill the screen, as
+ * other recorders do), on the mocked box: the cells share the grid's box, nothing left
+ * over and nothing between them but the gap, the rows all as high, each tile its whole cell, from
+ * the top left, the grid's bottom on the room's bottom, no option and no pages. Only cells under
+ * the least cell make the grid scroll, in whole rows that fill its height: half a row a wheel
+ * notch and a screen of whole rows a PageDown.
  */
 
 const grid = (page: Page) => page.getByRole('list', { name: 'Cameras' });
@@ -86,45 +87,49 @@ async function fullScreen(page: Page): Promise<void> {
 }
 
 /**
- * The tiles fill the grid's width from its top left, ±1 px: the first at the top left, the last
- * of the first row on the right edge of what shows the tiles (its scroll bar left out), and each
- * row its tiles' height, nothing between the rows but the gap.
+ * The cells fill the grid's box from its top left, ±1 px: the first at the top left, the first
+ * row's last on the right edge of what shows them (its scroll bar left out), the rows all as high
+ * with nothing between them but the gap, each tile its whole cell, and, where the grid does not
+ * scroll, the last row on the grid's bottom.
  */
-async function fillsWidth(page: Page): Promise<void> {
+async function cellsFill(page: Page): Promise<void> {
   const off = await grid(page).evaluate((list) => {
     const box = list.getBoundingClientRect();
-    const tiles = [...list.querySelectorAll(':scope > li figure')].map((tile) =>
-      tile.getBoundingClientRect(),
-    );
     const gap = parseFloat(getComputedStyle(list).rowGap || '0');
-    const first = tiles[0];
-    if (first === undefined) return { top: 0, left: 0, right: 0, between: 0 };
-    const row = tiles.filter((tile) => Math.abs(tile.top - first.top) < 1);
-    const below = tiles.find((tile) => tile.top > first.top + 1);
+    const cells = [...list.querySelectorAll(':scope > li')].map((li) => ({
+      cell: li.getBoundingClientRect(),
+      tile: li.querySelector('figure')?.getBoundingClientRect() ?? li.getBoundingClientRect(),
+    }));
+    const first = cells[0]?.cell;
+    const last = cells.at(-1)?.cell;
+    if (first === undefined || last === undefined) throw new Error('no cells');
+    const rows: DOMRect[] = [];
+    for (const { cell } of cells) {
+      if (!rows.some((row) => Math.abs(row.top - cell.top) < 1)) rows.push(cell);
+    }
+    const row = cells.filter(({ cell }) => Math.abs(cell.top - first.top) < 1);
+    const heights = rows.map((cell) => cell.height);
     return {
       top: first.top - box.top,
       left: first.left - box.left,
-      right: box.left + list.clientLeft + list.clientWidth - Math.max(...row.map((t) => t.right)),
-      between: below === undefined ? 0 : below.top - first.bottom - gap,
+      right:
+        box.left + list.clientLeft + list.clientWidth - Math.max(...row.map((c) => c.cell.right)),
+      between: Math.max(
+        0,
+        ...rows.slice(1).map((cell, at) => Math.abs(cell.top - (rows[at]?.bottom ?? 0) - gap)),
+      ),
+      uneven: Math.max(...heights) - Math.min(...heights),
+      tile: Math.max(
+        ...cells.map(({ cell, tile }) =>
+          Math.max(Math.abs(cell.width - tile.width), Math.abs(cell.height - tile.height)),
+        ),
+      ),
+      bottom: list.hasAttribute('data-scrolls') ? 0 : box.bottom - last.bottom,
     };
   });
-  expect(Math.abs(off.top)).toBeLessThanOrEqual(1);
-  expect(Math.abs(off.left)).toBeLessThanOrEqual(1);
-  expect(Math.abs(off.right)).toBeLessThanOrEqual(1);
-  expect(Math.abs(off.between)).toBeLessThanOrEqual(1);
-}
-
-/** Every tile at the cameras' 16:9, ±1 px; never stretched nor squashed. */
-async function sixteenByNine(page: Page): Promise<void> {
-  const off = await grid(page)
-    .getByRole('figure')
-    .evaluateAll((tiles) =>
-      tiles.map((tile) => {
-        const { width, height } = tile.getBoundingClientRect();
-        return Math.abs((width * 9) / 16 - height);
-      }),
-    );
-  expect(Math.max(...off)).toBeLessThanOrEqual(1);
+  for (const [what, by] of Object.entries(off)) {
+    expect(Math.abs(by), what).toBeLessThanOrEqual(1);
+  }
 }
 
 /** Waits until the grid's scroll stops moving; returns where it rests and its screen's height. */
@@ -152,8 +157,9 @@ async function rest(page: Page) {
 }
 
 /**
- * The rows per screen, from the grid as drawn: how many whole rows of its tiles fit its room's
- * height, 1 to every row.
+ * The rows per screen by the owner's rule, from the grid as drawn: every row where every row fits
+ * in cells of at least the least cell (200 px wide at 16:9, 160 px under 1024 px), else the whole
+ * rows of that height that fit the room, at least 1.
  */
 async function rowsByRule(page: Page): Promise<number> {
   return grid(page).evaluate((list) => {
@@ -162,9 +168,9 @@ async function rowsByRule(page: Page): Promise<number> {
     const gap = parseFloat(style.rowGap || '0');
     const columns = style.gridTemplateColumns.split(' ').length;
     const all = Math.ceil(list.querySelectorAll('figure').length / columns);
-    const tile = list.querySelector('figure')?.getBoundingClientRect().height ?? 0;
-    const fit = Math.floor((height + gap + 0.5) / (tile + gap));
-    return Math.min(all, Math.max(1, fit));
+    const least = ((innerWidth < 1024 ? 160 : 200) * 9) / 16;
+    if ((height - (all - 1) * gap) / all + 0.5 >= least) return all;
+    return Math.min(all, Math.max(1, Math.floor((height + gap + 0.5) / (least + gap))));
   });
 }
 
@@ -210,34 +216,27 @@ for (const size of [
   test.describe(`at ${String(size.width)} x ${String(size.height)}`, () => {
     test.use({ viewport: size });
 
-    test('7 cameras on Auto fill the window and the full screen, nothing cut, 16:9', async ({
-      page,
-    }) => {
+    test('7 cameras on Auto fill the window and the full screen, nothing cut', async ({ page }) => {
       await openLive(page, 7);
       await expect(grid(page)).not.toHaveAttribute('data-scrolls');
       await expect.poll(() => wholeAtRest(page)).toBe(7);
-      await sixteenByNine(page);
-      await fillsWidth(page);
+      await cellsFill(page);
       await noOptionNoPages(page);
 
       await fullScreen(page);
       await expect.poll(() => wholeAtRest(page)).toBe(7);
-      await sixteenByNine(page);
-      await fillsWidth(page);
+      await cellsFill(page);
       await expect(page.getByRole('navigation', { name: 'Camera pages' })).toHaveCount(0);
     });
 
-    test('3 columns fill the width with 7 cameras, 16:9, scrolling only past the room', async ({
-      page,
-    }) => {
+    test('3 columns fill the room with 7 cameras, without scrolling', async ({ page }) => {
       await openLive(page, 7, 3);
       for (const step of ['window', 'full screen']) {
         if (step === 'full screen') await fullScreen(page);
         await expect
           .poll(() => grid(page).evaluate((list) => getComputedStyle(list).gridTemplateColumns))
           .toMatch(/^\S+ \S+ \S+$/);
-        await sixteenByNine(page);
-        await fillsWidth(page);
+        await cellsFill(page);
         const taller = await grid(page).evaluate(
           (list) => list.scrollHeight > list.clientHeight + 1,
         );
@@ -249,20 +248,19 @@ for (const size of [
       }
     });
 
-    test('2 columns scroll: a wheel notch moves half a row, PageDown and PageUp one screen', async ({
+    test('2 columns of 24 cameras scroll: a wheel notch moves half a row, PageDown one screen', async ({
       page,
     }) => {
-      await openLive(page, 7, 2);
+      await openLive(page, 24, 2);
       for (const step of ['window', 'full screen']) {
         if (step === 'full screen') await fullScreen(page);
         // The whole rows of the tiles as drawn that fit the room.
         const rows = await rowsByRule(page);
         await expect(grid(page)).toHaveAttribute('data-rows-per-screen', String(rows));
-        await sixteenByNine(page);
-        await fillsWidth(page);
-        if (rows >= 4) {
+        await cellsFill(page);
+        if (rows >= 12) {
           await expect(grid(page)).not.toHaveAttribute('data-scrolls');
-          expect(await wholeAtRest(page)).toBe(7);
+          expect(await wholeAtRest(page)).toBe(24);
           continue;
         }
         await expect(grid(page)).toHaveAttribute('data-scrolls', '');
@@ -288,16 +286,16 @@ for (const size of [
         at = await rest(page);
         expect(Math.abs(at.top - Math.min(at.screen, at.max))).toBeLessThanOrEqual(1);
         await onScreen(page, 1, perScreen);
-        await sixteenByNine(page);
+        await cellsFill(page);
       }
     });
 
-    test('1 column scrolls half a camera at a time, 16:9', async ({ page }) => {
-      await openLive(page, 7, 1);
+    test('1 column of 12 cameras scrolls half a camera at a time', async ({ page }) => {
+      await openLive(page, 12, 1);
       for (const step of ['window', 'full screen']) {
         if (step === 'full screen') await fullScreen(page);
         await expect(grid(page)).toHaveAttribute('data-scrolls', '');
-        await sixteenByNine(page);
+        await cellsFill(page);
         const from = await rest(page);
         const at = await wheelNotch(page, 100);
         // From the nearest half row, one half row on (full screen may leave it between stops).
@@ -310,7 +308,7 @@ for (const size of [
       await openLive(page, 64);
       await expect(grid(page)).toHaveAttribute('data-scrolls', '');
       await expect.poll(() => wholeAtRest(page)).toBeGreaterThan(0);
-      await sixteenByNine(page);
+      await cellsFill(page);
       await noOptionNoPages(page);
 
       const at = await wheelNotch(page, 170);
@@ -320,7 +318,7 @@ for (const size of [
 
       // Full screen has more room: the 64 may all fit (1920 x 1080), or scroll in half rows.
       await fullScreen(page);
-      await sixteenByNine(page);
+      await cellsFill(page);
       if ((await grid(page).getAttribute('data-scrolls')) === '') {
         const there = await wheelNotch(page, 100);
         const offThere = there.top % there.half;
