@@ -375,9 +375,9 @@ export function CasePage({ caseId }: { caseId: string }) {
     setData((was) => (was === null ? was : { ...was, shares: next(was.shares) }));
   };
 
-  // Permissions layer 1: a user who views cases reads this one; one who manages them changes it; its
-  // creator or an administrator deletes it. An older box says neither: the session's level decides.
-  const editable = data.canEdit ?? cases.canManage;
+  // Permissions layer 1: a case a user reaches is theirs to change and delete (their own, or every
+  // case at Manage). The box says so; read-only is for a case shared to view only (layer 2).
+  const editable = data.canEdit ?? cases.canView;
   const deletable = data.canDelete ?? editable;
 
   return (

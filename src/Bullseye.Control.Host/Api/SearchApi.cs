@@ -119,6 +119,12 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
+        // A module's conditions need its feature at view (permissions layer 1): a user without plates searches no plate text or list.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, asked) is { } refused)
+        {
+            return refused;
+        }
+
         if (asked is not null && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, asked) is { } off)
         {
             return Problems.Invalid(new FieldError(text is null ? "list" : "text", off.Message));

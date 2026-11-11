@@ -85,7 +85,7 @@ export function ClipBar({
   const range = session.range;
   const download = useClipDownload();
   const { has } = usePermissions();
-  // Adding to a case changes it: the cases feature at manage (permissions layer 1).
+  // Adding to a case needs the cases feature (permissions layer 1).
   const cases = useFeatureAccess(CASES_FEATURE);
   /** Now, by the minute: whether the clip is today is all it is read for. */
   const now = useNow(60_000);
@@ -206,7 +206,7 @@ export function ClipBar({
                 Export video
               </Button>
             </span>
-            {cases.canManage && (
+            {cases.canView && (
               <Button className={styles.action} variant="primary" onClick={session.ask}>
                 Add to case
               </Button>

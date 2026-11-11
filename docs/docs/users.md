@@ -60,11 +60,14 @@ shows.
 
 | Feature | View | Manage |
 | --- | --- | --- |
-| **Cases** | Open every case, play its clips and download it (downloading still needs Playback download on its cameras). | Also make cases, change them, add and remove clips and notes, and make and revoke share links. |
+| **Cases** | Their own cases: make them, change them, add and remove clips and notes, share them and delete them. | Every case: see, change and delete anyone's. |
 | **Licence plates** | See the plates read on their cameras, the lists and the known vehicles. | Also add, change and remove lists and known vehicles, and add a read to a list. |
 
-- **A case is deleted by the user who made it, or by an admin.** A user who manages cases changes
-  any case but deletes only their own. A case whose maker was deleted is deleted by an admin only.
+- **A case is its owner's.** Other users' cases do not exist for a user at View: they are not
+  listed, and opening one answers as a case that does not exist. A user at Manage (and every admin)
+  sees, changes and deletes every case. A case whose maker was deleted is reached at Manage only.
+- **Clips stay camera-scoped.** A clip of a camera the user may not play back is not listed, changed
+  or removed; downloading still needs Playback download on the case's cameras.
 - **Licence plates is offered only while the module is on.** A module brings its feature in its
   manifest (`userAccess`); the core names none.
 - **The lists and the known vehicles hold every plate on them.** At View, a user reads them only if
@@ -83,10 +86,9 @@ shows.
 Picking a level in a user's panel shows every feature at that level's default; that is what is
 saved. A feature you pick after the level keeps your pick.
 
-**After the update, nobody's rights jump.** Existing users get the defaults above. One thing is
-tighter on purpose: before, every user with Playback could make, change and delete their own cases.
-Now a View only or Custom user views cases until an admin gives them **Manage**. In return, every
-user with the Cases feature sees every case, not just their own.
+**After the update, nobody's rights jump.** Existing users get the defaults above: a user with
+Playback keeps making and changing their own cases, as before, and admins keep seeing every case.
+Sharing a case with chosen users, as a viewer or an editor, comes later.
 
 A share link stops opening when its maker no longer has the Cases feature at all.
 
@@ -156,5 +158,5 @@ cannot delete your own account.
 - **Notifications:** a user is told only about cameras they may watch. See
   [Notifications](./notifications.md).
 - **Logs:** the audit log is for admins only. See [Logs](./logs.md).
-- **Cases:** every user with the Cases feature sees every case; what they may do is their level.
+- **Cases:** a case is its owner's; a user with Cases at Manage, and every admin, reaches every case.
   See [Features](#features) and [Cases](./cases.md).

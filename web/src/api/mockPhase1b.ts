@@ -1087,11 +1087,15 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       canShare: true,
     },
   );
-  // Permissions layer 1: every case is the box's; the cases feature says who looks and who changes.
-  const myCases = () => (featureNow(CASES_FEATURE) === 'none' ? [] : cases);
-  const mayChangeCases = () => featureNow(CASES_FEATURE) === 'manage';
-  const mayDeleteCase = (c: StoredCase) =>
-    isAdmin() || (mayChangeCases() && c.ownerId === currentId);
+  // Permissions layer 1: a case is its owner's; cases at manage (an admin too) reach every case.
+  const myCases = () =>
+    featureNow(CASES_FEATURE) === 'manage'
+      ? cases
+      : featureNow(CASES_FEATURE) === 'view'
+        ? cases.filter((c) => c.ownerId === currentId)
+        : [];
+  const mayChangeCases = () => featureNow(CASES_FEATURE) !== 'none';
+  const mayDeleteCase = (c: StoredCase) => myCases().includes(c);
   const shareState = (share: ShareLinkModel): ShareLinkModel['state'] =>
     share.state === 'active' && Date.parse(share.expiresAt) <= now ? 'expired' : share.state;
   const caseView = (c: StoredCase): Case => ({
@@ -1107,7 +1111,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     canShare:
       may('playbackDownload') &&
       c.clips.every((item) => inScope(current().viewScope, item.cameraId)),
-    canEdit: mayChangeCases(),
+    canEdit: mayDeleteCase(c),
     canDelete: mayDeleteCase(c),
   });
   const summaryOf = (c: StoredCase): CaseSummary => ({
@@ -1824,7 +1828,10 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'DELETE cases/{caseId}/clips/{clipId}': (_request, id, query) =>
       changingCase(id, (c) => {
         const index = c.clips.findIndex((item) => item.id === query.get('clipId'));
-        if (index < 0) return notFound('The clip was not found');
+        const clip = c.clips[index];
+        if (!clip) return notFound('The clip was not found');
+        // A clip of a camera the user may not play back is an admin's to remove, as the box has it.
+        if (!isAdmin() && !(mayWatch(clip.cameraId) && may('playback'))) return forbidden();
         c.clips.splice(index, 1);
         touch(c);
         return noContent;

@@ -344,8 +344,8 @@ export function AddToCaseButton({
   const cases = useFeatureAccess(CASES_FEATURE);
   const [asking, setAsking] = useState<number | null>(null);
   const [added, setAdded] = useState<{ caseId: string; title: string } | null>(null);
-  // Adding a clip changes a case: the cases feature at manage (permissions layer 1).
-  if (!has('playback') || !cases.canManage) return null;
+  // Adding a clip goes to one of the user's cases: the cases feature at view (permissions layer 1).
+  if (!has('playback') || !cases.canView) return null;
   return (
     <>
       <button

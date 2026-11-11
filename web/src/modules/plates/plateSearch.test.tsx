@@ -181,3 +181,41 @@ test('a viewer sees the read and no add to list', async () => {
   });
   expect(screen.queryByRole('button', { name: 'Add to list' })).toBeNull();
 });
+
+test('a user with Manage on plates gets add to list without being an admin', async () => {
+  const { api } = await box();
+  const user = renderEvents(api, '?show=detections', {
+    ...VIEWER,
+    features: { cases: 'view', plates: 'manage' },
+  });
+
+  await user.click(await resultRead());
+  await waitFor(() => {
+    expect(screen.getAllByRole('button', { name: 'Add to list' }).length).toBeGreaterThan(0);
+  });
+});
+
+test('a user without plates gets no Plate or List filter, and no read is asked', async () => {
+  // Permissions layer 1 (review, 2026-11-11): the box refuses plates to them; the app does not ask.
+  const mock = createMockControlPlane(NOW);
+  const reads: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const url = new URL(input, 'https://box.example');
+    if (url.pathname.endsWith('/plates/reads')) reads.push(url.search);
+    if (url.pathname.endsWith('/feed') && url.searchParams.get('show') === 'detections') {
+      return Response.json({ items: [VEHICLE] });
+    }
+    return mock.fetch(input, init);
+  };
+  const api = createApiClient({ fetch });
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  renderEvents(api, '?show=detections', { ...VIEWER, features: { cases: 'view', plates: 'none' } });
+
+  await waitFor(() => {
+    expect(document.querySelector('li[data-event-id]')).not.toBeNull();
+  });
+  expect(screen.queryByRole('searchbox', { name: 'Plate' })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: 'Staff' })).toBeNull();
+  expect(screen.queryByTestId('module-read')).toBeNull();
+  expect(reads).toEqual([]);
+});

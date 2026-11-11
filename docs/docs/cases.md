@@ -8,9 +8,9 @@ A **case** collects clips of footage about one incident: a title, a summary, and
 each. You can download a case as one file, or share it with a link.
 
 Cases need the **Playback** permission, at least one camera you may watch, and the **Cases**
-feature. At **View** you open every case, play its clips and download it; at **Manage** you also
-make cases, change them, add clips and notes, and share them. A case is deleted by the user who
-made it, or by an admin. See [Users and access](./users.md#features).
+feature. A case is its owner's: at **View** you make your own cases, change them, add clips and
+notes, share them and delete them, and other users' cases are not shown to you. At **Manage** (and
+as an admin) you see, change and delete every case. See [Users and access](./users.md#features).
 
 ## Making a case
 

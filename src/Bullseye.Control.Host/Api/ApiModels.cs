@@ -115,7 +115,7 @@ public sealed record UserFeatureModel(string Id, string Name, string View, strin
         }
 
         return feature.Id == FeatureRules.Cases.Id
-            ? new(feature.Id, "Cases", "Open cases, play their clips and download them.", "Also make cases, change them, add clips and notes, and share them.", defaults, null)
+            ? new(feature.Id, "Cases", "Their own cases: make them, change them, add clips and notes, share them and delete them.", "Every case: see, change and delete anyone's.", defaults, null)
             : new(feature.Id, feature.Id, "View", "Manage", defaults, null);
     }
 }

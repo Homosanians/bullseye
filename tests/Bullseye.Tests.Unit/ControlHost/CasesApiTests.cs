@@ -61,11 +61,10 @@ public sealed class CasesApiTests
     }
 
     [Fact]
-    public async Task Every_user_with_the_cases_feature_sees_every_case_and_a_manager_changes_them()
+    public async Task A_user_sees_and_changes_only_their_own_cases_and_an_admin_sees_all()
     {
-        // Permissions layer 1: a case is the box's, not its maker's alone; the cases feature says who looks and who changes.
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate").ManagingCases(), 41);
+        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
         string mine = await MakeCaseAsync(vic, "Vic's case");
         string admins = await MakeCaseAsync(host.Client, "Admin's case");
 
@@ -73,38 +72,38 @@ public sealed class CasesApiTests
         (_, JsonElement adminList) = await SendAsync(host.Client, HttpMethod.Get, "cases");
 
         Assert.Equal(HttpStatusCode.OK, listed);
-        Assert.Equal(new[] { admins, mine }.Order(), vicList.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()).Order());
+        Assert.Equal([mine], vicList.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(new[] { admins, mine }.Order(), adminList.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()).Order());
         (HttpStatusCode renamed, JsonElement changed) = await SendAsync(vic, HttpMethod.Patch, $"cases/{mine}", new { title = "Renamed", summary = "Seen at night.", status = "closed" });
         Assert.Equal(HttpStatusCode.OK, renamed);
         Assert.Equal(("Renamed", "Seen at night.", "closed", "vic"), (changed.GetProperty("title").GetString(), changed.GetProperty("summary").GetString(), changed.GetProperty("status").GetString(), changed.GetProperty("ownerName").GetString()));
         Assert.Empty(changed.GetProperty("shares").EnumerateArray());
 
-        // A manager changes another user's case too, and the admin reaches and changes every case.
-        (HttpStatusCode vicPatch, _) = await SendAsync(vic, HttpMethod.Patch, $"cases/{admins}", new { summary = "Seen by Vic." });
+        // The admin reaches and changes another user's case.
         (HttpStatusCode adminGet, _) = await SendAsync(host.Client, HttpMethod.Get, $"cases/{mine}");
         (HttpStatusCode adminPatch, _) = await SendAsync(host.Client, HttpMethod.Patch, $"cases/{mine}", new { status = "open" });
-        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK), (vicPatch, adminGet, adminPatch));
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (adminGet, adminPatch));
     }
 
     [Fact]
-    public async Task A_case_that_does_not_exist_answers_not_found()
+    public async Task Another_users_case_answers_not_found()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate").ManagingCases(), 41);
+        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
         string admins = await MakeCaseAsync(host.Client, "Admin's case");
         (_, JsonElement clip) = await SendAsync(host.Client, HttpMethod.Post, $"cases/{admins}/clips", Clip("gate", 0, 5));
         string clipId = clip.GetProperty("id").GetString()!;
 
         (HttpStatusCode, string?)[] answers =
         [
+            await KindAsync(vic, HttpMethod.Get, $"cases/{admins}"),
+            await KindAsync(vic, HttpMethod.Patch, $"cases/{admins}", new { title = "x" }),
+            await KindAsync(vic, HttpMethod.Delete, $"cases/{admins}"),
+            await KindAsync(vic, HttpMethod.Post, $"cases/{admins}/clips", Clip("gate", 0, 5)),
+            await KindAsync(vic, HttpMethod.Patch, $"cases/{admins}/clips/{clipId}", new { note = "x" }),
+            await KindAsync(vic, HttpMethod.Delete, $"cases/{admins}/clips/{clipId}"),
+            await KindAsync(vic, HttpMethod.Get, $"cases/{admins}/download"),
             await KindAsync(vic, HttpMethod.Get, "cases/no-such-case"),
-            await KindAsync(vic, HttpMethod.Patch, "cases/no-such-case", new { title = "x" }),
-            await KindAsync(vic, HttpMethod.Delete, "cases/no-such-case"),
-            await KindAsync(vic, HttpMethod.Post, "cases/no-such-case/clips", Clip("gate", 0, 5)),
-            await KindAsync(vic, HttpMethod.Patch, $"cases/no-such-case/clips/{clipId}", new { note = "x" }),
-            await KindAsync(vic, HttpMethod.Delete, $"cases/no-such-case/clips/{clipId}"),
-            await KindAsync(vic, HttpMethod.Get, "cases/no-such-case/download"),
         ];
 
         Assert.All(answers, answer => Assert.Equal((HttpStatusCode.NotFound, Problems.NotFound), answer));
@@ -115,7 +114,7 @@ public sealed class CasesApiTests
     public async Task A_clip_from_a_camera_the_user_may_not_play_back_is_refused()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate").ManagingCases(), 41);
+        (HttpClient vic, _) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
         string caseId = await MakeCaseAsync(vic);
 
         (HttpStatusCode refused, JsonElement problem) = await SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", Clip("yard", 0, 5));
@@ -286,7 +285,7 @@ public sealed class CasesApiTests
         var accounts = host.Services.GetRequiredService<AccountStore>();
 
         // Playback without the right to download: the case can be kept, not exported, and the page is told.
-        (HttpClient carl, _) = await UserAsync(host, ScopedUser.Custom("carl", Permissions.Live | Permissions.Playback, "gate").ManagingCases(), 43);
+        (HttpClient carl, _) = await UserAsync(host, ScopedUser.Custom("carl", Permissions.Live | Permissions.Playback, "gate"), 43);
         string carlsCase = await MakeCaseAsync(carl);
         await SendAsync(carl, HttpMethod.Post, $"cases/{carlsCase}/clips", Clip("gate", 0, 5));
         (_, JsonElement carlsView) = await SendAsync(carl, HttpMethod.Get, $"cases/{carlsCase}");
@@ -295,7 +294,7 @@ public sealed class CasesApiTests
         Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (carlDownload, carlProblem.GetProperty("type").GetString()));
 
         // A user who may export two cameras and loses one: the case holds a clip of each, so the download is refused.
-        (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard").ManagingCases(), 44);
+        (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
         string vicsCase = await MakeCaseAsync(vic);
         await SendAsync(vic, HttpMethod.Post, $"cases/{vicsCase}/clips", Clip("gate", 0, 5));
         await SendAsync(vic, HttpMethod.Post, $"cases/{vicsCase}/clips", Clip("yard", 0, 5));
@@ -314,10 +313,10 @@ public sealed class CasesApiTests
     }
 
     [Fact]
-    public async Task A_clip_of_a_camera_the_user_lost_is_not_listed_or_changed_but_can_be_removed()
+    public async Task A_clip_of_a_camera_the_user_lost_is_not_listed_changed_or_removed_but_an_admin_removes_it()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard").ManagingCases(), 44);
+        (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
         string caseId = await MakeCaseAsync(vic);
         (_, JsonElement gate) = await SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", Clip("gate", 0, 5));
         (_, JsonElement yard) = await SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", Clip("yard", 10, 15));
@@ -340,8 +339,11 @@ public sealed class CasesApiTests
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK), (changed, own));
         Assert.Equal(2, adminView.GetProperty("clips").GetArrayLength());
 
-        // Removing it is still allowed, and lifts its lock.
-        (HttpStatusCode removed, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
+        // Removing it needs the camera too (review, 2026-11-11); an admin removes it, which lifts its lock.
+        (HttpStatusCode refused, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.Equal(2, host.Services.GetRequiredService<CaseStore>().Clips(caseId).Count);
+        (HttpStatusCode removed, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
         Assert.Equal(HttpStatusCode.NoContent, removed);
         Assert.Equal(["gate"], host.Services.GetRequiredService<CaseStore>().Clips(caseId).Select(clip => clip.CameraId));
     }

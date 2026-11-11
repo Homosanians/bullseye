@@ -1,20 +1,20 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { featureLevel } from '../../api/featureAccess';
 import { createMockControlPlane } from '../../api/mock';
 import { meets } from '../../api/permissions';
-import { PERMISSIONS, type Me } from '../../api/types';
+import { PERMISSIONS, type Case, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { AREAS } from '../areas';
 import { Cases } from '../Cases';
 import { AddToCaseButton } from './AddToCaseDialog';
 
 /*
- * Permissions layer 1 on the Cases area: a user who views cases reads every
- * case, with no New case, no edits and no Delete; one who manages them changes them; the area is
- * there only for a user who views cases.
+ * Permissions layer 1 on the Cases area (a case is an owned document). Cases at
+ * view are the user's own: they make and change them, and another user's case does not exist for
+ * them. A case shared to view only (layer 2, `canEdit` false) is drawn read-only.
  */
 
 afterEach(() => {
@@ -36,9 +36,15 @@ const VIEWER: Me = {
   features: { cases: 'view' },
 };
 
-function renderAs(me: Me, as: 'view' | undefined, path: string) {
-  const mock = createMockControlPlane(Date.now(), as === undefined ? {} : { as });
-  const fetch: Fetch = (input, init) => mock.fetch(input, init);
+function renderAs(me: Me, path: string, readOnly = false) {
+  // The mock box signs in as its view-only user unless the app's user is an administrator.
+  const mock = createMockControlPlane(Date.now(), me.isAdmin ? {} : { as: 'view' });
+  const fetch: Fetch = async (input, init) => {
+    const answer = await mock.fetch(input, init);
+    if (!readOnly || !answer.ok || !input.includes('cases/shed-break-in')) return answer;
+    const body = (await answer.json()) as Case;
+    return Response.json({ ...body, canEdit: false, canDelete: false });
+  };
   return render(
     <ApiContext value={createApiClient({ fetch })}>
       <AsAdmin me={me}>
@@ -48,28 +54,29 @@ function renderAs(me: Me, as: 'view' | undefined, path: string) {
   );
 }
 
-test('a user who views cases reads the list with no New case', async () => {
-  renderAs(VIEWER, 'view', '');
-  const table = await screen.findByRole('table', { name: 'Cases' });
-  expect(within(table).getByRole('link', { name: 'Shed break-in' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /New case/ })).toBeNull();
+test('a user who views cases has New case, and another user’s case is not listed', async () => {
+  renderAs(VIEWER, '');
+  expect(await screen.findByRole('button', { name: /New case/ })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Shed break-in' })).toBeNull();
 });
 
-test('a user who views cases reads a case: no title field, notes, Delete, status or share link', async () => {
-  renderAs(VIEWER, 'view', 'shed-break-in');
+test('another user’s case opens as one that does not exist', async () => {
+  renderAs(VIEWER, 'shed-break-in');
+  expect(await screen.findByText(/This case was not found/)).toBeInTheDocument();
+});
+
+test('a case shared to view only is read: no title field, Delete, status or share link', async () => {
+  // The box says canEdit false for such a case (layer 2); here the answer is rewritten to say it.
+  renderAs({ ...VIEWER, isAdmin: true, level: 'full', features: {} }, 'shed-break-in', true);
   expect(await screen.findByRole('heading', { name: 'Shed break-in' })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
-  expect(screen.queryByRole('textbox', { name: 'Summary' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Delete case/ })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Mark as closed' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /^Remove the clip/ })).toBeNull();
   expect(screen.queryByText('Share link')).toBeNull();
-  // Download stays: it needs only Export on the cameras.
-  expect(screen.getByRole('link', { name: 'Download' })).toBeInTheDocument();
 });
 
 test('an administrator changes and deletes a case', async () => {
-  renderAs({ ...VIEWER, isAdmin: true, level: 'full', features: {} }, undefined, 'shed-break-in');
+  renderAs({ ...VIEWER, isAdmin: true, level: 'full', features: {} }, 'shed-break-in');
   expect(await screen.findByRole('textbox', { name: 'Case title' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Delete case/ })).toBeInTheDocument();
 });
@@ -81,10 +88,17 @@ test('add to case and the Cases area follow the cases feature', () => {
   expect(opens(VIEWER)).toBe(true);
   expect(opens({ ...VIEWER, features: { cases: 'none' } })).toBe(false);
 
-  const { container } = render(
+  const shown = render(
     <AsAdmin me={VIEWER}>
       <AddToCaseButton cameraId="gate" cameraName="Gate" playheadMs={0} stream="main" />
     </AsAdmin>,
   );
-  expect(container).toBeEmptyDOMElement();
+  expect(shown.container).not.toBeEmptyDOMElement();
+  shown.unmount();
+  const none = render(
+    <AsAdmin me={{ ...VIEWER, features: { cases: 'none' } }}>
+      <AddToCaseButton cameraId="gate" cameraName="Gate" playheadMs={0} stream="main" />
+    </AsAdmin>,
+  );
+  expect(none.container).toBeEmptyDOMElement();
 });

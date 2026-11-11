@@ -13,7 +13,7 @@ internal sealed record ScopedUser(string Name, Role Role, Permissions Permission
     /// <summary>The feature levels chosen for the user (permissions layer 1); a feature left out follows the preset.</summary>
     public IReadOnlyDictionary<string, FeatureLevel>? Features { get; init; }
 
-    /// <summary>The same user with the cases feature at manage: the level a user needs to make and change cases.</summary>
+    /// <summary>The same user with the cases feature at manage: every case, anyone's, to see, change and delete.</summary>
     public ScopedUser ManagingCases() => this with { Features = new Dictionary<string, FeatureLevel>(Features ?? new Dictionary<string, FeatureLevel>()) { ["cases"] = FeatureLevel.Manage } };
 
     /// <summary>Every kind of user the box knows, each with the camera <c>gate</c> in view and <c>yard</c> out of it (and out of edit).</summary>

@@ -53,7 +53,9 @@ test('a view-only user views cases by default, and a level picked is saved', asy
   await within(features).findByRole('radiogroup', { name: 'Cases' });
   expect(choice(form, 'Cases', 'View').checked).toBe(true);
   expect(
-    within(features).getByText('Open cases, play their clips and download them.'),
+    within(features).getByText(
+      'Their own cases: make them, change them, add clips and notes, share them and delete them.',
+    ),
   ).toBeVisible();
   // A module's feature is offered only while its module is on: plates is off in this box.
   expect(within(features).queryByRole('radiogroup', { name: 'Licence plates' })).toBeNull();

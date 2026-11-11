@@ -728,9 +728,8 @@ export const english = {
       noneHelp: 'They do not see it.',
       cases: {
         name: 'Cases',
-        view: 'Open cases, play their clips and download them.',
-        manage:
-          'Also make cases, change them, add clips and notes, and share them. A case is deleted by whoever made it, or an admin.',
+        view: 'Their own cases: make them, change them, add clips and notes, share them and delete them.',
+        manage: "Every case: see, change and delete anyone's.",
       },
     },
   },

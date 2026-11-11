@@ -559,6 +559,12 @@ public static class FiltersApi
 
         Principal viewer = context.Principal()!;
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private);
+        // A module's conditions need its feature at view (permissions layer 1).
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        {
+            return notViewed;
+        }
+
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
         {
             errors.Add(off);
@@ -633,6 +639,12 @@ public static class FiltersApi
         }
 
         // A condition a module adds is accepted only while the module is on (1f Task 14); the stored ones kept by a rename are not asked.
+        // A module's conditions need its feature at view (permissions layer 1).
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        {
+            return notViewed;
+        }
+
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
         {
             errors.Add(off);

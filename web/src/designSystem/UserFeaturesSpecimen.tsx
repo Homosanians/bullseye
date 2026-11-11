@@ -14,8 +14,8 @@ const FEATURES: readonly UserFeature[] = [
   {
     id: 'cases',
     name: 'Cases',
-    view: 'Open cases, play their clips and download them.',
-    manage: 'Also make cases, change them, add clips and notes, and share them.',
+    view: 'Their own cases: make them, change them, add clips and notes, share them and delete them.',
+    manage: "Every case: see, change and delete anyone's.",
     defaults: { viewOnly: 'view', liveOnly: 'none' },
     module: null,
   },

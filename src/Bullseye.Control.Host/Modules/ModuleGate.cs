@@ -104,6 +104,38 @@ public static class ModuleGate
         return null;
     }
 
+    /// <summary>
+    /// The refusal of filter conditions whose kind a module contributes (its reads' <c>text_match</c>, its lists' <c>list_match</c>) for a
+    /// user below view on that module's feature (its manifest's <c>userAccess</c>; permissions layer 1): the 403 of
+    /// <see cref="Access.FeatureRefusal"/>, logged and audited. A kind is allowed when the user views the feature of one module that
+    /// contributes it, or when one contributing module declares no feature. Null when every kind is allowed. The core names no module.
+    /// </summary>
+    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (conditions is null || context.RequestServices.GetService<ModuleRegistry>() is not { } registry)
+        {
+            return null;
+        }
+
+        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
+        {
+            ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
+            if (givers.Length == 0 || givers.Any(module => module.UserAccess is null))
+            {
+                continue;
+            }
+
+            Domain.Access.UserFeature[] features = [.. givers.Select(module => module.UserAccess!.ToFeature())];
+            if (!features.Any(feature => Domain.Access.AccessControl.DecideFeature(context.Principal(), feature, Domain.Access.FeatureLevel.View).Allowed))
+            {
+                return Access.FeatureRefusal(context, features[0], Domain.Access.FeatureLevel.View);
+            }
+        }
+
+        return null;
+    }
+
     private static IEnumerable<string> Kinds(IEnumerable<Domain.Filters.FilterCondition> conditions) =>
         conditions.SelectMany(condition => condition is Domain.Filters.AnyOfCondition anyOf
             ? anyOf.Groups.SelectMany(Kinds).Prepend(condition.Kind)

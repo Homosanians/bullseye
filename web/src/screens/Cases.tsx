@@ -92,9 +92,10 @@ function EmptyState() {
 }
 
 /**
- * `#/cases`: the box's cases, newest change first, and "New case" for a user who manages cases;
- * `#/cases/<id>`: one case. The area is for users who may play back and view cases (permissions
- * layer 1); the server refuses the rest whatever the address says.
+ * `#/cases`: the user's own cases (every case at Manage on cases, and for an administrator), newest
+ * change first, and "New case"; `#/cases/<id>`: one case. The area is for users who may play back
+ * and have the cases feature (permissions layer 1); the server shows each user only the cases they
+ * reach, whatever the address says.
  */
 export function Cases({ path }: ScreenProps) {
   const caseId = path.split('?')[0]?.split('/')[0] ?? '';
@@ -110,7 +111,7 @@ function CaseList() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
-  // Permissions layer 1: who views cases reads them; who manages them makes them too.
+  // Permissions layer 1: cases at view are the user's own, which they make; manage is every case.
   const caseAccess = useFeatureAccess(CASES_FEATURE);
 
   useEffect(() => {
@@ -155,7 +156,7 @@ function CaseList() {
 
   return (
     <div className={styles.page}>
-      {caseAccess.canManage && (
+      {caseAccess.canView && (
         <div className={styles.listHead}>
           <Button
             variant="primary"
