@@ -157,9 +157,32 @@ public sealed class CaseArchiveTests
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, "gate");
-        host.Media.Segment = (camera, _, start, _) => start == Ms(0)
-            ? new HttpResponseMessage(HttpStatusCode.NotFound)
-            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) };
+
+        // Retention deletes the file and then its row: asked again, the media core no longer lists it.
+        bool removed = false;
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> list = host.Media.Segments;
+        host.Media.Segments = request =>
+        {
+            Wire.SegmentsReply reply = list(request);
+            if (removed)
+            {
+                Wire.Segment[] kept = [.. reply.Segments.Where(segment => segment.StartUnixMs != Ms(0))];
+                reply.Segments.Clear();
+                reply.Segments.Add(kept);
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (camera, _, start, _) =>
+        {
+            if (start == Ms(0))
+            {
+                removed = true;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) };
+        };
         (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 2, string.Empty));
 
         byte[] bytes = await ArchiveAsync(host, found, clips);
@@ -237,22 +260,46 @@ public sealed class CaseArchiveTests
     }
 
     [Fact]
-    public async Task A_clip_whose_streams_are_listed_but_neither_can_be_read_names_no_stream()
+    public async Task A_clip_whose_streams_are_listed_but_neither_file_is_there_fails_the_archive_rather_than_saying_no_footage()
     {
+        // The index keeps the footage and its files are gone (removed outside the recorder): "no footage was found" would be
+        // an archive that is missing the clip without a word.
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, "gate");
         host.Media.Segment = (_, _, _, _) => new HttpResponseMessage(HttpStatusCode.NotFound);
         (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 1, string.Empty));
 
-        byte[] bytes = await ArchiveAsync(host, found, clips);
+        MediaUnavailableException failed = await Assert.ThrowsAsync<MediaUnavailableException>(() => ArchiveAsync(host, found, clips));
 
-        using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-        using JsonDocument json = JsonDocument.Parse(Text(archive, "case.json"));
-        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("clips")[0].GetProperty("stream").ValueKind);
-        string readme = Text(archive, "README.txt");
-        Assert.Contains("Clip 1: Front gate\n", readme, StringComparison.Ordinal);
-        Assert.Contains("No footage was found for this clip.", readme, StringComparison.Ordinal);
-        Assert.DoesNotContain("quality is kept", readme, StringComparison.Ordinal);
+        Assert.True(failed.SegmentFileMissing);
+    }
+
+    [Fact]
+    public async Task A_main_clip_whose_main_file_is_gone_is_not_written_from_a_sub_stream_that_keeps_only_part_of_it()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host, "gate");
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> both = host.Media.Segments;
+        host.Media.Segments = request =>
+        {
+            Wire.SegmentsReply reply = both(request);
+            if (request.Role == Wire.StreamRole.Sub)
+            {
+                Wire.Segment[] late = [.. reply.Segments.Where(segment => segment.StartUnixMs >= Ms(1))];
+                reply.Segments.Clear();
+                reply.Segments.Add(late);
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, stream, start, _) => stream == "main" && start == Ms(0)
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Body(start)) };
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("gate", 0, 2, string.Empty));
+
+        MediaUnavailableException failed = await Assert.ThrowsAsync<MediaUnavailableException>(() => ArchiveAsync(host, found, clips));
+
+        Assert.True(failed.SegmentFileMissing);
     }
 
     [Fact]

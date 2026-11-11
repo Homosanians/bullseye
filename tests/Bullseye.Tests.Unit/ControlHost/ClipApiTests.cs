@@ -357,6 +357,33 @@ public sealed class ClipApiTests
     }
 
     [Fact]
+    public async Task A_listed_segment_whose_file_is_gone_falls_back_only_to_a_sub_stream_that_keeps_the_whole_span()
+    {
+        // Main lists three segments and the first file is gone; sub keeps only the last ten seconds: a sub clip would be shorter.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        long first = Noon.ToUnixTimeMilliseconds();
+        long subOnly = Noon.AddSeconds(20).ToUnixTimeMilliseconds();
+        host.Media.Segments = request =>
+        {
+            var reply = new Wire.SegmentsReply();
+            long[] starts = request.Role == Wire.StreamRole.Main ? [first, first + 10_000, first + 20_000] : [subOnly];
+            foreach (long start in starts.Where(start => start < request.ToUnixMs && start + (SegmentSeconds * 1000) > request.FromUnixMs))
+            {
+                reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = SegmentSeconds * 1000, SizeBytes = 1 });
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, stream, start, _) => stream == "main" && start == first
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_listed_segment_whose_file_is_gone_in_the_middle_cuts_the_download_off_rather_than_finishing_it_shorter()
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();

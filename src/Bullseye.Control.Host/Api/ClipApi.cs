@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
@@ -126,9 +127,11 @@ public static class ClipApi
             {
                 // The stream asked for lists segments but none could be read: the other is tried, if it kept any.
                 IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(id, other, start, end, context.RequestAborted).ConfigureAwait(false);
-                if (theirs.Count == 0 && unread is not null)
+                long span = (long)(end - start).TotalMilliseconds;
+                if (unread is not null && SegmentReader.Covered(theirs, start, end) < span - (long)SegmentReader.WholeSlack.TotalMilliseconds)
                 {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(unread);
+                    // A footage file of the stream asked for is gone, and the other does not keep the span whole either.
+                    ExceptionDispatchInfo.Throw(unread);
                 }
 
                 if (theirs.Count > 0)
