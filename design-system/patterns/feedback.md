@@ -57,8 +57,10 @@ Search is the Events page now ([events.md](events.md)); this holds for its resul
   - Scrolling only changes a picture's turn.
   - At most `STILLS_AHEAD` (100) pictures off the screen are fetched ahead of being looked at, so they never push what was just seen out of the 200 the browser keeps (`STILL_URLS_KEPT`).
   - A request stops only when its result leaves the page, for example after a new search.
-- **Drawing.** A result far off the screen is not laid out or painted until it nears it (`content-visibility: auto`), and holds about a result's height meanwhile: 80 px for a row, 140 px for a card.
+- **Drawing.** Where a mouse scrolls the list (`hover: hover` and `pointer: fine`), a result far off the screen is not laid out or painted until it nears it (`content-visibility: auto`), and holds about a result's height meanwhile: 80 px for a row, 140 px for a card.
+  - A touch screen draws every result: a phone kept skipping results that had scrolled onto the screen, and a row showed only its background. Its pictures still load on screen first.
   - A result under the pointer, with the focus or its menu, or just arrived is always drawn in full, so its grown picture or menu is never clipped.
+  - **Do:** skip drawing off-screen results only inside the fine-pointer media query. **Don't:** `content-visibility: auto` on a list a phone scrolls.
   - Pictures decode off the main thread (`decoding="async"`).
 
 ## Busy
