@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
@@ -259,6 +262,51 @@ public sealed partial class NotificationBreakTests
         CoalesceDecision after = coalescer.Offer("vera", "onvif_profile_m.vehicle", "gate", start + longest, longest);
         Assert.True(after.Send);
         Assert.Equal(1, after.HeldInBreak);
+    }
+
+    [Fact]
+    public async Task A_filter_s_motion_after_a_camera_alarm_s_push_waits_for_the_camera_s_break_unless_its_subscription_has_a_break_of_its_own()
+    {
+        // The Phase 1b end-to-end walk, on a box after the camera alarms conversion: the person's push (Camera alarms) starts the camera's
+        // break, so the admin's own motion filter is held by it and logged as held by the break; with a break of its own of 0 it goes.
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord("gate", "Gate", "Vendor", "Model", "192.0.2.50", null, null, null, host.Time.GetUtcNow()),
+            new CameraSecret("u", "p", new Uri("rtsp://192.0.2.50/live"), null));
+        await host.SignInAsync();
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Gate motion",
+            visibility = "private",
+            conditions = new
+            {
+                version = 1,
+                all = new object[]
+                {
+                    new { kind = "source", include = new[] { CameraEventSources.ProfileT }, leaveOut = Array.Empty<string>() },
+                    new { kind = "kind", include = new[] { CameraEventKinds.Motion }, leaveOut = Array.Empty<string>() },
+                },
+            },
+        });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        string filter = JsonDocument.Parse(await made.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        string[] byPush = ["push"];
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{filter}/subscription", new { channels = byPush, level = "normal" })).EnsureSuccessStatusCode();
+
+        await PersonAsync(host);
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        BoxEvent held = await RaiseAsync(host, CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate");
+
+        Assert.Equal(["onvif_profile_m.person"], push.Calls.Select(call => call.Notice.Trigger));
+        NoticeLogRow row = host.Services.GetRequiredService<NoticeLogStore>().Find(held.Id, "started", Admin(host), "push")!;
+        Assert.Equal((DeliveryStates.Skipped, NoticeReasons.Break, (int?)60), (row.Result, row.Reason?.Code, row.Reason?.Limit));
+
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{filter}/subscription", new { channels = byPush, level = "normal", breakSeconds = 0 })).EnsureSuccessStatusCode();
+        host.Time.Advance(TimeSpan.FromSeconds(6));
+        await RaiseAsync(host, CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate");
+
+        Assert.Equal(["onvif_profile_m.person", "onvif_profile_t.motion"], push.Calls.Select(call => call.Notice.Trigger));
     }
 
     private static int HeldIn(string title) =>

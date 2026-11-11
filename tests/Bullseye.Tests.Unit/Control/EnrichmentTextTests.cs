@@ -1,8 +1,8 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Modules;
-using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 

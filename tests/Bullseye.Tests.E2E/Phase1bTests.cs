@@ -322,7 +322,9 @@ public class Phase1bTests(ITestOutputHelper output)
                 },
             }, HttpStatusCode.Created);
             motionFilter = made.GetProperty("id").GetString();
-            await admin.SendAsync(HttpMethod.Put, $"filters/{motionFilter}/subscription", new { channels = byPush, level = "normal" });
+            // The person's push started the camera's break (notifications.break_time, 60 s by default), which holds every other push about
+            // the camera, this filter's too, and counts it into the next. A break of the subscription's own, of 0, lets the motion through.
+            await admin.SendAsync(HttpMethod.Put, $"filters/{motionFilter}/subscription", new { channels = byPush, level = "normal", breakSeconds = 0 });
             await camera.RaiseAsync("motion-start");
             await push.WaitForAsync(title => title == $"{name}: motion", "for the motion", TimeSpan.FromSeconds(30));
             await camera.RaiseAsync("motion-stop");
