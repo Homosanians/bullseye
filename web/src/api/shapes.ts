@@ -31,6 +31,9 @@ import {
   isAlertRuleTrigger,
   PERMISSIONS,
   USER_STATUSES,
+  FEATURE_LEVELS,
+  type FeatureLevel,
+  type UserFeature,
   HEALTH_STATUSES,
   PORT_ANSWERS,
   RATE_CONTROLS,
@@ -1132,7 +1135,27 @@ export function isMe(value: unknown): value is Me {
     isBoolean(value.isAdmin) &&
     isBoolean(value.mustChangePassword) &&
     (value.playback === undefined ||
-      (isRecord(value.playback) && isNumber(value.playback.eventLeadInSeconds)))
+      (isRecord(value.playback) && isNumber(value.playback.eventLeadInSeconds))) &&
+    (value.features === undefined || isFeatureLevels(value.features))
+  );
+}
+
+/** Levels by feature id: each `none`, `view` or `manage`. */
+function isFeatureLevels(value: unknown): value is Record<string, FeatureLevel> {
+  return isRecord(value) && Object.values(value).every((level) => isOneOf(FEATURE_LEVELS, level));
+}
+
+export function isUserFeature(value: unknown): value is UserFeature {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isString(value.view) &&
+    isString(value.manage) &&
+    isRecord(value.defaults) &&
+    isOneOf(FEATURE_LEVELS, value.defaults.viewOnly) &&
+    isOneOf(FEATURE_LEVELS, value.defaults.liveOnly) &&
+    isNullable(isString)(value.module)
   );
 }
 
@@ -1148,7 +1171,8 @@ export function isUserSummary(value: unknown): value is UserSummary {
     isCameraScope(value.editScope) &&
     isOneOf(USER_STATUSES, value.status) &&
     isNullableIso(value.lastActiveAt) &&
-    isBoolean(value.isYou)
+    isBoolean(value.isYou) &&
+    (value.features === undefined || isFeatureLevels(value.features))
   );
 }
 
@@ -1348,7 +1372,8 @@ export function isCaseSummary(value: unknown): value is CaseSummary {
     isNumber(value.clipCount) &&
     isStringArray(value.cameraIds) &&
     isString(value.ownerName) &&
-    isIso(value.updatedAt)
+    isIso(value.updatedAt) &&
+    (value.canDelete === undefined || isBoolean(value.canDelete))
   );
 }
 
@@ -1393,7 +1418,9 @@ export function isCase(value: unknown): value is Case {
     value.clips.every(isCaseClip) &&
     Array.isArray(value.shares) &&
     value.shares.every(isShareLink) &&
-    isBoolean(value.canShare)
+    isBoolean(value.canShare) &&
+    (value.canEdit === undefined || isBoolean(value.canEdit)) &&
+    (value.canDelete === undefined || isBoolean(value.canDelete))
   );
 }
 

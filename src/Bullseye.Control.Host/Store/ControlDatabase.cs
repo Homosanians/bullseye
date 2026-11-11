@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 28;
+    public const int SchemaVersion = 29;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -831,6 +831,13 @@ public sealed class ControlDatabase : IDisposable
                 'Urgent limit removed: urgent events have their own lane.', 'Critical limit removed: critical events have their own lane.'),
                 'Normal limit removed: urgent events have their own lane,', 'Normal limit removed: critical events have their own lane,')
             WHERE note LIKE '%limit removed: urgent events have their own lane%';
+        """,
+
+        // 29: Permissions layer 1: a user's level of each feature (cases, a module's), as "feature=level" by comma,
+        // "cases=manage,plates=view". Empty for everyone: a feature not named follows the user's preset (FeatureRules.DefaultFor), which is
+        // the migration itself, so no row is rewritten. A case's creator is its owner_id already (null once they are deleted: admins only).
+        """
+        ALTER TABLE users ADD COLUMN features TEXT NOT NULL DEFAULT '';
         """,
     ];
 

@@ -269,11 +269,13 @@ public static class SharedApi
 
     /// <summary>
     /// The case of a link and the clips it serves: those of cameras its maker may export now, by the filter the owner's download uses
-    /// (a share never reaches further than its maker can). Null when the case is gone, or its maker is deleted or disabled.
+    /// (a share never reaches further than its maker can). Null when the case is gone, or its maker is deleted, disabled, or no longer
+    /// reaches the case (permissions layer 1: they own it with the cases feature, or manage cases).
     /// </summary>
     private static (CaseRecord Case, IReadOnlyList<ClipRecord> All, ClipRecord[] Clips)? Served(ShareLinkRecord link, CaseStore cases, AccountStore accounts)
     {
-        if (cases.Find(link.CaseId) is not { } found || accounts.FindUser(link.CreatedBy) is not { Status: not UserStatus.Disabled } maker)
+        if (cases.Find(link.CaseId) is not { } found || accounts.FindUser(link.CreatedBy) is not { Status: not UserStatus.Disabled } maker
+            || !MakerReaches(maker, found))
         {
             return null;
         }
@@ -281,6 +283,15 @@ public static class SharedApi
         IReadOnlyList<ClipRecord> all = cases.Clips(found.Id);
         return (found, all, CasesApi.Exportable(new Principal(maker.ToAccessUser()), all));
     }
+
+    /// <summary>Whether the maker of a link still reaches its case, as <c>CasesApi.Mine</c> decides for them: they own it and view cases, or manage cases.</summary>
+    private static bool MakerReaches(UserRecord maker, CaseRecord found) =>
+        maker.LevelOf(FeatureRules.Cases) switch
+        {
+            FeatureLevel.Manage => true,
+            FeatureLevel.View => found.OwnerId is not null && string.Equals(found.OwnerId, maker.Id, StringComparison.Ordinal),
+            _ => false,
+        };
 
     /// <summary>The segments of a clip's window, those that overlap it only; none for a camera that was deleted.</summary>
     private static async Task<IReadOnlyList<Wire.Segment>> InWindowAsync(ClipRecord clip, CameraStore cameras, SegmentReader segments, CancellationToken cancellation)

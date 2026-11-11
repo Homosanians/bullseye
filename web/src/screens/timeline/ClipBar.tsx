@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
 import { usePermissions } from '../../api/permissions';
 import type { StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
@@ -84,6 +85,8 @@ export function ClipBar({
   const range = session.range;
   const download = useClipDownload();
   const { has } = usePermissions();
+  // Adding to a case needs the cases feature (permissions layer 1).
+  const cases = useFeatureAccess(CASES_FEATURE);
   /** Now, by the minute: whether the clip is today is all it is read for. */
   const now = useNow(60_000);
   const latest = useRef({ session, playheadMs });
@@ -203,9 +206,11 @@ export function ClipBar({
                 Export video
               </Button>
             </span>
-            <Button className={styles.action} variant="primary" onClick={session.ask}>
-              Add to case
-            </Button>
+            {cases.canView && (
+              <Button className={styles.action} variant="primary" onClick={session.ask}>
+                Add to case
+              </Button>
+            )}
           </span>
         </span>
         {/* Above the bar, so that the bar keeps its size whatever it says. */}

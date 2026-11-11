@@ -5,7 +5,7 @@ title: Users and access
 # Users and access
 
 Admins manage the users under **Settings › Users & Access**. Each user has a level, a set of
-permissions and two camera scopes.
+permissions, two camera scopes, and a level of each feature.
 
 ## Levels
 
@@ -41,7 +41,8 @@ Live
   cameras the user may watch. Full has it; View only and Live only do not, and an admin may tick it
   for anyone. Saving, renaming and deleting presets and setting home need **Edit device settings**.
   Admins and users who could edit device settings before the update were given it.
-- **Playback:** watch recordings, use Search, and make [cases](./cases.md).
+- **Playback:** watch recordings and use Search. Reaching [cases](./cases.md) needs it too; what a
+  user may do with cases is their [Cases feature](#features).
 - **Playback download:** download clips and cases, and create share links.
 - **Delete footage:** reserved. Nothing in this version deletes footage by hand; the permission is
   used when that arrives.
@@ -50,6 +51,46 @@ Live
 
 A Custom set that holds **Edit device settings** makes the user an editor. Without it, they are a
 viewer. A Custom set must hold at least one permission.
+
+## Features
+
+A feature is a part of the app that is not one camera's. **Each user has a level of each feature:
+No access, View or Manage.** The camera permissions and scopes still decide whose footage a feature
+shows.
+
+| Feature | View | Manage |
+| --- | --- | --- |
+| **Cases** | Their own cases: make them, change them, add and remove clips and notes, share them and delete them. | Every case: see, change and delete anyone's. |
+| **Licence plates** | See the plates read on their cameras, the lists and the known vehicles. | Also add, change and remove lists and known vehicles, and add a read to a list. |
+
+- **A case is its owner's.** Other users' cases do not exist for a user at View: they are not
+  listed, and opening one answers as a case that does not exist. A user at Manage (and every admin)
+  sees, changes and deletes every case. A case whose maker was deleted is reached at Manage only.
+- **Clips stay camera-scoped.** A clip of a camera the user may not play back is not listed, changed
+  or removed; downloading still needs Playback download on the case's cameras.
+- **Licence plates is offered only while the module is on.** A module brings its feature in its
+  manifest (`userAccess`); the core names none.
+- **The lists and the known vehicles hold every plate on them.** At View, a user reads them only if
+  they may watch the recordings of every camera; at Manage, always.
+- **Admins manage every feature.** Their panel says so and offers no choice.
+
+**Defaults.** A feature nobody chose a level of follows the user's level:
+
+| Level | Cases | Licence plates |
+| --- | --- | --- |
+| Full | Manage | Manage |
+| View only | View | View |
+| Live only | No access | No access |
+| Custom | View with Playback, else No access | View with Playback, else No access |
+
+Picking a level in a user's panel shows every feature at that level's default; that is what is
+saved. A feature you pick after the level keeps your pick.
+
+**After the update, nobody's rights jump.** Existing users get the defaults above: a user with
+Playback keeps making and changing their own cases, as before, and admins keep seeing every case.
+Sharing a case with chosen users, as a viewer or an editor, comes later.
+
+A share link stops opening when its maker no longer has the Cases feature at all.
 
 ## Camera scopes
 
@@ -93,7 +134,7 @@ like guessing passwords.
 
 ## Changing a user
 
-**A change to a user's level, permissions, scopes or status signs them out everywhere.** Each
+**A change to a user's level, permissions, features, scopes or status signs them out everywhere.** Each
 of their browsers asks them to sign in again, and the new rights apply from then on. A change of
 name or e-mail address does not sign them out.
 
@@ -117,4 +158,5 @@ cannot delete your own account.
 - **Notifications:** a user is told only about cameras they may watch. See
   [Notifications](./notifications.md).
 - **Logs:** the audit log is for admins only. See [Logs](./logs.md).
-- **Cases:** a case is its owner's. Admins can open every case. See [Cases](./cases.md).
+- **Cases:** a case is its owner's; a user with Cases at Manage, and every admin, reaches every case.
+  See [Features](#features) and [Cases](./cases.md).

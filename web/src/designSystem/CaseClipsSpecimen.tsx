@@ -57,6 +57,7 @@ function Clips({ view }: { view: ClipsView }) {
               view={view}
               choice={{ stream: 'main', reason: 'own' }}
               mayDownload
+              editable
               downloading={false}
               onPlay={noop}
               onDownload={noop}

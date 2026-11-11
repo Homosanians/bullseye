@@ -1508,6 +1508,26 @@ export type EventSeverity = 'info' | 'warning' | 'error';
 export const EVENT_SEVERITIES = ['info', 'warning', 'error'] as const;
 
 /** The signed-in user, in `Session`. `permissions` holds every permission held (all six for an admin). */
+/** How far a user may use one feature (permissions layer 1): not at all, look, or change. */
+export const FEATURE_LEVELS = ['none', 'view', 'manage'] as const;
+export type FeatureLevel = (typeof FEATURE_LEVELS)[number];
+
+/**
+ * A feature users are given a level of (`GET users/features`): the core's `cases`, or a module's
+ * manifest `userAccess`. `name`, `view` and `manage` are the box's words in English; the app shows
+ * its own catalog's where it has them. `defaults` is the level by preset when nobody chose one
+ * (full is an admin, who manages; a custom set takes `viewOnly`'s with Playback, `liveOnly`'s
+ * without). `module` is the module that declares it, null for the core's.
+ */
+export interface UserFeature {
+  id: string;
+  name: string;
+  view: string;
+  manage: string;
+  defaults: { viewOnly: FeatureLevel; liveOnly: FeatureLevel };
+  module: string | null;
+}
+
 export interface Me {
   id: string;
   name: string;
@@ -1522,6 +1542,8 @@ export interface Me {
    * `playback.event_lead_in`, how many seconds before its start opening an event plays from.
    */
   playback?: { eventLeadInSeconds: number };
+  /** The user's level of every feature, by id (add-only, permissions layer 1; an older box leaves it out). */
+  features?: Record<string, FeatureLevel>;
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
@@ -1536,9 +1558,14 @@ export interface UserSummary {
   status: (typeof USER_STATUSES)[number];
   lastActiveAt: string | null;
   isYou: boolean;
+  /** Their level of every feature in effect, by id (add-only, permissions layer 1). */
+  features?: Record<string, FeatureLevel>;
 }
 
 /**
+ * `features` (add-only) sets levels by feature id; one left out follows the preset, and on a
+ * change null clears one back to the preset's default. An unknown feature is a 422 on `features`.
+ *
  * `permissions` is read only when `level` is `custom`; a set that breaks the nesting is a 422 on
  * `permissions` ("Playback download needs Playback."). `editScope` is ignored unless the set holds
  * `editDeviceSettings`. A user made without `password` is invited and the answer holds `invite`.
@@ -1551,6 +1578,7 @@ export interface NewUserRequest {
   viewScope: CameraScopeModel;
   editScope?: CameraScopeModel;
   password?: string;
+  features?: Record<string, FeatureLevel>;
 }
 export interface UpdateUserRequest {
   name?: string;
@@ -1560,6 +1588,7 @@ export interface UpdateUserRequest {
   viewScope?: CameraScopeModel;
   editScope?: CameraScopeModel;
   disabled?: boolean;
+  features?: Record<string, FeatureLevel | null>;
 }
 /** `link` is `<base>/#/invite/<token>` and is shown once. `emailed` is true when the mail server sent it. */
 export interface Invite {
@@ -1836,6 +1865,8 @@ export interface CaseSummary {
   cameraIds: string[];
   ownerName: string;
   updatedAt: string;
+  /** The caller may delete it: its creator with cases at manage, or an admin (add-only, permissions layer 1). */
+  canDelete?: boolean;
 }
 export interface CaseClip {
   id: string;
@@ -1868,6 +1899,13 @@ export interface Case {
   clips: CaseClip[];
   shares: ShareLinkModel[];
   canShare: boolean;
+  /**
+   * Add-only (permissions layer 1): `canEdit`, the caller's cases feature is at manage, so they may
+   * change it, its clips and its shares; `canDelete`, they may delete it (its creator, or an admin).
+   * An older box leaves both out.
+   */
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 export interface NewCaseRequest {
   title: string;
@@ -2396,6 +2434,8 @@ export interface ApiRoutes {
   'PUT session/password': Route<PasswordChangeRequest, undefined>;
   /** Admin (ManageUsers). By name. */
   'GET users': Route<undefined, ListResponse<UserSummary>>;
+  /** Admin (ManageUsers). The features users are given a level of: the core's, then each module's (on or off). */
+  'GET users/features': Route<undefined, ListResponse<UserFeature>>;
   /** Makes a user (201). 422 `PROBLEM_VALIDATION` on `name` for a taken name or on `permissions` for a set that breaks the nesting. */
   'POST users': Route<NewUserRequest, UserCreated>;
   'PATCH users/{userId}': Route<UpdateUserRequest, UserSummary>;
@@ -3290,6 +3330,7 @@ const PHASE_1_ROUTES = [
 export const PHASE_1B_ROUTES = [
   'PUT session/password',
   'GET users',
+  'GET users/features',
   'POST users',
   'PATCH users/{userId}',
   'DELETE users/{userId}',

@@ -94,6 +94,24 @@
   font-size: var(--font-size-sm);
 }
 
+/* One feature of the Features group (permissions layer 1): its name, its levels, what the level lets them do. */
+.feature {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.featureName {
+  color: var(--color-text-primary);
+}
+
+.featureHelp {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+}
+
 .group {
   display: flex;
   flex-direction: column;

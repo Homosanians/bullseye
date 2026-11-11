@@ -313,7 +313,7 @@ public sealed class CasesApiTests
     }
 
     [Fact]
-    public async Task A_clip_of_a_camera_the_user_lost_is_not_listed_or_changed_but_can_be_removed()
+    public async Task A_clip_of_a_camera_the_user_lost_is_not_listed_changed_or_removed_but_an_admin_removes_it()
     {
         await using ControlHostFixture host = await HostAsync();
         (HttpClient vic, string vicId) = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
@@ -339,8 +339,11 @@ public sealed class CasesApiTests
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK), (changed, own));
         Assert.Equal(2, adminView.GetProperty("clips").GetArrayLength());
 
-        // Removing it is still allowed, and lifts its lock.
-        (HttpStatusCode removed, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
+        // Removing it needs the camera too (review, 2026-11-11); an admin removes it, which lifts its lock.
+        (HttpStatusCode refused, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.Equal(2, host.Services.GetRequiredService<CaseStore>().Clips(caseId).Count);
+        (HttpStatusCode removed, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{caseId}/clips/{yardId}");
         Assert.Equal(HttpStatusCode.NoContent, removed);
         Assert.Equal(["gate"], host.Services.GetRequiredService<CaseStore>().Clips(caseId).Select(clip => clip.CameraId));
     }

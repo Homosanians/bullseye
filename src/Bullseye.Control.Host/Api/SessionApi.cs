@@ -3,6 +3,7 @@ using System.Net;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -25,13 +26,17 @@ public static class SessionApi
     private static TimeSpan EventLeadIn(HttpContext context) =>
         context.RequestServices.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.EventLeadIn;
 
+    /// <summary>The features users are given a level of (permissions layer 1): the core's and the modules'.</summary>
+    private static IReadOnlyList<UserFeature> Features(HttpContext context) =>
+        context.RequestServices.GetRequiredService<ModuleRegistry>().Features;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
         RouteGroupBuilder session = api.MapGroup(string.Empty).WithTags("Session");
 
         session.MapGet("session", (HttpContext context, AccountStore accounts) =>
-            context.SignedInUser() is { } user ? SessionModel.SignedIn(user, EventLeadIn(context))
+            context.SignedInUser() is { } user ? SessionModel.SignedIn(user, EventLeadIn(context), Features(context))
             : accounts.AnyUser() ? SessionModel.SignedOut
             : SessionModel.Setup)
             .AllowWithoutSession()
@@ -144,7 +149,7 @@ public static class SessionApi
         context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
-        return Results.Ok(SessionModel.SignedIn(user, EventLeadIn(context)));
+        return Results.Ok(SessionModel.SignedIn(user, EventLeadIn(context), Features(context)));
     }
 
     private static async Task<IResult> ChangePasswordAsync(HttpContext context, AccountStore accounts, SignInService signIn, ILoggerFactory loggers)
@@ -242,7 +247,7 @@ public static class SessionApi
             ControlLog.SignedIn(logger, result.User!.Name, source);
             context.Record(context.AuditAs(result.User, AuditActions.SignIn, $"{result.User.Name} signed in."));
             SessionMiddleware.SetCookies(context, result.SessionToken!, result.BrowserToken!);
-            return Results.Ok(SessionModel.SignedIn(result.User, EventLeadIn(context)));
+            return Results.Ok(SessionModel.SignedIn(result.User, EventLeadIn(context), Features(context)));
         }
 
         if (previous is not null)

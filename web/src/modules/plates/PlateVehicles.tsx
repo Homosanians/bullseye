@@ -17,6 +17,7 @@ import { TextInput } from '../../components/TextInput';
 import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
+import { usePlatesAccess } from './access';
 import styles from './plates.module.css';
 
 /**
@@ -120,12 +121,14 @@ function VehicleDialog({
 }
 
 /**
- * The Vehicles tab (an administrator's): each known vehicle with its name, its plates and the
- * lists it is on; made, changed and deleted here (a delete asks first, and is audited by the box).
+ * The Vehicles tab (who views plates reads it, who manages them changes it): each known vehicle
+ * with its name, its plates and the lists it is on; made, changed and deleted here (a delete asks
+ * first, and is audited by the box).
  */
 export function PlateVehicles() {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = usePlatesAccess();
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [editing, setEditing] = useState<Vehicle | 'new' | null>(null);
@@ -154,16 +157,18 @@ export function PlateVehicles() {
 
   return (
     <>
-      <div className={styles.head}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setEditing('new');
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('plates.newVehicle')}
-        </Button>
-      </div>
+      {canManage && (
+        <div className={styles.head}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setEditing('new');
+            }}
+          >
+            <Icon icon={Plus} size="sm" /> {t('plates.newVehicle')}
+          </Button>
+        </div>
+      )}
       {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
       {vehicles === null && failure === null && (
         <SkeletonGroup label={t('plates.vehiclesTab')}>
@@ -180,34 +185,36 @@ export function PlateVehicles() {
                 key={vehicle.id}
                 title={vehicle.name}
                 action={
-                  <span className={styles.actions}>
-                    <Button
-                      variant="link"
-                      onClick={() => {
-                        setEditing(vehicle);
-                      }}
-                    >
-                      {t('plates.edit')}
-                    </Button>
-                    <ConfirmAction
-                      label={t('plates.delete')}
-                      title={t('plates.deleteNamed', { name: vehicle.name })}
-                      confirmLabel={t('plates.delete')}
-                      destructive
-                      saveFailure={failures.of(vehicle.id)}
-                      onConfirm={async () => {
-                        failures.succeed(vehicle.id);
-                        try {
-                          await api.deleteVehicle(vehicle.id);
-                          changed();
-                        } catch (refused) {
-                          failures.fail(vehicle.id, t('plates.delete'), reasonOf(refused));
-                        }
-                      }}
-                    >
-                      {t('plates.deleteVehicle')}
-                    </ConfirmAction>
-                  </span>
+                  canManage && (
+                    <span className={styles.actions}>
+                      <Button
+                        variant="link"
+                        onClick={() => {
+                          setEditing(vehicle);
+                        }}
+                      >
+                        {t('plates.edit')}
+                      </Button>
+                      <ConfirmAction
+                        label={t('plates.delete')}
+                        title={t('plates.deleteNamed', { name: vehicle.name })}
+                        confirmLabel={t('plates.delete')}
+                        destructive
+                        saveFailure={failures.of(vehicle.id)}
+                        onConfirm={async () => {
+                          failures.succeed(vehicle.id);
+                          try {
+                            await api.deleteVehicle(vehicle.id);
+                            changed();
+                          } catch (refused) {
+                            failures.fail(vehicle.id, t('plates.delete'), reasonOf(refused));
+                          }
+                        }}
+                      >
+                        {t('plates.deleteVehicle')}
+                      </ConfirmAction>
+                    </span>
+                  )
                 }
               >
                 <p className={styles.plateTexts}>{vehicle.texts.join(', ')}</p>

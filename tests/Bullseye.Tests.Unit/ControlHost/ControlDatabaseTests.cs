@@ -707,7 +707,7 @@ public sealed class ControlDatabaseTests : IDisposable
 
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);
 
-        Assert.Equal("28", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(ControlDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal("r-door|Door|critical|1|60000|0,r-yard|Yard|normal|0||1", Scalar(database, """
             SELECT group_concat(id || '|' || name || '|' || urgency || '|' || push || '|' || IFNULL(cooldown_ms, '') || '|' || position, ',')
             FROM (SELECT * FROM alert_rules ORDER BY id);

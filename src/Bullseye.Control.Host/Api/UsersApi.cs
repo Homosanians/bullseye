@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 
@@ -18,6 +19,11 @@ namespace Bullseye.Control.Host.Api;
 /// keep the nesting; for the others: the preset) and two camera scopes. The scopes are checked against the cameras that
 /// exist. No message repeats a submitted value.
 /// </para>
+/// <para>
+/// Permissions layer 1: a user has a level of each feature (<c>GET users/features</c> lists them: the core's cases,
+/// and each module's manifest's <c>userAccess</c>). <c>features</c> on a create or change sets levels by feature id, and null clears one
+/// back to the preset's default; a user's answer gives every feature's level as it is in effect. An admin manages every feature.
+/// </para>
 /// </summary>
 public static class UsersApi
 {
@@ -32,11 +38,18 @@ public static class UsersApi
         users.MapGet("users", (HttpContext context, AccountStore accounts) =>
         {
             string you = context.SignedInUser()!.Id;
-            return Results.Ok(new ListModel<UserSummaryModel>([.. accounts.ListUsers().Select(user => UserSummaryModel.Of(user, you))]));
+            IReadOnlyList<UserFeature> features = context.RequestServices.GetRequiredService<ModuleRegistry>().Features;
+            return Results.Ok(new ListModel<UserSummaryModel>([.. accounts.ListUsers().Select(user => UserSummaryModel.Of(user, you, features))]));
         })
         .RequireAccess(AccessAction.ManageUsers)
         .WithName("ListUsers")
         .Produces<ListModel<UserSummaryModel>>();
+
+        users.MapGet("users/features", (ModuleRegistry registry) =>
+            Results.Ok(new ListModel<UserFeatureModel>([.. registry.Features.Select(feature => UserFeatureModel.Of(feature, registry))])))
+        .RequireAccess(AccessAction.ManageUsers)
+        .WithName("ListUserFeatures")
+        .Produces<ListModel<UserFeatureModel>>();
 
         users.MapPost("users", CreateAsync)
             .RequireAccess(AccessAction.ManageUsers)
@@ -86,7 +99,7 @@ public static class UsersApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, AccountStore accounts, CameraStore cameras, SettingsStore settings, IMailSender mail, ILoggerFactory loggers)
+    private static async Task<IResult> CreateAsync(HttpContext context, AccountStore accounts, CameraStore cameras, SettingsStore settings, IMailSender mail, ModuleRegistry registry, ILoggerFactory loggers)
     {
         JsonBody.Read<NewUserRequest> body = await JsonBody.ReadAsync<NewUserRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -143,6 +156,7 @@ public static class UsersApi
             errors.Add(new FieldError("password", passwordProblem.Message));
         }
 
+        Dictionary<string, FeatureLevel?> features = ReadFeatures(request.Features, registry, errors);
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -152,7 +166,11 @@ public static class UsersApi
         UserRecord created;
         try
         {
-            created = accounts.CreateUser(new NewUser(request.Name!, request.Email, role, permissions, view, edit, request.Password));
+            created = accounts.CreateUser(new NewUser(request.Name!, request.Email, role, permissions, view, edit, request.Password)
+            {
+                // An admin manages every feature: nothing is kept for one.
+                Features = role == Role.Admin ? null : features.Where(entry => entry.Value is not null).ToDictionary(entry => entry.Key, entry => entry.Value!.Value, StringComparer.Ordinal),
+            });
         }
         catch (AccountConflictException conflict)
         {
@@ -176,10 +194,10 @@ public static class UsersApi
         string statusText = created.Status.ToString();
         ControlLog.UserCreated(logger, admin.Name, created.Id, levelText, statusText);
         context.Record(context.Audit(AuditActions.UserCreated, $"{admin.Name} created {created.Name} ({levelText}{(invite is null ? string.Empty : ", invited")}).", target: created.Name));
-        return Results.Created($"/api/v1/users/{created.Id}", new UserCreatedModel(UserSummaryModel.Of(created, admin.Id), invite));
+        return Results.Created($"/api/v1/users/{created.Id}", new UserCreatedModel(UserSummaryModel.Of(created, admin.Id, registry.Features), invite));
     }
 
-    private static async Task<IResult> UpdateAsync(string userId, HttpContext context, AccountStore accounts, CameraStore cameras, ILoggerFactory loggers)
+    private static async Task<IResult> UpdateAsync(string userId, HttpContext context, AccountStore accounts, CameraStore cameras, ModuleRegistry registry, ILoggerFactory loggers)
     {
         JsonBody.Read<UpdateUserRequest> body = await JsonBody.ReadAsync<UpdateUserRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -282,6 +300,7 @@ public static class UsersApi
             }
         }
 
+        Dictionary<string, FeatureLevel?> features = ReadFeatures(request.Features, registry, errors);
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -292,7 +311,7 @@ public static class UsersApi
         {
             updated = accounts.UpdateUser(
                 userId,
-                new UserChange(request.Name, email, clearEmail, role, permissions, view, edit, request.Disabled));
+                new UserChange(request.Name, email, clearEmail, role, permissions, view, edit, request.Disabled, features.Count == 0 ? null : features));
         }
         catch (AccountConflictException conflict)
         {
@@ -311,7 +330,9 @@ public static class UsersApi
             return Problems.Invalid(new FieldError("name", "This user cannot be changed as asked."));
         }
 
+        bool featuresChanged = registry.Features.Any(feature => updated.LevelOf(feature) != before.LevelOf(feature));
         bool sessionsEnded = updated.Role != before.Role
+            || featuresChanged
             || updated.Permissions != before.Permissions
             || !updated.ViewScope.Equals(before.ViewScope)
             || !updated.EditScope.Equals(before.EditScope)
@@ -342,6 +363,11 @@ public static class UsersApi
             fields.Add("permissions");
         }
 
+        if (featuresChanged)
+        {
+            fields.Add("features");
+        }
+
         if (!updated.ViewScope.Equals(before.ViewScope))
         {
             fields.Add("viewScope");
@@ -359,7 +385,7 @@ public static class UsersApi
 
         string what = fields.Count == 0 ? "nothing" : string.Join(", ", fields);
         context.Record(context.Audit(AuditActions.UserChanged, $"{admin.Name} changed {updated.Name}: {what}.", target: updated.Name));
-        return Results.Ok(UserSummaryModel.Of(updated, admin.Id));
+        return Results.Ok(UserSummaryModel.Of(updated, admin.Id, registry.Features));
     }
 
     private static IResult Delete(string userId, HttpContext context, AccountStore accounts, ILoggerFactory loggers)
@@ -501,6 +527,39 @@ public static class UsersApi
     /// The permissions for a level. A preset level ignores what was sent; <c>custom</c> reads the names (or, when none were
     /// sent, <paramref name="fallback"/>) and refuses an unknown name, an empty set and every missing parent.
     /// </summary>
+    /// <summary>
+    /// The feature levels of a request, by feature id (permissions layer 1): each a declared feature's (the core's, or a module's whether
+    /// it is on or not), at <c>none</c>, <c>view</c> or <c>manage</c>; null clears the one chosen, so the feature follows the preset again.
+    /// No message repeats a submitted value.
+    /// </summary>
+    private static Dictionary<string, FeatureLevel?> ReadFeatures(IReadOnlyDictionary<string, string?>? requested, ModuleRegistry registry, List<FieldError> errors)
+    {
+        var levels = new Dictionary<string, FeatureLevel?>(StringComparer.Ordinal);
+        foreach ((string id, string? wire) in requested ?? new Dictionary<string, string?>())
+        {
+            if (registry.Feature(id) is null)
+            {
+                errors.Add(new FieldError("features", "One of the features is not one this box has."));
+                continue;
+            }
+
+            if (wire is null)
+            {
+                levels[id] = null;
+            }
+            else if (FeatureRules.TryParse(wire, out FeatureLevel level))
+            {
+                levels[id] = level;
+            }
+            else
+            {
+                errors.Add(new FieldError($"features.{id}", "Choose none, view or manage."));
+            }
+        }
+
+        return levels;
+    }
+
     private static void ReadPermissions(AccessLevel level, IReadOnlyList<string>? names, Permissions? fallback, List<FieldError> errors, out Permissions set)
     {
         set = Permissions.None;

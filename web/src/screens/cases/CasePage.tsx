@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
 import { usePermissions } from '../../api/permissions';
 import type {
   Case,
@@ -121,6 +122,7 @@ export function ClipRow({
   view,
   choice,
   mayDownload,
+  editable,
   downloading,
   onPlay,
   onDownload,
@@ -137,6 +139,8 @@ export function ClipRow({
   choice: QualityChoice;
   /** The user may download footage (the Playback download permission). */
   mayDownload: boolean;
+  /** The user manages cases: the note is edited and the clip can be removed (permissions layer 1). */
+  editable: boolean;
   /** This clip's download is being prepared. */
   downloading: boolean;
   onPlay: (clip: CaseClip) => void;
@@ -197,17 +201,19 @@ export function ClipRow({
               />
             </button>
           </span>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label={`Remove ${named}`}
-            title="Remove from the case"
-            onClick={() => {
-              onRemove(clip);
-            }}
-          >
-            <Icon icon={X} />
-          </button>
+          {editable && (
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={`Remove ${named}`}
+              title="Remove from the case"
+              onClick={() => {
+                onRemove(clip);
+              }}
+            >
+              <Icon icon={X} />
+            </button>
+          )}
         </div>
         {/* Retention took the clip's own quality for this span: the case says what is left. */}
         {stream !== null && reason !== 'own' && (
@@ -215,12 +221,16 @@ export function ClipRow({
             {qualityWords(t, stream, reason === 'partial' ? 'clipWhole' : 'clipOnly')}
           </p>
         )}
-        <SavedText
-          label={`Note for the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
-          placeholder="Describe what this clip shows"
-          value={clip.note}
-          onSave={(note) => onNote(clip, note)}
-        />
+        {editable ? (
+          <SavedText
+            label={`Note for the clip from ${clip.cameraName} at ${formatMoment(clip.start)}`}
+            placeholder="Describe what this clip shows"
+            value={clip.note}
+            onSave={(note) => onNote(clip, note)}
+          />
+        ) : (
+          clip.note !== '' && <p className={styles.readText}>{clip.note}</p>
+        )}
       </div>
     </li>
   );
@@ -248,6 +258,7 @@ export function CasePage({ caseId }: { caseId: string }) {
   const download = useClipDownload();
   const { has } = usePermissions();
   const { t } = useTranslation();
+  const cases = useFeatureAccess(CASES_FEATURE);
   const [chosenView, setChosenView] = useState<ClipsView>(readView);
   // A phone shows the list: the grid is a wider screen's, as on Events.
   const phone = useMediaQuery(PHONE_QUERY);
@@ -364,21 +375,30 @@ export function CasePage({ caseId }: { caseId: string }) {
     setData((was) => (was === null ? was : { ...was, shares: next(was.shares) }));
   };
 
+  // Permissions layer 1: a case a user reaches is theirs to change and delete (their own, or every
+  // case at Manage). The box says so; read-only is for a case shared to view only (layer 2).
+  const editable = data.canEdit ?? cases.canView;
+  const deletable = data.canDelete ?? editable;
+
   return (
     <div className={styles.page}>
       <p className={styles.back}>
         <a href="#/cases">Cases</a>
       </p>
       <div className={styles.titleRow}>
-        <SavedText
-          label="Case title"
-          kind="line"
-          required
-          maxLength={200}
-          className={styles.titleInput}
-          value={data.title}
-          onSave={(title) => change({ title })}
-        />
+        {editable ? (
+          <SavedText
+            label="Case title"
+            kind="line"
+            required
+            maxLength={200}
+            className={styles.titleInput}
+            value={data.title}
+            onSave={(title) => change({ title })}
+          />
+        ) : (
+          <h2 className={styles.titleText}>{data.title}</h2>
+        )}
         <StatusText tone={open ? 'success' : 'muted'}>{open ? 'Open' : 'Closed'}</StatusText>
       </div>
       {infoShown && (
@@ -446,6 +466,7 @@ export function CasePage({ caseId }: { caseId: string }) {
                     view={view}
                     choice={choiceOf(clip)}
                     mayDownload={has('playbackDownload')}
+                    editable={editable}
                     downloading={download.state.kind === 'busy' && downloadingId === clip.id}
                     onPlay={(each) => {
                       setPlaying(each.id);
@@ -484,43 +505,62 @@ export function CasePage({ caseId }: { caseId: string }) {
           <Status className={styles.message}>{downloadNote(download.state)}</Status>
         </section>
         <aside className={styles.side} aria-label="About the case">
-          <div className={styles.sideLabel}>
-            <span className={styles.sideHeading}>Summary</span>
-            <SavedText
-              label="Summary"
-              kind="area"
-              placeholder="What happened, in a few sentences"
-              value={data.summary}
-              onSave={(summary) => change({ summary })}
-            />
-          </div>
-          <ActionLinks label="Case actions">
-            <Button variant="link" className={styles.touchLink} onClick={() => void toggleStatus()}>
-              {open ? 'Mark as closed' : 'Reopen'}
-            </Button>
-            {data.canShare && (
-              <a className={styles.textAction} href={api.caseDownloadUrl(caseId)} download>
-                Download
-              </a>
-            )}
-            <Button
-              variant="linkDanger"
-              className={styles.touchLink}
-              onClick={() => {
-                setDeleting(true);
-              }}
-            >
-              <Icon icon={Trash2} size="sm" /> Delete case
-            </Button>
-          </ActionLinks>
-          <Collapsible title="Share link" defaultOpen={data.shares.length > 0}>
-            <SharePanel
-              caseId={caseId}
-              shares={data.shares}
-              canShare={data.canShare}
-              onShares={setShares}
-            />
-          </Collapsible>
+          {/* A reader sees the summary when there is one; there is nothing to write it with. */}
+          {(editable || data.summary !== '') && (
+            <div className={styles.sideLabel}>
+              <span className={styles.sideHeading}>Summary</span>
+              {editable ? (
+                <SavedText
+                  label="Summary"
+                  kind="area"
+                  placeholder="What happened, in a few sentences"
+                  value={data.summary}
+                  onSave={(summary) => change({ summary })}
+                />
+              ) : (
+                <p className={styles.readText}>{data.summary}</p>
+              )}
+            </div>
+          )}
+          {(editable || data.canShare || deletable) && (
+            <ActionLinks label="Case actions">
+              {editable && (
+                <Button
+                  variant="link"
+                  className={styles.touchLink}
+                  onClick={() => void toggleStatus()}
+                >
+                  {open ? 'Mark as closed' : 'Reopen'}
+                </Button>
+              )}
+              {data.canShare && (
+                <a className={styles.textAction} href={api.caseDownloadUrl(caseId)} download>
+                  Download
+                </a>
+              )}
+              {deletable && (
+                <Button
+                  variant="linkDanger"
+                  className={styles.touchLink}
+                  onClick={() => {
+                    setDeleting(true);
+                  }}
+                >
+                  <Icon icon={Trash2} size="sm" /> Delete case
+                </Button>
+              )}
+            </ActionLinks>
+          )}
+          {editable && (
+            <Collapsible title="Share link" defaultOpen={data.shares.length > 0}>
+              <SharePanel
+                caseId={caseId}
+                shares={data.shares}
+                canShare={data.canShare}
+                onShares={setShares}
+              />
+            </Collapsible>
+          )}
         </aside>
       </div>
       {played !== undefined && (

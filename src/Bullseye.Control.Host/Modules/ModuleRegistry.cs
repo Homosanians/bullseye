@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Microsoft.AspNetCore.Http;
@@ -101,7 +102,17 @@ public sealed partial class ModuleRegistry
 
         All = accepted.AsReadOnly();
         Failed = failed.AsReadOnly();
+        Features = [.. FeatureRules.Core, .. All.Where(module => module.UserAccess is not null).Select(module => module.UserAccess!.ToFeature())];
     }
+
+    /// <summary>
+    /// The features users are given a level of (permissions layer 1): the core's, then each module's that passed, whether it is on or not
+    /// (a level chosen while a module is off still holds when it is switched on), in the order of its manifest.
+    /// </summary>
+    public IReadOnlyList<UserFeature> Features { get; }
+
+    /// <summary>The feature with this id, or null.</summary>
+    public UserFeature? Feature(string id) => Features.FirstOrDefault(feature => string.Equals(feature.Id, id, StringComparison.Ordinal));
 
     /// <summary>Every module that passed, in the order of its manifest's name.</summary>
     public IReadOnlyList<ModuleManifest> All { get; }
@@ -237,6 +248,7 @@ public sealed partial class ModuleRegistry
                 Identities = root.TryGetProperty("identities", out JsonElement identities)
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
                     : null,
+                UserAccess = root.TryGetProperty("userAccess", out JsonElement access) ? UserAccess(access) : null,
             };
         }
     }
@@ -249,6 +261,22 @@ public sealed partial class ModuleRegistry
     {
         FilterConditions = contributes.TryGetProperty("filterConditions", out _) ? Texts(contributes, "filterConditions") : [],
     };
+
+    private static ModuleUserAccess UserAccess(JsonElement access)
+    {
+        JsonElement levels = access.GetProperty("levels");
+        JsonElement defaults = access.GetProperty("defaults");
+        return new ModuleUserAccess(
+            Text(access, "feature"),
+            Text(access, "name"),
+            Text(levels, "view"),
+            Text(levels, "manage"),
+            new FeatureDefaults(Level(defaults, "viewOnly"), Level(defaults, "liveOnly")));
+    }
+
+    /// <summary>A level the schema has checked already: <c>none</c>, <c>view</c> or <c>manage</c>.</summary>
+    private static FeatureLevel Level(JsonElement element, string name) =>
+        FeatureRules.TryParse(Text(element, name), out FeatureLevel level) ? level : FeatureLevel.None;
 
     private static ModuleBudget Budget(JsonElement budget) => new(
         budget.GetProperty("memoryMiB").GetDouble(),

@@ -18,6 +18,7 @@ import { PHONE_QUERY, useMediaQuery } from './components/useMediaQuery';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
+import { featureLevel } from './api/featureAccess';
 import { MeContext, meets } from './api/permissions';
 import { PERMISSIONS, type Me, type Session } from './api/types';
 import { AREAS, DEFAULT_AREA_ID, areaHref, redirectOf, type Area } from './screens/areas';
@@ -56,9 +57,16 @@ function subscribeToHash(onChange: () => void) {
   };
 }
 
-/** Whether the user may open the area: they hold what it needs, and its module (if any) is on. */
+/**
+ * Whether the user may open the area: they hold what it needs, they view its feature (if any;
+ * permissions layer 1), and its module (if any) is on.
+ */
 function opens(area: Area, me: Me | null, on: ReadonlySet<string>): boolean {
-  return meets(me, area.needs) && (area.module === undefined || on.has(area.module));
+  return (
+    meets(me, area.needs) &&
+    (area.feature === undefined || featureLevel(me, area.feature) !== 'none') &&
+    (area.module === undefined || on.has(area.module))
+  );
 }
 
 /** The rail's items for a group: the areas the user may open. */

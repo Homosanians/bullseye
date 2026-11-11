@@ -35,6 +35,15 @@
     "cropCapMiB": 512
   },
   "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },
+  "userAccess": {
+    "feature": "plates",
+    "name": "Licence plates",
+    "levels": {
+      "view": "See the plates read on their cameras, the lists and the known vehicles.",
+      "manage": "Also add, change and remove lists and known vehicles."
+    },
+    "defaults": { "viewOnly": "view", "liveOnly": "none" }
+  },
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [

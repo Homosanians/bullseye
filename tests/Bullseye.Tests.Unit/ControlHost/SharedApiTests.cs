@@ -410,6 +410,43 @@ public sealed class SharedApiTests
     }
 
     [Fact]
+    public async Task A_share_stops_opening_when_its_maker_no_longer_has_the_cases_feature()
+    {
+        // Permissions layer 1: a share never reaches further than its maker can, and a maker without cases reaches none.
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient owner, string ownerId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate), 46);
+        (string caseId, _) = await CaseAsync(owner, Clip(Gate, 0, 1));
+        (_, string token, _) = await ShareAsync(owner, caseId);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
+        (HttpStatusCode before, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(ownerId, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["cases"] = FeatureLevel.None }));
+        (HttpStatusCode after, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        Assert.Equal(HttpStatusCode.OK, before);
+        Assert.NotEqual(HttpStatusCode.OK, after);
+    }
+
+    [Fact]
+    public async Task A_share_stops_opening_when_its_maker_no_longer_reaches_the_case()
+    {
+        // Re-review, 2026-11-11: a cases manager shares Vic's case and is demoted to view; the case is Vic's, so the link stops.
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient vic, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", Gate), 47);
+        (HttpClient max, string maxId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("max", Gate).ManagingCases(), 48);
+        (string caseId, _) = await CaseAsync(vic, Clip(Gate, 0, 1));
+        (_, string token, _) = await ShareAsync(max, caseId);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.76"));
+        (HttpStatusCode before, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(maxId, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["cases"] = FeatureLevel.View }));
+        (HttpStatusCode after, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        Assert.Equal(HttpStatusCode.OK, before);
+        Assert.NotEqual(HttpStatusCode.OK, after);
+    }
+
+    [Fact]
     public async Task A_share_token_never_appears_in_a_log_line_or_an_answer_after_creation()
     {
         await using ControlHostFixture host = await HostAsync();
@@ -465,13 +502,13 @@ public sealed class SharedApiTests
 
         (HttpStatusCode vicShares, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{vicCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
         (HttpStatusCode coraShares, JsonElement coraProblem) = await CasesApiTests.SendAsync(cora, HttpMethod.Post, $"cases/{coraCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
-        (HttpStatusCode notHers, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
+        (HttpStatusCode others, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
         (_, JsonElement coraView) = await CasesApiTests.SendAsync(cora, HttpMethod.Get, $"cases/{coraCase}");
 
         Assert.Equal(HttpStatusCode.Created, vicShares);
         Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (coraShares, Type(coraProblem)));
         Assert.False(coraView.GetProperty("canShare").GetBoolean());
-        Assert.Equal(HttpStatusCode.NotFound, notHers);
+        Assert.Equal(HttpStatusCode.NotFound, others);
 
         // A clip of a camera vic may not export (put there by other means) stops him sharing the case.
         host.Services.GetRequiredService<CaseStore>().AddClip(vicCase, Yard, "main", Noon, Noon.AddMinutes(1), string.Empty, "admin");

@@ -7,7 +7,20 @@ import {
   type ModuleSearch,
   type ReadPlace,
 } from './searchFilters';
+import { usePermissions } from '../api/permissions';
+import { moduleViewed } from './userAccess';
 import { useModules } from './useModules';
+
+/**
+ * The modules whose additions to core screens the user may see: those listed, less those whose
+ * feature they do not view (permissions layer 1: no Plate or List filter, and no reads asked, for a
+ * user without plates).
+ */
+function useViewedModules() {
+  const all = useModules();
+  const { me } = usePermissions();
+  return useMemo(() => all.filter((module) => moduleViewed(me, module.id)), [all, me]);
+}
 
 /**
  * The search filters of the modules that are on, after the core's groups in the Events page's
@@ -21,7 +34,7 @@ export function ModuleSearchFilters({
   value: ModuleSearch;
   onChange: (next: ModuleSearch) => void;
 }) {
-  const modules = useModules();
+  const modules = useViewedModules();
   const placed = useMemo(() => searchFiltersOn(modules), [modules]);
   return (
     <>
@@ -34,7 +47,7 @@ export function ModuleSearchFilters({
 
 /** Whether any module that is on draws a search filter: the modules' part of a search is asked only then. */
 export function useModuleSearchOn(): boolean {
-  const modules = useModules();
+  const modules = useViewedModules();
   return useMemo(() => searchFiltersOn(modules).length > 0, [modules]);
 }
 
@@ -57,7 +70,7 @@ export function ModuleRead({
   cameraName: string;
   place: ReadPlace;
 }) {
-  const modules = useModules();
+  const modules = useViewedModules();
   const reads = useMemo(() => readsOn(modules), [modules]);
   if (objectId === null) return null;
   return (
@@ -106,7 +119,7 @@ export function HitRead({
  * confidence).
  */
 export function useModuleOwns(source: string, kind: string): boolean {
-  const modules = useModules();
+  const modules = useViewedModules();
   return useMemo(
     () => readsOn(modules).some(({ read }) => read.owns(source, kind)),
     [modules, source, kind],
