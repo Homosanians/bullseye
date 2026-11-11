@@ -394,7 +394,7 @@ public static class SettingCatalog
 
     // Licence plates (1f, D10): the plates module's switch and the reader's thresholds, global with a per-camera override.
     public static SettingInfo Plates { get; } = new(
-        SettingPaths.Plates, GlobalAndCamera, "on/off", "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. The switch is kept now and starts reading when the plate reader arrives in an update.");
+        SettingPaths.Plates, GlobalAndCamera, "on/off", "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. It reads once its models are installed on Settings › Intelligence.");
 
     public static SettingInfo PlateMinConfidence { get; } = new(
         SettingPaths.PlateMinConfidence, GlobalAndCamera, "score", "How sure the plate reader must be of a read before it can alert, 0.5 to 0.99. A read below it is kept as a low-confidence read and never alerts.");

@@ -1,0 +1,115 @@
+---
+title: Modules and analysis
+---
+
+# Modules and analysis
+
+A module is a feature of analysis that can be switched on and off as one piece: object detection is
+one, [licence plates](./plates.md) another. A module that is off shows nothing anywhere: no screen,
+no menu entry, no search filter, no setting. Its data is kept while it is off, so switching it back
+on brings back what it made.
+
+Modules that read recorded footage, such as licence plates, share one queue of work and one
+**analysis budget**, so the box never spends more time on them than you allow. This page covers
+the switch, the budget, the backlog and **Re-analyse footage**. A module runs on a box whose
+analysis worker can run it; when none can, its switch says so (see below).
+
+## Switching a module on
+
+**Settings › Modules** lists the modules this box has, with the cameras each runs on, its licence,
+where it runs and its version. A row opens the module's panel:
+
+- **The switch** turns the module on or off. A badge beside it says when it cannot simply run:
+  - **Needs models:** it is on, but its models are not installed yet. The link under the switch
+    leads to the models on **Settings › Intelligence**. See
+    [Installing the models](./plates.md#installing-the-models).
+  - **Coming later:** there are no models for it to run yet; the switch stays off.
+  - **No worker can run this:** no machine of the box has the hardware it needs; the note says
+    which.
+  - **Failed:** its manifest did not pass the box's checks; the panel says why.
+- **Cameras** picks the cameras it runs on: **All cameras**, or some of them. Each camera also
+  has the switch in its own panel, in the **Detection** group.
+- **Its settings** links to where the module's settings are drawn.
+- **About** says its licence, where it runs and where it runs faster, its version, its models and
+  who signed it. **Resources** shows the memory, CPU and GPU time it declares, marked estimated
+  until they are measured on a box.
+- **Permissions** lists what it may do, such as read recorded footage, and how sensitive that is.
+- **Data** deletes everything the module made: its rows in the shared tables and its own tables.
+  It cannot be undone. Its settings are kept. Switch the module off on every camera first.
+
+Each module that has a screen also has a feature in the [user permissions](./users.md#features):
+**Licence plates** is offered there only while the module is on.
+
+## The analysis budget
+
+On **Settings › Intelligence**, **Analysis budget** shows how much time the box has spent
+analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
+a module of recorded footage is on.
+
+| Setting | Key | Default | Range |
+| --- | --- | --- | --- |
+| Hourly budget | `analysis.tier2_hourly_seconds` | 600 s (10 minutes) | 0 to 3600 s |
+| Night starts | `analysis.overnight_from` | 01:00 | a time of day |
+| Night ends | `analysis.overnight_to` | 06:00 | a time of day |
+| Night budget | `analysis.overnight_seconds` | 3600 s (1 hour) | 0 to 86400 s |
+
+- **The hourly budget is counted over the last hour, rolling.** It is the whole job's time,
+  decoding of the footage included, of every module together.
+- **A camera can have its own share.** The hourly budget is also in each camera's panel, under
+  **Detection**, while a module of recorded footage is on: that camera's work stops at its own
+  share even when the box has room. Without one, a camera may use the whole box's budget.
+- **The night is extra.** Between **Night starts** and **Night ends**, in the box's time zone, work
+  the hour holds back may run within the night budget, on top of the hourly one. A night that ends
+  before it starts ends the next morning; with both the same there is no night.
+- **Alerts are never held.** Work that can raise an alert runs at once: a vehicle that is already
+  part of an alert, or one on a camera where a filter could fire on its read (such as a plate
+  list's filter). It is still counted against the hour, so the meter can show **Over the budget**.
+  Everything else waits for room in the hour or for the night.
+
+The card says how many jobs wait for the budget and when work resumes, such as "tomorrow at 01:00".
+Jobs held back by a camera's own share are counted apart.
+
+### The order of work
+
+The queue takes work that can raise an alert first, then the other reads of new footage, and
+**Re-analyse footage** after everything else, so a long re-analysis never holds up the rest. Among
+work of the same kind, the module that has used least of the last hour goes first.
+
+## The backlog
+
+**Backlog**, under the budget, lists the work waiting per camera and module:
+
+- **Waiting:** the jobs in the queue.
+- **Held:** of those, the jobs the budget holds now.
+- **Oldest:** how long the oldest has waited.
+- **Skipped:** jobs dropped in the last two days because their footage was deleted before they
+  could run.
+- **This hour:** that camera and module's analysis in the last hour, against the camera's own
+  share when it has one.
+
+A backlog that only grows means the budget is too small for what the cameras see: raise the hourly
+or the night budget, give a busy camera less, or switch the module off where it is not needed.
+On a phone the backlog is summed per module, its cameras listed under it.
+
+## Re-analyse footage
+
+**Re-analyse footage** (a re-index) runs a module's current model over recorded footage again,
+such as after a model update. It is on **Settings › Intelligence**, for administrators.
+
+1. Press **Re-analyse**.
+2. Pick the **Module**, the **Cameras** (**All cameras** it is on for, or some) and the **Time**: a
+   span that has ended. The module must be on for each camera picked.
+3. **Next** says what will happen and roughly how many hours of footage it is. **Start** queues it.
+
+- **It runs last and within the budget,** after all other analysis, so a long one may take a
+  while.
+- **A track read again with a new result loses its older results** of this module. A track whose
+  footage is gone, or where nothing is found this time, keeps its older ones.
+- **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by
+  a search, but pushes no one.
+- **Runs** are listed with their progress ("12 of 40 tracks") and state: Waiting, Running, Done
+  or Cancelled. **Cancel** stops one: what was read again stays replaced, the rest keep their
+  results.
+- Above the runs, a line per module says how many hours still hold results of an older model.
+
+The same is available to administrators through the API, under `/api/v1/reindex`.

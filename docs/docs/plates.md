@@ -4,7 +4,155 @@ title: Licence plates
 
 # Licence plates
 
-With the Licence plates module on, Bullseye reads the plates of vehicles from a camera's recorded main stream. Each read is shown on the Plates screen with its crop, its text, the camera and the time.
+With the Licence plates module on, Bullseye reads the plates of vehicles from a camera's recorded
+main stream. Each read is shown on the **Plates** screen with its crop, its text, the camera and
+the time, and with the events of that vehicle wherever they are shown. A read on one of your
+plate lists can notify you.
+
+Plates are read on a box whose analysis worker can run the module, and the module is off until
+you switch it on. It reads the vehicles that the box's own object detection finds (a car, truck, bus,
+motorcycle or vehicle), so detection must be on for the camera too.
+
+## Placing the camera
+
+A plate is a small thing read at speed. A camera that is good for watching an entrance is often
+poor at reading plates, so a dedicated camera, or one placed with plates in mind, reads far
+better.
+
+- **Frame the plate, not the scene.** Point the camera where vehicles slow down or stop: a gate, a
+  dune entrance, a barrier. A plate must be at least **Minimum plate height** high on the main
+  stream's picture to be read (`plates.min_height`, 38 pixels by default, 8 to 200). Below 38
+  pixels most reads get several characters wrong.
+- **A short shutter.** A moving plate smears with a long exposure, above all at night. Set a fixed,
+  short shutter on the camera rather than an automatic one, and give it light (its own infrared or
+  a lamp) for the night.
+- **A low angle.** Mount the camera so that it looks at the plate as straight on as it can, not
+  steeply down nor far to the side. A plate seen at a sharp angle is narrowed and its characters
+  run together.
+- **Keyframes 1 to 2 seconds apart.** A read comes about one keyframe gap after the frame it is
+  read from. On a camera whose main stream has keyframes further apart, plates are read late, and
+  the module's panel on **Settings › Modules** says so: for plates, set keyframes to 1–2 s and turn
+  off the smart codec.
+
+## Setting it up
+
+1. **Switch object detection on for the camera.** Plates are read only from the vehicles that
+   detection tracks, so a camera without detection reads none.
+2. **Switch plates on.** On **Settings › Modules**, open **Licence plates**, switch it on and pick
+   the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
+   [Modules and analysis](./modules.md#switching-a-module-on).
+3. **Install the models.** Until they are installed the switch says **Needs models**; see below.
+4. **Check its settings** on **Settings › Intelligence**, in the **Licence plates** card. Each can
+   be set for one camera in that camera's **Detection** group.
+5. **Make your lists**, if you want to be told when a vehicle comes: see
+   [Plate lists](#plate-lists).
+
+### Installing the models
+
+The module needs two models: one finds licence plates, the other reads them. They are in the
+**Models** card on **Settings › Intelligence**, listed while the module is on, each with what it
+does, its size and its licence. Press **Install** on each; the card shows its progress. A model
+that has no download says so: upload its file on the same card instead. Once both are installed,
+the module starts reading.
+
+### Its settings
+
+| Setting | Key | Default | Range |
+| --- | --- | --- | --- |
+| Licence plates | `analysis.plates` | Off | on or off, for the box and per camera |
+| Minimum confidence | `plates.min_confidence` | 60 % | 50 to 99 % |
+| Minimum plate height | `plates.min_height` | 38 pixels | 8 to 200 pixels |
+| Plate formats | `plates.formats` | Russia, car | see [Plate formats](#plate-formats) |
+
+**Minimum confidence** is how sure the reader must be of a read before it can notify. A read below
+it is still kept and shown, marked **Unsure**, and never notifies.
+
+## The Plates screen
+
+**Plates** is in the main menu while the module is on. It has three tabs.
+
+- **Recent reads:** the newest reads first, a page at a time (**Show more**). Each read shows the
+  plate's crop, its text as read, the camera and the time, how sure the reader was (**Sure**, or
+  **Unsure** marked), its format (the country, or **Unknown format**), and the lists and the known
+  vehicle it is on. Pressing a read plays its moment. Everyone who may play back sees the reads of
+  the cameras they may play back.
+- **Lists:** your plate lists and the vehicles on them. See [Plate lists](#plate-lists).
+- **Vehicles:** the known vehicles, each with its name, its plates and the lists it is on. One
+  vehicle can have several plates. Deleting a vehicle takes it off every list it is on.
+
+The Lists and Vehicles tabs need the **Licence plates** feature: View to read them, Manage to
+change them (see [Users](./users.md#features)).
+
+### Searching for a plate
+
+The search box on **Recent reads** finds a plate by its text:
+
+- **`?` stands for one character and `*` for any run of them,** so `A12?BC45` finds a plate whose
+  fourth character could not be made out.
+- **Similar characters count as one,** always: 0, O, D and Q; 1, I and L; 2 and Z; 5 and S; 8 and
+  B; 6 and G. Spaces, dashes and dots are ignored, and so is case.
+- **Without `?` or `*`, plates one character off are found too,** listed after the exact ones.
+  Each result says how it matched: **Similar characters** or **One character off**.
+
+**Search** has two filters for the same while the module is on: **Plate** (the same rules) and
+**List** (a read on any of the lists ticked; shown once there is a list you may read). **Save as
+copy** of a search keeps them as the new filter's conditions.
+
+### Add to list
+
+A user with Manage on Licence plates can put a read's plate on a list from the read itself: in
+Recent reads and in an event's details. **Add to list** offers the lists there
+are, or a new one by name.
+
+## Where reads are shown
+
+A vehicle's read is shown with its events: on the cards and rows of **Search**, in the feed, and in
+an event's details. It is the plate as read, its format, and **Sure** or **Unsure**, never a
+percentage. Cards, rows and the feed only show the read; an event's details also list the lists it is on and offer **Add to list**.
+
+## Plate lists
+
+A list is a named set of known vehicles, such as Staff, VIP or Blacklist (**New list** suggests
+these names). On the **Lists** tab, a user with Manage makes a list, renames it, deletes it, adds a
+plate to it (with a name for a vehicle not known yet) and takes a vehicle off it.
+
+- **A plate on a list can hold `?`** for a character you cannot make out: it stands for any one
+  character.
+- **A read is on a list when its plate matches exactly,** with similar characters counted as one,
+  as in a search. A list never takes a plate one character off: that would put the wrong car on a
+  blacklist.
+- **Every list has a filter,** made with it and named after it: a public filter whose one
+  condition is **On a list**, that list. **Open its filter** leads to it. Whoever made the list is
+  told of its matches. Renaming the list renames its filter too, as long as the filter still has the
+  list's old name (a filter you renamed yourself keeps your name). Deleting the list deletes its filter,
+  and its vehicles stay known.
+
+### When a list notifies
+
+A read on a list sends a notice through the list's filter, such as "A12BC45 on Staff", with the
+camera, the time and how sure the read was, and the plate's crop as its picture.
+
+- **Only sure reads notify.** A read below **Minimum confidence**, and any read of unknown format,
+  is kept and found but never notifies.
+- **One notice per vehicle, list and camera** within the camera's break between notices
+  (`notifications.break_time`, 60 seconds by default). What comes in between is held back and
+  counted.
+- **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
+- **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
+  at once, ahead of other analysis and whatever the
+  [analysis budget](./modules.md#the-analysis-budget) says. Even so, a notice comes a few seconds
+  after the vehicle: the plate is read from the recording, about one keyframe gap later.
+
+## How long reads are kept
+
+**Reads are kept as long as their events and recordings.** They follow the events'
+[retention](./recording/index.md#how-old-footage-is-removed): when an event and its footage go,
+its reads go with them. The plates' pictures (the crops) are also held under the module's own cap
+of 512 MiB, oldest day first, so a picture can go before its read. Lists and known vehicles are
+kept until you delete them.
+
+Switching the module off keeps every read, list and vehicle, and switching it on again brings them
+back. To delete them, use **Data** in the module's panel on **Settings › Modules**.
 
 ## Plate formats
 

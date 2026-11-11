@@ -853,7 +853,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['analysis.plates'] ?? null,
     unit: 'on/off',
     description:
-      "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. The switch is kept now and starts reading when the plate reader arrives in an update.",
+      "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. It reads once its models are installed on Settings › Intelligence.",
     check: onOff,
   },
   {
