@@ -590,6 +590,11 @@ export const english = {
       format: 'Format',
       confidence: 'Confidence',
       lists: 'Lists',
+      access: {
+        name: 'Licence plates',
+        view: 'See the plates read on their cameras, the lists and the known vehicles.',
+        manage: 'Also add, change and remove lists and known vehicles.',
+      },
     },
     tier2: {
       seconds: '{count} s',
@@ -712,6 +717,20 @@ export const english = {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
       viewList: 'List',
+    },
+    userFeatures: {
+      heading: 'Features',
+      help: 'What they may do in each part of the app. Their cameras still decide whose footage they see.',
+      admin: 'Admins manage every feature.',
+      none: 'No access',
+      view: 'View',
+      manage: 'Manage',
+      noneHelp: 'They do not see it.',
+      cases: {
+        name: 'Cases',
+        view: 'Their own cases: make them, change them, add clips and notes, share them and delete them.',
+        manage: "Every case: see, change and delete anyone's.",
+      },
     },
   },
 } as const;

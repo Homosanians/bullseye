@@ -29,10 +29,19 @@ public sealed record UserRecord(string Id, string Name, Role Role)
 
     public DateTimeOffset? LastActiveUtc { get; init; }
 
+    /// <summary>
+    /// The feature levels chosen for the user (permissions layer 1), by feature id; a feature not in it follows the preset
+    /// (<see cref="FeatureRules.DefaultFor"/>). Kept for an admin too, though an admin manages every feature.
+    /// </summary>
+    public FeatureLevelDictionary Features { get; init; } = FeatureLevelDictionary.None;
+
     public AccessLevel Level => PermissionRules.LevelOf(Role, Permissions);
 
     /// <summary>The user as access control decides on them. An admin holds every permission whatever is stored.</summary>
-    public User ToAccessUser() => new(Id, Role, ViewScope, EditScope) { Permissions = Role == Role.Admin ? Permissions.All : Permissions };
+    public User ToAccessUser() => new(Id, Role, ViewScope, EditScope) { Permissions = Role == Role.Admin ? Permissions.All : Permissions, Features = Features };
+
+    /// <summary>The user's level of each feature: the one chosen, else the preset's default; manage for an admin.</summary>
+    public FeatureLevel LevelOf(UserFeature feature) => FeatureRules.LevelOf(ToAccessUser(), feature);
 }
 
 /// <summary>Whether a user can sign in: <c>Active</c>; <c>Invited</c> (no password yet); or <c>Disabled</c> by an admin.</summary>
@@ -46,6 +55,9 @@ public enum UserStatus
 /// <summary>A user to make. A null <paramref name="Password"/> makes an invited user, who chooses it from an invite.</summary>
 public sealed record NewUser(string Name, string? Email, Role Role, Permissions Permissions, CameraScope ViewScope, CameraScope EditScope, string? Password)
 {
+    /// <summary>The feature levels chosen (permissions layer 1); a feature left out follows the preset.</summary>
+    public IReadOnlyDictionary<string, FeatureLevel>? Features { get; init; }
+
     /// <summary>Without the password: a record prints every member.</summary>
     public override string ToString() => nameof(NewUser);
 }
@@ -59,7 +71,8 @@ public sealed record UserChange(
     Permissions? Permissions = null,
     CameraScope? ViewScope = null,
     CameraScope? EditScope = null,
-    bool? Disabled = null);
+    bool? Disabled = null,
+    IReadOnlyDictionary<string, FeatureLevel?>? Features = null);
 
 /// <summary>An invite that can still be used: whose it is and until when.</summary>
 public sealed record InviteRecord(string UserId, string UserName, DateTimeOffset ExpiresUtc);
@@ -186,7 +199,7 @@ public sealed class AccountStore
     private const string PtzGrantedKey = "ptz_granted";
 
     private const string UserColumns =
-        "users.id, users.name, users.role, users.permissions, users.view_scope, users.edit_scope, users.email, users.status, users.must_change_password, users.last_active_ms";
+        "users.id, users.name, users.role, users.permissions, users.view_scope, users.edit_scope, users.email, users.status, users.must_change_password, users.last_active_ms, users.features";
 
     private readonly ControlDatabase _database;
     private readonly ILogger? _logger;
@@ -345,10 +358,10 @@ public sealed class AccountStore
             using SqliteDataReader reader = command.ExecuteReader();
 
             // A user who is not active (invited, disabled) is checked against the hash nobody's password matches, like a name that does not exist.
-            if (reader.Read() && ReadUser(reader) is { Status: UserStatus.Active } found && PasswordHasher.IsReadable(reader.GetString(10)))
+            if (reader.Read() && ReadUser(reader) is { Status: UserStatus.Active } found && PasswordHasher.IsReadable(reader.GetString(11)))
             {
                 user = found;
-                hash = reader.GetString(10);
+                hash = reader.GetString(11);
             }
         }
 
@@ -516,8 +529,8 @@ public sealed class AccountStore
             }
 
             user = found;
-            created = reader.GetInt64(10);
-            lastSeen = reader.GetInt64(11);
+            created = reader.GetInt64(11);
+            lastSeen = reader.GetInt64(12);
         }
 
         if (now - lastSeen >= Milliseconds(SessionIdleLimit)
@@ -783,6 +796,7 @@ public sealed class AccountStore
             Email = email,
             Status = user.Password is null ? UserStatus.Invited : UserStatus.Active,
             MustChangePassword = user.Password is not null,
+            Features = new FeatureLevelDictionary(user.Features),
         };
         long now = Now();
         _database.Write((connection, transaction) =>
@@ -792,8 +806,8 @@ public sealed class AccountStore
                 connection,
                 transaction,
                 """
-                INSERT INTO users (id, name, name_key, password_hash, role, created_ms, permissions, view_scope, edit_scope, email, email_key, status, must_change_password)
-                VALUES ($id, $name, $key, $hash, $role, $now, $permissions, $view, $edit, $email, $emailKey, $status, $must);
+                INSERT INTO users (id, name, name_key, password_hash, role, created_ms, permissions, view_scope, edit_scope, email, email_key, status, must_change_password, features)
+                VALUES ($id, $name, $key, $hash, $role, $now, $permissions, $view, $edit, $email, $emailKey, $status, $must, $features);
                 """,
                 ("$id", record.Id),
                 ("$name", record.Name),
@@ -807,7 +821,8 @@ public sealed class AccountStore
                 ("$email", (object?)email ?? DBNull.Value),
                 ("$emailKey", (object?)emailKey ?? DBNull.Value),
                 ("$status", StatusText(record.Status)),
-                ("$must", record.MustChangePassword ? 1 : 0));
+                ("$must", record.MustChangePassword ? 1 : 0),
+                ("$features", WriteFeatures(record.Features)));
             Subscribe(connection, transaction, record.Id);
             return 0;
         });
@@ -844,6 +859,20 @@ public sealed class AccountStore
                 _ => current.Status,
             };
 
+            // A level given replaces the one stored; a null one clears it, so the feature follows the preset again.
+            var features = new Dictionary<string, FeatureLevel>(current.Features, StringComparer.Ordinal);
+            foreach ((string feature, FeatureLevel? level) in change.Features ?? new Dictionary<string, FeatureLevel?>())
+            {
+                if (level is { } chosen)
+                {
+                    features[feature] = chosen;
+                }
+                else
+                {
+                    features.Remove(feature);
+                }
+            }
+
             string? emailKey = AccountRules.EmailKey(email);
             RequireUnused(connection, transaction, AccountRules.NameKey(name)!, emailKey, userId);
             bool wasActiveAdmin = current is { Role: Role.Admin, Status: UserStatus.Active };
@@ -858,7 +887,7 @@ public sealed class AccountStore
                 transaction,
                 """
                 UPDATE users SET name = $name, name_key = $key, email = $email, email_key = $emailKey, role = $role,
-                    permissions = $permissions, view_scope = $view, edit_scope = $edit, status = $status
+                    permissions = $permissions, view_scope = $view, edit_scope = $edit, status = $status, features = $features
                 WHERE id = $id;
                 """,
                 ("$name", name),
@@ -870,8 +899,10 @@ public sealed class AccountStore
                 ("$view", CameraScopeJson.Write(view)),
                 ("$edit", CameraScopeJson.Write(edit)),
                 ("$status", StatusText(status)),
+                ("$features", WriteFeatures(new FeatureLevelDictionary(features))),
                 ("$id", userId));
             bool narrowed = role != current.Role
+                || !new FeatureLevelDictionary(features).Equals(current.Features)
                 || permissions != current.Permissions
                 || !view.Equals(current.ViewScope)
                 || !edit.Equals(current.EditScope)
@@ -893,6 +924,7 @@ public sealed class AccountStore
                 ViewScope = view,
                 EditScope = edit,
                 Status = status,
+                Features = new FeatureLevelDictionary(features),
             }, sessions);
         });
         EndedOnPurpose(ended, EndedByUserChange);
@@ -1123,7 +1155,7 @@ public sealed class AccountStore
         command.CommandText = $"SELECT {UserColumns}, users.password_hash FROM users WHERE users.id = $id;";
         command.Parameters.AddWithValue("$id", userId);
         using SqliteDataReader reader = command.ExecuteReader();
-        return reader.Read() && ReadUser(reader) is { } user ? (user, reader.GetString(10)) : null;
+        return reader.Read() && ReadUser(reader) is { } user ? (user, reader.GetString(11)) : null;
     }
 
     private static void RequireUnused(SqliteConnection connection, SqliteTransaction transaction, string nameKey, string? emailKey, string? exceptUserId)
@@ -1216,7 +1248,7 @@ public sealed class AccountStore
     private static long Milliseconds(TimeSpan span) => (long)span.TotalMilliseconds;
 
     /// <summary>
-    /// The user in the first ten columns (<see cref="UserColumns"/>), or null when the stored role is none this
+    /// The user in the first eleven columns (<see cref="UserColumns"/>), or null when the stored role is none this
     /// release knows: such a user is nobody. Whatever else cannot be read fails closed: a damaged scope is no
     /// cameras (and is logged), a damaged permission set is none, a status this release does not know is disabled.
     /// </summary>
@@ -1242,8 +1274,31 @@ public sealed class AccountStore
             },
             MustChangePassword = reader.GetInt64(8) != 0,
             LastActiveUtc = reader.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)),
+            Features = ReadFeatures(reader.GetString(10)),
         };
     }
+
+    /// <summary>
+    /// The stored feature levels, <c>cases=manage,plates=view</c>. An entry that cannot be read is left out, so that feature follows the
+    /// user's preset: a damaged entry never grants more than the preset, and the preset is what everyone had before levels.
+    /// </summary>
+    internal static FeatureLevelDictionary ReadFeatures(string stored)
+    {
+        var levels = new Dictionary<string, FeatureLevel>(StringComparer.Ordinal);
+        foreach (string entry in stored.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int equals = entry.IndexOf('=', StringComparison.Ordinal);
+            if (equals > 0 && FeatureRules.TryParse(entry[(equals + 1)..], out FeatureLevel level))
+            {
+                levels[entry[..equals]] = level;
+            }
+        }
+
+        return new FeatureLevelDictionary(levels);
+    }
+
+    /// <summary>The feature levels as stored, by feature id in ordinal order.</summary>
+    internal static string WriteFeatures(FeatureLevelDictionary levels) => levels.ToString();
 
     /// <summary>The stored wire names; empty (a row from before Phase 1b) is what the role held then; a name nobody knows is no permission at all.</summary>
     private static Permissions ReadPermissions(string stored, Role role)

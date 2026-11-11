@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
+import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
 import { usePermissions } from '../../api/permissions';
 import type { CaseSummary, StreamRole } from '../../api/types';
 import { Button } from '../../components/Button';
@@ -340,9 +341,11 @@ export function AddToCaseButton({
   range,
 }: AddToCaseButtonProps) {
   const { has } = usePermissions();
+  const cases = useFeatureAccess(CASES_FEATURE);
   const [asking, setAsking] = useState<number | null>(null);
   const [added, setAdded] = useState<{ caseId: string; title: string } | null>(null);
-  if (!has('playback')) return null;
+  // Adding a clip goes to one of the user's cases: the cases feature at view (permissions layer 1).
+  if (!has('playback') || !cases.canView) return null;
   return (
     <>
       <button

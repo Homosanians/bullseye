@@ -119,12 +119,18 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
+        // A module's conditions need its feature at view (permissions layer 1): a user without plates searches no plate text or list.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, asked) is { } refused)
+        {
+            return refused;
+        }
+
         if (asked is not null && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, asked) is { } off)
         {
             return Problems.Invalid(new FieldError(text is null ? "list" : "text", off.Message));
         }
 
-        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameraStore, zones, settings);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)
         {
             return unknown;

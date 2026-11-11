@@ -49,6 +49,8 @@ import {
   type NotificationRule,
   type NotificationTrigger,
   type Permission,
+  FEATURE_LEVELS,
+  type FeatureLevel,
   type ProblemDetails,
   type PushDevice,
   type DeliverySettings,
@@ -60,6 +62,8 @@ import {
   type CountedType,
   type EventKind,
 } from './types';
+import { CASES_FEATURE } from './featureAccess';
+import { MOCK_FEATURES, mockFeatureLevels } from './mockFeatures';
 
 /** The mock's copy of the server's `EventClasses`: a vendor kind is an alarm only under an alarm topic. */
 const ALARM_TOPICS = [
@@ -249,7 +253,9 @@ function nestingErrors(permissions: Permission[]): FieldError[] {
 const inScope = (scope: CameraScopeModel, cameraId: string) =>
   scope.kind === 'allExcept' ? !scope.cameras.includes(cameraId) : scope.cameras.includes(cameraId);
 
-interface StoredUser extends Omit<UserSummary, 'isYou'> {
+interface StoredUser extends Omit<UserSummary, 'isYou' | 'features'> {
+  /** The feature levels chosen (permissions layer 1); a feature left out follows the preset. */
+  chosen?: Record<string, FeatureLevel>;
   /** Set while the user has an invite to accept. */
   inviteToken?: string;
   /**
@@ -402,6 +408,31 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     return found;
   };
   const isAdmin = () => current().level === 'full';
+  const levelsOf = (user: StoredUser) =>
+    mockFeatureLevels(user.level, user.permissions, user.chosen);
+  /** The signed-in user's level of a feature, as the box decides it. */
+  const featureNow = (feature: string): FeatureLevel => levelsOf(current())[feature] ?? 'none';
+  /** The levels of a request: a 422 on `features` for a feature the box does not have. */
+  const featureErrors = (
+    requested: Record<string, FeatureLevel | null> | undefined,
+  ): FieldError[] =>
+    Object.entries(requested ?? {}).flatMap(([id, level]) =>
+      !MOCK_FEATURES.some((feature) => feature.id === id)
+        ? [{ path: 'features', message: 'One of the features is not one this box has.' }]
+        : level !== null && !(FEATURE_LEVELS as readonly string[]).includes(level)
+          ? [{ path: `features.${id}`, message: 'Choose none, view or manage.' }]
+          : [],
+    );
+  const applyFeatures = (
+    user: StoredUser,
+    requested: Record<string, FeatureLevel | null> | undefined,
+  ) => {
+    if (requested === undefined) return;
+    const merged: Record<string, FeatureLevel | null> = { ...user.chosen, ...requested };
+    user.chosen = Object.fromEntries(
+      Object.entries(merged).flatMap(([id, level]) => (level === null ? [] : [[id, level]])),
+    );
+  };
   const may = (permission: Permission) => current().permissions.includes(permission);
   const mayWatch = (cameraId: string) => may('live') && inScope(current().viewScope, cameraId);
   const summary = (user: StoredUser): UserSummary => ({
@@ -415,6 +446,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     status: user.status,
     lastActiveAt: user.lastActiveAt,
     isYou: user.id === currentId,
+    features: levelsOf(user),
   });
   const userNamed = (name: string, except?: string) =>
     users.some(
@@ -1055,7 +1087,15 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       canShare: true,
     },
   );
-  const myCases = () => cases.filter((c) => isAdmin() || c.ownerId === currentId);
+  // Permissions layer 1: a case is its owner's; cases at manage (an admin too) reach every case.
+  const myCases = () =>
+    featureNow(CASES_FEATURE) === 'manage'
+      ? cases
+      : featureNow(CASES_FEATURE) === 'view'
+        ? cases.filter((c) => c.ownerId === currentId)
+        : [];
+  const mayChangeCases = () => featureNow(CASES_FEATURE) !== 'none';
+  const mayDeleteCase = (c: StoredCase) => myCases().includes(c);
   const shareState = (share: ShareLinkModel): ShareLinkModel['state'] =>
     share.state === 'active' && Date.parse(share.expiresAt) <= now ? 'expired' : share.state;
   const caseView = (c: StoredCase): Case => ({
@@ -1071,6 +1111,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     canShare:
       may('playbackDownload') &&
       c.clips.every((item) => inScope(current().viewScope, item.cameraId)),
+    canEdit: mayDeleteCase(c),
+    canDelete: mayDeleteCase(c),
   });
   const summaryOf = (c: StoredCase): CaseSummary => ({
     id: c.id,
@@ -1080,16 +1122,22 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     cameraIds: [...new Set(c.clips.map((item) => item.cameraId))].sort(),
     ownerName: c.ownerName,
     updatedAt: c.updatedAt,
+    canDelete: mayDeleteCase(c),
   });
   /** A case the user may see, or the 404 the server gives for a case that is not theirs. */
   const withCase = <Result>(
     caseId: string,
     then: (c: StoredCase) => Answer<Result>,
   ): Answer<Result> => {
-    if (!may('playback')) return forbidden();
+    if (!may('playback') || featureNow(CASES_FEATURE) === 'none') return forbidden();
     const found = myCases().find((c) => c.id === caseId);
     return found ? then(found) : notFound('The case was not found');
   };
+  /** A change to a case: the cases feature at manage, as the box has it. */
+  const changingCase = <Result>(
+    caseId: string,
+    then: (c: StoredCase) => Answer<Result>,
+  ): Answer<Result> => withCase(caseId, (c) => (mayChangeCases() ? then(c) : forbidden()));
   const touch = (c: StoredCase) => {
     c.updatedAt = at(0);
   };
@@ -1214,6 +1262,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }),
       ),
 
+    'GET users/features': () => adminOnly(() => ok(200, { items: [...MOCK_FEATURES] })),
+
     'POST users': (request) =>
       adminOnly(() => {
         const errors: FieldError[] = [];
@@ -1231,6 +1281,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         }
         const permissions = presetPermissions(request.level, request.permissions);
         if (request.level === 'custom') errors.push(...nestingErrors(permissions));
+        errors.push(...featureErrors(request.features));
         if (errors.length > 0) return invalid('The user cannot be made like this', errors);
         const user: StoredUser = {
           id: slug(name, (taken) => users.some((u) => u.id === taken)),
@@ -1247,6 +1298,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
                 : NO_CAMERAS,
           status: 'active',
           lastActiveAt: null,
+          ...(request.level === 'full' || request.features === undefined
+            ? {}
+            : { chosen: { ...request.features } }),
         };
         users.push(user);
         if (request.password !== undefined) passwords.set(user.id, request.password);
@@ -1268,6 +1322,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const level = request.level ?? user.level;
         const permissions = presetPermissions(level, request.permissions ?? user.permissions);
         if (level === 'custom') errors.push(...nestingErrors(permissions));
+        errors.push(...featureErrors(request.features));
         if (errors.length > 0) return invalid('The user cannot be changed like this', errors);
         const losesAdmin = user.level === 'full' && (level !== 'full' || request.disabled === true);
         if (losesAdmin && !adminsLeft(id)) {
@@ -1277,6 +1332,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         if (request.email !== undefined) user.email = request.email?.trim() || null;
         user.level = level;
         user.permissions = permissions;
+        applyFeatures(user, request.features);
         if (request.viewScope !== undefined) user.viewScope = request.viewScope;
         if (request.editScope !== undefined) user.editScope = request.editScope;
         if (request.disabled !== undefined) {
@@ -1672,7 +1728,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }),
 
     'GET cases': () =>
-      may('playback')
+      may('playback') && featureNow(CASES_FEATURE) !== 'none'
         ? ok(200, {
             items: myCases()
               .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
@@ -1681,7 +1737,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         : forbidden(),
 
     'POST cases': (request) => {
-      if (!may('playback')) return forbidden();
+      if (!may('playback') || !mayChangeCases()) return forbidden();
       const title = request.title.trim();
       if (title === '' || title.length > 200) {
         return invalid('The case cannot be made like this', [
@@ -1708,7 +1764,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'GET cases/{caseId}': (_request, id) => withCase(id, (c) => ok(200, caseView(c))),
 
     'PATCH cases/{caseId}': (request, id) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         if (request.title !== undefined && request.title.trim() === '') {
           return invalid('The case cannot be changed like this', [
             { path: 'title', message: 'The title must have 1 to 200 characters.' },
@@ -1722,13 +1778,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }),
 
     'DELETE cases/{caseId}': (_request, id) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
+        if (!mayDeleteCase(c)) return forbidden();
         cases.splice(cases.indexOf(c), 1);
         return noContent;
       }),
 
     'POST cases/{caseId}/clips': (request, id) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         if (!cameraKnown(request.cameraId)) return notFound('The camera was not found');
         if (!mayWatch(request.cameraId) || !may('playback')) return forbidden();
         const refused = spanErrors(request.start, request.end);
@@ -1756,7 +1813,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }),
 
     'PATCH cases/{caseId}/clips/{clipId}': (request, id, query) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         const found = c.clips.find((item) => item.id === query.get('clipId'));
         if (!found) return notFound('The clip was not found');
         const refused = spanErrors(request.start ?? found.start, request.end ?? found.end);
@@ -1769,16 +1826,19 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }),
 
     'DELETE cases/{caseId}/clips/{clipId}': (_request, id, query) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         const index = c.clips.findIndex((item) => item.id === query.get('clipId'));
-        if (index < 0) return notFound('The clip was not found');
+        const clip = c.clips[index];
+        if (!clip) return notFound('The clip was not found');
+        // A clip of a camera the user may not play back is an admin's to remove, as the box has it.
+        if (!isAdmin() && !(mayWatch(clip.cameraId) && may('playback'))) return forbidden();
         c.clips.splice(index, 1);
         touch(c);
         return noContent;
       }),
 
     'POST cases/{caseId}/shares': (request, id) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         if (!caseView(c).canShare) return forbidden();
         const errors: FieldError[] = [];
         if (!(SHARE_DURATIONS as readonly string[]).includes(request.expiresIn)) {
@@ -1811,7 +1871,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       }),
 
     'DELETE cases/{caseId}/shares/{shareId}': (_request, id, query) =>
-      withCase(id, (c) => {
+      changingCase(id, (c) => {
         const share = c.shares.find((item) => item.id === query.get('shareId'));
         if (!share) return notFound('The link was not found');
         share.state = 'revoked';
@@ -1978,6 +2038,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         isAdmin: user.level === 'full',
         mustChangePassword: user.mustChangePassword === true,
         playback: { eventLeadInSeconds: env.eventLeadInSeconds?.() ?? 3 },
+        features: levelsOf(user),
       };
     },
     requirePasswordChange: (userId, required = true) => {

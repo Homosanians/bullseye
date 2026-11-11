@@ -104,6 +104,56 @@ public static class ModuleGate
         return null;
     }
 
+    /// <summary>
+    /// The refusal of filter conditions whose kind a module contributes (its reads' <c>text_match</c>, its lists' <c>list_match</c>) for a
+    /// user below view on that module's feature (its manifest's <c>userAccess</c>; permissions layer 1): the 403 of
+    /// <see cref="Access.FeatureRefusal"/>, logged and audited. A kind is allowed when the user views the feature of one module that
+    /// contributes it, or when one contributing module declares no feature. Null when every kind is allowed. The core names no module.
+    /// </summary>
+    public static IResult? ConditionsFeatureRefusal(HttpContext context, Domain.Filters.FilterConditions? conditions)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (conditions is null || context.RequestServices.GetService<ModuleRegistry>() is not { } registry)
+        {
+            return null;
+        }
+
+        return FeatureNotViewed(context.Principal(), KindsOf(conditions), registry) is { } feature
+            ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
+            : null;
+    }
+
+    /// <summary>Every condition kind a filter's conditions use, those inside an any-of too.</summary>
+    public static IEnumerable<string> KindsOf(Domain.Filters.FilterConditions? conditions) =>
+        conditions is null ? [] : Kinds(conditions.All).Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The first module feature that <paramref name="who"/> does not view among those of the modules contributing <paramref name="kinds"/>
+    /// (a kind is allowed when one contributing module's feature is viewed, or one contributing module declares none); null when every kind
+    /// is allowed. The one rule for Search, filters and notices (permissions layer 1); it names no module.
+    /// </summary>
+    public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, IEnumerable<string> kinds, ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+        ArgumentNullException.ThrowIfNull(registry);
+        foreach (string kind in kinds.Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
+        {
+            ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
+            if (givers.Length == 0 || givers.Any(module => module.UserAccess is null))
+            {
+                continue;
+            }
+
+            Domain.Access.UserFeature[] features = [.. givers.Select(module => module.UserAccess!.ToFeature())];
+            if (!features.Any(feature => Domain.Access.AccessControl.DecideFeature(who, feature, Domain.Access.FeatureLevel.View).Allowed))
+            {
+                return features[0];
+            }
+        }
+
+        return null;
+    }
+
     private static IEnumerable<string> Kinds(IEnumerable<Domain.Filters.FilterCondition> conditions) =>
         conditions.SelectMany(condition => condition is Domain.Filters.AnyOfCondition anyOf
             ? anyOf.Groups.SelectMany(Kinds).Prepend(condition.Kind)
@@ -122,6 +172,11 @@ public static class ModuleGate
         }
 
         if (context.Principal() is not { } principal)
+        {
+            return true;
+        }
+
+        if (metadata.GetMetadata<Access.FeatureMetadata>() is { } feature && !AccessControl.DecideFeature(principal, feature.Feature, feature.Level).Allowed)
         {
             return true;
         }

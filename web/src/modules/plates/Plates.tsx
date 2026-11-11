@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { usePermissions } from '../../api/permissions';
+
 import { TabPanel, Tabs } from '../../components/Tabs';
 import { navigate } from '../../navigation';
 import type { ScreenProps } from '../../screens/areas';
 import { PlateLists } from './PlateLists';
 import { PlateReads } from './PlateReads';
 import { PlateVehicles } from './PlateVehicles';
+import { usePlatesAccess } from './access';
 import styles from './plates.module.css';
 
 type Tab = 'reads' | 'lists' | 'vehicles';
@@ -21,18 +22,18 @@ function tabOf(path: string): Tab {
 /**
  * `#/plates` (1f Task 17): the licence plates module's screen, there only while plates are on.
  * Recent reads for everyone who may play back (the box gives each the reads of their own cameras);
- * the lists and the known vehicles, which hold every plate on them, for administrators, who alone
- * change them (1f Task 13).
+ * the lists and the known vehicles, which hold every plate on them, for users who view plates, and
+ * changed by those who manage them (permissions layer 1; 1f Task 13).
  */
 export function Plates({ path }: ScreenProps) {
   const { t } = useTranslation('core');
-  const { isAdmin } = usePermissions();
+  const { canView } = usePlatesAccess();
   const asked = tabOf(path);
-  const tab: Tab = isAdmin ? asked : 'reads';
+  const tab: Tab = canView ? asked : 'reads';
 
   return (
     <div className={styles.page}>
-      {isAdmin && (
+      {canView && (
         <Tabs
           label={t('plates.tabs')}
           idBase={ID_BASE}
@@ -47,7 +48,7 @@ export function Plates({ path }: ScreenProps) {
           }}
         />
       )}
-      {isAdmin ? (
+      {canView ? (
         <TabPanel idBase={ID_BASE} value={tab} className={styles.panel}>
           {tab === 'reads' && <PlateReads />}
           {tab === 'lists' && <PlateLists />}

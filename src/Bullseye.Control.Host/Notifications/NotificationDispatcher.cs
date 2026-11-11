@@ -493,6 +493,12 @@ public sealed partial class NotificationDispatcher : BackgroundService
             return false;
         }
 
+        // A list's notice names the plate: only for a user who views the feature of the module whose lists they are (permissions layer 1).
+        if (NotificationTriggers.IsListMatch(trigger) && !ViewsModulesOf(user, [Domain.Filters.ListMatchCondition.Name], trigger))
+        {
+            return false;
+        }
+
         rule = _store.Rules(user.Id, user.Role == Role.Admin).FirstOrDefault(row => row.Trigger == trigger);
         return rule is not null;
     }

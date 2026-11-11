@@ -120,6 +120,7 @@ import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
+import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -769,6 +770,7 @@ export function DesignSystemPage() {
         <StreamFallbackPattern />
         <LiveStepPattern />
         <CaseClipsPattern />
+        <UserFeaturesPattern />
         <InfoBesidePattern />
         <PictureSwapPattern />
         <TrickPlayPattern />
@@ -2706,6 +2708,18 @@ function CaseClipsPattern() {
       rule="A case's clips are a line, oldest first, or a grid of cards, switched as Events' results are (list | grid, a SegmentedControl of two icons at the clips' top right; the choice kept in the browser; a phone always the line). Every clip shows the box's picture of it (StillImage, 16:9, its time chip): beside its row on the line, --size-case-picture wide, or across the top of its card, the cards at least --size-case-card wide. A click on the picture plays the clip; the row's Play, download and remove stay, and the note under it."
     >
       <CaseClipsSpecimen />
+    </Block>
+  );
+}
+
+function UserFeaturesPattern() {
+  return (
+    <Block
+      id="user-features"
+      title="Features in the user panel"
+      rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature the box offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
+    >
+      <UserFeaturesSpecimen />
     </Block>
   );
 }

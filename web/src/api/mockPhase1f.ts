@@ -79,6 +79,11 @@ export interface Phase1fEnv {
   mayPlayBack(cameraId: string): boolean;
   /** Whether the signed-in user is an administrator. */
   isAdmin(): boolean;
+  /**
+   * The signed-in user's level of a feature (permissions layer 1): the plates' reads, lists and
+   * vehicles need view, their changes manage. Absent: an administrator manages, anyone else views.
+   */
+  featureLevel?: (feature: string) => 'none' | 'view' | 'manage';
   /** A setting's global value, and a camera's effective value. */
   globalValue(path: string): unknown;
   cameraValue(cameraId: string, path: string): unknown;
@@ -341,9 +346,15 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     userName: () => env.userName(),
   });
 
-  /** The refusal of a write to the plates' API: admins only, and only while plates are on. */
+  /** The signed-in user's level of the plates feature, as the box decides it. */
+  const platesLevel = () => env.featureLevel?.('plates') ?? (env.isAdmin() ? 'manage' : 'view');
+
+  /** The refusal of a read of the plates' API: the plates feature at view or above. */
+  const refuseRead = (): Answer<never> | null => (platesLevel() === 'none' ? forbidden() : null);
+
+  /** The refusal of a write to the plates' API: the plates feature at manage, and only while plates are on. */
   function refuseWrite(): Answer<never> | null {
-    if (!env.isAdmin()) return forbidden();
+    if (platesLevel() !== 'manage') return forbidden();
     if (!platesOn()) {
       return problem(409, 'Licence plates is off', {
         type: PROBLEM_MODULE_OFF,
@@ -507,6 +518,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     'GET tier2/backlog': () => (env.isAdmin() ? ok(200, backlog()) : forbidden()),
 
     'GET plates/reads': (_request, _id, query) => {
+      const refused = refuseRead();
+      if (refused) return refused;
       const objects = query.getAll('object');
       const camera = query.get('camera');
       const text = query.get('text');
@@ -530,7 +543,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return ok(200, { items, next: null });
     },
 
-    'GET plates/lists': () => ok(200, { items: [...lists.values()].map(asList) }),
+    'GET plates/lists': () => refuseRead() ?? ok(200, { items: [...lists.values()].map(asList) }),
 
     'POST plates/lists': (request) => {
       const refused = refuseWrite();
@@ -570,6 +583,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     },
 
     'GET plates/lists/{id}/members': (_request, id) => {
+      const refused = refuseRead();
+      if (refused) return refused;
       const list = lists.get(id);
       if (!list) return notFound('The list was not found');
       const items = list.members.flatMap((member) => {
@@ -622,7 +637,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return noContent;
     },
 
-    'GET plates/vehicles': () => ok(200, { items: [...vehicles.values()].map(asVehicle) }),
+    'GET plates/vehicles': () =>
+      refuseRead() ?? ok(200, { items: [...vehicles.values()].map(asVehicle) }),
 
     'POST plates/vehicles': (request) => {
       const refused = refuseWrite();

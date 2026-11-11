@@ -37,6 +37,7 @@ public class ModuleContributionTests
         manifest["tables"] = new JsonArray();
         manifest.Remove("tier2");
         manifest.Remove("identities");
+        manifest.Remove("userAccess");
         manifest["contributes"] = new JsonObject
         {
             ["settings"] = new JsonArray(

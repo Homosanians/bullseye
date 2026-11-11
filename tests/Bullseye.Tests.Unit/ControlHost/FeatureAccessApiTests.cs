@@ -1,0 +1,257 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// Permissions layer 1 on the box: the cases feature and a module's (plates, through its manifest's userAccess) decide
+/// who may look and who may change, the users API reads and writes the levels, and the session tells the app.
+/// </summary>
+public sealed class FeatureAccessApiTests
+{
+    private static readonly IReadOnlyDictionary<string, FeatureLevel> NoPlates = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None };
+
+    private static readonly IReadOnlyDictionary<string, FeatureLevel> ManagesPlates = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.Manage };
+
+    private static Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpClient client, HttpMethod method, string path, object? body = null) =>
+        CasesApiTests.SendAsync(client, method, path, body);
+
+    [Fact]
+    public async Task A_view_user_makes_changes_and_deletes_their_own_case_and_cannot_reach_anothers()
+    {
+        // A case is an owned document; cases at view is the user's own cases.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        string admins = await CasesApiTests.MakeCaseAsync(host.Client, "Admin's case");
+        (HttpClient vic, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
+
+        string mine = await CasesApiTests.MakeCaseAsync(vic, "Vic's case");
+        (HttpStatusCode changed, JsonElement view) = await SendAsync(vic, HttpMethod.Patch, $"cases/{mine}", new { summary = "Seen at night." });
+        (HttpStatusCode clipped, _) = await SendAsync(vic, HttpMethod.Post, $"cases/{mine}/clips", CasesApiTests.Clip("gate", 0, 5, "A note."));
+        (HttpStatusCode shared, _) = await SendAsync(vic, HttpMethod.Post, $"cases/{mine}/shares", new { expiresIn = "1d", maxViewers = 1 });
+        (_, JsonElement list) = await SendAsync(vic, HttpMethod.Get, "cases");
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.Created), (changed, clipped, shared));
+        Assert.Equal((true, true), (view.GetProperty("canEdit").GetBoolean(), view.GetProperty("canDelete").GetBoolean()));
+        Assert.Equal([mine], list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
+        Assert.True(list.GetProperty("items")[0].GetProperty("canDelete").GetBoolean());
+
+        // Another user's case does not exist for them.
+        (HttpStatusCode opened, _) = await SendAsync(vic, HttpMethod.Get, $"cases/{admins}");
+        (HttpStatusCode edited, _) = await SendAsync(vic, HttpMethod.Patch, $"cases/{admins}", new { title = "x" });
+        (HttpStatusCode removed, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{admins}");
+        Assert.All([opened, edited, removed], status => Assert.Equal(HttpStatusCode.NotFound, status));
+
+        (HttpStatusCode deleted, _) = await SendAsync(vic, HttpMethod.Delete, $"cases/{mine}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted);
+        Assert.Null(host.Services.GetRequiredService<CaseStore>().Find(mine));
+        Assert.NotNull(host.Services.GetRequiredService<CaseStore>().Find(admins));
+    }
+
+    [Fact]
+    public async Task A_cases_manager_sees_changes_and_deletes_every_case_and_the_admin_sees_all()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        (HttpClient vic, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
+        (HttpClient max, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("max", "gate").ManagingCases(), 42);
+        string vics = await CasesApiTests.MakeCaseAsync(vic, "Vic's case");
+        string other = await CasesApiTests.MakeCaseAsync(vic, "Vic's other case");
+        string admins = await CasesApiTests.MakeCaseAsync(host.Client, "Admin's case");
+
+        (_, JsonElement maxList) = await SendAsync(max, HttpMethod.Get, "cases");
+        (_, JsonElement adminList) = await SendAsync(host.Client, HttpMethod.Get, "cases");
+        (HttpStatusCode changed, _) = await SendAsync(max, HttpMethod.Patch, $"cases/{vics}", new { summary = "Seen by Max." });
+        (HttpStatusCode deleted, _) = await SendAsync(max, HttpMethod.Delete, $"cases/{vics}");
+        (HttpStatusCode adminDeletes, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{other}");
+
+        string?[] all = [.. new[] { vics, other, admins }.Order()];
+        Assert.Equal(all, maxList.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()).Order());
+        Assert.Equal(all, adminList.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()).Order());
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (changed, deleted, adminDeletes));
+    }
+
+    [Fact]
+    public async Task A_user_without_cases_reaches_none_and_a_case_whose_creator_was_deleted_is_a_managers()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate"), 41);
+        (HttpClient nora, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate") with { Features = new Dictionary<string, FeatureLevel> { ["cases"] = FeatureLevel.None } }, 42);
+        string vics = await CasesApiTests.MakeCaseAsync(vic, "Vic's case");
+        Assert.True(host.Services.GetRequiredService<AccountStore>().DeleteUser(vicId));
+
+        (HttpStatusCode noneLists, _) = await SendAsync(nora, HttpMethod.Get, "cases");
+        (HttpStatusCode noneMakes, _) = await SendAsync(nora, HttpMethod.Post, "cases", new { title = "Mine" });
+        (HttpStatusCode adminDeletes, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{vics}");
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (noneLists, noneMakes));
+        Assert.Equal(HttpStatusCode.NoContent, adminDeletes);
+    }
+
+    [Fact]
+    public async Task Plates_lists_are_read_from_view_and_written_from_manage()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        (HttpClient none, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate", "yard") with { Features = NoPlates }, 41);
+        (HttpClient viewer, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 42);
+        (HttpClient manager, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = ManagesPlates }, 43);
+
+        (HttpStatusCode noneLists, _) = await SendAsync(none, HttpMethod.Get, "plates/lists");
+        (HttpStatusCode noneVehicles, _) = await SendAsync(none, HttpMethod.Get, "plates/vehicles");
+        (HttpStatusCode noneReads, _) = await SendAsync(none, HttpMethod.Get, "plates/reads");
+        (HttpStatusCode viewerWrites, _) = await SendAsync(viewer, HttpMethod.Post, "plates/lists", new { name = "Blacklist" });
+        (HttpStatusCode managerWrites, JsonElement made) = await SendAsync(manager, HttpMethod.Post, "plates/lists", new { name = "Blacklist" });
+        (HttpStatusCode viewerLists, JsonElement seen) = await SendAsync(viewer, HttpMethod.Get, "plates/lists");
+        (HttpStatusCode managerLists, JsonElement managed) = await SendAsync(manager, HttpMethod.Get, "plates/lists");
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (noneLists, noneVehicles, noneReads));
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Created), (viewerWrites, managerWrites));
+        Assert.Equal("Blacklist", made.GetProperty("name").GetString());
+
+        // A viewer who sees every camera reads the lists; a manager reads what they change, whatever their cameras.
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (viewerLists, managerLists));
+        Assert.Single(seen.GetProperty("items").EnumerateArray());
+        Assert.Single(managed.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Searching_or_saving_a_filter_by_plate_text_or_list_needs_plates_at_view()
+    {
+        // Review, 2026-11-11: a user without plates must not read plates through Search or a filter either.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        (HttpClient none, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate", "yard") with { Features = NoPlates }, 41);
+        (HttpClient viewer, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 42);
+        JsonElement text = JsonDocument.Parse(new FilterConditions([new TextMatchCondition("QX7KZ93")]).ToJson()).RootElement;
+
+        (HttpStatusCode noneText, _) = await SendAsync(none, HttpMethod.Get, "search/events?text=QX7KZ93");
+        (HttpStatusCode noneList, _) = await SendAsync(none, HttpMethod.Get, "search/events?list=l-banned");
+        (HttpStatusCode noneSaves, _) = await SendAsync(none, HttpMethod.Post, "filters", new { name = "Plates", visibility = "private", conditions = text });
+        (HttpStatusCode noneSearches, _) = await SendAsync(none, HttpMethod.Get, "search/events");
+        (HttpStatusCode viewerText, _) = await SendAsync(viewer, HttpMethod.Get, "search/events?text=QX7KZ93");
+        (HttpStatusCode viewerSaves, _) = await SendAsync(viewer, HttpMethod.Post, "filters", new { name = "Plates", visibility = "private", conditions = text });
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (noneText, noneList, noneSaves));
+        Assert.Equal(HttpStatusCode.OK, noneSearches);
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Created), (viewerText, viewerSaves));
+    }
+
+    [Fact]
+    public async Task A_plate_filter_is_neither_previewed_nor_used_by_a_user_without_plates_saved_before_or_shared()
+    {
+        // Re-review, 2026-11-11: the draft preview, and a stored filter used by the feed, Search or its own preview, check the level now.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 41);
+        (HttpClient nora, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate", "yard") with { Features = NoPlates }, 42);
+        JsonElement text = JsonDocument.Parse(new FilterConditions([new TextMatchCondition("QX7KZ93")]).ToJson()).RootElement;
+
+        (HttpStatusCode noraPreviews, _) = await SendAsync(nora, HttpMethod.Post, "filters/preview", new { conditions = text });
+        (HttpStatusCode vicPreviews, _) = await SendAsync(vic, HttpMethod.Post, "filters/preview", new { conditions = text });
+        (_, JsonElement vics) = await SendAsync(vic, HttpMethod.Post, "filters", new { name = "Plates", visibility = "private", conditions = text });
+        (_, JsonElement shared) = await SendAsync(host.Client, HttpMethod.Post, "filters", new { name = "Shared plates", visibility = "public", conditions = text });
+        string mine = vics.GetProperty("id").GetString()!;
+        string everyones = shared.GetProperty("id").GetString()!;
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK), (noraPreviews, vicPreviews));
+        (HttpStatusCode before, _) = await SendAsync(vic, HttpMethod.Get, $"search/events?filter={mine}");
+        Assert.Equal(HttpStatusCode.OK, before);
+
+        // Vic loses plates: the filter he saved before reads nothing for him now.
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["plates"] = FeatureLevel.None }));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+        (HttpStatusCode search, _) = await SendAsync(vic, HttpMethod.Get, $"search/events?filter={mine}");
+        (HttpStatusCode feed, _) = await SendAsync(vic, HttpMethod.Get, $"feed?filter={mine}");
+        (HttpStatusCode preview, _) = await SendAsync(vic, HttpMethod.Get, $"filters/{mine}/preview");
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (search, feed, preview));
+
+        // A shared filter of the admin's is no way round it.
+        (HttpStatusCode sharedSearch, _) = await SendAsync(nora, HttpMethod.Get, $"search/events?filter={everyones}");
+        (HttpStatusCode sharedFeed, _) = await SendAsync(nora, HttpMethod.Get, $"feed?filter={everyones}");
+        (HttpStatusCode sharedPreview, _) = await SendAsync(nora, HttpMethod.Get, $"filters/{everyones}/preview");
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (sharedSearch, sharedFeed, sharedPreview));
+    }
+
+    [Fact]
+    public async Task A_case_holding_clips_of_a_camera_the_user_cannot_see_is_deleted_by_an_admin_only()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 41);
+        string vics = await CasesApiTests.MakeCaseAsync(vic, "Vic's case");
+        await SendAsync(vic, HttpMethod.Post, $"cases/{vics}/clips", CasesApiTests.Clip("yard", 0, 5));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(ViewScope: CameraScope.NoneExcept("gate")));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+
+        (_, JsonElement view) = await SendAsync(vic, HttpMethod.Get, $"cases/{vics}");
+        (HttpStatusCode refused, JsonElement problem) = await SendAsync(vic, HttpMethod.Delete, $"cases/{vics}");
+        (HttpStatusCode admin, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{vics}");
+
+        Assert.False(view.GetProperty("canDelete").GetBoolean());
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (refused, problem.GetProperty("type").GetString()));
+        Assert.Contains("cameras you may not see", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent, admin);
+    }
+
+    [Fact]
+    public async Task The_users_api_lists_the_features_and_reads_and_writes_each_users_levels()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+
+        (HttpStatusCode listed, JsonElement features) = await SendAsync(host.Client, HttpMethod.Get, "users/features");
+        Assert.Equal(HttpStatusCode.OK, listed);
+        JsonElement[] items = [.. features.GetProperty("items").EnumerateArray()];
+        Assert.Equal(["cases", "plates"], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(JsonValueKind.Null, items[0].GetProperty("module").ValueKind);
+        Assert.Equal("plates", items[1].GetProperty("module").GetString());
+        Assert.Equal(("view", "none"), (items[1].GetProperty("defaults").GetProperty("viewOnly").GetString(), items[1].GetProperty("defaults").GetProperty("liveOnly").GetString()));
+
+        (HttpStatusCode created, JsonElement made) = await SendAsync(host.Client, HttpMethod.Post, "users", new
+        {
+            name = "vic",
+            level = "viewOnly",
+            viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
+            password = "a-long-enough-password",
+            features = new Dictionary<string, string> { ["cases"] = "manage" },
+        });
+        Assert.Equal(HttpStatusCode.Created, created);
+        JsonElement user = made.GetProperty("user");
+        string id = user.GetProperty("id").GetString()!;
+        Assert.Equal(("manage", "view"), (user.GetProperty("features").GetProperty("cases").GetString(), user.GetProperty("features").GetProperty("plates").GetString()));
+
+        // Null clears a level back to the preset's default; a level given sets it.
+        (HttpStatusCode changed, JsonElement after) = await SendAsync(host.Client, HttpMethod.Patch, $"users/{id}", new { features = new Dictionary<string, string?> { ["cases"] = null, ["plates"] = "none" } });
+        Assert.Equal(HttpStatusCode.OK, changed);
+        Assert.Equal(("view", "none"), (after.GetProperty("features").GetProperty("cases").GetString(), after.GetProperty("features").GetProperty("plates").GetString()));
+        Assert.Equal(new FeatureLevelDictionary(new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None }), host.Services.GetRequiredService<AccountStore>().FindUser(id)!.Features);
+
+        // A feature the box does not have, and a level that is none of the three, are refused.
+        (HttpStatusCode unknown, JsonElement unknownProblem) = await SendAsync(host.Client, HttpMethod.Patch, $"users/{id}", new { features = new Dictionary<string, string> { ["nothing"] = "view" } });
+        (HttpStatusCode wrong, JsonElement wrongProblem) = await SendAsync(host.Client, HttpMethod.Patch, $"users/{id}", new { features = new Dictionary<string, string> { ["cases"] = "owner" } });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown);
+        Assert.Equal("features", unknownProblem.GetProperty("errors")[0].GetProperty("path").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong);
+        Assert.Equal("features.cases", wrongProblem.GetProperty("errors")[0].GetProperty("path").GetString());
+
+        // The admin's own session says they manage every feature.
+        (_, JsonElement session) = await SendAsync(host.Client, HttpMethod.Get, "session");
+        Assert.Equal(("manage", "manage"), (session.GetProperty("me").GetProperty("features").GetProperty("cases").GetString(), session.GetProperty("me").GetProperty("features").GetProperty("plates").GetString()));
+    }
+
+    [Fact]
+    public async Task A_live_only_user_has_no_cases_and_no_plates_by_default()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        (HttpClient ben, _) = await CasesApiTests.UserAsync(host, ScopedUser.LiveOnly("ben", "gate"), 41);
+
+        (_, JsonElement session) = await SendAsync(ben, HttpMethod.Get, "session");
+        (HttpStatusCode lists, _) = await SendAsync(ben, HttpMethod.Get, "plates/lists");
+
+        Assert.Equal(("none", "none"), (session.GetProperty("me").GetProperty("features").GetProperty("cases").GetString(), session.GetProperty("me").GetProperty("features").GetProperty("plates").GetString()));
+        Assert.Equal(HttpStatusCode.Forbidden, lists);
+    }
+}

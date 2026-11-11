@@ -470,9 +470,11 @@ public static class FiltersApi
 
     /// <summary>
     /// The saved filter a feed or Search request names (<c>filter=</c>), as its query form over the alias <c>sf</c>: null with no problem when none
-    /// is named; a 404 when the user may not use it.
+    /// is named; a 404 when the user may not use it; the 403 of <see cref="Modules.ModuleGate.ConditionsFeatureRefusal"/> when it holds a module's
+    /// condition (a plate's text or list) whose feature the user does not view now (permissions layer 1: a filter saved before a user lost
+    /// plates, or a shared one, reads no plates for them).
     /// </summary>
-    internal static (FilterClause? Clause, IResult? Problem) Saved(string? id, Principal viewer, FilterStore filters, CameraStore cameras, ZoneStore zones, SettingsStore settings)
+    internal static (FilterClause? Clause, IResult? Problem) Saved(string? id, HttpContext context, Principal viewer, FilterStore filters, CameraStore cameras, ZoneStore zones, SettingsStore settings)
     {
         if (string.IsNullOrEmpty(id))
         {
@@ -482,6 +484,11 @@ public static class FiltersApi
         if (id.Length > 64 || filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
         {
             return (null, Problems.Missing("The filter"));
+        }
+
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        {
+            return (null, notViewed);
         }
 
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), "sf", "$sf"), null);
@@ -559,6 +566,12 @@ public static class FiltersApi
 
         Principal viewer = context.Principal()!;
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private);
+        // A module's conditions need its feature at view (permissions layer 1).
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        {
+            return notViewed;
+        }
+
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
         {
             errors.Add(off);
@@ -633,6 +646,12 @@ public static class FiltersApi
         }
 
         // A condition a module adds is accepted only while the module is on (1f Task 14); the stored ones kept by a rename are not asked.
+        // A module's conditions need its feature at view (permissions layer 1).
+        if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        {
+            return notViewed;
+        }
+
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is { } off)
         {
             errors.Add(off);
@@ -704,6 +723,12 @@ public static class FiltersApi
             return Task.FromResult(Problems.Missing("The filter"));
         }
 
+        // A module's conditions need its feature at view now (permissions layer 1).
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, filter.Conditions) is { } notViewed)
+        {
+            return Task.FromResult(notViewed);
+        }
+
         return RunPreviewAsync(filter, context, viewer, query, gate, cameras, zones, settings, time, loggers);
     }
 
@@ -722,6 +747,12 @@ public static class FiltersApi
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
+        }
+
+        // A module's conditions need its feature at view (permissions layer 1), as a save's do.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
+        {
+            return notViewed;
         }
 
         Principal viewer = context.Principal()!;

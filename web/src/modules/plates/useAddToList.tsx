@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
-import { usePermissions } from '../../api/permissions';
 import type { PlateList, PlateRead } from '../../api/types';
 import { AddToListDialog, ListNameRefused } from '../../components/AddToListDialog';
 import { describeError } from '../../screens/errors';
+import { usePlatesAccess } from './access';
 
 /**
  * "Add to list" for a read, wherever a read is shown (the Recent reads list, a search result, the
- * feed): an administrator's only (`may` false for anyone else, who gets no action). `open` reads the
+ * feed): a user with Manage on plates only (`may` false for anyone else, who gets no action;
+ * permissions layer 1). `open` reads the
  * lists there are, then shows the shared `AddToListDialog`; `dialog` is where it is drawn. After a
  * read is added, `onAdded` lets the caller read it again (its lists changed).
  */
@@ -18,11 +19,11 @@ export function useAddToList(onAdded: (read: PlateRead) => void): {
   dialog: ReactNode;
 } {
   const api = useApi();
-  const { isAdmin } = usePermissions();
+  const { canManage } = usePlatesAccess();
   const [adding, setAdding] = useState<{ read: PlateRead; lists: PlateList[] } | null>(null);
 
   function open(read: PlateRead) {
-    if (!isAdmin) return;
+    if (!canManage) return;
     // The lists first, so the dialog opens on the first of them (or a new one when there is none).
     api.listPlateLists().then(
       (lists) => {
@@ -58,7 +59,7 @@ export function useAddToList(onAdded: (read: PlateRead) => void): {
   }
 
   return {
-    may: isAdmin,
+    may: canManage,
     open,
     dialog:
       adding === null ? null : (

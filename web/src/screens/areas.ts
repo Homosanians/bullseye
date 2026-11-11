@@ -10,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
+import { CASES_FEATURE } from '../api/featureAccess';
 import type { Permission } from '../api/types';
 import { MODULE_MANIFESTS, MODULE_SCREENS, moduleAreas } from '../modules/screens';
 import { Devices } from './Devices';
@@ -40,6 +41,11 @@ export interface Area {
   screen: ComponentType<ScreenProps>;
   /** What the user must hold to see the area in the rail and open it; `admin` is an administrator. */
   needs?: Permission | 'admin';
+  /**
+   * The feature the area is (permissions layer 1): it is in the rail and opens only for a user who
+   * views it or more. The core's `cases`, or a module's manifest `userAccess.feature`.
+   */
+  feature?: string;
   /**
    * The module whose screen it is: the area is in the rail and opens only while the
    * module is on; while it is off its address is a page that is not there.
@@ -75,6 +81,7 @@ const CORE_AREAS: readonly Area[] = [
     group: 'main',
     screen: Cases,
     needs: 'playback',
+    feature: CASES_FEATURE,
   },
   { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: SettingsScreen },
   {
