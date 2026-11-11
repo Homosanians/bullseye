@@ -522,33 +522,40 @@
 }
 
 /*
- * Screens of whole rows (third pass: "I want each 2x2 to be fully on screen,
- * as big as possible"): the grid is the room Live measured (`--live-room`); R rows of
- * `--live-row-height` and their gaps fill its height exactly, and each tile keeps the cameras'
- * 16:9 at `--live-tile-width` at most, centred across and on its row's top, never stretched (a
- * row higher than its tiles, where R was rounded down, leaves the rest under them). The rows run
- * to whole screens (`--live-rows`), the last one's empty places kept. Too many cameras for one
- * screen: the grid scrolls itself and comes to rest only on the first camera of a screen, one
- * screen per wheel notch or swipe (`useScreenSteps`).
+ * Cells that fill the screen (cells fill the screen, as other recorders
+ * do): the grid is the room Live measured (`--live-room`), its columns equal shares of its width
+ * and its rows of `--live-row-height` (`gridScreens`) equal shares of its height, nothing left
+ * over and nothing between the cells but the gap. A cell is any shape, and the picture in it
+ * follows the Fit, Fill or Stretch option (`data-fit`). The cells start at the top left and fill
+ * the rows one by one, the last row's empty cells left empty. Only cells under the least cell
+ * make the grid scroll (`data-scrolls`), in whole rows that fill the room's height, half a row a
+ * wheel notch (`useScreenSteps`).
  */
 .liveGrid[data-whole-rows] {
   height: var(--live-room);
-  grid-template-columns: repeat(var(--live-columns), minmax(0, var(--live-tile-width)));
-  grid-template-rows: repeat(var(--live-rows), var(--live-row-height));
-  justify-content: center;
+  grid-template-columns: repeat(var(--live-columns), minmax(0, 1fr));
+  grid-auto-rows: var(--live-row-height);
+  justify-content: start;
   align-content: start;
-}
-
-/* Every camera on one screen: the rows are the tiles' height, the block centred in the room. */
-.liveGrid[data-whole-rows]:not([data-scrolls]) {
-  align-content: center;
 }
 
 .liveGrid[data-whole-rows] > li {
   min-height: 0;
 }
 
+/* The tile is its cell, whatever its shape: no 16:9 of its own here. */
+.liveGrid[data-whole-rows] > li > .tile {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+/*
+ * Scrolling, the rows run to whole screens (`--live-rows`: PageDown ends on the
+ * last screen's top), the last screen's empty places kept, so every screen's first row can come
+ * to rest on the room's top.
+ */
 .liveGrid[data-whole-rows][data-scrolls] {
+  grid-template-rows: repeat(var(--live-rows), var(--live-row-height));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -4573,6 +4580,14 @@ a.cardStorage:hover {
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
+  }
+
+  /*
+   * The grid takes its column's room and scrolls itself: the column keeps no gutter of its own, or
+   * it would be a strip right of the tiles.
+   */
+  .liveGridPage[data-whole-rows] > .liveMain {
+    scrollbar-gutter: auto;
   }
 
   .liveGridPage > .gridScroller {

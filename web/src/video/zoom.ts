@@ -233,7 +233,8 @@ export function wheelFactor(deltaY: number, pinch: boolean): number {
  */
 export const PICTURE_FITS = ['contain', 'cover', 'stretch'] as const;
 export type PictureFit = (typeof PICTURE_FITS)[number];
-export const DEFAULT_FIT: PictureFit = 'stretch';
+/** Fit by default: the Live grid's cells are any shape, and nothing distorts. */
+export const DEFAULT_FIT: PictureFit = 'contain';
 
 /** A fit from a settings value; anything unknown is the default. */
 export function asFit(value: unknown): PictureFit {

@@ -573,3 +573,35 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+/* The Live grid fill specimen: a room drawn by Live's own grid, outlined. */
+.gridFillRoom {
+  max-width: 100%;
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.gridFillTile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* A cell of the Live grid cells specimen: its whole cell, any shape. */
+.gridFillCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}

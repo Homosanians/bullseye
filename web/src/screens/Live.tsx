@@ -1224,9 +1224,23 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const viewportWidth = useSyncExternalStore(onWindowResize, windowWidth);
   const gridWidth = useGridWidth(grid, devices.length > 0);
   const tileGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
+  // The grid in rows of 16:9 tiles that fill its width, always, in the window
+  // and in full screen: the columns below (on Auto the count with the biggest tiles that shows
+  // every camera), rows as tall as the tiles, and the grid scrolls where they are taller than its
+  // room. Not while one camera is large (its thumbnails are every camera), in the phone's
+  // compact block over the grid's timeline, nor on a phone held upright (one column, the page
+  // scrolls).
+  const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
+  const room = useFitRoom(
+    grid,
+    rowsOn,
+    `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
+  );
   const columnsInput = {
     viewportWidth,
-    gridWidth,
+    // The room's width where it is measured: the grid's whole width, a scroll bar of its own
+    // included, so a chosen count that scrolls never takes a column from Auto's number.
+    gridWidth: room?.width ?? gridWidth,
     landscapePhone: landscape,
     phoneBlock,
     gap: tileGap,
@@ -1250,28 +1264,43 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           landscapePhone: landscape,
           fullScreen: true,
         });
-  // Screens of whole rows (third pass), always, in the window and in full
-  // screen: the columns above (on Auto others only to fit every camera on one screen at bigger
-  // tiles), R rows of 16:9 tiles filling the room's height, and the grid scrolls a screen of R rows
-  // at a time. Not while one camera is large (its thumbnails are every camera), in the phone's
-  // compact block over the grid's timeline, nor on a phone held upright (one column, the page
-  // scrolls).
-  const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
-  const room = useFitRoom(
-    grid,
-    rowsOn,
-    `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
-  );
-  const rows =
+  // Auto's own layout, worked out whatever the choice: View options shows its number beside Auto,
+  // so the number is always the one Auto draws once picked. The room
+  // never depends on the columns, so it is known before Auto is picked.
+  const wallAutoColumnCount =
+    wallSize === null
+      ? autoColumnCount
+      : pageColumns(devices.length, wallSize, tileGap, {
+          columns: 'auto',
+          viewportWidth,
+          landscapePhone: landscape,
+          fullScreen: true,
+        });
+  const screensInput =
     room === null
       ? null
-      : gridScreens({
+      : {
           box: room,
           count: devices.length,
-          columns: wallOn ? wallColumnCount : columnCount,
-          chosen: livePrefs.columns !== 'auto',
           gap: tileGap,
           minTile: minTileWidth(viewportWidth),
+          scrollbar: room.scrollbar ?? 0,
+        };
+  const autoRows =
+    screensInput === null
+      ? null
+      : gridScreens({
+          ...screensInput,
+          columns: wallOn ? wallAutoColumnCount : autoColumnCount,
+          chosen: false,
+        });
+  const rows =
+    screensInput === null || livePrefs.columns === 'auto'
+      ? autoRows
+      : gridScreens({
+          ...screensInput,
+          columns: wallOn ? wallColumnCount : columnCount,
+          chosen: true,
         });
   /** The cameras on one screen: the first of each takes the grid's snap. */
   const perScreen = rows === null ? 0 : rows.rowsPerScreen * rows.columns;
@@ -1493,9 +1522,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             viewOptions={
               <ViewOptions
                 settings={liveSettings}
-                autoColumns={
-                  rows !== null && livePrefs.columns === 'auto' ? rows.columns : autoColumnCount
-                }
+                autoColumns={autoRows?.columns ?? autoColumnCount}
                 mostColumns={mostColumnCount}
                 {...(canPlay && !stagedMode && devices.length > 0 ? { timelineCameras } : {})}
               />
@@ -1577,9 +1604,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         '--live-columns': rows.columns,
                         // Whole screens of rows: the last one's empty places keep their room, so
                         // the grid can come to rest on it.
-                        '--live-rows': rows.screens * rows.rowsPerScreen,
                         '--live-row-height': `${String(rows.rowHeight)}px`,
-                        '--live-tile-width': `${String(rows.tileWidth)}px`,
+                        // Scrolling, whole screens of rows: the last one's empty places keep
+                        // their room, so the grid can come to rest on its top.
+                        ...(rows.scrolls
+                          ? { '--live-rows': rows.screens * rows.rowsPerScreen }
+                          : {}),
                         '--live-room': `${String(room.height)}px`,
                       } as CSSProperties)
                 }

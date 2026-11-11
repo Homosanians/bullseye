@@ -798,7 +798,9 @@ public static class BuiltInDefaults
         DimWhenCatchingUp = false,
         // Task 84: while the large view plays a recording, the thumbnails play the same moment.
         ThumbnailsFollowPlayback = true,
-        LiveFit = PictureFit.Stretch,
+        // Fit by default, now that the Live grid's cells are any shape (the cells
+        // fill the screen): the whole picture, never distorted. A stored value stays as it is.
+        LiveFit = PictureFit.Contain,
         PtzReturnHomeAfter = TimeSpan.Zero,
         // Task 89: a PTZ camera goes the way it says, with the joystick; a held button moves at half speed.
         PtzSwapAxes = false,

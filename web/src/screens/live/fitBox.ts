@@ -38,8 +38,40 @@ function below(node: Element): number {
   return height;
 }
 
-/** The grid's width and the height it may take without anything scrolling; null before layout. */
-export function measureFitBox(list: HTMLElement): { width: number; height: number } | null {
+/**
+ * The width the grid's scroll bar takes where its rows scroll: a hidden box of the grid's own
+ * classes and attributes as it scrolls (its overflow and its stable gutter), measured beside it.
+ * The page's scroll bars are styled, so a bare box would not do. 0 where they overlay the content.
+ */
+function scrollbarOf(list: HTMLElement): number {
+  const parent = list.parentElement;
+  if (parent === null) return 0;
+  const probe = document.createElement('div');
+  probe.className = list.className;
+  probe.setAttribute('data-whole-rows', '');
+  probe.setAttribute('data-scrolls', '');
+  probe.setAttribute('aria-hidden', 'true');
+  Object.assign(probe.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    top: '0',
+    left: '0',
+    width: '100px',
+    height: '50px',
+  });
+  parent.appendChild(probe);
+  const width = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  return Math.max(0, width);
+}
+
+/**
+ * The grid's width and the height it may take without anything scrolling, and the width its scroll
+ * bar takes where its rows scroll; null before layout.
+ */
+export function measureFitBox(
+  list: HTMLElement,
+): { width: number; height: number; scrollbar: number } | null {
   const scroller = scrollerOf(list);
   // The grid's own top margin (the fit's centring in full screen) is room, not what lies above.
   const top = list.getBoundingClientRect().top - px(getComputedStyle(list).marginTop);
@@ -63,5 +95,5 @@ export function measureFitBox(list: HTMLElement): { width: number; height: numbe
   const width = list.getBoundingClientRect().width;
   const height = Math.floor(visible - start - tail);
   if (width <= 0 || visible <= 0) return null;
-  return { width, height: Math.max(0, height) };
+  return { width, height: Math.max(0, height), scrollbar: scrollbarOf(list) };
 }

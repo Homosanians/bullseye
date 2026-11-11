@@ -138,7 +138,8 @@ test('the picture fit sets object-fit on every layer, in the grid and in the lar
       .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).objectFit));
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   await expect(gate.locator('video')).toHaveCount(2);
-  expect(new Set(await objectFits(gate))).toEqual(new Set(['fill']));
+  // Fit by default: the whole picture.
+  expect(new Set(await objectFits(gate))).toEqual(new Set(['contain']));
 
   const dialog = await openOptions(page);
   await dialog.getByRole('radio', { name: 'Fill (crop)' }).check({ force: true });
@@ -172,7 +173,8 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
   await expect(gate).toHaveAttribute('data-fit', 'cover');
-  await expect(yard).toHaveAttribute('data-fit', 'stretch');
+  // Yard keeps the global default, Fit.
+  await expect(yard).toHaveAttribute('data-fit', 'contain');
 });
 
 /**

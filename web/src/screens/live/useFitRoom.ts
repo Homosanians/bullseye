@@ -1,10 +1,12 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 import { measureFitBox } from './fitBox';
 
-/** The room the grid fills with whole rows: its width, and the height it may take. */
+/** The room the grid fills: its width, the height it may take, and its scroll bar's width. */
 export interface FitRoom {
   width: number;
   height: number;
+  /** Taken from the width where the rows scroll; 0 (or left out) where scroll bars overlay. */
+  scrollbar?: number;
 }
 
 /**
@@ -25,7 +27,13 @@ export function useFitRoom(
     const measure = () => {
       const box = measureFitBox(target);
       setRoom((last) =>
-        box === null ? null : last?.width === box.width && last.height === box.height ? last : box,
+        box === null
+          ? null
+          : last?.width === box.width &&
+              last.height === box.height &&
+              last.scrollbar === box.scrollbar
+            ? last
+            : box,
       );
     };
     measure();
