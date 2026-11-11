@@ -14,8 +14,8 @@ interface Waiting {
 /**
  * The best read of each track a page of results shows, asked in one request per page
  * (`GET plates/reads?object=…`), not one per result: the ids asked in one render are gathered and
- * sent together after it. Kept per client while the page is open; `forget` asks a track again (its
- * lists changed).
+ * sent together after it. Only the asks on their way are shared; an answer is not kept, so a
+ * result drawn again (or a feed row that changed) asks again. `forget` drops an ask on its way.
  */
 class ReadsOfTracks {
   private readonly known = new Map<string, Promise<PlateRead | null>>();
@@ -54,6 +54,8 @@ class ReadsOfTracks {
       this.api.listPlateReads({ objects: some }).then(
         (page) => {
           for (const id of some) {
+            // Answered: the next mount asks again, so a read made since (or a list changed) shows.
+            this.known.delete(id);
             const read = page.items.find((item) => item.objectId === id) ?? null;
             for (const one of waiting.get(id) ?? []) one.resolve(read);
           }

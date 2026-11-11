@@ -338,7 +338,9 @@ function Row({
               {lasted}
             </span>
           )}
+          {/* Drawn again when the row changes (its track ended), so a read made since shows. */}
           <ModuleRead
+            key={row.end ?? 'open'}
             objectId={row.objectId}
             label={row.label}
             source={event.source}
