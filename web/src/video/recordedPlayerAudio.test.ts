@@ -559,3 +559,33 @@ test('seeking in unmuted playback keeps the run’s format', async () => {
   expect(box.made.map((source) => source.mimes)).toEqual([[BOTH], [BOTH], [BOTH]]);
   expect(box.video.currentTime).toBe(10);
 });
+
+test('a sound run whose picture cannot play for want of sound at the playhead plays on muted and says so', async () => {
+  // One SourceBuffer holds both tracks, and the browser plays only where both are buffered: a
+  // recording whose sound does not cover the picture's moment buffers nothing playable, and the
+  // picture stands still under a "playing" player. It restarts muted where it stood.
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? bothTracks(60) : file(60)),
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+  );
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  const sounded = box.made[0];
+  if (!sounded) throw new Error('no media source');
+  // Nothing is playable: the ranges of the both-tracks buffer stay empty, and the playhead stands.
+  for (let waited = 0; waited < 5 * SECOND; waited += TICK_MS) {
+    sounded.buffer.ranges = [];
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await box.settle();
+    sounded.buffer.ranges = [];
+  }
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.made.at(-1)?.mimes).toEqual(['video/mp4; codecs="avc1.64001F"']);
+  expect(box.fetched.at(-1)?.url).not.toContain('tracks=');
+  expect(box.video.currentTime).toBe(50);
+  await box.playFor(2);
+  expect(box.video.currentTime).toBeGreaterThan(50);
+});
