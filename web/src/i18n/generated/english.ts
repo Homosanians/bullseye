@@ -481,6 +481,13 @@ export const english = {
     clipDownload: {
       gotStandard: 'Downloaded in standard quality: high quality is not kept for this clip.',
       gotHigh: 'Downloaded in high quality: standard quality is not kept for this clip.',
+      forbidden: 'You may not download footage of this camera.',
+      noFootage: 'No footage was kept of this clip.',
+      busy: 'Another download is under way. Try again when it ends.',
+      refused: 'The server will not make a clip of this span.',
+      noAnswer: 'The box did not answer. Check the connection, then try again.',
+      brokeOff: 'The download broke off before the whole clip came. Try again.',
+      failed: 'The clip could not be downloaded. Try again.',
     },
     searchTime: {
       label: 'Time',
