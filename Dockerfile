@@ -58,7 +58,8 @@ RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj -p:SourceR
  && test -s /out/ai/libonnxruntime.so
 # Empty directories for the volumes, so that the final stage can copy them with an owner. The e2e image seeds the colorblob
 # entry as a custom model of the library (<data>/models/models.json; the control host sends it to the AI host), so detection.model
-# can name it; the release image seeds nothing.
+# can name it, and two fileless plate entries the fake plate family stands for, so the plates do not wait for models; the release
+# image seeds nothing.
 RUN mkdir -p /out/data /out/recordings \
  && if [ "$BULLSEYE_E2E" = true ]; then \
       test -s /out/ai/colorblob.models.json && mkdir -p /out/data/models && mv /out/ai/colorblob.models.json /out/data/models/models.json; \
