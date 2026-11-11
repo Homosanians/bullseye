@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Bullseye.Control.Domain.Cases;
+using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Media;
 
@@ -84,20 +86,35 @@ public static class CaseArchiveWriter
             for (int index = 0; index < ordered.Length; index++)
             {
                 ClipRecord clip = ordered[index];
-                written[index] = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                (written[index], MediaUnavailableException? unread) = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation).ConfigureAwait(false);
 
                 // The stream's segments are listed, but none could be read: the other stream is tried, and taken only if it gave a file.
+                // When one of them is listed and its file is gone, the other is taken only if it covers the clip whole: never a part of it.
                 if (written[index].Count == 0 && listed[index].Count > 0 && streams[index] == clip.Stream)
                 {
                     string other = SegmentReader.OtherStream(clip.Stream);
                     IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(clip.CameraId, other, clip.StartUtc, clip.EndUtc, cancellation).ConfigureAwait(false);
-                    List<string> files = theirs.Count == 0 ? [] : await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                    List<string> files = [];
+                    if (theirs.Count > 0 && (unread is null || CoversWhole(theirs, clip)))
+                    {
+                        (files, MediaUnavailableException? theirsUnread) = await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                        if (theirsUnread is not null)
+                        {
+                            ExceptionDispatchInfo.Throw(theirsUnread);
+                        }
+                    }
+
                     if (files.Count > 0)
                     {
                         streams[index] = other;
                         fallbacks[index] = StreamFallback.Missing;
                         written[index] = files;
                     }
+                }
+
+                if (unread is not null && written[index].Count == 0)
+                {
+                    ExceptionDispatchInfo.Throw(unread);
                 }
 
                 // Nothing of the clip was written: no stream is named for it.
@@ -126,28 +143,38 @@ public static class CaseArchiveWriter
 
     /// <summary>
     /// Writes one clip of <paramref name="stream"/> from <paramref name="listed"/>: one file for the clip, another from each place the
-    /// camera's resolution or codec changed. Answers the names of the files written; none when nothing could be read.
+    /// camera's resolution or codec changed. Answers the names of the files written; none when nothing could be read. A segment that
+    /// is listed and whose file is gone before anything of the clip was written is answered (<c>Unread</c>, with no file), so that the
+    /// other stream may give the clip whole; after that it is thrown, and the archive is not finished.
     /// </summary>
-    private static async Task<List<string>> WriteClipAsync(StoredZipWriter zip, int number, ClipRecord clip, string stream, IReadOnlyList<Wire.Segment> listed, Func<string, string> cameraName, SegmentReader segments, bool forShare, CancellationToken cancellation)
+    private static async Task<(List<string> Files, MediaUnavailableException? Unread)> WriteClipAsync(StoredZipWriter zip, int number, ClipRecord clip, string stream, IReadOnlyList<Wire.Segment> listed, Func<string, string> cameraName, SegmentReader segments, bool forShare, CancellationToken cancellation)
     {
         List<string> written = [];
         IReadOnlyList<Wire.Segment> rest = listed;
         while (rest.Count > 0)
         {
             string? name = null;
-            ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(
-                clip.CameraId,
-                stream,
-                rest,
-                clip.StartUtc,
-                clip.EndUtc,
-                segments,
-                async (started, token) =>
-                {
-                    name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, started) : FileName(number, clip.CameraId, stream, started);
-                    return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
-                },
-                cancellation).ConfigureAwait(false);
+            ClipMp4Writer.Result result;
+            try
+            {
+                result = await ClipMp4Writer.WriteAsync(
+                    clip.CameraId,
+                    stream,
+                    rest,
+                    clip.StartUtc,
+                    clip.EndUtc,
+                    segments,
+                    async (started, token) =>
+                    {
+                        name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, started) : FileName(number, clip.CameraId, stream, started);
+                        return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
+                    },
+                    cancellation).ConfigureAwait(false);
+            }
+            catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && name is null && written.Count == 0)
+            {
+                return ([], missing);
+            }
             if (name is not null)
             {
                 await zip.EndEntryAsync(cancellation).ConfigureAwait(false);
@@ -163,8 +190,12 @@ public static class CaseArchiveWriter
             rest = result.Rest;
         }
 
-        return written;
+        return (written, null);
     }
+
+    /// <summary>Whether <paramref name="theirs"/> covers the clip's span as a stream that keeps it whole does (<see cref="SegmentReader.WholeSlack"/>).</summary>
+    private static bool CoversWhole(IReadOnlyList<Wire.Segment> theirs, ClipRecord clip) =>
+        SegmentReader.Covered(theirs, clip.StartUtc, clip.EndUtc) >= (long)(clip.EndUtc - clip.StartUtc).TotalMilliseconds - (long)SegmentReader.WholeSlack.TotalMilliseconds;
 
     /// <summary>
     /// The path of a clip's file in the archive, from the time of its first frame:

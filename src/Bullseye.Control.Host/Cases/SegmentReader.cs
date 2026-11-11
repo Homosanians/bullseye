@@ -44,6 +44,23 @@ public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
     }
 
     /// <summary>
+    /// Whether the media core's index still has the segment of <paramref name="stream"/> that starts at <paramref name="startMs"/>.
+    /// Asked for a partial list and decided from it even while the index is still filling: such a list may lack a file that
+    /// has no row yet, never a row the index has, and a row leaves the index only when retention has removed its file.
+    /// </summary>
+    /// <exception cref="MediaUnavailableException">The media core does not answer.</exception>
+    /// <exception cref="MediaRefusedException">The media core cannot use the request.</exception>
+    public async Task<bool> IsListedAsync(string cameraId, string stream, long startMs, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(stream);
+        Wire.SegmentsReply reply = await media.ListSegmentsAsync(
+            new Wire.SegmentsRequest { CameraId = cameraId, Role = RoleOf(stream), FromUnixMs = startMs, ToUnixMs = startMs + 1, AcceptIncomplete = true },
+            cancellation).ConfigureAwait(false);
+        return reply.Segments.Any(segment => segment.StartUnixMs == startMs);
+    }
+
+    /// <summary>
     /// The segment file's body, streamed through a recordings ticket. The caller disposes the stream, which lets go of the media
     /// core's answer.
     /// </summary>

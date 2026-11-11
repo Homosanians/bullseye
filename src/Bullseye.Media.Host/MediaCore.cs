@@ -4,6 +4,7 @@ using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Recording;
 using Bullseye.Media.Storage;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Media.Host;
@@ -182,8 +183,8 @@ public sealed class MediaCore : IAsyncDisposable
         _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
         if (_options.Index is { } index)
         {
-            _upkeep = new IndexUpkeep(index, store, time, _logger, _meter);
-            _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck, time);
+            _upkeep = new IndexUpkeep(index, store, time, _logger, _meter, () => Clock.Now.ToUtc(), LaggiestTimeline);
+            _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck, time, _upkeep.Doubt);
             _reportsLeft = _meter.CreateCounter<long>("bullseye.index.reports_left", unit: "{recorder}", description: "Recorders whose last reports had not reached the segment index when the stop stopped waiting for them.");
         }
 
@@ -769,6 +770,24 @@ public sealed class MediaCore : IAsyncDisposable
             .Select(refusal => new AppliedCamera(refusal.CameraId, null, refusal.Reason)));
         cameras.Sort(static (a, b) => string.CompareOrdinal(a.CameraId, b.CameraId));
         return cameras;
+    }
+
+    /// <summary>Where the recorders' reports go; null without an index. For tests that stand in for a report the index refused.</summary>
+    internal IndexFeed? Feed => _feed;
+
+    /// <summary>How far the video timeline furthest behind the box's clock is behind it now (its drift, as the status shows it); zero when none is.</summary>
+    private TimeSpan LaggiestTimeline()
+    {
+        TimeSpan lag = TimeSpan.Zero;
+        foreach (StreamPipeline stream in Streams)
+        {
+            if (stream.Timelines.VideoDrift is { } drift && -drift > lag)
+            {
+                lag = -drift;
+            }
+        }
+
+        return lag;
     }
 
     /// <summary>The streams that run now, by camera id and then main before sub. A removed stream is not in it; after the stop, the last set stays.</summary>
@@ -1693,10 +1712,22 @@ public sealed class MediaCore : IAsyncDisposable
         }
 
         await upkeep.StopAsync(Left(begun)).ConfigureAwait(false);
+
+        // Every recorder ended and every report it made is in, with nothing missed since a clean reconcile: the index lacks no
+        // segment, so the next start can trust it up to now for the clips of everything before (SegmentIndex.WholeBefore).
+        bool whole = writerFinished && left == 0 && upkeep.WholeAtStop;
         TimeSpan closeWait = Left(begun);
         try
         {
-            await Task.Run(feed.Index.Dispose).WaitAsync(closeWait, _time).ConfigureAwait(false);
+            await Task.Run(() =>
+            {
+                if (whole)
+                {
+                    KeepWholeAtStop(feed.Index);
+                }
+
+                feed.Index.Dispose();
+            }).WaitAsync(closeWait, _time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -1707,6 +1738,19 @@ public sealed class MediaCore : IAsyncDisposable
 #pragma warning restore CA1031
         {
             Quietly(() => HostLog.IndexCloseFailed(_logger, error));
+        }
+    }
+
+    /// <summary>Keeps the stop's moment, less <see cref="IndexUpkeep.WholeMargin"/>, as the one before which the index lacks nothing; a failure is told and the old moment stays.</summary>
+    private void KeepWholeAtStop(SegmentIndex index)
+    {
+        try
+        {
+            index.MarkWholeBefore(Clock.Now.ToUtc() - IndexUpkeep.WholeMargin);
+        }
+        catch (SqliteException error)
+        {
+            Quietly(() => HostLog.IndexWholeNotKept(_logger, error, IndexFeed.CauseOf(error)));
         }
     }
 

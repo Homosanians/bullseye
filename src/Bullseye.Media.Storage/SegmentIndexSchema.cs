@@ -398,6 +398,18 @@ internal static class SegmentIndexSql
 
     public const string Exists = "SELECT 1 FROM segments WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
+    /// <summary>
+    /// The key in <c>meta</c> under which <see cref="SegmentIndex.MarkWholeBefore"/> keeps its moment, in unix milliseconds. A
+    /// key a release that does not know it never reads, so no version of the schema changes for it.
+    /// </summary>
+    public const string WholeBeforeKey = "whole_before_ms";
+
+    public const string ReadMeta = "SELECT value FROM meta WHERE key = $key;";
+
+    public const string ForgetMeta = "DELETE FROM meta WHERE key = $key;";
+
+    public const string WriteMeta = "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value;";
+
     public const string ClosedFirstPage = """
         SELECT camera, stream, start_ms, duration_ticks, size_bytes FROM segments
         ORDER BY camera, stream, start_ms LIMIT $limit;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
@@ -109,11 +110,32 @@ public static class ClipApi
             string userId = context.SignedInUser()!.Id;
             ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
             file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
-            ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            ClipMp4Writer.Result result;
+            MediaUnavailableException? unread = null;
+            try
+            {
+                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && !response.HasStarted && chosen != other)
+            {
+                // Nothing went out yet: the whole span may still come from the other stream, never a part of it from this one.
+                // HasStarted is false exactly while no byte was written: the writer asks for the body only for its first kept
+                // fragment, and the headers go out with that first write, so a clip that wrote nothing can still be answered whole.
+                unread = missing;
+                result = new ClipMp4Writer.Result(0, 0, []);
+            }
+
             if (result.Fragments == 0 && chosen != other)
             {
                 // The stream asked for lists segments but none could be read: the other is tried, if it kept any.
                 IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(id, other, start, end, context.RequestAborted).ConfigureAwait(false);
+                long span = (long)(end - start).TotalMilliseconds;
+                if (unread is not null && SegmentReader.Covered(theirs, start, end) < span - (long)SegmentReader.WholeSlack.TotalMilliseconds)
+                {
+                    // A footage file of the stream asked for is gone, and the other does not keep the span whole either.
+                    ExceptionDispatchInfo.Throw(unread);
+                }
+
                 if (theirs.Count > 0)
                 {
                     chosen = other;

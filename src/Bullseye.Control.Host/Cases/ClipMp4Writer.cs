@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using Bullseye.Control.Host.Media;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Cases;
@@ -53,7 +54,7 @@ public static class ClipMp4Writer
     /// stream is asked for only when the first fragment is kept, with the time of that fragment's start, so a span with no footage
     /// writes nothing at all.
     /// </summary>
-    /// <exception cref="Media.MediaUnavailableException">The media core does not answer.</exception>
+    /// <exception cref="MediaUnavailableException">The media core does not answer, or the file of a segment it lists is not there.</exception>
     public static async Task<Result> WriteAsync(
         string cameraId,
         string stream,
@@ -79,7 +80,15 @@ public static class ClipMp4Writer
             Stream? body = await reader.OpenAsync(cameraId, stream, segment.StartUnixMs, cancellation).ConfigureAwait(false);
             if (body is null)
             {
-                // Removed since it was listed.
+                if (await reader.IsListedAsync(cameraId, stream, segment.StartUnixMs, cancellation).ConfigureAwait(false))
+                {
+                    // The index has it and its file is not there (removed outside the recorder, a volume that lists nothing
+                    // just now): the clip would be shorter than the footage the box says it keeps, without a word.
+                    throw new MediaUnavailableException("A segment of the clip is in the recordings index, and its file could not be read.") { SegmentFileMissing = true };
+                }
+
+                // Removed by retention since it was listed: the media core leaves a segment out from before retention deletes
+                // its file until its row has gone.
                 continue;
             }
 

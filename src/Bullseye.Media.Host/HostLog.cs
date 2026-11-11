@@ -128,6 +128,12 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Reconciling the segment index with the files failed ({Cause}); it is tried again in {RetrySeconds} s, and the recording goes on")]
     public static partial void IndexReconcileFailed(ILogger logger, Exception error, string cause, double retrySeconds);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The moment before which the segment index lacks nothing could not be kept ({Cause}); clips of earlier footage wait for the reconcile after the next start")]
+    public static partial void IndexWholeNotKept(ILogger logger, Exception error, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The moment before which the segment index lacks nothing could not be read, or one later than the clock could not be removed ({Cause}); the index is used as it is, and clips of earlier footage wait for the reconcile")]
+    public static partial void IndexWholeNotRead(ILogger logger, Exception error, string cause);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "A check found the segment index damaged. It goes on as well as it can, and at the next start it is moved aside and a new one is made from the files")]
     public static partial void IndexDamaged(ILogger logger);
 

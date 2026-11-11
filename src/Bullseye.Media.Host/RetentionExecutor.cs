@@ -1957,6 +1957,7 @@ public sealed class RetentionExecutor : IDisposable
                 var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 CancellationToken token = cancellation;
                 ISegmentStore store = owner._store;
+                SegmentIndex index = owner._index;
                 bool queued = owner._post(() =>
                 {
                     try
@@ -1968,6 +1969,9 @@ public sealed class RetentionExecutor : IDisposable
                                 break;
                             }
 
+                            // Left out of the lists from before the file goes until its row has gone: a clip that finds the file
+                            // missing meanwhile is told retention removed it, not that footage the box keeps is gone.
+                            index.Removing(deletion.Segment);
                             try
                             {
                                 // Deleting what is not there is not an error, so a row whose file is gone goes too.
@@ -1976,12 +1980,14 @@ public sealed class RetentionExecutor : IDisposable
                             }
                             catch (SegmentStoreException error)
                             {
+                                index.NotRemoving(deletion.Segment);
                                 outcome.Failed.Add((deletion, CauseOf(error.Failure), error));
                             }
 #pragma warning disable CA1031 // A store that breaks its contract must cost a segment, not the writing thread.
                             catch (Exception error)
 #pragma warning restore CA1031
                             {
+                                index.NotRemoving(deletion.Segment);
                                 outcome.Failed.Add((deletion, "other", error));
                             }
                         }

@@ -339,6 +339,143 @@ public sealed class ClipApiTests
         Assert.EndsWith("-sub.mp4", explicitMain.Content.Headers.ContentDisposition?.FileName?.Trim('"'), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_listed_segment_whose_file_is_gone_fails_the_clip_before_anything_is_sent_rather_than_making_it_shorter()
+    {
+        // The index has the first segment and its file is not there (removed outside the recorder): a file of the other two
+        // would be missing the first ten seconds without a word. No sub stream to take the whole span from.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long gone = Noon.ToUnixTimeMilliseconds();
+        host.Media.Segment = (_, _, start, _) => start == gone
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_listed_segment_whose_file_is_gone_falls_back_only_to_a_sub_stream_that_keeps_the_whole_span()
+    {
+        // Main lists three segments and the first file is gone; sub keeps only the last ten seconds: a sub clip would be shorter.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        long first = Noon.ToUnixTimeMilliseconds();
+        long subOnly = Noon.AddSeconds(20).ToUnixTimeMilliseconds();
+        host.Media.Segments = request =>
+        {
+            var reply = new Wire.SegmentsReply();
+            long[] starts = request.Role == Wire.StreamRole.Main ? [first, first + 10_000, first + 20_000] : [subOnly];
+            foreach (long start in starts.Where(start => start < request.ToUnixMs && start + (SegmentSeconds * 1000) > request.FromUnixMs))
+            {
+                reply.Segments.Add(new Wire.Segment { StartUnixMs = start, DurationMs = SegmentSeconds * 1000, SizeBytes = 1 });
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, stream, start, _) => stream == "main" && start == first
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_listed_segment_whose_file_is_gone_in_the_middle_cuts_the_download_off_rather_than_finishing_it_shorter()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long gone = Noon.AddSeconds(10).ToUnixTimeMilliseconds();
+        host.Media.Segment = (_, _, start, _) => start == gone
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+            await response.Content.ReadAsByteArrayAsync();
+        });
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(false, HttpStatusCode.OK)]
+    public async Task Whether_a_missing_file_is_still_listed_is_told_from_a_partial_list_too_never_as_indexing(bool stillListed, HttpStatusCode expected)
+    {
+        // The clip's span ends before the moment the index vouches for, so it was listed whole; the index is still filling, so
+        // the one-millisecond question is answered with the flag set. A partial list lacks no row the index has.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long gone = Noon.ToUnixTimeMilliseconds();
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> list = host.Media.Segments;
+        host.Media.Segments = request =>
+        {
+            Wire.SegmentsReply reply = list(request);
+            if (request.ToUnixMs - request.FromUnixMs == 1)
+            {
+                reply.IndexIncomplete = true;
+                if (!stillListed)
+                {
+                    reply.Segments.Clear();
+                }
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, _, start, _) => start == gone
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(expected, response.StatusCode);
+        if (!response.IsSuccessStatusCode)
+        {
+            using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.NotEqual("urn:bullseye:problem:recordings-indexing", problem.RootElement.GetProperty("type").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_segment_retention_removed_since_it_was_listed_is_passed_over_as_before()
+    {
+        // Its row went with its file: asked again, the media core no longer lists it, so the clip is what the box keeps.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long removed = Noon.ToUnixTimeMilliseconds();
+        bool deleted = false;
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> list = host.Media.Segments;
+        host.Media.Segments = request =>
+        {
+            Wire.SegmentsReply reply = list(request);
+            if (deleted)
+            {
+                Wire.Segment[] kept = [.. reply.Segments.Where(segment => segment.StartUnixMs != removed)];
+                reply.Segments.Clear();
+                reply.Segments.Add(kept);
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, _, start, _) =>
+        {
+            if (start == removed)
+            {
+                deleted = true;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+        };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(Wire.StreamRole.Sub, "main")]
     [InlineData(Wire.StreamRole.Main, "sub")]
