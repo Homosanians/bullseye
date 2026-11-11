@@ -337,6 +337,14 @@ export class NetworkError extends Error {
   }
 }
 
+/** A file whose answer began but whose body broke off before its end: the connection dropped mid-download. */
+export class DownloadBrokenError extends Error {
+  constructor(cause: unknown) {
+    super('The download broke off', { cause });
+    this.name = 'DownloadBrokenError';
+  }
+}
+
 /** A 2xx answer that is not JSON or not the promised shape, such as a proxy's HTML page. */
 export class MalformedResponseError extends Error {
   constructor(route: string, cause?: unknown) {
@@ -1736,8 +1744,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       )?.[1];
       // The stream the file holds: the box takes the other where the one asked for is not kept.
       const held = response.headers.get('X-Bullseye-Stream');
+      let blob: Blob;
+      try {
+        blob = await response.blob();
+      } catch (cause) {
+        // The box sent the start of the file, then the connection ended (or the box cut it off).
+        throw new DownloadBrokenError(cause);
+      }
       return {
-        blob: await response.blob(),
+        blob,
         fileName: named ?? 'clip.mp4',
         ...(held === 'main' || held === 'sub' ? { stream: held } : {}),
       };

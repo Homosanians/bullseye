@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '../../api/client';
+import { ApiError, DownloadBrokenError, NetworkError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { StreamRole } from '../../api/types';
+import { isIndexingProblem } from '../recordingsIndexing';
 
 /*
  * The download of one span of a camera as an MP4 (`GET devices/{id}/clip`), shared by the event
@@ -16,6 +18,16 @@ export const MAX_CLIP_MS = 30 * 60_000;
 /** How long the words of a failed download stay. */
 const FAILED_WORDS_MS = 6000;
 
+/**
+ * How long a download waits, busy, for the recorder to finish indexing its recordings after a
+ * restart (503 recordings-indexing, which the clip route answers until the index is whole: about two
+ * minutes on a full volume, more while the disks are busy) before it gives up and says so.
+ */
+export const INDEXING_WAIT_MS = 5 * 60_000;
+
+/** The wait between asks while the recordings are indexed, when the answer names none. */
+const INDEXING_RETRY_MS = 10_000;
+
 export type DownloadState =
   | { kind: 'idle' }
   | { kind: 'busy' }
@@ -28,14 +40,36 @@ export function downloadNote(state: DownloadState): string | null {
   return state.kind === 'failed' || state.kind === 'fellBack' ? state.words : null;
 }
 
-export function downloadWords(error: unknown): string {
+/**
+ * Why a download failed, in words: the refusals the UI knows in its own words, any other answer of
+ * the box in the box's (its problem's detail, else its title), and apart from those a box that did
+ * not answer and a download that broke off once it had begun.
+ */
+export function downloadWords(error: unknown, t: TFunction): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return 'You may not download footage of this camera.';
-    if (error.status === 404) return 'No footage was kept of this clip.';
-    if (error.status === 429) return 'Another download is under way. Try again when it ends.';
-    if (error.status === 422) return 'The server will not make a clip of this span.';
+    if (error.status === 403) return t('clipDownload.forbidden');
+    if (error.status === 404) return t('clipDownload.noFootage');
+    if (error.status === 429) return t('clipDownload.busy');
+    if (error.status === 422) return t('clipDownload.refused');
+    const reason = error.problem.detail ?? error.problem.title;
+    if (reason.trim() !== '') return reason;
   }
-  return 'The clip could not be downloaded. Try again.';
+  if (error instanceof NetworkError) return t('clipDownload.noAnswer');
+  if (error instanceof DownloadBrokenError) return t('clipDownload.brokeOff');
+  return t('clipDownload.failed');
+}
+
+/** Resolves after `ms`, or at once when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+  });
 }
 
 /** Saves a file the browser holds, as a link with `download` does. */
@@ -105,39 +139,51 @@ export function useClipDownload(): {
       const controller = new AbortController();
       running.current = controller;
       setState({ kind: 'busy' });
-      api
-        .downloadClip(
-          cameraId,
-          {
-            from: new Date(fromMs).toISOString(),
-            to: new Date(toMs).toISOString(),
-            ...(stream === undefined ? {} : { stream }),
-          },
-          controller.signal,
-        )
-        .then(
-          ({ blob, fileName, stream: held }) => {
-            // Closed, or moved on, while the server prepared it: nothing is saved.
-            if (controller.signal.aborted) return;
-            running.current = null;
-            saveFile(blob, fileName);
-            // The box takes the other quality where the one asked for (HQ by default) is not kept.
-            const asked = stream ?? 'main';
-            if (held !== undefined && held !== asked) {
-              setState({
-                kind: 'fellBack',
-                words: held === 'sub' ? t('clipDownload.gotStandard') : t('clipDownload.gotHigh'),
-              });
-            } else {
-              setState({ kind: 'idle' });
-            }
-          },
-          (error: unknown) => {
-            if (controller.signal.aborted) return;
-            running.current = null;
-            setState({ kind: 'failed', words: downloadWords(error) });
-          },
-        );
+      const request = {
+        from: new Date(fromMs).toISOString(),
+        to: new Date(toMs).toISOString(),
+        ...(stream === undefined ? {} : { stream }),
+      };
+      const until = Date.now() + INDEXING_WAIT_MS;
+      // After a restart the recorder indexes its recordings for a while, and the box refuses clips
+      // until the index is whole: the download waits that out, busy, rather than failing.
+      const ask = async () => {
+        for (;;) {
+          // Cancelled while it waited: no more is asked, and nothing is said of it.
+          controller.signal.throwIfAborted();
+          try {
+            return await api.downloadClip(cameraId, request, controller.signal);
+          } catch (error) {
+            if (!isIndexingProblem(error) || controller.signal.aborted) throw error;
+            const wait = ((error as ApiError).retryAfterSeconds ?? 0) * 1000 || INDEXING_RETRY_MS;
+            if (Date.now() + wait > until) throw error;
+            await pause(wait, controller.signal);
+          }
+        }
+      };
+      ask().then(
+        ({ blob, fileName, stream: held }) => {
+          // Closed, or moved on, while the server prepared it: nothing is saved.
+          if (controller.signal.aborted) return;
+          running.current = null;
+          saveFile(blob, fileName);
+          // The box takes the other quality where the one asked for (HQ by default) is not kept.
+          const asked = stream ?? 'main';
+          if (held !== undefined && held !== asked) {
+            setState({
+              kind: 'fellBack',
+              words: held === 'sub' ? t('clipDownload.gotStandard') : t('clipDownload.gotHigh'),
+            });
+          } else {
+            setState({ kind: 'idle' });
+          }
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted) return;
+          running.current = null;
+          setState({ kind: 'failed', words: downloadWords(error, t) });
+        },
+      );
     },
     [api, t],
   );
