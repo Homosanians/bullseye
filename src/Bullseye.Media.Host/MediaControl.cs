@@ -579,6 +579,13 @@ public sealed class MediaControl
         IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> audio = index.AudioIn(request.CameraId, role, from, to);
         foreach (IndexedSegment segment in index.Segments(request.CameraId, role, from, to))
         {
+            // A reader of footage (it takes a partial list) is not given a segment retention is deleting: its file may be gone
+            // while its row stays. The release of an id (it does not) sees every row, as long as one stays.
+            if (request.AcceptIncomplete && index.IsRemoving(segment.Id))
+            {
+                continue;
+            }
+
             var listed = new Wire.Segment
             {
                 StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),

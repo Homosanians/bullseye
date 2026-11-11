@@ -748,6 +748,21 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void A_segment_retention_is_removing_is_left_out_for_a_reader_of_footage_and_kept_for_the_release_of_an_id()
+    {
+        Indexed(StreamRole.Main, 0, 10);
+        Indexed(StreamRole.Main, 10, 10);
+        _index.AddMissing(_store);
+        _index.Removing(new SegmentId("yard", StreamRole.Main, StartUtc));
+
+        Wire.SegmentsReply clip = _control.Segments(YardMain(0, TimeSpan.FromSeconds(20)));
+        Wire.SegmentsReply release = _control.Segments(YardMain(0, TimeSpan.FromSeconds(20), acceptIncomplete: false));
+
+        Assert.Equal([StartUtc.AddSeconds(10).ToUnixTimeMilliseconds()], clip.Segments.Select(segment => segment.StartUnixMs));
+        Assert.Equal(2, release.Segments.Count);
+    }
+
+    [Fact]
     public void Segments_of_a_range_that_ends_after_the_moment_are_flagged_as_before()
     {
         Indexed(StreamRole.Main, 0, 10);

@@ -141,7 +141,7 @@ public sealed class SegmentIndexWholeBeforeTests : IDisposable
     }
 
     [Fact]
-    public void A_segment_retention_is_removing_is_left_out_of_the_list_until_its_row_goes_or_its_delete_fails()
+    public void A_segment_retention_is_removing_is_said_so_until_its_row_goes_or_its_delete_fails_and_stays_in_the_shared_list()
     {
         SegmentId gone = Stored(0);
         SegmentId kept = Stored(5);
@@ -149,12 +149,48 @@ public sealed class SegmentIndexWholeBeforeTests : IDisposable
 
         index.Removing(gone);
         index.Removing(kept);
-        Assert.Empty(index.Segments("gate", StreamRole.Main, T0, T0.AddMinutes(10)));
-        Assert.NotNull(index.Find(gone));
+        Assert.True(index.IsRemoving(gone));
+        Assert.True(index.IsRemoving(kept));
+
+        // Retention and the release of an id read this list: every row that stays is in it.
+        Assert.Equal([gone, kept], index.Segments("gate", StreamRole.Main, T0, T0.AddMinutes(10)).Select(segment => segment.Id));
 
         index.NotRemoving(kept);
         index.Removed([gone]);
+        Assert.False(index.IsRemoving(gone));
+        Assert.False(index.IsRemoving(kept));
         Assert.Equal([kept], index.Segments("gate", StreamRole.Main, T0, T0.AddMinutes(10)).Select(segment => segment.Id));
+    }
+
+    [Fact]
+    public void A_moment_later_than_the_clock_that_cannot_be_removed_costs_the_trust_and_not_the_index()
+    {
+        Stored(0);
+        using (SegmentIndex first = SegmentIndex.OpenOrRebuild(IndexPath, _store, _time, out _, fill: true, verify: true))
+        {
+            first.MarkWholeBefore(T0.AddHours(2));
+        }
+
+        // The removal is refused, as for a database another program holds.
+        SegmentIndex.BeforeForgetWholeBefore.Value = static () => throw new Microsoft.Data.Sqlite.SqliteException("Injected: database is locked.", 5);
+        SegmentIndex index;
+        IndexRecovery recovery;
+        try
+        {
+            index = SegmentIndex.OpenOrRebuild(IndexPath, _store, _time, out recovery, fill: false, verify: true);
+        }
+        finally
+        {
+            SegmentIndex.BeforeForgetWholeBefore.Value = null;
+        }
+
+        using SegmentIndex opened = index;
+
+        Assert.NotNull(recovery.WholeBeforeFailure);
+        Assert.False(recovery.Rebuilt);
+        Assert.Null(recovery.SetAside);
+        Assert.Null(index.WholeBefore);
+        Assert.NotNull(index.Find(Id(0)));
     }
 
     [Fact]

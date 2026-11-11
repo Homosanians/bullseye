@@ -23,6 +23,12 @@ public sealed record IndexRecovery(bool Rebuilt, int Added, int Removed, string?
     /// and the moment the listing began lacks one (<see cref="SegmentIndex.MarkWholeBefore"/>).
     /// </summary>
     public DateTimeOffset? OldestLeftToWriters { get; init; }
+
+    /// <summary>
+    /// Not null when the open could not read the kept moment (<see cref="SegmentIndex.WholeBefore"/>), or could not remove one
+    /// later than the clock. The index is opened all the same and vouches for no moment; the caller logs this.
+    /// </summary>
+    public Microsoft.Data.Sqlite.SqliteException? WholeBeforeFailure { get; init; }
 }
 
 /// <summary>

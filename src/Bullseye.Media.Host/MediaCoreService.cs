@@ -60,6 +60,11 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
             }
         }
 
+        if (recovery.WholeBeforeFailure is { } failure)
+        {
+            HostLog.IndexWholeNotRead(logger, failure, IndexFeed.CauseOf(failure));
+        }
+
         setAside = recovery.SetAside;
         if (setAside is not null)
         {

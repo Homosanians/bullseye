@@ -123,17 +123,17 @@ public sealed partial class RetentionExecutorTests : IDisposable
     }
 
     [Fact]
-    public async Task A_segment_is_left_out_of_the_lists_from_before_its_file_is_deleted_until_its_row_has_gone()
+    public async Task A_segment_is_said_to_be_removing_from_before_its_file_is_deleted_until_its_row_has_gone()
     {
         // A clip that finds the file missing between the delete and the removal of the row is told retention removed it.
         SegmentId old = Recorded(daysAgo: 31);
         Recorded(daysAgo: 29);
-        bool listedWhileDeleting = true;
+        bool removingWhileDeleting = false;
         _store.FailWhen = operation =>
         {
             if (operation == "delete")
             {
-                listedWhileDeleting = _index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)).Count > 0;
+                removingWhileDeleting = _index.IsRemoving(old);
             }
 
             return false;
@@ -141,20 +141,56 @@ public sealed partial class RetentionExecutorTests : IDisposable
 
         await Executor().RunOnceAsync(CancellationToken.None);
 
-        Assert.False(listedWhileDeleting);
+        Assert.True(removingWhileDeleting);
         Assert.Null(_index.Find(old));
-        Assert.Empty(_index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)));
+        Assert.False(_index.IsRemoving(old));
     }
 
     [Fact]
-    public async Task A_segment_whose_delete_failed_is_listed_again()
+    public async Task A_segment_whose_delete_failed_is_not_said_to_be_removing()
     {
         SegmentId old = Recorded(daysAgo: 31);
         _store.FailWhen = operation => operation == "delete";
 
         await Executor().RunOnceAsync(CancellationToken.None);
 
+        Assert.False(_index.IsRemoving(old));
         Assert.Single(_index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)));
+    }
+
+    [Fact]
+    public async Task A_row_whose_removal_failed_after_its_file_went_stays_in_the_shared_list_and_the_next_pass_removes_it()
+    {
+        // The release of an id and retention's own plan read the shared list: the row is in it as long as it stays.
+        SegmentId old = Recorded(daysAgo: 31);
+        Microsoft.Data.Sqlite.SqliteConnection? holder = null;
+        _store.FailWhen = operation =>
+        {
+            if (operation == "delete" && holder is null)
+            {
+                // Another program takes the write lock as the file goes: the removal of the row is refused.
+                holder = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = IndexPath, Pooling = false }.ToString());
+                holder.Open();
+                using Microsoft.Data.Sqlite.SqliteCommand begin = holder.CreateCommand();
+                begin.CommandText = "BEGIN IMMEDIATE;";
+                begin.ExecuteNonQuery();
+            }
+
+            return false;
+        };
+
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.DoesNotContain(old, OnDisk);
+        Assert.NotNull(_index.Find(old));
+        Assert.Single(_index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)));
+        Assert.True(_index.IsRemoving(old));
+
+        holder!.Dispose();
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Null(_index.Find(old));
+        Assert.False(_index.IsRemoving(old));
     }
 
     [Fact]

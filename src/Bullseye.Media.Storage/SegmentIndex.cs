@@ -281,29 +281,56 @@ public sealed class SegmentIndex : IDisposable
     /// Reads the moment kept by <see cref="MarkWholeBefore"/> in an earlier run. One later than <paramref name="now"/> (the clock
     /// was set back since) is not taken and is removed from the file: what this run records may be stamped before it, and once
     /// the clock is put right again the moment would vouch for that too. Nothing is vouched for until a reconcile keeps a new one.
+    /// The removal is synced to the disk at once: the log is otherwise synced only at a checkpoint, and a power failure before
+    /// one would bring the moment back. A moment that cannot be read or removed costs the trust and nothing else: the index is
+    /// opened as it is, never moved aside for it, and the failure is answered for the caller to tell.
     /// </summary>
-    private void LoadWholeBefore(DateTimeOffset now)
+    /// <summary>Test seam, for the flow that sets it only: called as a moment later than the clock is about to be removed; a <see cref="SqliteException"/> it throws is taken as the removal failing.</summary>
+    internal static readonly AsyncLocal<Action?> BeforeForgetWholeBefore = new();
+
+    private SqliteException? LoadWholeBefore(DateTimeOffset now)
     {
         lock (_writeGate)
         {
-            using SqliteCommand read = Command(transaction: null, SegmentIndexSql.ReadMeta);
-            read.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
-            if (read.ExecuteScalar() is not string text)
+            try
             {
-                return;
-            }
+                using SqliteCommand read = Command(transaction: null, SegmentIndexSql.ReadMeta);
+                read.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
+                if (read.ExecuteScalar() is not string text)
+                {
+                    return null;
+                }
 
-            if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long ms)
-                && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds()
-                && ms <= now.ToUnixTimeMilliseconds())
+                if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long ms)
+                    && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds()
+                    && ms <= now.ToUnixTimeMilliseconds())
+                {
+                    Volatile.Write(ref _wholeBeforeMs, ms);
+                    return null;
+                }
+
+                BeforeForgetWholeBefore.Value?.Invoke();
+                using SqliteCommand full = Command(transaction: null, "PRAGMA synchronous = FULL;");
+                full.ExecuteNonQuery();
+                try
+                {
+                    using SqliteCommand forget = Command(transaction: null, SegmentIndexSql.ForgetMeta);
+                    forget.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
+                    forget.ExecuteNonQuery();
+                }
+                finally
+                {
+                    using SqliteCommand normal = Command(transaction: null, "PRAGMA synchronous = NORMAL;");
+                    normal.ExecuteNonQuery();
+                }
+
+                return null;
+            }
+            catch (SqliteException error)
             {
-                Volatile.Write(ref _wholeBeforeMs, ms);
-                return;
+                Volatile.Write(ref _wholeBeforeMs, long.MinValue);
+                return error;
             }
-
-            using SqliteCommand forget = Command(transaction: null, SegmentIndexSql.ForgetMeta);
-            forget.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
-            forget.ExecuteNonQuery();
         }
     }
 
@@ -391,13 +418,10 @@ public sealed class SegmentIndex : IDisposable
         {
             // Only a file that was there and usable vouches for anything; a new one starts with nothing known.
             index._checked = verify && !made;
-            if (!made)
-            {
-                index.LoadWholeBefore(time.GetUtcNow());
-            }
+            SqliteException? wholeBeforeFailure = made ? null : index.LoadWholeBefore(time.GetUtcNow());
 
             IndexRecovery reconciled = fill ? index.AddMissing(store) : new IndexRecovery(Rebuilt: false, Added: 0, Removed: 0, SetAside: null);
-            recovery = reconciled with { Rebuilt = made, SetAside = setAside };
+            recovery = reconciled with { Rebuilt = made, SetAside = setAside, WholeBeforeFailure = wholeBeforeFailure };
             return index;
         }
         catch
@@ -761,9 +785,9 @@ public sealed class SegmentIndex : IDisposable
 
     /// <summary>
     /// Retention is about to delete this segment's file, and its row goes only after (<see cref="Removed"/>): from now on
-    /// <see cref="Segments"/> leaves it out, so that a reader does not take a file retention deleted for one gone by other means.
-    /// Held in memory until <see cref="Removed"/> or <see cref="NotRemoving"/>; a row whose removal failed stays left out
-    /// for the rest of the run, as its file is gone.
+    /// <see cref="IsRemoving"/> says so, and a reader of footage leaves it out rather than take a file retention deleted for one
+    /// gone by other means. Held in memory until <see cref="Removed"/> or <see cref="NotRemoving"/>; for a row whose removal
+    /// failed that is the next pass of retention, which plans it again, finds no file and removes it.
     /// </summary>
     public void Removing(SegmentId id) => _removing.TryAdd(Key(id), 0);
 
@@ -838,7 +862,14 @@ public sealed class SegmentIndex : IDisposable
     /// what a player needs, not for a month.
     /// </summary>
     public IReadOnlyList<IndexedSegment> Segments(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to) =>
-        _removing.IsEmpty ? [.. InRange(cameraId, stream, from, to)] : [.. InRange(cameraId, stream, from, to).Where(segment => !_removing.ContainsKey(segment.Id))];
+        [.. InRange(cameraId, stream, from, to)];
+
+    /// <summary>
+    /// Whether retention is deleting this segment's file, or deleted it while its row stayed (<see cref="Removing"/>). Only a
+    /// reader of footage leaves such a segment out; retention, which plans the row again, and the release of an id, which must
+    /// see every row, do not.
+    /// </summary>
+    public bool IsRemoving(SegmentId id) => !_removing.IsEmpty && _removing.ContainsKey(Key(id));
 
     /// <summary>The segment as the index has it, open or closed; null when it has none.</summary>
     public IndexedSegment? Find(SegmentId id)
