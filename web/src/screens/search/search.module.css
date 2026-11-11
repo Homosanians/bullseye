@@ -934,20 +934,26 @@ button.cardBody:focus-visible {
  * stays true. Its picture still loads, after those on screen (`StillLoader`). A result under the
  * pointer, with the focus or its menu, or just arrived is drawn in full, so its grown picture,
  * menu or highlight is never clipped.
+ *
+ * Only where a mouse scrolls the list: on a touch screen the browser kept skipping results that
+ * had scrolled onto it, so a row showed only its background. A phone draws
+ * every result; its pictures still load on screen first.
  */
-.row,
-.card {
-  content-visibility: auto;
-}
+@media (hover: hover) and (pointer: fine) {
+  .row,
+  .card {
+    content-visibility: auto;
+  }
 
-.row {
-  /* A row is 80 px: three 20 px lines, their two 2 px gaps and 8 px above and below. */
-  contain-intrinsic-block-size: auto 80px;
-}
+  .row {
+    /* A row is 80 px: three 20 px lines, their two 2 px gaps and 8 px above and below. */
+    contain-intrinsic-block-size: auto 80px;
+  }
 
-.card {
-  /* A card is 129 to 152 px at 1280 to 1440 px (its picture follows the width): about the middle. */
-  contain-intrinsic-block-size: auto 140px;
+  .card {
+    /* A card is 129 to 152 px at 1280 to 1440 px (its picture follows the width): about the middle. */
+    contain-intrinsic-block-size: auto 140px;
+  }
 }
 
 /* The result playing in the Events page's player pane: the selected row's surface; a card, whose
