@@ -103,6 +103,8 @@ test('a short room scrolls in whole rows of at least the least cell', async () =
   expect(grid).toHaveAttribute('data-scrolls', '');
   expect(grid).toHaveAttribute('data-rows-per-screen', '1');
   expect(parseFloat(grid.style.getPropertyValue('--live-row-height'))).toBeCloseTo(200, 6);
+  // Whole screens of rows: 3 screens of one row, so each screen's first row can reach the top.
+  expect(grid.style.getPropertyValue('--live-rows')).toBe('3');
   // The grid comes to rest on the first camera of each screen only.
   const starts = [...grid.querySelectorAll(':scope > li')].map((li) =>
     li.hasAttribute('data-screen-start'),
@@ -116,6 +118,7 @@ test('a short room scrolls in whole rows of at least the least cell', async () =
   });
   expect(grid).not.toHaveAttribute('data-scrolls');
   expect(parseFloat(grid.style.getPropertyValue('--live-row-height'))).toBeCloseTo(240, 6);
+  expect(grid.style.getPropertyValue('--live-rows')).toBe('');
 });
 
 test('one camera opened large keeps its thumbnails, not the rows', async () => {
@@ -145,8 +148,15 @@ test('the cells fill the room from the top left, the tiles their cells', () => {
   const wholeRows = css.match(/\.liveGrid\[data-whole-rows\][^{]*\{[^}]*\}/g) ?? [];
   for (const block of wholeRows) {
     expect(block).not.toMatch(/(justify|align)-content: center/);
-    expect(block).not.toMatch(/--live-tile-width|--live-rows\b/);
+    expect(block).not.toMatch(/--live-tile-width/);
   }
+  // Only scrolling do the rows run to whole screens.
+  const scrolling =
+    /\.liveGrid\[data-whole-rows\]\[data-scrolls\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(scrolling).toMatch(
+    /grid-template-rows: repeat\(var\(--live-rows\), var\(--live-row-height\)\);/,
+  );
+  expect(rule).not.toMatch(/--live-rows/);
 });
 
 test('auto’s number beside a chosen count is the one auto draws once picked', async () => {

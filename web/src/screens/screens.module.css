@@ -549,7 +549,13 @@
   aspect-ratio: auto;
 }
 
+/*
+ * Scrolling, the rows run to whole screens (`--live-rows`: PageDown ends on the
+ * last screen's top), the last screen's empty places kept, so every screen's first row can come
+ * to rest on the room's top.
+ */
 .liveGrid[data-whole-rows][data-scrolls] {
+  grid-template-rows: repeat(var(--live-rows), var(--live-row-height));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;

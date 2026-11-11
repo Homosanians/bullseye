@@ -1605,6 +1605,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         // Whole screens of rows: the last one's empty places keep their room, so
                         // the grid can come to rest on it.
                         '--live-row-height': `${String(rows.rowHeight)}px`,
+                        // Scrolling, whole screens of rows: the last one's empty places keep
+                        // their room, so the grid can come to rest on its top.
+                        ...(rows.scrolls
+                          ? { '--live-rows': rows.screens * rows.rowsPerScreen }
+                          : {}),
                         '--live-room': `${String(room.height)}px`,
                       } as CSSProperties)
                 }

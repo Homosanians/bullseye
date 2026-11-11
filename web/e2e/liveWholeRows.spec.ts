@@ -109,8 +109,10 @@ async function cellsFill(page: Page): Promise<void> {
     }
     const row = cells.filter(({ cell }) => Math.abs(cell.top - first.top) < 1);
     const heights = rows.map((cell) => cell.height);
+    // From the content's origin: the grid may be scrolled.
+    const top = box.top + list.clientTop - list.scrollTop;
     return {
-      top: first.top - box.top,
+      top: first.top - top,
       left: first.left - box.left,
       right:
         box.left + list.clientLeft + list.clientWidth - Math.max(...row.map((c) => c.cell.right)),
