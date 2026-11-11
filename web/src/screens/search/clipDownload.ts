@@ -3,7 +3,14 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ApiError, DownloadBrokenError, NetworkError } from '../../api/client';
 import { useApi } from '../../api/context';
-import type { StreamRole } from '../../api/types';
+import {
+  PROBLEM_MEDIA_UNAVAILABLE,
+  PROBLEM_NOT_FOUND,
+  PROBLEM_RECORDINGS_INDEXING,
+  PROBLEM_TOO_MANY_RECORDINGS,
+  PROBLEM_VALIDATION,
+  type StreamRole,
+} from '../../api/types';
 import { isIndexingProblem } from '../recordingsIndexing';
 
 /*
@@ -40,9 +47,18 @@ export function downloadNote(state: DownloadState): string | null {
   return state.kind === 'failed' || state.kind === 'fellBack' ? state.words : null;
 }
 
+/** The problems `GET devices/{id}/clip` answers with (ClipApi), whose words the user may read. */
+const CLIP_PROBLEMS: ReadonlySet<string> = new Set([
+  PROBLEM_MEDIA_UNAVAILABLE,
+  PROBLEM_RECORDINGS_INDEXING,
+  PROBLEM_NOT_FOUND,
+  PROBLEM_VALIDATION,
+  PROBLEM_TOO_MANY_RECORDINGS,
+]);
+
 /**
- * Why a download failed, in words: the refusals the UI knows in its own words, any other answer of
- * the box in the box's (its problem's detail, else its title), and apart from those a box that did
+ * Why a download failed, in words: the refusals the UI knows in its own words, the other typed answers
+ * of the clip route in the box's (its problem's detail, else its title), and apart from those a box that did
  * not answer and a download that broke off once it had begun.
  */
 export function downloadWords(error: unknown, t: TFunction): string {
@@ -51,8 +67,12 @@ export function downloadWords(error: unknown, t: TFunction): string {
     if (error.status === 404) return t('clipDownload.noFootage');
     if (error.status === 429) return t('clipDownload.busy');
     if (error.status === 422) return t('clipDownload.refused');
-    const reason = error.problem.detail ?? error.problem.title;
-    if (reason.trim() !== '') return reason;
+    // Only the typed answers the clip route gives are in words meant for the user; an uncaught
+    // failure's detail is a trace id, and a proxy's error page has no words of the box at all.
+    if (CLIP_PROBLEMS.has(error.problem.type)) {
+      const reason = error.problem.detail ?? error.problem.title;
+      if (reason.trim() !== '') return reason;
+    }
   }
   if (error instanceof NetworkError) return t('clipDownload.noAnswer');
   if (error instanceof DownloadBrokenError) return t('clipDownload.brokeOff');

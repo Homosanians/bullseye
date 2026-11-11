@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, DownloadBrokenError, NetworkError } from '../../api/client';
 import { ApiContext } from '../../api/context';
-import { PROBLEM_RECORDINGS_INDEXING } from '../../api/types';
+import { PROBLEM_MEDIA_UNAVAILABLE, PROBLEM_RECORDINGS_INDEXING } from '../../api/types';
 import { downloadWords, useClipDownload } from './clipDownload';
 
 const t = i18next.t.bind(i18next);
@@ -28,17 +28,34 @@ test('the refusals the UI knows keep their own words', () => {
   expect(downloadWords(problem(422), t)).toBe('The server will not make a clip of this span.');
 });
 
-test('any other answer of the box says the reason the box gave', () => {
+test('a typed answer of the clip route says the reason the box gave', () => {
   expect(
     downloadWords(
-      problem(503, 'The footage could not be read. Try the download again in a moment.'),
+      problem(
+        503,
+        'The footage could not be read. Try the download again in a moment.',
+        PROBLEM_MEDIA_UNAVAILABLE,
+      ),
       t,
     ),
   ).toBe('The footage could not be read. Try the download again in a moment.');
 });
 
-test('an answer with no reason says its title', () => {
-  expect(downloadWords(problem(500), t)).toBe('Refused');
+test('a typed answer with no reason says its title', () => {
+  expect(downloadWords(problem(503, undefined, PROBLEM_MEDIA_UNAVAILABLE), t)).toBe('Refused');
+});
+
+test('an uncaught failure does not show its trace id', () => {
+  expect(
+    downloadWords(
+      problem(500, 'Trace 0HNQ025PDQQ4Q:0000020F.', 'urn:bullseye:problem:internal'),
+      t,
+    ),
+  ).toBe('The clip could not be downloaded. Try again.');
+});
+
+test('an error page of a proxy keeps the general words', () => {
+  expect(downloadWords(problem(502), t)).toBe('The clip could not be downloaded. Try again.');
 });
 
 test('no answer at all says the box did not answer', () => {
