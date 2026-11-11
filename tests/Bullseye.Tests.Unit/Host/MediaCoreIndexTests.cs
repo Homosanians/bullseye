@@ -331,6 +331,44 @@ public sealed class MediaCoreIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task The_moment_an_earlier_run_kept_is_vouched_for_once_the_check_passes_without_waiting_for_the_look_over_the_volume()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        string recordings = Path.Combine(_directory.Path, "recordings");
+        using var recoveryBegan = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var files = new FileSegmentStore(recordings)
+        {
+            RecoveryBegins = () =>
+            {
+                recoveryBegan.Set();
+                release.Wait(Soon);
+            },
+        };
+        using (SegmentIndex before = SegmentIndex.OpenOrRebuild(IndexPath, files, time, out _, fill: false, verify: false))
+        {
+            before.MarkWholeBefore(StartUtc.AddMinutes(-5));
+        }
+
+        SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, files, time, out _, fill: false, verify: false);
+        _indexes.Add(index);
+        using var upkeep = new IndexUpkeep(index, files, time, _log, meter: null);
+        upkeep.Start();
+        try
+        {
+            Assert.True(recoveryBegan.Wait(Soon), "the look over the volume never began");
+            Assert.Equal(StartUtc.AddMinutes(-5), index.WholeBefore);
+            Assert.False(index.IsComplete);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.True(await upkeep.StopAsync(Soon));
+    }
+
+    [Fact]
     public async Task A_reconcile_whose_listing_failed_keeps_no_moment()
     {
         var time = new ManualTimeProvider(StartUtc);

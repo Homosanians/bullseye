@@ -435,6 +435,14 @@ internal sealed class IndexUpkeep : IDisposable
         long? lastEnded = null;
         try
         {
+            // The check first: it takes seconds, where the look over the volume below takes minutes on a full one, and until it
+            // has passed the index vouches for no moment (SegmentIndex.WholeBefore), so a clip of earlier footage would wait for
+            // both. It still comes before the reconcile, which is what writes into the index.
+            if (Interlocked.Exchange(ref _verifyWanted, 0) == 1)
+            {
+                await Task.Factory.StartNew(Check, stopping, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            }
+
             // What a crash left half-named is put right before the first reconcile lists the volume, and beside the recording:
             // its listing of the whole volume took minutes on a full one, all of them before anything recorded, when it ran at the start.
             if (_store is FileSegmentStore files)
