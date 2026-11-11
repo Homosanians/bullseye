@@ -21,6 +21,12 @@ internal sealed class FakeAiHost : IAiHost
     /// <summary>What <see cref="StatusAsync"/> answers; null, the default, is an AI host that is not running.</summary>
     public AiStatusReply? Status { get; set; }
 
+    /// <summary>Makes each <see cref="StatusAsync"/> reply from the status as it is when called; runs after the reply is made (a late reply).</summary>
+    public Func<AiStatusReply?>? StatusNow { get; set; }
+
+    /// <summary>Runs after <see cref="StatusAsync"/> has made its reply and before the caller gets it: a reply that arrives late.</summary>
+    public Action? AfterStatus { get; set; }
+
     /// <summary>What <see cref="ApplyAsync"/> answers besides the version; null for a plain acceptance.</summary>
     public Func<AnalysisConfiguration, ApplyAnalysisReply>? Reply { get; set; }
 
@@ -200,7 +206,12 @@ internal sealed class FakeAiHost : IAiHost
         return Task.FromResult(reply);
     }
 
-    public Task<AiStatusReply?> StatusAsync(CancellationToken cancellation) => Task.FromResult(Status?.Clone());
+    public Task<AiStatusReply?> StatusAsync(CancellationToken cancellation)
+    {
+        AiStatusReply? reply = StatusNow is { } now ? now() : Status?.Clone();
+        AfterStatus?.Invoke();
+        return Task.FromResult(reply);
+    }
 
     private readonly List<ReplayRequest> _replays = [];
     private int _replaysCancelled;
