@@ -567,7 +567,29 @@ public sealed partial class NotificationDispatcher
             return false;
         }
 
+        // A filter that matches by a module's condition (a plate's text or list) tells only a user who views that module's feature now
+        // (permissions layer 1): the notice would carry the plate.
+        if (!ViewsModulesOf(user, Modules.ModuleGate.KindsOf(filter.Conditions), trigger))
+        {
+            return false;
+        }
+
         return !NotificationTriggers.IsAboutACamera(trigger) || _store.Cameras(user.Id).Contains(cameraId);
+    }
+
+    /// <summary>
+    /// Whether the user views the feature of every module whose condition kinds a notice is driven by (permissions layer 1); a notice they
+    /// may not have is skipped and logged. True without a registry.
+    /// </summary>
+    private bool ViewsModulesOf(UserRecord user, IEnumerable<string> kinds, string trigger)
+    {
+        if (Registry is null || Modules.ModuleGate.FeatureNotViewed(new Domain.Access.Principal(user.ToAccessUser()), kinds, Registry) is not { } feature)
+        {
+            return true;
+        }
+
+        ControlLog.NoticeSkippedForFeature(_logger, user.Id, trigger, feature.Id);
+        return false;
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>

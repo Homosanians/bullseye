@@ -287,9 +287,10 @@ public static class CasesApi
             return Problems.Missing("The case");
         }
 
+        // Deleting a case deletes its clips: every clip's camera must be one the user may play back (review, 2026-11-11), unless they are an admin.
         if (!MayDelete(context, found))
         {
-            return Forbidden("You may not delete this case.");
+            return Forbidden("The case holds clips of cameras you may not see, so only an admin may delete it.");
         }
 
         int clips = store.Clips(caseId).Count;
@@ -688,15 +689,21 @@ public static class CasesApi
         return owns || ManagesAll(context) ? found : null;
     }
 
-    /// <summary>Whether the caller manages every case: the cases feature at manage (an admin, and an admin token, do).</summary>
+    /// <summary>Whether the caller manages every case: the cases feature at manage (an admin, and an admin-role token, do).</summary>
     private static bool ManagesAll(HttpContext context) =>
         AccessControl.DecideFeature(context.Principal(), FeatureRules.Cases, FeatureLevel.Manage).Allowed;
 
     /// <summary>
-    /// Whether the caller may change and delete a case they reach: today every case they reach (their own, or every case at manage). Layer 2's
-    /// invited viewers will reach a case without this.
+    /// Whether the caller may delete a case: they reach it (their own, or every case at manage), and every one of its clips is of a camera
+    /// they may play back, or they are an admin (review, 2026-11-11: deleting a case deletes clips, as removing one does).
     /// </summary>
-    private static bool MayDelete(HttpContext context, CaseRecord found) => Mine(context, context.RequestServices.GetRequiredService<CaseStore>(), found.Id) is not null;
+    private static bool MayDelete(HttpContext context, CaseRecord found)
+    {
+        CaseStore store = context.RequestServices.GetRequiredService<CaseStore>();
+        Principal? principal = context.Principal();
+        return Mine(context, store, found.Id) is not null
+            && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed || store.Clips(found.Id).All(clip => MayPlay(principal, clip.CameraId)));
+    }
 
     /// <summary>Whether the user has Export on every camera of the case; on an empty case, on at least one camera.</summary>
     private static bool MayExport(HttpContext context, IReadOnlyList<ClipRecord> clips, CameraStore cameras)
@@ -730,7 +737,7 @@ public static class CasesApi
             [.. clips.Where(clip => MayPlay(principal, clip.CameraId)).Select(clip => ClipView(clip, names))],
             [.. context.RequestServices.GetRequiredService<ShareLinkStore>().ForCase(found.Id).Select(view => ShareView(view, now))],
             MayExport(context, clips, context.RequestServices.GetRequiredService<CameraStore>()),
-            MayDelete(context, found),
+            Mine(context, store, found.Id) is not null,
             MayDelete(context, found));
     }
 

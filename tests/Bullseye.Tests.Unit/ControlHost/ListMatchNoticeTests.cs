@@ -368,6 +368,38 @@ public sealed class ListMatchNoticeTests
     }
 
     [Fact]
+    public async Task A_subscriber_without_plates_is_told_of_no_list_match_nor_a_plate_text_match()
+    {
+        // Review, 2026-11-11 (permissions layer 1): a notice of a plate goes only to a user who views plates at send time.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        UserRecord nora = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("nora", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
+            CameraScope.All, CameraScope.None, "a-long-enough-password")
+        {
+            Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None },
+        });
+        FilterStore filters = services.GetRequiredService<FilterStore>();
+        string listFilter = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Anna
+            && filters.Find(subscription.FilterId)!.Name == "Banned").FilterId;
+        (Filter? text, _) = filters.AddPublic(box.Anna, "Grey van by its plate", new FilterConditions([new TextMatchCondition(Plate)]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        foreach ((string user, string filter) in new[] { (nora.Id, listFilter), (nora.Id, text!.Id), (box.Anna, text.Id) })
+        {
+            Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+                GlobalIds.New(now, Random), user, filter, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+            {
+                FollowsLevel = true,
+                Nudge = 0,
+            }));
+        }
+
+        await ReadAsync(box);
+
+        Assert.DoesNotContain(box.Walk.Push.Calls, call => call.UserId == nora.Id);
+        Assert.NotEmpty(Pushes(box));
+    }
+
+    [Fact]
     public void A_list_match_counts_towards_the_hourly_cap()
     {
         var coalescer = new NoticeCoalescer();

@@ -130,7 +130,7 @@ public static class SearchApi
             return Problems.Invalid(new FieldError(text is null ? "list" : "text", off.Message));
         }
 
-        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameraStore, zones, settings);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)
         {
             return unknown;

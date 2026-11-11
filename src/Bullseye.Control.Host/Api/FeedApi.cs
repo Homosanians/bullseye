@@ -322,7 +322,7 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
-        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameras, zones, settings);
         if (unknown is not null)
         {
             return unknown;
@@ -470,7 +470,7 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
-        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameras, zones, settings);
         if (unknown is not null)
         {
             return unknown;

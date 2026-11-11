@@ -109,6 +109,12 @@ public static class ExplainEventApi
             return Problems.Missing("The filter");
         }
 
+        // A module's conditions need its feature at view now (permissions layer 1): no plate is explained to a user without plates.
+        if (Modules.ModuleGate.ConditionsFeatureRefusal(context, stored.Conditions) is { } notViewed)
+        {
+            return notViewed;
+        }
+
         (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings);
         IReadOnlyList<ConditionExplained> lines = stored.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];
         Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);

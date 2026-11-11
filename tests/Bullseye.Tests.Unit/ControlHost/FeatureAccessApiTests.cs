@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Filters;
@@ -139,6 +140,61 @@ public sealed class FeatureAccessApiTests
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (noneText, noneList, noneSaves));
         Assert.Equal(HttpStatusCode.OK, noneSearches);
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Created), (viewerText, viewerSaves));
+    }
+
+    [Fact]
+    public async Task A_plate_filter_is_neither_previewed_nor_used_by_a_user_without_plates_saved_before_or_shared()
+    {
+        // Re-review, 2026-11-11: the draft preview, and a stored filter used by the feed, Search or its own preview, check the level now.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 41);
+        (HttpClient nora, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("nora", "gate", "yard") with { Features = NoPlates }, 42);
+        JsonElement text = JsonDocument.Parse(new FilterConditions([new TextMatchCondition("QX7KZ93")]).ToJson()).RootElement;
+
+        (HttpStatusCode noraPreviews, _) = await SendAsync(nora, HttpMethod.Post, "filters/preview", new { conditions = text });
+        (HttpStatusCode vicPreviews, _) = await SendAsync(vic, HttpMethod.Post, "filters/preview", new { conditions = text });
+        (_, JsonElement vics) = await SendAsync(vic, HttpMethod.Post, "filters", new { name = "Plates", visibility = "private", conditions = text });
+        (_, JsonElement shared) = await SendAsync(host.Client, HttpMethod.Post, "filters", new { name = "Shared plates", visibility = "public", conditions = text });
+        string mine = vics.GetProperty("id").GetString()!;
+        string everyones = shared.GetProperty("id").GetString()!;
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK), (noraPreviews, vicPreviews));
+        (HttpStatusCode before, _) = await SendAsync(vic, HttpMethod.Get, $"search/events?filter={mine}");
+        Assert.Equal(HttpStatusCode.OK, before);
+
+        // Vic loses plates: the filter he saved before reads nothing for him now.
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["plates"] = FeatureLevel.None }));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+        (HttpStatusCode search, _) = await SendAsync(vic, HttpMethod.Get, $"search/events?filter={mine}");
+        (HttpStatusCode feed, _) = await SendAsync(vic, HttpMethod.Get, $"feed?filter={mine}");
+        (HttpStatusCode preview, _) = await SendAsync(vic, HttpMethod.Get, $"filters/{mine}/preview");
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (search, feed, preview));
+
+        // A shared filter of the admin's is no way round it.
+        (HttpStatusCode sharedSearch, _) = await SendAsync(nora, HttpMethod.Get, $"search/events?filter={everyones}");
+        (HttpStatusCode sharedFeed, _) = await SendAsync(nora, HttpMethod.Get, $"feed?filter={everyones}");
+        (HttpStatusCode sharedPreview, _) = await SendAsync(nora, HttpMethod.Get, $"filters/{everyones}/preview");
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (sharedSearch, sharedFeed, sharedPreview));
+    }
+
+    [Fact]
+    public async Task A_case_holding_clips_of_a_camera_the_user_cannot_see_is_deleted_by_an_admin_only()
+    {
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 41);
+        string vics = await CasesApiTests.MakeCaseAsync(vic, "Vic's case");
+        await SendAsync(vic, HttpMethod.Post, $"cases/{vics}/clips", CasesApiTests.Clip("yard", 0, 5));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(vicId, new UserChange(ViewScope: CameraScope.NoneExcept("gate")));
+        (await vic.PostAsJsonAsync("api/v1/session", new { username = "vic", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
+
+        (_, JsonElement view) = await SendAsync(vic, HttpMethod.Get, $"cases/{vics}");
+        (HttpStatusCode refused, JsonElement problem) = await SendAsync(vic, HttpMethod.Delete, $"cases/{vics}");
+        (HttpStatusCode admin, _) = await SendAsync(host.Client, HttpMethod.Delete, $"cases/{vics}");
+
+        Assert.False(view.GetProperty("canDelete").GetBoolean());
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (refused, problem.GetProperty("type").GetString()));
+        Assert.Contains("cameras you may not see", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent, admin);
     }
 
     [Fact]

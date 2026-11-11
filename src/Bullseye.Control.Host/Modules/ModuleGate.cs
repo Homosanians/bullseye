@@ -118,7 +118,25 @@ public static class ModuleGate
             return null;
         }
 
-        foreach (string kind in Kinds(conditions.All).Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
+        return FeatureNotViewed(context.Principal(), KindsOf(conditions), registry) is { } feature
+            ? Access.FeatureRefusal(context, feature, Domain.Access.FeatureLevel.View)
+            : null;
+    }
+
+    /// <summary>Every condition kind a filter's conditions use, those inside an any-of too.</summary>
+    public static IEnumerable<string> KindsOf(Domain.Filters.FilterConditions? conditions) =>
+        conditions is null ? [] : Kinds(conditions.All).Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The first module feature that <paramref name="who"/> does not view among those of the modules contributing <paramref name="kinds"/>
+    /// (a kind is allowed when one contributing module's feature is viewed, or one contributing module declares none); null when every kind
+    /// is allowed. The one rule for Search, filters and notices (permissions layer 1); it names no module.
+    /// </summary>
+    public static Domain.Access.UserFeature? FeatureNotViewed(Domain.Access.Principal? who, IEnumerable<string> kinds, ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+        ArgumentNullException.ThrowIfNull(registry);
+        foreach (string kind in kinds.Where(ModuleContributions.FilterConditionKinds.Contains).Distinct(StringComparer.Ordinal))
         {
             ModuleManifest[] givers = [.. registry.All.Where(module => module.Contributes.FilterConditions.Contains(kind, StringComparer.Ordinal))];
             if (givers.Length == 0 || givers.Any(module => module.UserAccess is null))
@@ -127,9 +145,9 @@ public static class ModuleGate
             }
 
             Domain.Access.UserFeature[] features = [.. givers.Select(module => module.UserAccess!.ToFeature())];
-            if (!features.Any(feature => Domain.Access.AccessControl.DecideFeature(context.Principal(), feature, Domain.Access.FeatureLevel.View).Allowed))
+            if (!features.Any(feature => Domain.Access.AccessControl.DecideFeature(who, feature, Domain.Access.FeatureLevel.View).Allowed))
             {
-                return Access.FeatureRefusal(context, features[0], Domain.Access.FeatureLevel.View);
+                return features[0];
             }
         }
 
