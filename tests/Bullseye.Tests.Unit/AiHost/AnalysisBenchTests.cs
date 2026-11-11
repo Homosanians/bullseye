@@ -165,6 +165,16 @@ public sealed class AnalysisBenchTests : IDisposable
         Assert.Equal(50, recording.Units.Count);
     }
 
+    [Fact]
+    public void A_clip_over_the_limit_is_refused_with_a_reason_and_not_read()
+    {
+        string clip = WriteClip(Path.Combine(_folder, "clip.mp4"));
+
+        InvalidDataException refused = Assert.Throws<InvalidDataException>(() => ClipRecording.Read(clip, maxBytes: 100));
+
+        Assert.Contains("cut a shorter one", refused.Message, StringComparison.Ordinal);
+    }
+
     private static byte[] Key(VideoCodec codec) => codec == VideoCodec.H264 ? TestStreams.Keyframe264() : TestStreams.Keyframe265();
 
     /// <summary>A fragmented MP4 as the recorder writes it: 5 s at 10 fps, a keyframe every second, one fragment per second.</summary>

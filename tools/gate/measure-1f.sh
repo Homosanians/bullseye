@@ -18,7 +18,9 @@
 #
 # Per process (the media core, the control host, the AI host), by the supervisor's pid files in the container: CPU from
 # /proc/<pid>/stat (utime + stime over the run, in % of one core) and the mean RSS (VmRSS from /proc/<pid>/status, sampled
-# every 10 s). With each run, the box's tier-2 wall seconds of the rolling hour that the run added (GET tier2/backlog).
+# every 10 s). With each run, "tier-2 s": the rolling hour's tier-2 wall seconds at its end less those at its start (GET
+# tier2/backlog), 0 when less; jobs that age out of the hour during the run make it an underestimate, so read it as "was there
+# tier-2 work in this run", not as an exact cost.
 # It prints Markdown rows for the 1f gate notes.
 #
 # Settings change only through the API (PATCH settings, PATCH devices/<id>/settings) and are put back at the end, also on an
@@ -113,11 +115,14 @@ setting() {
 
 # change <layer> <path> <json value>: sets a setting through the API, after noting how to put it back (once per layer and path).
 change() {
-  local layer="$1" path="$2" value="$3" route answer now source
+  local layer="$1" path="$2" value="$3" route answer parsed now source
   if [ "$layer" = global ]; then route=settings; else route="devices/$layer/settings"; fi
   if ! grep -q "^$layer $path " "$restore"; then
     answer="$(api GET "$route")"
-    read -r now source <<<"$(setting "$answer" "$path")"
+    # A setting that cannot be read is never changed: without its source, putting it back could overwrite the owner's value.
+    if ! parsed="$(setting "$answer" "$path")"; then exit 1; fi
+    read -r now source <<<"$parsed"
+    if [ -z "$now" ] || [ -z "$source" ]; then echo "measure-1f: the box's answer for $path on $layer cannot be read" >&2; exit 1; fi
     if { [ "$layer" = global ] && [ "$source" = global ]; } || { [ "$layer" != global ] && [ "$source" = camera ]; }; then
       echo "$layer $path value $now" >>"$restore"
     else
@@ -156,7 +161,7 @@ sample() {
       if [ -n "$pid" ] && [ -r "/proc/$pid/stat" ]; then
         ticks=$(awk "{ sub(/^.*\) /, \"\"); print \$12 + \$13 }" "/proc/$pid/stat")
         rss=$(awk "/^VmRSS:/ { print \$2 }" "/proc/$pid/status")
-        echo "$name $ticks $rss"
+        echo "$name ${ticks:--} ${rss:--}"
       else
         echo "$name - -"
       fi
@@ -181,7 +186,8 @@ run() {
     sleep 10
     while read -r name ticks rss; do
       ticks1[$name]="$ticks"
-      if [ "$rss" != - ]; then rss_sum[$name]=$((rss_sum[$name] + rss)); rss_n[$name]=$((rss_n[$name] + 1)); fi
+      # A process that just ended (or a kernel thread) has no VmRSS line: that sample is left out.
+      if [ -n "${rss:-}" ] && [ "$rss" != - ]; then rss_sum[$name]=$((rss_sum[$name] + rss)); rss_n[$name]=$((rss_n[$name] + 1)); fi
     done < <(sample)
   done
   local wall=$(( $(date +%s) - start )) cells=""
@@ -201,17 +207,27 @@ run() {
 
 # plates_off: analysis.plates off globally and on every camera whose own layer has it.
 plates_off() {
-  local camera answer value source queued
-  # The queue's plate jobs (every class of every plates row of GET tier2/backlog): switched off, they would be dropped.
-  queued="$(api GET tier2/backlog | grep -o '"module":"plates","queued":{[^}]*}' | grep -o ':[0-9][0-9]*' | tr -d : | awk '{ s += $1 } END { print s + 0 }')"
+  local camera answer parsed source queued backlog devices cameras
+  # The queue's plate jobs (every class of every plates row of GET tier2/backlog): switched off, they would be dropped. An empty
+  # backlog matches nothing: 0, not a failure.
+  backlog="$(api GET tier2/backlog)"
+  queued="$(printf '%s' "$backlog" | { grep -o '"module":"plates","queued":{[^}]*}' || true; } | { grep -o ':[0-9][0-9]*' || true; } | tr -d : | awk '{ s += $1 } END { print s + 0 }')"
   if [ "$queued" -gt 0 ] && [ "$drop_backlog" = 0 ]; then
     echo "measure-1f: the backlog holds $queued plate jobs, which switching the plates off would drop; run the detection row when it is empty, or give --drop-backlog" >&2
     exit 1
   fi
+  devices="$(api GET devices)"
+  cameras="$(printf '%s' "$devices" | { grep -o '{"id":"[^"]*","kind":"' || true; } | sed 's/{"id":"\([^"]*\)".*/\1/')"
+  if [ -z "$cameras" ]; then
+    echo "measure-1f: the box lists no camera: there is nothing to measure (or its answer could not be read)" >&2
+    exit 1
+  fi
+  echo "measure-1f: $(printf '%s\n' "$cameras" | wc -l | tr -d ' ') cameras" >&2
   change global analysis.plates false
-  for camera in $(api GET devices | grep -o '{"id":"[^"]*","kind":"' | sed 's/{"id":"\([^"]*\)".*/\1/'); do
+  for camera in $cameras; do
     answer="$(api GET "devices/$camera/settings")"
-    read -r value source <<<"$(setting "$answer" analysis.plates)"
+    if ! parsed="$(setting "$answer" analysis.plates)"; then exit 1; fi
+    read -r _ source <<<"$parsed"
     [ "$source" != camera ] || change "$camera" analysis.plates false
   done
 }

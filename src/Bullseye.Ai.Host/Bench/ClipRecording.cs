@@ -34,9 +34,21 @@ public sealed class ClipRecording : IRecordedReader
     public DateTimeOffset End => _units[^1].At;
 
     /// <summary>Reads a fragmented MP4. Throws <see cref="InvalidDataException"/> naming why a file cannot be used.</summary>
-    public static ClipRecording Read(string path)
+    public static ClipRecording Read(string path) => Read(path, MaxBytes);
+
+    /// <summary>The largest clip read: it is held whole in one array, and the bench's figures want a short clip anyway.</summary>
+    public const long MaxBytes = 1L << 30;
+
+    /// <summary><see cref="Read(string)"/> with its own size limit, for tests.</summary>
+    internal static ClipRecording Read(string path, long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(path);
+        long length = new FileInfo(path).Length;
+        if (length > maxBytes)
+        {
+            throw new InvalidDataException($"The clip is {length / 1048576} MiB; the bench reads clips of up to {maxBytes / 1048576} MiB: cut a shorter one (ffmpeg -t).");
+        }
+
         byte[] bytes = File.ReadAllBytes(path);
         using var stream = new MemoryStream(bytes, writable: false);
         TopLevelBox[] boxes = [.. TopLevelBoxes.Walk(stream)];

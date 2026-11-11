@@ -319,7 +319,7 @@ public static class AnalysisBench
         output.WriteLine();
         output.WriteLine($"| {module}: figure | value |");
         output.WriteLine("| --- | --- |");
-        output.WriteLine($"| resident memory before the load | {MiB(figures.ResidentBefore)} |");
+        output.WriteLine($"| resident memory before the load (the clip already read into it) | {MiB(figures.ResidentBefore)} |");
         output.WriteLine($"| resident memory loaded (after the jobs) | {MiB(figures.ResidentLoaded)} ({Signed(figures.ResidentLoaded - figures.ResidentBefore)}) |");
         output.WriteLine($"| the pool's own reading of the load | {MiB(figures.LoadGrowth)} |");
         output.WriteLine($"| resident memory after the unload | {MiB(figures.ResidentUnloaded)} ({Signed(figures.ResidentUnloaded - figures.ResidentBefore)}) |");
