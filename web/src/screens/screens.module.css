@@ -4570,6 +4570,14 @@ a.cardStorage:hover {
     scrollbar-gutter: stable;
   }
 
+  /*
+   * The grid takes its column's room and scrolls itself: the column keeps no gutter of its own, or
+   * it would be a strip right of the tiles.
+   */
+  .liveGridPage[data-whole-rows] > .liveMain {
+    scrollbar-gutter: auto;
+  }
+
   .liveGridPage > .gridScroller {
     position: static;
     align-self: stretch;
