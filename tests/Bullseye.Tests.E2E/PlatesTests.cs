@@ -152,7 +152,11 @@ public class PlatesTests(ITestOutputHelper output)
                 AFewCars);
             PushReceived pushed = await push.WaitForAsync(title => title.StartsWith(Invented + " on " + listName, StringComparison.Ordinal), "the list match's push", AFewCars);
             DateTimeOffset capture = onList!.Value.GetProperty("at").GetDateTimeOffset();
-            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"dev stack, not a gate figure: capture to read seen {(seen - capture).TotalSeconds:0.0} s (polled every 0.5 s), capture to push {(pushed.At - capture).TotalSeconds:0.0} s"));
+
+            // The pushed read is the newest on the list before the push: a car that crossed before the filter was followed is read
+            // onto the list without a push, so the first read seen may be an earlier car's.
+            DateTimeOffset pushedCapture = (await ReadsAsync(admin, id, listId)).Select(read => read.GetProperty("at").GetDateTimeOffset()).Where(at => at <= pushed.At).Max();
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"dev stack, not a gate figure: capture to read seen {(seen - capture).TotalSeconds:0.0} s (polled every 0.5 s), capture to push {(pushed.At - pushedCapture).TotalSeconds:0.0} s"));
         }
         finally
         {
