@@ -170,14 +170,10 @@ test.describe('at 1440 × 900', () => {
     const grid = await settledBox(page.getByRole('list', { name: 'Cameras', exact: true }));
     // The page's padding is all there is between the top bar and the grid.
     expect(grid.y - (bar.y + bar.height)).toBeLessThanOrEqual(16 + 1);
-    // Every camera fits one screen here, so the rows are the tiles' height and the block is
-    // centred in the grid (patterns/live-timeline.md): as much room under the
-    // last row as over the first.
-    const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
-    const last = await settledBox(tiles.last());
-    const over = box.y - grid.y;
-    const under = grid.y + grid.height - (last.y + last.height);
-    expect(Math.abs(over - under)).toBeLessThanOrEqual(2);
+    // The tiles start at the grid's top left (patterns/live-timeline.md):
+    // nothing over the first row, what is left of the height under the last.
+    expect(Math.abs(box.y - grid.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.x - grid.x)).toBeLessThanOrEqual(2);
     await expect(page.getByRole('main').getByRole('button', { name: 'View options' })).toHaveCount(
       0,
     );

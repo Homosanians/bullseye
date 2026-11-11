@@ -121,6 +121,7 @@ import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
+import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -425,6 +426,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
+      ['live-grid-fill', 'Live grid fill'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
@@ -768,6 +770,7 @@ export function DesignSystemPage() {
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
         <LiveStepPattern />
+        <LiveGridFillPattern />
         <CaseClipsPattern />
         <InfoBesidePattern />
         <PictureSwapPattern />
@@ -2718,6 +2721,18 @@ function LiveStepPattern() {
       rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
     >
       <LiveStepSpecimen />
+    </Block>
+  );
+}
+
+function LiveGridFillPattern() {
+  return (
+    <Block
+      id="live-grid-fill"
+      title="Live grid fill"
+      rule="The Live grid's 16:9 tiles fill its width: equal columns, each tile as wide as its column, each row as tall as its tiles, from the top left, the last row from the left; rows taller than the room scroll (of tiles narrower than their columns: “now there is unused space on the right”; of rows taller than their tiles: “there is space in the middle. it was better before”). On Auto, the count with the biggest tiles that shows every camera; View options' Auto (N) is always that count."
+    >
+      <LiveGridFillSpecimen />
     </Block>
   );
 }
