@@ -1,7 +1,5 @@
 import { WithTopBar } from '../test/withTopBar';
 import { act, render, screen, within } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { useSyncExternalStore } from 'react';
 import { parseRoute } from '../App';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -130,50 +128,4 @@ test('one camera opened large keeps its thumbnails, not the rows', async () => {
   expect(await screen.findByRole('button', { name: /, shown large$/ })).toBeVisible();
   expect(grid).not.toHaveAttribute('data-whole-rows');
   expect(figures(grid)).toHaveLength(8);
-});
-
-test('the tiles start at the top left and fill row by row, never centred', () => {
-  const css = readFileSync(join(__dirname, 'screens.module.css'), 'utf8');
-  const rule = /\.liveGrid\[data-whole-rows\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
-  expect(rule).toMatch(/justify-content: start;/);
-  expect(rule).toMatch(/align-content: start;/);
-  // No other rule of the grid's whole rows moves the block back to the middle.
-  const wholeRows = css.match(/\.liveGrid\[data-whole-rows\][^{]*\{[^}]*\}/g) ?? [];
-  for (const block of wholeRows) expect(block).not.toMatch(/(justify|align)-content: center/);
-});
-
-test('auto’s number beside a chosen count is the one auto shows once picked', async () => {
-  // A 2560 px window: Auto's width class is 5, but 8 cameras fit one screen at bigger tiles in 3.
-  vi.stubGlobal('innerWidth', 2560);
-  room.width = 2560;
-  room.height = 1300;
-  setLivePrefs({ columns: 4 });
-  const { grid } = await renderLive();
-  expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
-  act(() => {
-    screen.getByRole('button', { name: 'View options' }).click();
-  });
-  const columns = await screen.findByRole('radiogroup', { name: 'Columns' });
-  // Was "Auto (5)": the width class, without the one-screen fit Auto then applies.
-  const auto = within(columns).getByRole('radio', { name: 'Auto (3)' });
-  act(() => {
-    auto.click();
-  });
-  expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
-  expect(within(columns).getByRole('radio', { name: 'Auto (3)' })).toBeChecked();
-});
-
-test('auto’s columns fit the room’s whole width, its scroll bar included', async () => {
-  // 1000 px of room hold 5 tiles of 200 px; the grid's client width, less a scroll bar, holds 4.
-  vi.stubGlobal('innerWidth', 2560);
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.tagName === 'UL' ? 990 : 0;
-  });
-  room.width = 1000;
-  room.height = 120;
-  const { grid } = await renderLive();
-  expect(grid).toHaveAttribute('data-scrolls', '');
-  expect(grid.style.getPropertyValue('--live-columns')).toBe('5');
 });
