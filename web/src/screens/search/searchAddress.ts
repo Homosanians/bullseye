@@ -55,10 +55,10 @@ export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists'>) =>
   (state.text ?? '') !== '' || (state.lists ?? []).length > 0;
 
 /** A search without the modules' part. */
-export function withoutModules<T extends Pick<EventSearchState, 'text' | 'lists'>>(
-  state: T,
-): Omit<T, 'text' | 'lists'> {
-  const { text: _text, lists: _lists, ...rest } = state;
+export function withoutModules(state: EventSearchState): EventSearchState {
+  const rest = { ...state };
+  delete rest.text;
+  delete rest.lists;
   return rest;
 }
 

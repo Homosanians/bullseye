@@ -134,7 +134,8 @@ test('a list ticked sends its id, and a result shows its read in words', async (
   const read = await resultRead();
   expect(read).toHaveTextContent('ZZ1001');
   expect(read).toHaveTextContent('Sure');
-  expect(read.textContent).not.toMatch(/%/);
+  // Don't (patterns/events.md): a percentage for the read, on its words or its picture.
+  expect(read.closest('li')?.textContent).not.toMatch(/%/);
 });
 
 test('a review item with a read offers add to list to an admin', async () => {

@@ -3520,7 +3520,11 @@ type FilterConditionBody =
       source?: 'camera' | 'ours';
     }
   | { kind: 'counted' }
-  | { kind: 'any_of'; groups: FilterCondition[][] };
+  | { kind: 'any_of'; groups: FilterCondition[][] }
+  // A module's (1f Tasks 14 and 18), accepted only while a module that adds it is on: a read on
+  // any of its lists, and a read's text (`?` one character, `*` any run).
+  | { kind: 'list_match'; lists: string[] }
+  | { kind: 'text_match'; text: string };
 /** The conditions joined by AND; none is every event. */
 export interface FilterConditions {
   version: number;

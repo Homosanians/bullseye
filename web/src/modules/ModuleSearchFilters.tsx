@@ -1,6 +1,12 @@
 import { useMemo } from 'react';
 import type { EventHit } from '../api/types';
-import { objectOf, readsOn, searchFiltersOn, type ModuleSearch, type ReadPlace } from './searchFilters';
+import {
+  objectOf,
+  readsOn,
+  searchFiltersOn,
+  type ModuleSearch,
+  type ReadPlace,
+} from './searchFilters';
 import { useModules } from './useModules';
 
 /**

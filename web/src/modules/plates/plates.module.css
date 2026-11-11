@@ -244,3 +244,11 @@
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
+
+/* The design-system page's column of the Events page's filters (a specimen). */
+.specimenColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 280px;
+}

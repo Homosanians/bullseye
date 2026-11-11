@@ -16,7 +16,8 @@ const asks = (text: string) => /[\p{L}\p{N}?]/u.test(text);
 
 /** The value with its text, or without one when none is asked. */
 function withText(value: ModuleSearch, text: string): ModuleSearch {
-  const { text: _was, ...rest } = value;
+  const rest = { ...value };
+  delete rest.text;
   return asks(text) ? { ...rest, text } : rest;
 }
 
@@ -111,7 +112,8 @@ function PlateLists({ value, onChange }: SearchFilterProps) {
         items={items}
         checked={new Set(value.lists ?? [])}
         onChange={(checked) => {
-          const { lists: _was, ...rest } = value;
+          const rest = { ...value };
+          delete rest.lists;
           onChange(checked.size === 0 ? rest : { ...rest, lists: [...checked] });
         }}
       />
