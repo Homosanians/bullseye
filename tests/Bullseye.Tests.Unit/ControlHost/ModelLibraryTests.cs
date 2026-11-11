@@ -657,6 +657,23 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Equal(Bullseye.Control.Host.Modules.ModulesApi.StateNeedsModels, state.State);
     }
 
+    [Fact]
+    public void The_e2e_images_library_offers_colorblob_and_has_the_plate_models_present()
+    {
+        // The e2e image seeds colorblob.models.json as the library's list (Dockerfile, BULLSEYE_E2E): the fake detector and the plates'
+        // two tasks with no file, so its plate checks are not left needing models (1f Task 21).
+        Directory.CreateDirectory(_directory);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "colorblob.models.json"), Path.Combine(_directory, ModelLibrary.ListFile));
+        using var library = new ModelLibrary(_directory, ModelCatalogue.Builtin());
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+
+        Assert.True(library.Offers("colorblob"));
+        Assert.True(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
+        SendItem[] fakes = [.. library.ToSend().Where(item => item.Name.StartsWith("fake-plate-", StringComparison.Ordinal))];
+        Assert.Equal(["plate_detect", "plate_ocr"], fakes.Select(item => item.Task).Order(StringComparer.Ordinal));
+        Assert.All(fakes, item => Assert.Null(item.Path));
+    }
+
     // ---- Helpers ----
 
     private static async Task<ControlHostFixture> StartAsync(ModelSourceStub source, CapturedAudit audit) =>

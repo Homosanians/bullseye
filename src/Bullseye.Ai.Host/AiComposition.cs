@@ -264,7 +264,9 @@ public static class AiComposition
         {
             var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
 #if BULLSEYE_E2E
-            families.Add(new Bullseye.Ai.Testing.FakePlateFamily());
+            // An invented text that fits the shipped ru-car format (no real plate has 000), read sure, so a read can alert (1f Task 21's
+            // e2e: a car, a read, a list match, a push); a plate taller than plates.min_height's default.
+            families.Add(new Bullseye.Ai.Testing.FakePlateFamily { Reads = [("X000XX00", 0.95)], PlateHeight = 60 });
 #else
             // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);

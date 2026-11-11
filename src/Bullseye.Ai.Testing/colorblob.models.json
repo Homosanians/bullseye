@@ -1,5 +1,7 @@
-// The colorblob family's one entry (D19), for e2e builds only. It needs no file: magenta blocks are people and cyan ones
-// vehicles, as CameraSim's walker camera paints them.
+// The e2e image's model library (D19), for e2e builds only, with no file: the colorblob detector (magenta blocks are people
+// and cyan ones vehicles, as CameraSim's walker camera paints them), and the two models of the plate module's tasks (1f Task 21),
+// which the AI host's fake plate family stands for, so the plates are not left waiting for models. The detector registry passes
+// over the plate tasks.
 {
   "models": [
     {
@@ -24,6 +26,28 @@
       "licenceUrl": null,
       "trainingData": "None: a colour threshold, not a trained model",
       "runtimes": [ "fake" ]
+    },
+    {
+      "name": "fake-plate-detect",
+      "version": "1",
+      "task": "plate_detect",
+      "family": "fake-plate",
+      "file": null,
+      "sha256": null,
+      "licence": "Bullseye's own test code",
+      "licenceUrl": null,
+      "trainingData": "None: a fake that finds one plate in the middle of each cut-out"
+    },
+    {
+      "name": "fake-plate-ocr",
+      "version": "1",
+      "task": "plate_ocr",
+      "family": "fake-plate",
+      "file": null,
+      "sha256": null,
+      "licence": "Bullseye's own test code",
+      "licenceUrl": null,
+      "trainingData": "None: a fake that reads one invented text"
     }
   ]
 }
