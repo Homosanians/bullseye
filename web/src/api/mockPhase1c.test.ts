@@ -67,6 +67,14 @@ test('the mock answers one event by its id as the search does, and 404 for one n
   expect((await problemOf(box({ as: 'live' }).getEventHit(first.event.id))).status).toBe(404);
 });
 
+test('the mock answers an alert’s event by its id too, as its push names it', async () => {
+  const client = box();
+  const row = (await client.getFeed('alerts')).items.find((item) => item.eventId !== null);
+  if (row?.eventId == null) throw new Error('no alert row');
+  const hit = await client.getEventHit(row.eventId);
+  expect(hit.event).toMatchObject({ id: row.eventId, cameraId: row.cameraId, start: row.start });
+});
+
 test('the mock search gives a live-only user only front gate events and marks them not allowed', async () => {
   const client = box({ as: 'live' });
 

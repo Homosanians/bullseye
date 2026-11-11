@@ -14,28 +14,37 @@ export type LinkedEvent =
   | { id: string; state: 'gone' }
   | { id: string; state: 'failed' };
 
-export function useLinkedEvent(api: ApiClient, id: string | null): LinkedEvent | null {
-  const [read, setRead] = useState<LinkedEvent | null>(null);
+/** One opening of a link: each is asked of the box afresh, the same id opened again too. */
+export interface LinkRequest {
+  id: string;
+}
+
+export function useLinkedEvent(api: ApiClient, link: LinkRequest | null): LinkedEvent | null {
+  const [read, setRead] = useState<{ link: LinkRequest; answer: LinkedEvent } | null>(null);
   useEffect(() => {
-    if (id === null) return;
+    if (link === null) return;
+    const { id } = link;
     let live = true;
     api.getEventHit(id).then(
       (hit) => {
-        if (live) setRead({ id, state: 'found', hit });
+        if (live) setRead({ link, answer: { id, state: 'found', hit } });
       },
       (failure: unknown) => {
         // A box that cannot answer now is not an event gone: the page goes on as without the link.
         if (!live) return;
         setRead({
-          id,
-          state: failure instanceof ApiError && failure.status === 404 ? 'gone' : 'failed',
+          link,
+          answer: {
+            id,
+            state: failure instanceof ApiError && failure.status === 404 ? 'gone' : 'failed',
+          },
         });
       },
     );
     return () => {
       live = false;
     };
-  }, [api, id]);
-  if (id === null) return null;
-  return read?.id === id ? read : { id, state: 'loading' };
+  }, [api, link]);
+  if (link === null) return null;
+  return read?.link === link ? read.answer : { id: link.id, state: 'loading' };
 }

@@ -22,6 +22,7 @@ import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
+import { rowEvent } from '../feed/feedRows';
 import {
   PROBLEM_CAMERA_SETTINGS_REFUSED,
   PROBLEM_ADOPTION_NOT_TESTED,
@@ -724,6 +725,22 @@ export function createMockControlPlane(
     now,
     // Made below with the modules: their read events and their text and lists (1f Task 18).
     moduleSearch: () => phase1f.moduleSearch(),
+    // Made below: the review feed's events, which a notice's link may name.
+    feedEvent: (eventId) => {
+      const row = phase1d.feedEvent(eventId);
+      return row === undefined
+        ? null
+        : {
+            event: rowEvent(row),
+            details: {
+              rule: null,
+              objectClass: row.label,
+              confidence: row.score,
+              timeSource: null,
+              objectId: row.objectId,
+            },
+          };
+    },
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     ...(options.events !== undefined ? { eventCount: options.events } : {}),

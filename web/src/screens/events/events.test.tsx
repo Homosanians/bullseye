@@ -616,6 +616,36 @@ test("a notice's link to an event the list holds selects its row (a feed row by 
   await waitFor(() => {
     expect(current()).toHaveAttribute('data-event-id', 'd-car');
   });
+  // The box's by-id answer (a 404 here) says nothing over a row the list holds.
+  expect(screen.queryByText('This event is no longer kept.')).toBeNull();
+  // Up and Down go on from its row.
+  rowButton('d-car')?.focus();
+  await userEvent.keyboard('{ArrowUp}');
+  expect(current()).toHaveAttribute('data-event-id', 'd-person');
+});
+
+test("on a phone a notice's link to an event the list holds opens it, with no word of it gone", async () => {
+  renderEvents('?event=event-d-car', 375);
+  await screen.findByText(/results?$/);
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('This event is no longer kept.')).toBeNull();
+});
+
+test("Up or Down from a notice's event the list does not hold starts at the newest result", async () => {
+  renderEvents('?event=event-far', { width: 1600, kept: { 'event-far': FAR } });
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  expect(await within(pane).findByRole('region', { name: 'Porch' })).toBeInTheDocument();
+  await screen.findByText(/results?$/);
+  // A modifier or a dialog keeps the keys from the results: the link stays.
+  const region = document.querySelector<HTMLElement>('li[data-event-id]')?.closest('div');
+  if (region === null || region === undefined) throw new Error('no results');
+  region.tabIndex = -1;
+  region.focus();
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+  expect(within(pane).getByRole('region', { name: 'Porch' })).toBeInTheDocument();
+  await userEvent.keyboard('{ArrowDown}');
+  expect(current()).toHaveAttribute('data-event-id', 'd-person');
+  expect(await within(pane).findByRole('region', { name: 'Gate' })).toBeInTheDocument();
 });
 
 test("a notice's link to an event no longer kept says so, on a wide screen and on a phone", async () => {
