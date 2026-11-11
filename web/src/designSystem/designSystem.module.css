@@ -593,7 +593,7 @@
   line-height: var(--line-height-sm);
 }
 
-/* A cell of the Live grid cells specimen: its whole cell, any shape. */
+/* A stretched cell of the Live grid tiles specimen's counter-example: its whole cell, any shape. */
 .gridFillCell {
   display: flex;
   align-items: center;

@@ -522,14 +522,15 @@
 }
 
 /*
- * Cells that fill the screen (cells fill the screen, as other recorders
- * do): the grid is the room Live measured (`--live-room`), its columns equal shares of its width
- * and its rows of `--live-row-height` (`gridScreens`) equal shares of its height, nothing left
- * over and nothing between the cells but the gap. A cell is any shape, and the picture in it
- * follows the Fit, Fill or Stretch option (`data-fit`). The cells start at the top left and fill
- * the rows one by one, the last row's empty cells left empty. Only cells under the least cell
- * make the grid scroll (`data-scrolls`), in whole rows that fill the room's height, half a row a
- * wheel notch (`useScreenSteps`).
+ * 16:9 tiles that fill the grid's width, as another recorder draws them (after
+ * cells stretched to the room gave 1 column of thin strips and 4 columns of tall cells): the grid
+ * is the room Live measured (`--live-room`), its columns equal shares of its width, each tile as
+ * wide as its column at 16:9 (`.tile`'s own aspect-ratio, never stretched to its row), each row
+ * as tall as its tiles (`--live-row-height`, `gridScreens`), nothing between the rows but the
+ * gap. The tiles start at the top left and fill the rows one by one; what is left of the room's
+ * height is under the last row. Fit, Fill or Stretch (`data-fit`) only matter for a stream of
+ * another shape. Rows taller than the room scroll (`data-scrolls`), half a row a wheel notch
+ * (`useScreenSteps`).
  */
 .liveGrid[data-whole-rows] {
   height: var(--live-room);
@@ -543,16 +544,10 @@
   min-height: 0;
 }
 
-/* The tile is its cell, whatever its shape: no 16:9 of its own here. */
-.liveGrid[data-whole-rows] > li > .tile {
-  height: 100%;
-  aspect-ratio: auto;
-}
-
 /*
  * Scrolling, the rows run to whole screens (`--live-rows`: PageDown ends on the
- * last screen's top), the last screen's empty places kept, so every screen's first row can come
- * to rest on the room's top.
+ * last screen's top), the last screen's empty places kept, so its first row comes as near the
+ * room's top as the grid's end allows.
  */
 .liveGrid[data-whole-rows][data-scrolls] {
   grid-template-rows: repeat(var(--live-rows), var(--live-row-height));
