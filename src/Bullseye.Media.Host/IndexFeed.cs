@@ -26,6 +26,7 @@ internal sealed class IndexFeed
     private readonly TimeProvider _time;
     private readonly Action? _reconcile;
     private readonly Action? _verify;
+    private readonly Action? _doubt;
     private readonly Counter<long>? _faults;
     private readonly Counter<long>? _repaired;
     private readonly Lock _gate = new();
@@ -38,13 +39,15 @@ internal sealed class IndexFeed
     /// <param name="reconcile">Asks for the index to be reconciled with the files: reports were lost. Null: nobody can.</param>
     /// <param name="verify">Asks for the index to be checked: it said it is damaged. Null: nobody can.</param>
     /// <param name="time">The clock that spaces the log lines of one cause; the system's when null.</param>
-    public IndexFeed(SegmentIndex index, ILogger logger, Meter? meter = null, Action? reconcile = null, Action? verify = null, TimeProvider? time = null)
+    /// <param name="doubt">Told of every report the index refused or threw on: the index may lack its row. Null: nobody is.</param>
+    public IndexFeed(SegmentIndex index, ILogger logger, Meter? meter = null, Action? reconcile = null, Action? verify = null, TimeProvider? time = null, Action? doubt = null)
     {
         Index = index;
         _logger = logger;
         _time = time ?? TimeProvider.System;
         _reconcile = reconcile;
         _verify = verify;
+        _doubt = doubt;
         _faults = meter?.CreateCounter<long>("bullseye.index.report_faults", unit: "{report}", description: "Reports of a recorder the segment index refused or threw on, by camera, stream and cause.");
         _repaired = meter?.CreateCounter<long>("bullseye.index.reports_repaired", unit: "{report}", description: "Reports the segment index never got, made good from the ones that followed, by camera, stream and what was missing.");
     }
@@ -63,6 +66,7 @@ internal sealed class IndexFeed
     public void Fault(string camera, StreamRole stream, Exception error)
     {
         string cause = CauseOf(error);
+        Quietly(() => _doubt?.Invoke());
         Quietly(() =>
         {
             _faults?.Add(1, new("camera", camera), new("stream", Name(stream)), new("cause", cause));
@@ -319,12 +323,35 @@ internal sealed class IndexUpkeep : IDisposable
     private Task _run = Task.CompletedTask;
     private int _disposed;
 
-    public IndexUpkeep(SegmentIndex index, ISegmentStore store, TimeProvider time, ILogger logger, Meter? meter)
+    /// <summary>
+    /// Taken off every moment kept as <see cref="SegmentIndex.WholeBefore"/>: a segment is named by the time of its first
+    /// frame, which a recorder begins writing a moment after that frame was stamped, and on a camera's timeline that the
+    /// box's clock pulls along (<see cref="StreamTimeline"/>) rather than on the clock itself.
+    /// </summary>
+    internal static readonly TimeSpan WholeMargin = TimeSpan.FromMinutes(1);
+
+    private readonly Func<DateTimeOffset> _clock;
+
+    /// <summary>Reports the index may have missed: lost on their way, or refused by it. Counted, so that a stop knows whether any came after the last clean reconcile.</summary>
+    private long _doubts;
+
+    /// <summary><see cref="_doubts"/> as it was when the last reconcile whose moment was kept began; -1 before one.</summary>
+    private long _wholeDoubts = -1;
+
+    /// <summary>False while partial files a crash left may still be given their final name: such a file can be older than any moment.</summary>
+    private volatile bool _volumeRecovered;
+
+    /// <param name="clock">The clock the recorders stamp their segments by (the core's unified clock); the time's own when null.</param>
+    public IndexUpkeep(SegmentIndex index, ISegmentStore store, TimeProvider time, ILogger logger, Meter? meter, Func<DateTimeOffset>? clock = null)
     {
         _index = index;
         _store = store;
         _time = time;
         _logger = logger;
+        _clock = clock ?? time.GetUtcNow;
+
+        // Only a volume of files leaves partial files (RecoverVolume); any other store has none to give a name later.
+        _volumeRecovered = store is not FileSegmentStore;
         _reconciles = meter?.CreateCounter<long>("bullseye.index.reconciles", unit: "{reconcile}", description: "Reconciles of the segment index with the files, by outcome: complete, listing_failed or failed.");
         _added = meter?.CreateCounter<long>("bullseye.index.rows_added", unit: "{row}", description: "Rows the reconcile made for segments the index lacked.");
         _duration = meter?.CreateHistogram<double>("bullseye.index.reconcile.duration", unit: "s", description: "How long one reconcile of the segment index with the files took.");
@@ -353,9 +380,21 @@ internal sealed class IndexUpkeep : IDisposable
     /// <summary>Asks for a reconcile because reports were lost. It runs at once, or <see cref="AskedSpacing"/> after the last one ended, whichever is later.</summary>
     public void AskForReconcile()
     {
+        Doubt();
         Interlocked.Exchange(ref _reconcileAsked, 1);
         Wake();
     }
+
+    /// <summary>A report did not reach the index whole (it was lost, or the index refused it): the index may lack a row from now on until a reconcile.</summary>
+    public void Doubt() => Interlocked.Increment(ref _doubts);
+
+    /// <summary>
+    /// True when a stop may keep its own moment as <see cref="SegmentIndex.WholeBefore"/>: a reconcile with a clean listing ran,
+    /// its moment was kept, the partial files were all dealt with, and no report was missed since that reconcile began. The
+    /// caller adds what only it knows: every recorder ended and every report it made was delivered.
+    /// </summary>
+    public bool WholeAtStop =>
+        _volumeRecovered && Volatile.Read(ref _wholeDoubts) is var whole and >= 0 && whole == Interlocked.Read(ref _doubts);
 
     public void AskForCheck()
     {
@@ -467,6 +506,7 @@ internal sealed class IndexUpkeep : IDisposable
             return;
         }
 
+        _volumeRecovered = recovery.Failed.Count == 0;
         double seconds = _time.GetElapsedTime(begun).TotalSeconds;
         IndexFeed.Quietly(() =>
         {
@@ -514,6 +554,8 @@ internal sealed class IndexUpkeep : IDisposable
     private bool Reconcile(TimeSpan retry, CancellationToken stopping)
     {
         long begun = _time.GetTimestamp();
+        long doubts = Interlocked.Read(ref _doubts);
+        DateTimeOffset listingFrom = _clock();
         IndexRecovery recovery;
         try
         {
@@ -555,7 +597,37 @@ internal sealed class IndexUpkeep : IDisposable
             }
         });
         Volatile.Write(ref _reconcileFailing, recovery.ListingFailure is not null);
+        if (recovery.ListingFailure is null && _volumeRecovered)
+        {
+            KeepWholeBefore(recovery, listingFrom, doubts);
+        }
+
         return recovery.ListingFailure is null;
+    }
+
+    /// <summary>
+    /// After a reconcile whose listing was clean, keeps the moment before which the index lacks no segment
+    /// (<see cref="SegmentIndex.WholeBefore"/>): the moment the listing began, or the start of the oldest segment it left to
+    /// its writer if that is earlier, less <see cref="WholeMargin"/>. Every file the listing showed and that was no
+    /// writer's has its row; a segment begun after the listing began is stamped after the open one of its stream before
+    /// it, or after the listing began when its stream had none. A moment that cannot be written is told and the old one stays.
+    /// </summary>
+    private void KeepWholeBefore(IndexRecovery recovery, DateTimeOffset listingFrom, long doubts)
+    {
+        DateTimeOffset moment = recovery.OldestLeftToWriters is { } left && left < listingFrom ? left : listingFrom;
+        try
+        {
+            _index.MarkWholeBefore(moment - WholeMargin);
+            Volatile.Write(ref _wholeDoubts, doubts);
+        }
+        catch (SqliteException error)
+        {
+            IndexFeed.Quietly(() => HostLog.IndexWholeNotKept(_logger, error, IndexFeed.CauseOf(error)));
+        }
+        catch (ObjectDisposedException)
+        {
+            // The stop closed the index.
+        }
     }
 
     /// <summary>The store as the reconcile sees it: the listing, and the reading of each file, end at the stop.</summary>

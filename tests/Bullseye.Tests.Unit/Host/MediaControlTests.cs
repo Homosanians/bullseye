@@ -722,6 +722,67 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.False(_control.Segments(asked).IndexIncomplete);
     }
 
+    private static Wire.SegmentsRequest YardMain(double fromSeconds, TimeSpan to, bool acceptIncomplete = true) => new()
+    {
+        CameraId = "yard",
+        Role = Wire.StreamRole.Main,
+        FromUnixMs = StartUtc.AddSeconds(fromSeconds).ToUnixTimeMilliseconds(),
+        ToUnixMs = StartUtc.Add(to).ToUnixTimeMilliseconds(),
+        AcceptIncomplete = acceptIncomplete,
+    };
+
+    [Fact]
+    public void Segments_of_a_range_that_ends_by_the_moment_the_index_lacks_nothing_before_are_whole_while_the_reconcile_runs()
+    {
+        // A clip of earlier footage right after a restart: the start-up reconcile has not listed the volume yet.
+        Indexed(StreamRole.Main, 0, 10);
+        Indexed(StreamRole.Main, 10, 10);
+        _index.MarkWholeBefore(StartUtc.AddSeconds(20));
+        Assert.True(_index.Verify());
+        Assert.False(_index.IsComplete);
+
+        Wire.SegmentsReply whole = _control.Segments(YardMain(0, TimeSpan.FromSeconds(20)));
+
+        Assert.False(whole.IndexIncomplete);
+        Assert.Equal(2, whole.Segments.Count);
+    }
+
+    [Fact]
+    public void Segments_of_a_range_that_ends_after_the_moment_are_flagged_as_before()
+    {
+        Indexed(StreamRole.Main, 0, 10);
+        Indexed(StreamRole.Main, 10, 10);
+        _index.MarkWholeBefore(StartUtc.AddSeconds(20));
+        Assert.True(_index.Verify());
+
+        Wire.SegmentsReply partial = _control.Segments(YardMain(0, TimeSpan.FromSeconds(20) + TimeSpan.FromMilliseconds(1)));
+
+        Assert.True(partial.IndexIncomplete);
+        Assert.Equal(2, partial.Segments.Count);
+    }
+
+    [Fact]
+    public void Segments_are_flagged_while_the_index_vouches_for_no_moment_because_its_file_was_not_checked_yet()
+    {
+        Indexed(StreamRole.Main, 0, 10);
+        _index.MarkWholeBefore(StartUtc.AddSeconds(20));
+
+        // The file is checked page by page beside the recording after the start; until then nothing is vouched for.
+        Assert.True(_control.Segments(YardMain(0, TimeSpan.FromSeconds(10))).IndexIncomplete);
+    }
+
+    [Fact]
+    public void A_caller_that_takes_no_partial_list_still_gets_no_answer_before_the_reconcile_whatever_the_moment()
+    {
+        // The release of a deleted camera's id asks without accept_incomplete: an empty list says nothing until the whole
+        // volume is listed, so its guard is not loosened by the moment, even for a range that ends before it.
+        _index.MarkWholeBefore(StartUtc.AddSeconds(20));
+        Assert.True(_index.Verify());
+
+        Assert.Throws<MediaCoreNotReadyException>(() => _control.Segments(YardMain(0, TimeSpan.FromSeconds(10), acceptIncomplete: false)));
+        Assert.Throws<MediaCoreNotReadyException>(() => _control.Segments(new Wire.SegmentsRequest { CameraId = "gone", Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = StartUtc.AddDays(1).ToUnixTimeMilliseconds() }));
+    }
+
     [Fact]
     public void Retention_is_reported_as_storage_and_its_alerts_by_the_contracts_kinds()
     {

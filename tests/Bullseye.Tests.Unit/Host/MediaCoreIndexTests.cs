@@ -313,6 +313,55 @@ public sealed class MediaCoreIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task A_clean_reconcile_keeps_the_moment_its_listing_began_less_the_margin_and_a_missed_report_keeps_a_stop_from_moving_it()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        _store.Write(new SegmentId("gate", StreamRole.Main, StartUtc.AddDays(-1)));
+        SegmentIndex index = NewIndex();
+        using var upkeep = new IndexUpkeep(index, _store, time, _log, meter: null);
+        upkeep.Start();
+
+        Until(() => upkeep.WholeAtStop, "the reconcile kept no moment");
+        Assert.True(index.IsComplete);
+        Assert.Equal(StartUtc - IndexUpkeep.WholeMargin, index.WholeBefore);
+
+        upkeep.Doubt();
+        Assert.False(upkeep.WholeAtStop);
+        Assert.True(await upkeep.StopAsync(Soon));
+    }
+
+    [Fact]
+    public async Task A_reconcile_whose_listing_failed_keeps_no_moment()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        _store.FailingListings = 1;
+        SegmentIndex index = NewIndex();
+        using var upkeep = new IndexUpkeep(index, _store, time, _log, meter: null);
+        upkeep.Start();
+
+        Assert.Equal(IndexUpkeep.FirstRetry, await time.NextDelayAsync());
+        Assert.Null(index.WholeBefore);
+        Assert.False(upkeep.WholeAtStop);
+        Assert.True(await upkeep.StopAsync(Soon));
+    }
+
+    [Fact]
+    public async Task A_clean_stop_after_a_whole_run_keeps_its_own_moment_for_the_next_start()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        SegmentIndex index = NewIndex(time);
+        MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(60), [], time));
+        Until(() => index.WholeBefore is not null, "the start-up reconcile kept no moment");
+
+        time.Advance(TimeSpan.FromHours(1));
+        Assert.True(await core.StopAsync());
+        await core.DisposeAsync();
+
+        using SegmentIndex next = SegmentIndex.OpenOrRebuild(IndexPath, _store, time, out _, fill: false, verify: true);
+        Assert.Equal(StartUtc + TimeSpan.FromHours(1) - IndexUpkeep.WholeMargin, next.WholeBefore);
+    }
+
+    [Fact]
     public async Task A_scan_held_at_a_read_when_the_core_stops_reads_nothing_more_once_the_stop_has_returned()
     {
         for (int i = 0; i < 3; i++)

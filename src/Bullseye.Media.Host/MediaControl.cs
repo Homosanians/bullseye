@@ -565,11 +565,15 @@ public sealed class MediaControl
         }
 
         (SegmentIndex index, DateTimeOffset from, DateTimeOffset to) = Range(request.CameraId, request.FromUnixMs, request.ToUnixMs);
-        bool complete = index.IsComplete;
-        if (!complete && !request.AcceptIncomplete)
+        if (!index.IsComplete && !request.AcceptIncomplete)
         {
             throw new MediaCoreNotReadyException("The index of the recordings does not yet account for everything on the volume; ask again later.");
         }
+
+        // A range that ends before the moment the index lacks nothing before is whole while the reconcile still runs: a clip
+        // of earlier footage is not held up by a listing of the whole volume. Only for a caller that takes a partial list
+        // (playback, a clip): one that does not (the release of a deleted camera's id) still waits for the whole index.
+        bool complete = index.IsComplete || (index.WholeBefore is { } whole && to <= whole);
 
         var reply = new Wire.SegmentsReply { IndexIncomplete = !complete };
         IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> audio = index.AudioIn(request.CameraId, role, from, to);

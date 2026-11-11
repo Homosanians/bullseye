@@ -17,6 +17,13 @@ public sealed class MediaUnavailableException : Exception
     /// </summary>
     public bool RecordingsIndexing { get; init; }
 
+    /// <summary>
+    /// True when the media core lists a segment and does not give its file: the file is gone while its row stays (removed
+    /// outside the recorder, a volume that lists nothing just now). A clip made without it would be shorter than the
+    /// footage the box says it keeps, so it is not made of that stream.
+    /// </summary>
+    public bool SegmentFileMissing { get; init; }
+
     public MediaUnavailableException()
         : base("The media core does not answer.")
     {

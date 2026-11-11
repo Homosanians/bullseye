@@ -186,6 +186,17 @@ public sealed class SegmentIndex : IDisposable
     private volatile bool _complete;
     private volatile bool _disposed;
 
+    /// <summary>The moment of <see cref="WholeBefore"/> in unix milliseconds, <see cref="long.MinValue"/> for none. Read and written with <see cref="Volatile"/>.</summary>
+    private long _wholeBeforeMs = long.MinValue;
+
+    /// <summary>True once a page-by-page check of the file passed in this process (at the open or by <see cref="Verify"/>), false again when one found it damaged.</summary>
+    private volatile bool _checked;
+
+    private volatile bool _foundDamaged;
+
+    /// <summary>The start, in unix milliseconds, of the oldest segment without a row that the running scan left to its writer; <see cref="long.MaxValue"/> for none. Touched by the scan only, under the scan lock.</summary>
+    private long _oldestLeftMs = long.MaxValue;
+
     private SegmentIndex(string path, SqliteConnection writer, FileStream held, TimeProvider time)
     {
         _path = path;
@@ -203,6 +214,82 @@ public sealed class SegmentIndex : IDisposable
     /// must not delete for space on these figures: it would free room by the index's count and not by the disk's.
     /// </summary>
     public bool IsComplete => _complete;
+
+    /// <summary>
+    /// A moment before which this index lacks no segment, even while it is not <see cref="IsComplete"/>: every segment the
+    /// store holds that starts before it has its row. Null when nothing is known that far: the file is new or was rebuilt,
+    /// no moment was ever marked (<see cref="MarkWholeBefore"/>), the file has not passed a page-by-page check in this
+    /// process (it is checked at the open with <c>verify</c>, else by <see cref="Verify"/>) or failed one, or the moment
+    /// marked is later than the clock was at the open (the clock was set back since).
+    /// <para>
+    /// Why it holds from one run to the next: a row leaves the index only when its file is gone (<see cref="Removed"/>), and
+    /// a reconcile only ever adds, so what was true of the segments before the moment when it was marked stays true. What a
+    /// later run records starts after its own start, which is after the moment; what it loses (a report, the tail at a
+    /// crash) is therefore after the moment too. A file put on the volume by anything but the recorder, or put back after
+    /// retention removed it, is not covered: it gets its row from the next reconcile. A file that is gone while its row
+    /// stays is no different from a whole index: a reader of it finds none.
+    /// </para>
+    /// </summary>
+    public DateTimeOffset? WholeBefore =>
+        _checked && Volatile.Read(ref _wholeBeforeMs) is var ms and not long.MinValue ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+
+    /// <summary>
+    /// Keeps, in the index file, that every segment the store holds that starts before <paramref name="moment"/> has its row
+    /// (<see cref="WholeBefore"/>). The caller must know it to be so: a reconcile whose listing was clean, with the segments it
+    /// left to their writers (<see cref="IndexRecovery.OldestLeftToWriters"/>) taken off; or a stop after which every
+    /// report of the recorders reached the index. The closed segments waiting for their row are written first, and the
+    /// moment is moved back to the start of the oldest segment still held in memory (open, or waiting because its row
+    /// could not be written), which has no row. Written after every row before it, in the same file, so a power failure
+    /// that takes back the moment's write took back nothing it vouches for, and one that keeps it kept those rows.
+    /// </summary>
+    /// <returns>The moment kept.</returns>
+    /// <exception cref="SqliteException">The moment could not be written; the one kept before stays.</exception>
+    public DateTimeOffset MarkWholeBefore(DateTimeOffset moment)
+    {
+        WritePending(force: true);
+        lock (_writeGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (OldestInMemory() is { } oldest && oldest < moment)
+            {
+                moment = oldest;
+            }
+
+            long ms = moment.ToUnixTimeMilliseconds();
+            using SqliteCommand write = Command(transaction: null, SegmentIndexSql.WriteMeta);
+            write.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
+            write.Parameters.AddWithValue("$value", ms.ToString(CultureInfo.InvariantCulture));
+            write.ExecuteNonQuery();
+            Volatile.Write(ref _wholeBeforeMs, ms);
+            return DateTimeOffset.FromUnixTimeMilliseconds(ms);
+        }
+    }
+
+    /// <summary>The start of the oldest segment held in memory: open, or closed and waiting for its row. Null when there is none.</summary>
+    private DateTimeOffset? OldestInMemory()
+    {
+        lock (_openGate)
+        {
+            return _open.Count == 0 ? null : _open.Keys.Min(key => key.StartUtc);
+        }
+    }
+
+    /// <summary>Reads the moment kept by <see cref="MarkWholeBefore"/> in an earlier run; one later than <paramref name="now"/> is not taken.</summary>
+    private void LoadWholeBefore(DateTimeOffset now)
+    {
+        lock (_writeGate)
+        {
+            using SqliteCommand read = Command(transaction: null, SegmentIndexSql.ReadMeta);
+            read.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
+            if (read.ExecuteScalar() is string text
+                && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long ms)
+                && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds()
+                && ms <= now.ToUnixTimeMilliseconds())
+            {
+                Volatile.Write(ref _wholeBeforeMs, ms);
+            }
+        }
+    }
 
     /// <summary>How many rows the last footage lookup on this index read from the database: for the scale tests, which pin that a lookup reads the rows near its moment and no more. Not synchronised; a test reads it after its own call.</summary>
     internal int LastFootageRows { get; private set; }
@@ -286,6 +373,13 @@ public sealed class SegmentIndex : IDisposable
 
         try
         {
+            // Only a file that was there and usable vouches for anything; a new one starts with nothing known.
+            index._checked = verify && !made;
+            if (!made)
+            {
+                index.LoadWholeBefore(time.GetUtcNow());
+            }
+
             IndexRecovery reconciled = fill ? index.AddMissing(store) : new IndexRecovery(Rebuilt: false, Added: 0, Removed: 0, SetAside: null);
             recovery = reconciled with { Rebuilt = made, SetAside = setAside };
             return index;
@@ -1642,14 +1736,22 @@ public sealed class SegmentIndex : IDisposable
                 foreach (SegmentEntry entry in store.List())
                 {
                     SegmentId id = Key(entry.Id);
-                    if (IsOpen(id) || store.IsWriting(id))
+                    if (IsOpen(id))
+                    {
+                        // Held in memory: the end of the scan takes it into account (OldestInMemory), if it still is.
+                        continue;
+                    }
+
+                    bool writing = store.IsWriting(id);
+                    Bind(exists, id);
+                    if (exists.ExecuteScalar() is not null)
                     {
                         continue;
                     }
 
-                    Bind(exists, id);
-                    if (exists.ExecuteScalar() is not null)
+                    if (writing)
                     {
+                        LeftToWriter(id);
                         continue;
                     }
 
@@ -1678,7 +1780,13 @@ public sealed class SegmentIndex : IDisposable
 
             added += InsertMissing(pending, store);
             _complete = failure is null;
-            return new IndexRecovery(Rebuilt: false, added, Removed: 0, SetAside: null) { ListingFailure = failure };
+            DateTimeOffset? left = _oldestLeftMs == long.MaxValue ? null : DateTimeOffset.FromUnixTimeMilliseconds(_oldestLeftMs);
+            if (OldestInMemory() is { } held && (left is null || held < left))
+            {
+                left = held;
+            }
+
+            return new IndexRecovery(Rebuilt: false, added, Removed: 0, SetAside: null) { ListingFailure = failure, OldestLeftToWriters = left };
         }
         finally
         {
@@ -1686,6 +1794,8 @@ public sealed class SegmentIndex : IDisposable
             {
                 _removedDuringScan = null;
             }
+
+            _oldestLeftMs = long.MaxValue;
         }
     }
 
@@ -1714,6 +1824,9 @@ public sealed class SegmentIndex : IDisposable
             ReturnReader(connection);
         }
 
+        // A file found damaged once vouches for nothing until it is rebuilt, whatever a later check says.
+        _foundDamaged |= !sound;
+        _checked = !_foundDamaged;
         if (!sound)
         {
             File.WriteAllText(
@@ -1822,6 +1935,9 @@ public sealed class SegmentIndex : IDisposable
         _lastWriteFailure = null;
     }
 
+    /// <summary>A segment without a row that the scan left to the writer that has it open: no row vouches for it.</summary>
+    private void LeftToWriter(SegmentId id) => _oldestLeftMs = Math.Min(_oldestLeftMs, id.StartUtc.ToUnixTimeMilliseconds());
+
     /// <summary>Writes the rows of a batch that are still missing, in one transaction. Returns how many were written.</summary>
     private int InsertMissing(List<(IndexedSegment Segment, SegmentAudioInfo? Audio)> batch, ISegmentStore store)
     {
@@ -1841,8 +1957,14 @@ public sealed class SegmentIndex : IDisposable
         foreach ((IndexedSegment segment, SegmentAudioInfo? track) in batch)
         {
             // Removed since its file was read (and the removal holds this lock, so it is before or after, not between), or opened since.
-            if (_removedDuringScan!.Contains(segment.Id) || IsOpen(segment.Id) || store.IsWriting(segment.Id))
+            if (_removedDuringScan!.Contains(segment.Id) || IsOpen(segment.Id))
             {
+                continue;
+            }
+
+            if (store.IsWriting(segment.Id))
+            {
+                LeftToWriter(segment.Id);
                 continue;
             }
 

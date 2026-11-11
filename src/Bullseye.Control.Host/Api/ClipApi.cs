@@ -109,11 +109,28 @@ public static class ClipApi
             string userId = context.SignedInUser()!.Id;
             ControlLog.ClipDownloadStarted(logger, userId, id, chosen, listed.Count);
             file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
-            ClipMp4Writer.Result result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            ClipMp4Writer.Result result;
+            MediaUnavailableException? unread = null;
+            try
+            {
+                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && !response.HasStarted && chosen != other)
+            {
+                // Nothing went out yet: the whole span may still come from the other stream, never a part of it from this one.
+                unread = missing;
+                result = new ClipMp4Writer.Result(0, 0, []);
+            }
+
             if (result.Fragments == 0 && chosen != other)
             {
                 // The stream asked for lists segments but none could be read: the other is tried, if it kept any.
                 IReadOnlyList<Wire.Segment> theirs = await segments.ListAsync(id, other, start, end, context.RequestAborted).ConfigureAwait(false);
+                if (theirs.Count == 0 && unread is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(unread);
+                }
+
                 if (theirs.Count > 0)
                 {
                     chosen = other;
