@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Host.Tier2;
-using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
 
 namespace Bullseye.Ai.Host.Bench;
@@ -56,8 +55,9 @@ public sealed class ClipRecording : IRecordedReader
             throw new InvalidDataException("The clip's video track states no timescale.");
         }
 
-        string codec = track.Codec == VideoCodec.H265 ? StreamFormat.H265 : StreamFormat.H264;
-        StreamFormat format = ParameterSets.Format(codec, track.ParameterSets);
+        // The codec from the parameter sets themselves (an H.265 track's start with its VPS), so the AI host names no media type (the AI
+        // boundary allows Media.Mp4 alone).
+        StreamFormat format = ParameterSets.Format(IsHevc(track.ParameterSets) ? StreamFormat.H265 : StreamFormat.H264, track.ParameterSets);
         var units = new List<EncodedUnit>();
         long? first = null;
         foreach (TopLevelBox box in boxes.Where(box => box.Type == TopLevelBoxes.Moof && box.TrackId == track.TrackId))
@@ -87,6 +87,13 @@ public sealed class ClipRecording : IRecordedReader
         }
 
         return new ClipRecording(format, units);
+    }
+
+    /// <summary>Whether Annex-B parameter sets are H.265's: their first NAL unit is a VPS (type 32), where H.264's is an SPS (type 7).</summary>
+    private static bool IsHevc(byte[] annexB)
+    {
+        int at = Array.IndexOf(annexB, (byte)1);
+        return at >= 2 && at + 1 < annexB.Length && annexB[at - 1] == 0 && annexB[at - 2] == 0 && ((annexB[at + 1] >> 1) & 0x3F) == 32;
     }
 
     /// <summary>

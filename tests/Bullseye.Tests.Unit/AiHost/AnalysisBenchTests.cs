@@ -156,11 +156,22 @@ public sealed class AnalysisBenchTests : IDisposable
 
     private string[] Listing() => [.. Directory.EnumerateFileSystemEntries(_folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
 
+    [Fact]
+    public void An_h265_clip_is_read_as_h265()
+    {
+        ClipRecording recording = ClipRecording.Read(WriteClip(Path.Combine(_folder, "clip.mp4"), VideoCodec.H265));
+
+        Assert.Equal("h265", recording.Format.Codec);
+        Assert.Equal(50, recording.Units.Count);
+    }
+
+    private static byte[] Key(VideoCodec codec) => codec == VideoCodec.H264 ? TestStreams.Keyframe264() : TestStreams.Keyframe265();
+
     /// <summary>A fragmented MP4 as the recorder writes it: 5 s at 10 fps, a keyframe every second, one fragment per second.</summary>
-    private static string WriteClip(string path)
+    private static string WriteClip(string path, VideoCodec codec = VideoCodec.H264)
     {
         const long Frame = MediaTime.ClockRate / 10;
-        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(VideoCodec.H264, TestStreams.Keyframe264()));
+        var writer = new FragmentedMp4Writer(CodecConfiguration.FromAnnexB(codec, Key(codec)));
         using FileStream file = File.Create(path);
         file.Write(writer.CreateInitSegment().Span);
         for (int second = 0; second < 5; second++)
@@ -169,7 +180,7 @@ public sealed class AnalysisBenchTests : IDisposable
             for (int i = 0; i < 10; i++)
             {
                 long at = ((second * 10) + i) * Frame;
-                units.Add(new AccessUnit(new MediaTime(at), i == 0, i == 0 ? TestStreams.Keyframe264() : TestStreams.Delta264()));
+                units.Add(new AccessUnit(new MediaTime(at), i == 0, i == 0 ? Key(codec) : (codec == VideoCodec.H264 ? TestStreams.Delta264() : TestStreams.Delta265())));
             }
 
             file.Write(writer.WriteFragment(units, new MediaTime((second + 1) * 10 * Frame)).Span);
