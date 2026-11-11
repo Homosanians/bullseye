@@ -122,6 +122,29 @@ test('save as filter of a search adds its cameras, sources and kinds inside the 
   expect(withSearch(conditions, { cameras: [], sources: [], types: [] })).toEqual(conditions);
 });
 
+test("Save as copy keeps a module's part of the search as the filter's own conditions", () => {
+  const conditions = { version: 1, all: [] };
+  expect(
+    withSearch(conditions, {
+      cameras: [],
+      sources: [],
+      types: [],
+      text: 'A12?BC45',
+      lists: ['list-staff'],
+    }).all,
+  ).toEqual([
+    { kind: 'text_match', text: 'A12?BC45' },
+    { kind: 'list_match', lists: ['list-staff'] },
+  ]);
+  // The editor has no card for them yet: kept as they are, saved unchanged.
+  expect(
+    keptAsIs([
+      { kind: 'text_match', text: 'A12?BC45' },
+      { kind: 'list_match', lists: ['list-staff'] },
+    ]),
+  ).toEqual([0, 1]);
+});
+
 test('a 422 is shown at its field: the name, the visibility, a condition or the conditions', () => {
   const placed = errorsByPlace([
     { path: 'name', message: 'Another filter has this name.' },

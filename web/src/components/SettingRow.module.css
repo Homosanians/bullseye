@@ -63,7 +63,7 @@
 }
 
 /* A value set for this camera: a 6 px accent dot before the label. */
-.mark {
+.overrideMark {
   flex: none;
   width: var(--size-dot);
   height: var(--size-dot);
@@ -72,7 +72,7 @@
 }
 
 /* The mark's place, held undrawn: the control after it stays put when the mark shows. */
-.markSpace {
+.overrideMarkSpace {
   visibility: hidden;
 }
 

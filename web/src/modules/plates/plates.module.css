@@ -206,3 +206,49 @@
   align-items: center;
   gap: var(--space-1) var(--space-3);
 }
+
+/* ---------- A read where a result or a feed row shows it (1f Task 18) ---------- */
+
+/* Words inside the result's own press: the plate as read, then its format and the confidence
+   word on a muted line. Under a card's picture it takes the card's width, never more. */
+.resultRead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.resultRead[data-place='card'] {
+  padding-top: var(--space-1);
+}
+
+.resultPlate {
+  font-family: var(--font-family-mono);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.resultFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+/* The event's details: the read's facts, then an administrator's Add to list under them. */
+.detailsRead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* The design-system page's column of the Events page's filters (a specimen). */
+.specimenColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 280px;
+}

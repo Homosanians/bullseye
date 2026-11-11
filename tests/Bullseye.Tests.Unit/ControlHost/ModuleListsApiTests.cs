@@ -370,6 +370,23 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task Reads_of_the_tracks_asked_for_are_their_best_reads_alone()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string first = Read(host, "gate", "QX7KZ93", 0.9, 30);
+        Read(host, "gate", "WW1234", 0.9, 20);
+        string third = Read(host, "gate", "QX7KZ94", 0.9, 10);
+        var reads = host.Services.GetRequiredService<TextReadStore>();
+        string ObjectOf(string id) => reads.Find("plates", "plate", id)!.ObjectId;
+
+        JsonElement asked = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?object={ObjectOf(first)}&object={ObjectOf(third)}");
+
+        Assert.Equal([third, first], Names(asked, "id"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await host.Client.GetAsync($"{Reads}?{string.Join('&', Enumerable.Range(0, ModuleListsApi.MaxObjects + 1).Select(n => $"object=o{n}"))}")).StatusCode);
+    }
+
+    [Fact]
     public async Task List_names_are_unique_per_module()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -506,7 +523,7 @@ public sealed class ModuleListsApiTests
         using HttpResponseMessage off = await host.Client.PostAsJsonAsync("api/v1/filters", new { name = "Banned anywhere", visibility = "public", conditions });
 
         // The module says which condition it adds, so the editor offers it only while the module is on.
-        Assert.Equal(["list_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.Equal(["list_match", "text_match"], plates.GetProperty("contributes").GetProperty("filterConditions").EnumerateArray().Select(kind => kind.GetString()));
         Assert.Equal(HttpStatusCode.Created, on.StatusCode);
         JsonElement problem = await Json(off, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("conditions", problem.GetProperty("errors")[0].GetProperty("path").GetString());

@@ -14,6 +14,7 @@ import { useEventStill } from '../search/useStill';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
+import { ModuleRead } from '../modules/ModuleSearchFilters';
 import { durationWords, rowEvent, sameWords } from './feedRows';
 import styles from './feed.module.css';
 
@@ -337,6 +338,16 @@ function Row({
               {lasted}
             </span>
           )}
+          {/* Drawn again when the row changes (its track ended), so a read made since shows. */}
+          <ModuleRead
+            key={row.end ?? 'open'}
+            objectId={row.objectId}
+            label={row.label}
+            source={event.source}
+            kind={event.kind}
+            cameraName={camera}
+            place="feed"
+          />
         </span>
       </button>
     </li>

@@ -54,6 +54,18 @@ export interface Phase1cEnv {
   savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
   /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
   zone?: () => string;
+  /**
+   * The modules' part of a search (1f Task 18): their read events, searched beside the demo's, and
+   * whether one passes the asked `text` and `list`; null while no module that asks them is on (the
+   * box then refuses them at their field).
+   */
+  moduleSearch?: () => MockModuleSearch | null;
+}
+
+/** A module's read events and its matching of `text` and `list` (1f Task 18). */
+export interface MockModuleSearch {
+  events: readonly { event: BoxEventModel; details: EventDetails }[];
+  passes(details: EventDetails, text: string | null, lists: readonly string[]): boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -322,6 +334,27 @@ export function createMockPhase1c(env: Phase1cEnv): {
           },
         ]);
       }
+      // A module's text and lists (1f Task 18): its read events too, refused while it is off.
+      const text = query.get('text')?.trim() ?? '';
+      const lists = query.getAll('list');
+      const asksModules = text !== '' || lists.length > 0;
+      const modules = env.moduleSearch?.() ?? null;
+      if (asksModules && modules === null) {
+        return invalid('The query cannot be used', [
+          {
+            path: text !== '' ? 'text' : 'list',
+            message: 'The condition needs a module that offers it switched on for a camera first.',
+          },
+        ]);
+      }
+      const searchedEvents =
+        modules === null
+          ? events
+          : [...modules.events, ...events].toSorted((a, b) =>
+              b.event.start.localeCompare(a.event.start),
+            );
+      const modulePasses = (details: EventDetails) =>
+        !asksModules || (modules?.passes(details, text === '' ? null : text, lists) ?? false);
       const zone = env.zone?.() ?? 'UTC';
       const savedPasses = (event: BoxEventModel, details: EventDetails) =>
         savedId === null ||
@@ -338,10 +371,11 @@ export function createMockPhase1c(env: Phase1cEnv): {
         if (env.savedFilter(savedId, probe) === null) return notFound('The filter was not found');
       }
 
-      const matching = events.filter(
+      const matching = searchedEvents.filter(
         ({ event, details }) =>
           env.maySeeEvent(event) &&
           savedPasses(event, details) &&
+          modulePasses(details) &&
           searched(event.source, event.kind) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
           // Source and type together are a union: a hit may match either. Asked for nothing: every detection.

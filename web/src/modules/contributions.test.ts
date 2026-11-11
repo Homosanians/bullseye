@@ -66,8 +66,8 @@ test('a module that is off contributes nothing, and its rows join no page', () =
   expect(cameraContributedPaths([plates(false)])).toEqual([]);
 });
 
-test('the list_match condition is offered only while plates are on', () => {
-  expect(filterConditionsOn([plates(true), demo(50)])).toEqual(['list_match']);
+test('the list_match and text_match conditions are offered only while plates are on', () => {
+  expect(filterConditionsOn([plates(true), demo(50)])).toEqual(['list_match', 'text_match']);
   expect(filterConditionsOn([plates(false), demo(50)])).toEqual([]);
 });
 

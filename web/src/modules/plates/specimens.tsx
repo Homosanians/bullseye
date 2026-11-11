@@ -6,10 +6,12 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { CheckboxTree } from '../../components/CheckboxTree';
+import { Collapsible } from '../../components/Collapsible';
 import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { DoDont } from '../../designSystem/DoDont';
 import { keyframeHintOf } from '../cameraHints';
 import { PlateReadRow } from './PlateReadRow';
+import { SEARCH_FILTERS } from './searchFilters';
 import styles from './plates.module.css';
 
 /*
@@ -210,12 +212,76 @@ function KeyframeHintSpecimen() {
   );
 }
 
+/** The Events page's Plate and List groups (1f Task 18), and a result's read. */
+function SearchSpecimen() {
+  const [text, setText] = useState('A12?BC45');
+  const [lists, setLists] = useState<ReadonlySet<string>>(() => new Set(['list-staff']));
+  const Plate = SEARCH_FILTERS.plate_text?.Filter;
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div className={styles.specimenColumn}>
+            <Collapsible title="Event type">
+              <span />
+            </Collapsible>
+            {Plate && (
+              <Plate
+                value={{ text }}
+                onChange={(next) => {
+                  setText(next.text ?? '');
+                }}
+              />
+            )}
+            <Collapsible title="List" description="A read on any of these" defaultOpen>
+              <CheckboxTree
+                label="List"
+                items={[
+                  { id: 'list-staff', label: 'Staff' },
+                  { id: 'list-banned', label: 'Banned' },
+                ]}
+                checked={lists}
+                onChange={setLists}
+              />
+            </Collapsible>
+            <span className={styles.resultRead} data-place="card">
+              <span className={styles.resultPlate}>QA2002</span>
+              <span className={styles.resultFacts}>
+                <span className={styles.meta}>Unknown format</span>
+                <Badge tone="warning">Unsure</Badge>
+              </span>
+            </span>
+          </div>
+        ),
+        why: "Plate and List after Event type, each its own group, only while plates are on; a result's read in words under its picture.",
+      }}
+      bad={{
+        example: (
+          <Said
+            lines={[
+              'Plate (greyed out): Turn plates on to search plates',
+              'QA2002 71% on the picture, a flag for its country',
+            ]}
+          />
+        ),
+        why: "a module's group drawn while it is off, and a percentage or a flag for a read (owner: words only).",
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
     title: 'Plate reads',
     rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, One character off), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
     draw: () => <ReadsSpecimen />,
+  },
+  {
+    id: 'plate-search',
+    title: "A module's search filters",
+    rule: "The Events page (1f Task 18): a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
+    draw: () => <SearchSpecimen />,
   },
   {
     id: 'add-to-list',
