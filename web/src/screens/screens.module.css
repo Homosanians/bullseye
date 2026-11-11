@@ -545,6 +545,15 @@
 }
 
 /*
+ * The room's height caps the 16:9 tiles (`capped`: one row too tall for the room, or a few
+ * cameras in a wide room on Auto): columns of the tiles' own width from the left, the spare room
+ * on the right, never a scroll.
+ */
+.liveGrid[data-whole-rows][data-capped] {
+  grid-template-columns: repeat(var(--live-columns), var(--live-tile-width));
+}
+
+/*
  * The tile is its cell: 16:9 from `gridScreens`, or within `CELL_SHAPE_TOLERANCE` of it where the
  * rows fill the room's height exactly; never stretched further.
  */

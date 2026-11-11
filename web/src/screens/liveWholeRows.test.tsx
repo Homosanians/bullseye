@@ -157,8 +157,13 @@ test('16:9 tiles fill the width from the top left', () => {
   const wholeRows = css.match(/\.liveGrid\[data-whole-rows\][^{]*\{[^}]*\}/g) ?? [];
   for (const block of wholeRows) {
     expect(block).not.toMatch(/(justify|align)-content: center/);
-    expect(block).not.toMatch(/--live-tile-width/);
   }
+  // Only where the room's height caps the tiles are the columns narrower than their share.
+  const capped = /\.liveGrid\[data-whole-rows\]\[data-capped\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(capped).toMatch(
+    /grid-template-columns: repeat\(var\(--live-columns\), var\(--live-tile-width\)\);/,
+  );
+  expect(rule).not.toMatch(/--live-tile-width/);
   // Only scrolling do the rows run to whole screens.
   const scrolling =
     /\.liveGrid\[data-whole-rows\]\[data-scrolls\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -205,10 +210,11 @@ test('auto’s columns fit the room’s whole width, its scroll bar included', a
   expect(grid.style.getPropertyValue('--live-columns')).toBe('5');
 });
 
-test('one camera is a full-width 16:9 tile, scrolling where it is taller than the room', async () => {
+test('one camera is a 16:9 tile as big as the room allows, never scrolling', async () => {
   for (const size of [
-    { width: 1280, height: 720, row: 720, scrolls: false },
-    { width: 2560, height: 1080, row: 1440, scrolls: true },
+    { width: 1280, height: 720, row: 720, tile: 1280, capped: false },
+    // An ultrawide: the room's height caps the tile, the spare room on the right.
+    { width: 2560, height: 1080, row: 1080, tile: 1920, capped: true },
   ]) {
     room.width = size.width;
     room.height = size.height;
@@ -229,7 +235,9 @@ test('one camera is a full-width 16:9 tile, scrolling where it is taller than th
     await within(grid).findAllByRole('figure');
     expect(grid.style.getPropertyValue('--live-columns')).toBe('1');
     expect(grid.style.getPropertyValue('--live-row-height')).toBe(`${String(size.row)}px`);
-    expect(grid.hasAttribute('data-scrolls')).toBe(size.scrolls);
+    expect(grid.style.getPropertyValue('--live-tile-width')).toBe(`${String(size.tile)}px`);
+    expect(grid).not.toHaveAttribute('data-scrolls');
+    expect(grid.hasAttribute('data-capped')).toBe(size.capped);
     view.unmount();
   }
 });

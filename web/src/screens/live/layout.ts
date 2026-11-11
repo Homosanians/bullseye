@@ -305,6 +305,12 @@ export interface GridScreens {
   screens: number;
   /** The rows are taller than the room: the grid scrolls. */
   scrolls: boolean;
+  /**
+   * The room's height caps the 16:9 tiles, so they are narrower than the columns' share: the
+   * columns are `tileWidth` wide from the left, the spare room on the right (one row too tall for
+   * the room, or a few cameras in a wide room on Auto). Never scrolls.
+   */
+  capped: boolean;
 }
 
 /** Rows that miss the room's height by less than this still fit: the room is in whole px. */
@@ -339,8 +345,9 @@ export const CELL_SHAPE_TOLERANCE = 0.1;
  * they fill the room exactly, without scrolling. Otherwise every tile is exactly 16:9 and each
  * row as tall as its tiles: rows taller than the room scroll, and then the scroll bar takes its
  * width from the columns; rows shorter than the room leave the rest of it under the last row.
- * Whether the rows scroll is found at the whole width, once, so the narrower tiles under a scroll
- * bar never turn it off again.
+ * A single row taller than the room is capped at its height instead (`cappedAt`): there is
+ * nothing to scroll to. Rows that are too tall at the whole width but fit once a scroll bar's
+ * width is off are capped too, so no scroll bar stands empty beside them.
  */
 function screensAt(input: GridScreensInput, columns: number): GridScreens {
   const { box, gap, scrollbar = 0, aspect = 16 / 9 } = input;
@@ -360,10 +367,13 @@ function screensAt(input: GridScreensInput, columns: number): GridScreens {
       rows: whole.rows,
       screens: 1,
       scrolls: false,
+      capped: false,
     };
   }
   const scrolls = whole.height > box.height + FIT_SLACK_PX;
+  if (scrolls && whole.rows === 1) return cappedAt(input, columns);
   const at = scrolls && scrollbar > 0 ? rowsAt(input, columns, box.width - scrollbar) : whole;
+  if (scrolls && at.height <= box.height + FIT_SLACK_PX) return cappedAt(input, columns);
   const fit = Math.floor((box.height + gap + FIT_SLACK_PX) / (at.tileHeight + gap));
   const rowsPerScreen = Math.min(at.rows, Math.max(1, fit));
   return {
@@ -375,14 +385,41 @@ function screensAt(input: GridScreensInput, columns: number): GridScreens {
     rows: at.rows,
     screens: Math.ceil(at.rows / rowsPerScreen),
     scrolls,
+    capped: false,
+  };
+}
+
+/**
+ * The grid at `columns` with 16:9 tiles as big as both the room's width and its height allow:
+ * every row on the screen, never scrolling; where the height is what caps them, the spare room
+ * is on the right (the tiles start at the top left).
+ */
+function cappedAt(input: GridScreensInput, columns: number): GridScreens {
+  const { box, count, gap, aspect = 16 / 9 } = input;
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const tileWidth = Math.min(share(box.width, columns, gap), share(box.height, rows, gap) * aspect);
+  const tileHeight = tileWidth / aspect;
+  return {
+    columns,
+    rowsPerScreen: rows,
+    rowHeight: tileHeight,
+    tileWidth,
+    tileHeight,
+    rows,
+    screens: 1,
+    scrolls: false,
+    capped: true,
   };
 }
 
 /**
  * The Live grid's tiles (`screensAt`) at the columns it shows: a number under Columns exactly.
  * On Auto, the count with the biggest cells (by area) that shows every camera without scrolling,
- * its tiles at least `minTile` wide, the fewer columns where two are about as big; where no count
- * does, the width class's (or the full-screen wall's), which then scrolls.
+ * its tiles at least `minTile` wide, the fewer columns where two are about as big. Where no count
+ * fills the room or fits at its whole width (a few cameras in a wide room), the count whose 16:9
+ * tiles, capped by the room's height (`cappedAt`), are the biggest: Auto never scrolls while some
+ * count shows every camera at the least tile. Only where none does, the width class's (or the
+ * full-screen wall's), which then scrolls.
  */
 export function gridScreens(input: GridScreensInput): GridScreens {
   const { box, count, minTile, chosen } = input;
@@ -397,6 +434,7 @@ export function gridScreens(input: GridScreensInput): GridScreens {
       rows: 1,
       screens: 1,
       scrolls: false,
+      capped: false,
     };
   }
   const keptAt = screensAt(input, kept);
@@ -404,9 +442,15 @@ export function gridScreens(input: GridScreensInput): GridScreens {
   let best: GridScreens | null = null;
   for (let columns = 1; columns <= count; columns += 1) {
     const at = screensAt(input, columns);
-    if (at.scrolls || at.tileWidth + FIT_SLACK_PX < minTile) continue;
+    if (at.scrolls || at.capped || at.tileWidth + FIT_SLACK_PX < minTile) continue;
     const area = at.tileWidth * at.tileHeight;
     if (best === null || area > best.tileWidth * best.tileHeight * 1.005) best = at;
+  }
+  if (best !== null) return best;
+  for (let columns = 1; columns <= count; columns += 1) {
+    const at = cappedAt(input, columns);
+    if (at.tileWidth + FIT_SLACK_PX < minTile) continue;
+    if (best === null || at.tileWidth > best.tileWidth + FIT_SLACK_PX) best = at;
   }
   return best ?? keptAt;
 }
