@@ -1,23 +1,39 @@
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Bullseye.Ai.Host;
+using Bullseye.Ai.Host.Bench;
 
 // The AI host: the third process of the box. It analyses the sub streams the media core feeds it and answers the control
 // host over a local socket. It runs only while the supervisor's marker exists (a camera uses our detector).
 //   Bullseye.Ai.Host --serve    the control link, on BULLSEYE_AI_SOCKET (<data>/run/ai.sock) or BULLSEYE_AI_LISTEN (mutual TLS)
 //   Bullseye.Ai.Host --health   exit 0 when the control link accepts a connection
 //   Bullseye.Ai.Host --self-test  one inference with the built-in default model on the CPU; prints the model and the device
-// Exit codes: 0 = stopped in order or passed, 1 = the health check or the self-test failed, 2 = bad arguments or settings, or
-// the process could not start.
+//   Bullseye.Ai.Host --bench-analysis ...  the plate module's memory and time figures over a clip (Bench/AnalysisBench.cs)
+// Exit codes: 0 = stopped in order or passed, 1 = the health check, the self-test or a bench job failed, 2 = bad arguments or
+// settings, or the process could not start.
 const string Usage = """
     usage: Bullseye.Ai.Host --serve
            Bullseye.Ai.Host --health
            Bullseye.Ai.Host --self-test
+           Bullseye.Ai.Host --bench-analysis --clip <file> --models <dir> [...]
     --serve listens for the control host on the Unix socket BULLSEYE_AI_SOCKET (default <data>/run/ai.sock), or, for an AI box
     of its own, on the address and port BULLSEYE_AI_LISTEN with mutual TLS. It keeps the last applied configuration in
     BULLSEYE_DATA (/data), with its keys in BULLSEYE_KEY_DIR (<data>/keys).
     --self-test loads the default model of BULLSEYE_AI_MODELS on ONNX Runtime's CPU execution provider and runs it once.
+    --bench-analysis needs no settings and writes nothing; its own usage comes with a wrong argument.
     """;
+
+// The bench reads only its arguments: it is decided before the settings, so it never touches the data directory.
+if (args is ["--bench-analysis", .. var bench])
+{
+    if (AnalysisBench.Parse(bench, Console.Error) is not { } benchOptions)
+    {
+        Console.Error.WriteLine(AnalysisBench.Usage);
+        return 2;
+    }
+
+    return await AnalysisBench.RunAsync(benchOptions, Console.Out, Console.Error).ConfigureAwait(false);
+}
 
 if (args is not ["--serve"] and not ["--health"] and not ["--self-test"])
 {
