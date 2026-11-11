@@ -595,7 +595,7 @@ public sealed class NotificationDispatcherTests
         Notice notice = push.Calls[0].Notice;
         Assert.Equal("Gate: person", notice.Title);
         Assert.StartsWith("At ", notice.Body, StringComparison.Ordinal);
-        Assert.Equal("#/devices/gate", notice.Path);
+        Assert.Equal($"#/events?event={notice.EventId}", notice.Path);
         Assert.Equal("onvif_profile_m.person", notice.Trigger);
         Assert.DoesNotContain(yardOnly.Id, push.Calls.Select(call => call.UserId));
     }

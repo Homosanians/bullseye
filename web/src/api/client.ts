@@ -2,6 +2,7 @@ import {
   isAdoption,
   isAuditEntry,
   isEventList,
+  isEventHit,
   isEventSearchResponse,
   isFootageDays,
   isIntelligenceStatus,
@@ -145,6 +146,7 @@ import type {
   CaseSummary,
   EventListResponse,
   EventQuery,
+  EventHit,
   EventSearchQuery,
   EventSearchResponse,
   FootageDays,
@@ -648,6 +650,8 @@ export interface ApiClient {
    * answer comes back: `next` and, on the first page, `total`.
    */
   searchEvents(query: EventSearchQuery): Promise<EventSearchResponse>;
+  /** One event as a search result, by its id (a notice's link opens it); 404 when it is no longer kept or not the user's. */
+  getEventHit(eventId: string): Promise<EventHit>;
   /** The days of a camera's footage, `from` and `to` as `YYYY-MM-DD` in the box's zone. */
   getFootageDays(deviceId: string, range: { from: string; to: string }): Promise<FootageDays>;
   /** The address of a still (a JPEG) made from the keyframe at or before `atMs`; bytes, never fetched through the JSON caller. */
@@ -933,6 +937,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST invites/accept': null,
   'GET events': isEventList,
   'GET search/events': isEventSearchResponse,
+  'GET search/events/{id}': isEventHit,
   'GET devices/{id}/footage/days': isFootageDays,
   'GET devices/{id}/zones': isZoneList,
   'PUT devices/{id}/zones': isZoneList,
@@ -1816,6 +1821,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       for (const type of types ?? []) search.append('type', type);
       for (const list of lists ?? []) search.append('list', list);
       return call('GET search/events', null, undefined, search);
+    },
+    getEventHit(eventId) {
+      return call('GET search/events/{id}', eventId, undefined);
     },
     getFootageDays(deviceId, range) {
       return call('GET devices/{id}/footage/days', deviceId, undefined, { ...range });

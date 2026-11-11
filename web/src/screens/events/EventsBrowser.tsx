@@ -15,6 +15,7 @@ import {
   type SavedFilter,
 } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
+import { Callout } from '../../components/Callout';
 import { Modal } from '../../components/Modal';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
@@ -57,9 +58,10 @@ import { searchZone } from '../search/searchZone';
 import { useBoxFormat } from '../../time/boxTime';
 import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
-import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
+import { LIST_AS_IS, eventsHref, isListAsIs, linkedEventOf, parseEvents } from './eventsAddress';
 import { useFeedResults, useLiveSearch } from './useEventsResults';
-import { useSelection } from './useSelection';
+import { useLinkedEvent, type LinkedEvent } from './useLinkedEvent';
+import { ownsArrows, useSelection } from './useSelection';
 import styles from './events.module.css';
 
 /** The page's three layouts (E-R2), from the design system's widths (`breakpoints.ts`). */
@@ -87,6 +89,8 @@ const KNOWN_KINDS: readonly EventKind[] = [
 const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
 const NO_FILTER: FeedFilter = {};
 const NO_DEVICES: readonly Device[] = [];
+/** A notice's event the box no longer keeps (or that is not the user's: it answers both alike). */ const GONE_WORDS =
+  'This event is no longer kept.';
 /** The search while the feed is the source: nothing to ask. */
 const NOTHING: EventSearchState = { ...LIST_AS_IS, none: true };
 
@@ -184,11 +188,17 @@ export function EventsBrowser({
   const [addressList, setAddressList] = useState<FeedChoice | null>(parsed.list);
   // A new address (a link, the rail, Back) puts its list and its conditions in place.
   const [placed, setPlaced] = useState(path);
+  // A notice's event (`?event=<id>`), playing whatever list is shown until another is chosen. The
+  // address is put back to the list's own at once (below), so the link is held here, not read from it.
+  const [linkedId, setLinkedId] = useState<string | null>(() => linkedEventOf(path));
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
     setAddressList(parsed.list);
+    const asked = linkedEventOf(path);
+    if (asked !== null) setLinkedId(asked);
   }
+  const linked = useLinkedEvent(api, linkedId);
   const feedState = useFeedState(true, addressList);
   const list: FeedChoice = feedState.choice;
   const show = showOf(list);
@@ -307,12 +317,14 @@ export function EventsBrowser({
   // them ("Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
     setAddressList(null);
+    setLinkedId(null);
     feedState.choose(next);
   };
   // A filter just saved from the search holds its cameras and kinds now; only the time stays (the
   // range and the hours), as a filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
     setAddressList(null);
+    setLinkedId(null);
     feedState.choose(next);
     setConditions({
       ...LIST_AS_IS,
@@ -522,6 +534,10 @@ export function EventsBrowser({
           ) : null
         }
         search={search}
+        linked={linked}
+        onLinkedDone={() => {
+          setLinkedId(null);
+        }}
         layout={layout}
         zone={zone}
         now={now}
@@ -686,6 +702,10 @@ interface ResultsColumnsProps {
   /** The saved filter shown, for each result's "Why is this here?" and its pause. */
   savedFilter: SavedFilter | null;
   search: EventSearch;
+  /** A notice's event (`?event=<id>`): it plays until another result is chosen. */
+  linked: LinkedEvent | null;
+  /** The link has been followed or put away: the results' own selection again. */
+  onLinkedDone: () => void;
   layout: EventsLayout;
   zone: string;
   now: number;
@@ -710,6 +730,8 @@ function ResultsColumns({
   editorPane,
   savedFilter,
   search,
+  linked,
+  onLinkedDone,
   layout,
   zone,
   now,
@@ -741,9 +763,53 @@ function ResultsColumns({
     resultsRegion,
   );
   const [opened, setOpened] = useState<EventHit | null>(null);
-  const selected = paned ? (shown.find((hit) => hit.event.id === selectedId) ?? null) : opened;
+
+  // A notice's event: once the results list it, it is selected (or opened) as any result is, its
+  // row and its feed actions with it; until then the one read by its id plays. A feed row's id is
+  // its own, so the event is found by the row's event.
+  const linkedListed =
+    linked === null || search.stale
+      ? undefined
+      : shown.find(
+          (hit) => (hit.feedRow === undefined ? hit.event.id : hit.feedRow.eventId) === linked.id,
+        );
+  const linkedHit = linked?.state === 'found' ? linked.hit : null;
+  // On a wide or mid screen a listed one becomes the results' selection, so Up and Down go on from
+  // its row; a link that could not be read is let go.
+  const listedId = paned ? (linkedListed?.event.id ?? null) : null;
+  const failed = linked?.state === 'failed';
+  useEffect(() => {
+    if (listedId === null && !failed) return;
+    if (listedId !== null) select(listedId);
+    onLinkedDone();
+    // `select` and `onLinkedDone` are new each render; the link moves on its own state alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listedId, failed]);
+  // Up and Down move the results' selection (`useSelection`): the notice's event gives way.
+  const linkedOn = linked !== null;
+  useEffect(() => {
+    const root = resultsRegion.current;
+    if (!linkedOn || root === null) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (!ownsArrows(event.target)) onLinkedDone();
+    }
+    root.addEventListener('keydown', onKeyDown);
+    return () => {
+      root.removeEventListener('keydown', onKeyDown);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedOn]);
+
+  const selected =
+    linked !== null
+      ? (linkedListed ?? linkedHit)
+      : paned
+        ? (shown.find((hit) => hit.event.id === selectedId) ?? null)
+        : opened;
   const neighbours = selected === null ? null : neighboursOf(shown, selected.event.id);
   const go = (hit: EventHit) => {
+    if (linked !== null) onLinkedDone();
     if (paned) select(hit.event.id);
     else setOpened(hit);
   };
@@ -760,6 +826,11 @@ function ResultsColumns({
           <>
             {header}
             {chips}
+            {!paned && linked?.state === 'gone' && (
+              <div role="status">
+                <Callout>{GONE_WORDS}</Callout>
+              </div>
+            )}
             <EventResults
               search={search}
               noTypes={noTypes}
@@ -771,14 +842,18 @@ function ResultsColumns({
               onOpen={go}
               tagOf={(hit) => kindTag(hit.event.source)}
               show={show}
-              selectedId={paned ? selectedId : null}
+              selectedId={paned && linked === null ? selectedId : null}
             />
           </>
         )}
       </div>
       {paned && (
         <aside className={styles.eventsPane} aria-label="Player">
-          {selected === null ? (
+          {linked?.state === 'loading' ? null : linked?.state === 'gone' ? (
+            <p className={styles.eventsPaneEmpty} role="status">
+              {GONE_WORDS}
+            </p>
+          ) : selected === null ? (
             // A first load shows the results' skeleton and nothing here (README rule 24).
             search.status === 'loading' ? null : (
               <p className={styles.eventsPaneEmpty}>Choose an event to play it.</p>
@@ -820,6 +895,7 @@ function ResultsColumns({
           next={neighbours?.later ?? null}
           onGo={go}
           onClose={() => {
+            if (linked !== null) onLinkedDone();
             setOpened(null);
           }}
           // The sheet's title says the rest; a module's read (and its Add to list) is under the player.

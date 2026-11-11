@@ -6,7 +6,7 @@ import { createApiClient } from '../../api/client';
 import { createMockControlPlane } from '../../api/mock';
 import { ApiContext } from '../../api/context';
 import { MeContext } from '../../api/permissions';
-import type { Me } from '../../api/types';
+import type { EventHit, Me } from '../../api/types';
 import { FAKE_ALL, FAKE_DETECTIONS, FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
 import { hitOfRow } from '../search/useEventSearch';
 import { stubViewportWidth } from '../../test/viewport';
@@ -16,6 +16,7 @@ import { RecordedPlayer } from '../../video/recordedPlayer';
 import { fakeSockets } from '../../video/fakes';
 import { AREAS, type Area } from '../areas';
 import { Events } from './Events';
+import { eventHref } from './eventsAddress';
 import { useSelection } from './useSelection';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -61,6 +62,8 @@ interface RenderOptions {
   holdSearch?: (n: number) => Promise<void> | null;
   /** The camera's pre-roll and post-roll the feed's rows carry, as a box that sends them. */
   rolls?: { preRollMs: number; postRollMs: number };
+  /** The events the box answers by id (`GET search/events/{id}`); any other is not kept (404). */
+  kept?: Record<string, EventHit>;
 }
 
 /** The feed's fake box, with the events search answering every event as results (ids `<n>-<row>`). */
@@ -80,6 +83,17 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
     if (rolls !== undefined && url.pathname.endsWith('/feed')) {
       const page = (await (await box.fetch(input, init)).json()) as { items: object[] };
       return Response.json({ ...page, items: page.items.map((row) => ({ ...row, ...rolls })) });
+    }
+    const one = /\/search\/events\/([^/]+)$/.exec(url.pathname);
+    if (one !== null) {
+      const id = decodeURIComponent(one[1] ?? '');
+      const hit = options.kept?.[id];
+      return hit === undefined
+        ? Response.json(
+            { title: 'The event was not found', status: 404 },
+            { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+          )
+        : Response.json(hit);
     }
     if (url.pathname.endsWith('/search/events')) {
       searched.push(url);
@@ -566,4 +580,64 @@ test('on a phone the editor is its own full-screen sheet, named for the filter, 
   expect(within(sheet).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
   expect(within(sheet).queryByRole('button', { name: 'Back' })).toBeNull();
   expect(screen.queryByRole('dialog', { name: 'Cameras' })).toBeNull();
+});
+
+/** An event the lists do not hold (another camera), as the box answers it by id. */
+const FAR: EventHit = (() => {
+  const base = FAKE_DETECTIONS[0];
+  if (base === undefined) throw new Error('no detection');
+  const hit = hitOfRow({ ...base, cameraId: 'porch', id: 'event-far', eventId: 'event-far' });
+  return { ...hit, event: { ...hit.event, id: 'event-far' }, feedRow: undefined };
+})();
+
+test("a notice's link plays its event on a cold load, outside the list shown, after the address is put back", async () => {
+  window.location.hash = eventHref('event-far');
+  const { user } = renderEvents('?event=event-far', { width: 1600, kept: { 'event-far': FAR } });
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  expect(await within(pane).findByRole('region', { name: 'Porch' })).toBeInTheDocument();
+  await screen.findByText(/results?$/);
+  // The address is the list's again; the event keeps playing, and no row is marked selected.
+  await waitFor(() => {
+    expect(window.location.hash).not.toContain('event=');
+  });
+  expect(within(pane).getByRole('region', { name: 'Porch' })).toBeInTheDocument();
+  expect(current()).toBeNull();
+  // A result chosen plays in its place.
+  const first = rowButton('d-person');
+  if (first === null) throw new Error('no result');
+  await user.click(first);
+  expect(await within(pane).findByRole('region', { name: 'Gate' })).toBeInTheDocument();
+  expect(current()).toHaveAttribute('data-event-id', 'd-person');
+});
+
+test("a notice's link to an event the list holds selects its row (a feed row by its event)", async () => {
+  renderEvents('?event=event-d-car', { width: 1600 });
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(current()).toHaveAttribute('data-event-id', 'd-car');
+  });
+});
+
+test("a notice's link to an event no longer kept says so, on a wide screen and on a phone", async () => {
+  renderEvents('?event=event-gone', 1600);
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  expect(await within(pane).findByText('This event is no longer kept.')).toBeInTheDocument();
+  expect(within(pane).queryByRole('region')).toBeNull();
+  cleanup();
+
+  const phone = renderEvents('?event=event-gone', 375);
+  expect(await screen.findByText('This event is no longer kept.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByText(/results?$/);
+  const first = rowButton('d-person');
+  if (first === null) throw new Error('no result');
+  await phone.user.click(first);
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('This event is no longer kept.')).toBeNull();
+});
+
+test("on a phone a notice's link opens its event's player sheet", async () => {
+  renderEvents('?event=event-far', { width: 375, kept: { 'event-far': FAR } });
+  // The sheet is titled by the event's camera.
+  expect(await screen.findByRole('dialog', { name: /Porch/ })).toBeInTheDocument();
 });

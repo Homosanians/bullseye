@@ -2515,6 +2515,8 @@ export interface ApiRoutes {
    * `before` (an event id) and `limit` (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
    */
   'GET search/events': Route<undefined, EventSearchResponse>;
+  /** One event as a result, by its id (a notice's link). 404 alike for one no longer kept and one the user may not see. */
+  'GET search/events/{id}': Route<undefined, EventHit>;
   /** Phase 1c. Query: `from`, `to` as `YYYY-MM-DD` in the box's zone, 31 days at most. 404; 422; 503. */
   'GET devices/{id}/footage/days': Route<undefined, FootageDays>;
   /** Phase 1d. Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
@@ -3382,6 +3384,7 @@ export const PHASE_1B_ROUTES = [
 /** The routes Phase 1c adds (the still is a media route, below). */
 export const PHASE_1C_ROUTES = [
   'GET search/events',
+  'GET search/events/{id}',
   'GET devices/{id}/footage/days',
 ] as const satisfies readonly RouteKey[];
 

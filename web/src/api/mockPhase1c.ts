@@ -420,6 +420,23 @@ export function createMockPhase1c(env: Phase1cEnv): {
       });
     },
 
+    // One event as a result (a notice's link): 404 alike for one not kept and one not the user's.
+    'GET search/events/{id}': (_request, id) => {
+      const found = [...(env.moduleSearch?.()?.events ?? []), ...events].find(
+        ({ event }) => event.id === id,
+      );
+      if (found === undefined || !env.maySeeEvent(found.event)) {
+        return notFound('The event was not found');
+      }
+      const { event, details } = found;
+      return ok(200, {
+        event,
+        details,
+        footage: footageOf(event),
+        ...(event.cameraId === null ? {} : { preRollMs: 5_000, postRollMs: 10_000 }),
+      });
+    },
+
     'GET devices/{id}/footage/days': (_request, id, query) => {
       if (!(id in SEARCH_CAMERAS)) return notFound('No such camera');
       if (!env.mayPlayBack(id)) return forbidden();

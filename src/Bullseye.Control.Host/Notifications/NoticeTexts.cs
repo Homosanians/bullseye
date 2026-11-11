@@ -18,6 +18,16 @@ public static class NoticeTexts
     /// <summary>The in-app route of the test notice.</summary>
     public const string TestPath = "#/settings/notifications";
 
+    /// <summary>
+    /// The in-app route of an event's preview (<c>eventHref</c> in the web app): the Events page with that event playing. A camera event's,
+    /// a detector alert's and a list match's notice open it; a notice about a camera or the box as a whole opens that place instead.
+    /// </summary>
+    public static string EventPath(string eventId)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        return $"#/events?event={Uri.EscapeDataString(eventId)}";
+    }
+
     /// <summary>The name of an event phase as the delivery log keeps it.</summary>
     public static string PhaseName(EventPhase phase) => phase.ToString().ToLowerInvariant();
 
@@ -101,7 +111,7 @@ public static class NoticeTexts
             _ when zones.Length == 0 => ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}."),
             _ => ($"{label} at {zones}", $"{cameraName}, {Clock(at, zone, clock)}."),
         };
-        return (critical + title, body, $"#/devices/{e.CameraId}", at);
+        return (critical + title, body, EventPath(e.Id), at);
     }
 
     private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
@@ -112,12 +122,12 @@ public static class NoticeTexts
         string zoneName = e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty;
         if (e.Data.GetValueOrDefault(AlertData.NoAlertZone) == "true")
         {
-            return ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
+            return ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}.", EventPath(e.Id), at);
         }
 
         return e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame || zoneName.Length == 0
-            ? ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}, while the camera was away from its home view.", $"#/devices/{e.CameraId}", at)
-            : ($"{label} at {zoneName}", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
+            ? ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}, while the camera was away from its home view.", EventPath(e.Id), at)
+            : ($"{label} at {zoneName}", $"{cameraName}, {Clock(at, zone, clock)}.", EventPath(e.Id), at);
     }
 
     private static AlertFacts AlertOf(string trigger, BoxEvent e, string cameraName) =>
@@ -184,7 +194,7 @@ public static class NoticeTexts
             CameraEventKinds.Intrusion => ("someone in a protected area", at),
             _ => (kind, at),
         };
-        return ($"{cameraName}: {what}", body, $"#/devices/{e.CameraId}", e.StartUtc);
+        return ($"{cameraName}: {what}", body, EventPath(e.Id), e.StartUtc);
     }
 
     /// <summary>
@@ -205,7 +215,7 @@ public static class NoticeTexts
             ? string.Create(CultureInfo.InvariantCulture, $", {Math.Floor(Math.Clamp(confidence, 0, 1) * 100):0}% sure")
             : string.Empty;
         return new Notice(e.Id, PhaseName(phase), trigger, e.CameraId, $"{text} on {listName}", $"{cameraName}, {Clock(e.StartUtc, zone, clock)}{sure}.",
-            $"#/devices/{e.CameraId}", e.StartUtc)
+            EventPath(e.Id), e.StartUtc)
         {
             Image = crop,
         };

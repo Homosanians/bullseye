@@ -286,6 +286,28 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         return new EventSearchResult(items, next, total, took);
     }
 
+    /// <summary>
+    /// One event as a result, the same as a search finds it: its details and whether footage of it may exist. Null when the viewer may not
+    /// see it, so a caller answers it as an event that does not exist.
+    /// </summary>
+    public async Task<EventHitModel?> OneAsync(Principal viewer, BoxEvent row, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        ArgumentNullException.ThrowIfNull(row);
+        if (!EventsApi.MaySee(viewer, row))
+        {
+            return null;
+        }
+
+        Dictionary<string, ExtentLookup> lookups = new(StringComparer.Ordinal);
+        if (row.CameraId is { } camera && AccessControl.Decide(viewer, AccessAction.ViewRecordings, camera).Allowed)
+        {
+            lookups[camera] = await extents.OldestAsync(camera, cancellation).ConfigureAwait(false);
+        }
+
+        return new EventHitModel(EventsApi.Model(row), Details(row), Footage(row, lookups));
+    }
+
     /// <summary>More types than fit the lane limit with every camera: one lane for each, still bounded by the types.</summary>
     private static List<Lane> PerType(IReadOnlyList<EventType> types) => [.. types.Select(type => new Lane(null, false, type))];
 

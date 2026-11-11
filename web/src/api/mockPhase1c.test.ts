@@ -57,6 +57,16 @@ test('the mock search filters by camera source and type and pages by the last id
   expect(ids.length).toBeGreaterThan(1000);
 });
 
+test('the mock answers one event by its id as the search does, and 404 for one not kept or not the user’s', async () => {
+  const client = box();
+  const [first] = (await client.searchEvents({ cameras: ['yard'], limit: 1 })).items;
+  if (first === undefined) throw new Error('no yard event');
+  expect(await client.getEventHit(first.event.id)).toEqual(first);
+  expect((await problemOf(client.getEventHit('no-such-event'))).status).toBe(404);
+  // A live-only user sees the front gate only: a yard event is answered as not kept.
+  expect((await problemOf(box({ as: 'live' }).getEventHit(first.event.id))).status).toBe(404);
+});
+
 test('the mock search gives a live-only user only front gate events and marks them not allowed', async () => {
   const client = box({ as: 'live' });
 

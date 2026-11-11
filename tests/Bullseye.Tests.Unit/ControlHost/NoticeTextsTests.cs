@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
@@ -135,9 +136,31 @@ public sealed class NoticeTextsTests
             Notice notice = NoticeTexts.For(trigger, e, EventPhase.Started, "Front Gate", Utc, ClockFormat.H24, folded: 0);
             Assert.Equal(title, notice.Title);
             Assert.Equal(body, notice.Body);
-            Assert.Equal("#/devices/gate", notice.Path);
+            Assert.Equal("#/events?event=0000000000000000000000000001", notice.Path);
         }
 
         Assert.Equal(10, expected.Length);
+    }
+
+    [Fact]
+    public void A_detector_alert_and_a_list_match_open_their_events_preview_and_a_camera_notice_keeps_its_camera()
+    {
+        static BoxEvent Detection(Dictionary<string, string> data) =>
+            new("0000000000000000000000000007", AnalysisSources.ServerAnalytics, "person", "gate", EventSeverity.Info, Start, null, "Detector: person", data);
+        const string Opens = "#/events?event=0000000000000000000000000007";
+
+        Dictionary<string, string> zoned = new() { [AlertData.Zone] = "z1", [AlertData.ZoneName] = "the Gate" };
+        Dictionary<string, string> noZone = new() { [AlertData.NoAlertZone] = "true" };
+        Dictionary<string, string> wholeFrame = new() { [AlertData.Zone] = AlertRule.WholeFrame };
+        Dictionary<string, string> ruled = new() { [AlertData.RuleTrigger] = Bullseye.Control.Domain.Alerts.MatchTriggers.Enters, [AlertData.RuleZoneNames] = "the Gate" };
+        foreach (Dictionary<string, string> data in new[] { zoned, noZone, wholeFrame })
+        {
+            Assert.Equal(Opens, NoticeTexts.For("server_analytics.person", Detection(data), EventPhase.Updated, "Gate", Utc, ClockFormat.H24, 0).Path);
+        }
+
+        Assert.Equal(Opens, NoticeTexts.For(Bullseye.Control.Domain.Alerts.AlertRule.TriggerPrefix + "r1", Detection(ruled), EventPhase.Updated, "Gate", Utc, ClockFormat.H24, 0).Path);
+        Assert.Equal(Opens, NoticeTexts.ListMatch(NotificationTriggers.ListMatchPrefix + "l1", Detection([]), EventPhase.Started, "Banned", "Gate", Utc, ClockFormat.H24, crop: null).Path);
+        Assert.Equal("#/events?event=a%2Fb", NoticeTexts.EventPath("a/b"));
+        Assert.Equal("#/devices/gate", NoticeTexts.For(NotificationTriggers.CameraOffline, Offline(), EventPhase.Started, "Gate", Utc, ClockFormat.H24, 0).Path);
     }
 }
