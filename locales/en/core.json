@@ -677,7 +677,7 @@
     "start": "Start",
     "confirmLead": "{module} will read this footage again with its current model.",
     "confirmBudget": "It runs after all other analysis and within the analysis budget, so it may take a while.",
-    "confirmReplace": "Each track read again loses its older results of this module. Tracks whose footage is gone keep theirs."
+    "confirmReplace": "Each track read again with a new result loses its older results of this module. Tracks whose footage is gone, or where nothing is found, keep theirs."
   },
   "liveBar": {
     "stepBack": "Back {step} (hold or press Up for steps)",

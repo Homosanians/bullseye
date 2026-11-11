@@ -9,8 +9,8 @@ main stream. Each read is shown on the **Plates** screen with its crop, its text
 the time, and with the events of that vehicle wherever they are shown. A read on one of your
 plate lists can notify you.
 
-Plates are read on the [Analysis tier](./hardware.md) only, and the module is off until you switch
-it on. It reads the vehicles that the box's own object detection finds (a car, truck, bus,
+Plates are read on a box whose analysis worker can run the module, and the module is off until
+you switch it on. It reads the vehicles that the box's own object detection finds (a car, truck, bus,
 motorcycle or vehicle), so detection must be on for the camera too.
 
 ## Placing the camera
@@ -36,13 +36,15 @@ better.
 
 ## Setting it up
 
-1. **Switch it on.** On **Settings › Modules**, open **Licence plates**, switch it on and pick the
-   cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
+1. **Switch object detection on for the camera.** Plates are read only from the vehicles that
+   detection tracks, so a camera without detection reads none.
+2. **Switch plates on.** On **Settings › Modules**, open **Licence plates**, switch it on and pick
+   the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
-2. **Install the models.** Until they are installed the switch says **Needs models**; see below.
-3. **Check its settings** on **Settings › Intelligence**, in the **Licence plates** card. Each can
+3. **Install the models.** Until they are installed the switch says **Needs models**; see below.
+4. **Check its settings** on **Settings › Intelligence**, in the **Licence plates** card. Each can
    be set for one camera in that camera's **Detection** group.
-4. **Make your lists**, if you want to be told when a vehicle comes: see
+5. **Make your lists**, if you want to be told when a vehicle comes: see
    [Plate lists](#plate-lists).
 
 ### Installing the models
@@ -92,21 +94,21 @@ The search box on **Recent reads** finds a plate by its text:
 - **Without `?` or `*`, plates one character off are found too,** listed after the exact ones.
   Each result says how it matched: **Similar characters** or **One character off**.
 
-**Search** has the same as two filters while the module is on: **Plate** (the same rules) and
+**Search** has two filters for the same while the module is on: **Plate** (the same rules) and
 **List** (a read on any of the lists ticked; shown once there is a list you may read). **Save as
 copy** of a search keeps them as the new filter's conditions.
 
 ### Add to list
 
 A user with Manage on Licence plates can put a read's plate on a list from the read itself: in
-Recent reads, in a search result and in an event's details. **Add to list** offers the lists there
+Recent reads and in an event's details. **Add to list** offers the lists there
 are, or a new one by name.
 
 ## Where reads are shown
 
 A vehicle's read is shown with its events: on the cards and rows of **Search**, in the feed, and in
 an event's details. It is the plate as read, its format, and **Sure** or **Unsure**, never a
-percentage. An event's details also list the lists it is on and offer **Add to list**.
+percentage. Cards, rows and the feed only show the read; an event's details also list the lists it is on and offer **Add to list**.
 
 ## Plate lists
 
@@ -121,7 +123,8 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
   blacklist.
 - **Every list has a filter,** made with it and named after it: a public filter whose one
   condition is **On a list**, that list. **Open its filter** leads to it. Whoever made the list is
-  told of its matches. Renaming the list renames its filter; deleting the list deletes its filter,
+  told of its matches. Renaming the list renames its filter too, as long as the filter still has the
+  list's old name (a filter you renamed yourself keeps your name). Deleting the list deletes its filter,
   and its vehicles stay known.
 
 ### When a list notifies
@@ -143,8 +146,10 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
 ## How long reads are kept
 
 **Reads are kept as long as their events and recordings.** They follow the events'
-[retention](./recording/index.md#how-old-footage-is-removed): when an event and its footage go, its reads go with them. Lists
-and known vehicles are kept until you delete them.
+[retention](./recording/index.md#how-old-footage-is-removed): when an event and its footage go,
+its reads go with them. The plates' pictures (the crops) are also held under the module's own cap
+of 512 MiB, oldest day first, so a picture can go before its read. Lists and known vehicles are
+kept until you delete them.
 
 Switching the module off keeps every read, list and vehicle, and switching it on again brings them
 back. To delete them, use **Data** in the module's panel on **Settings › Modules**.

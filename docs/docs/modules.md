@@ -11,8 +11,8 @@ on brings back what it made.
 
 Modules that read recorded footage, such as licence plates, share one queue of work and one
 **analysis budget**, so the box never spends more time on them than you allow. This page covers
-the switch, the budget, the backlog and **Re-analyse footage**. They need the
-[Analysis tier](./hardware.md).
+the switch, the budget, the backlog and **Re-analyse footage**. A module runs on a box whose
+analysis worker can run it; when none can, its switch says so (see below).
 
 ## Switching a module on
 
@@ -42,8 +42,8 @@ Each module that has a screen also has a feature in the [user permissions](./use
 
 ## The analysis budget
 
-On **Settings › Intelligence**, **Analysis budget** shows how much recorded footage the box has
-analysed in the last hour and tonight, against what it may. It is shown to administrators while
+On **Settings › Intelligence**, **Analysis budget** shows how much time the box has spent
+analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
 a module of recorded footage is on.
 
 | Setting | Key | Default | Range |
@@ -103,8 +103,8 @@ such as after a model update. It is on **Settings › Intelligence**, for admini
 
 - **It runs last and within the budget,** after all other analysis, so a long one may take a
   while.
-- **Each track read again loses its older results** of this module. A track whose footage is gone
-  keeps its older ones.
+- **A track read again with a new result loses its older results** of this module. A track whose
+  footage is gone, or where nothing is found this time, keeps its older ones.
 - **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by
   a search, but pushes no one.
 - **Runs** are listed with their progress ("12 of 40 tracks") and state: Waiting, Running, Done

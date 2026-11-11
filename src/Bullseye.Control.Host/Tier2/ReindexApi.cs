@@ -46,7 +46,7 @@ public sealed record ReindexStaleResponse(IReadOnlyList<ReindexStaleModel> Items
 /// The re-index job's API (1f Task 15, D15). Admins only: a run reads recorded footage over hours, so it goes with a wide read grant
 /// that is audited. <c>POST reindex</c> starts one (202: the work is queued); <c>GET reindex</c> lists them, newest first; <c>GET reindex/{id}</c> is one;
 /// <c>POST reindex/{id}/cancel</c> cancels it (objects already read stay replaced, the rest keep their rows); <c>GET reindex/stale</c>
-/// counts, per module, the hours holding reads of an older model version (the Intelligence page). The button is a later feature.
+/// counts, per module, the hours holding reads of an older model version (the Intelligence page). That page's Re-analyse footage card starts, lists and cancels runs through these routes.
 /// </summary>
 public static class ReindexApi
 {
