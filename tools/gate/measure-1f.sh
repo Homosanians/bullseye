@@ -29,7 +29,8 @@
 #   BULLSEYE_URL        the box, such as https://192.0.2.10 (no path)
 #   BULLSEYE_USER       an admin's user name
 #   BULLSEYE_PASSWORD   that admin's password: never printed, never on a command line (curl reads it from standard input)
-#   BULLSEYE_CACERT     the box's CA certificate (GET /api/v1/network/ca.crt), to check its certificate; or
+#   BULLSEYE_CACERT     the box's CA certificate as PEM, to check its certificate (GET /api/v1/network/ca.crt gives DER:
+#                       openssl x509 -inform der -in ca.crt -out ca.pem); or
 #   BULLSEYE_PINNEDPUBKEY  its key's pin for curl, sha256//<base64>
 #   BULLSEYE_CONTAINER  the box's container (default bullseye)
 #   BULLSEYE_DOCKER     how to reach its Docker (default "docker"; for another machine, such as "ssh admin@192.0.2.10 docker")
@@ -65,6 +66,12 @@ else echo "measure-1f: set BULLSEYE_CACERT or BULLSEYE_PINNEDPUBKEY: the box's c
 fi
 
 work="$(mktemp -d)"
+# Git Bash on Windows: curl and docker are Windows programs; give them C:/... paths and keep MSYS from rewriting the arguments of
+# the commands run inside the container.
+if command -v cygpath >/dev/null 2>&1; then
+  work="$(cygpath -m "$work")"
+  export MSYS_NO_PATHCONV=1
+fi
 jar="$work/cookies"
 restore="$work/restore"   # lines: <layer> <path> value <json> | <layer> <path> inherit; layer = global or a camera id
 : >"$restore"
@@ -141,7 +148,7 @@ sample() {
     for name in media control ai; do
       pid=$(cat "/tmp/bullseye-$name.pid" 2>/dev/null || true)
       if [ -n "$pid" ] && [ -r "/proc/$pid/stat" ]; then
-        ticks=$(sed "s/^.*) //" "/proc/$pid/stat" | awk "{ print \$12 + \$13 }")
+        ticks=$(awk "{ sub(/^.*\) /, \"\"); print \$12 + \$13 }" "/proc/$pid/stat")
         rss=$(awk "/^VmRSS:/ { print \$2 }" "/proc/$pid/status")
         echo "$name $ticks $rss"
       else
@@ -157,7 +164,8 @@ hour_used() {
 # run <row> <n>: one run; prints its Markdown row.
 run() {
   local row="$1" n="$2" start end used_before used_after hz
-  hz="$("${docker[@]}" exec "$container" getconf CLK_TCK)"
+  # The kernel counts /proc times in USER_HZ, 100 on Linux; getconf says so where the image has it.
+  hz="$("${docker[@]}" exec "$container" sh -c 'getconf CLK_TCK 2>/dev/null || echo 100')"
   declare -A ticks0 rss_sum rss_n ticks1
   used_before="$(hour_used)"
   start="$(date +%s)"
