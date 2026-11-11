@@ -2,10 +2,12 @@ import { expect, test } from 'vitest';
 import { redirectOf } from '../areas';
 import {
   LIST_AS_IS,
+  eventHref,
   eventsHref,
   filterHref,
   isListAsIs,
   legacyEventsHref,
+  linkedEventOf,
   notificationFilterOf,
   notificationHref,
   parseEvents,
@@ -85,4 +87,19 @@ test("a row's panel on the Notifications tab has an address, read back as its fi
   expect(notificationFilterOf('notifications?filter=')).toBeNull();
   // The Events tab's own `?filter=` is a list, never a panel.
   expect(notificationFilterOf('?filter=f1')).toBeNull();
+});
+
+test("a notice's event has an address, the box's own (NoticeTexts.EventPath), read back as its id", () => {
+  expect(eventHref('0000000000000000000000000007')).toBe(
+    '#/events?event=0000000000000000000000000007',
+  );
+  expect(eventHref('a/b')).toBe('#/events?event=a%2Fb');
+  expect(linkedEventOf('?event=a%2Fb')).toBe('a/b');
+  expect(linkedEventOf('?show=detections&event=e1')).toBe('e1');
+  expect(linkedEventOf('?event=')).toBeNull();
+  expect(linkedEventOf('?show=detections')).toBeNull();
+  // The Notifications tab opens no event.
+  expect(linkedEventOf('notifications?event=e1')).toBeNull();
+  // The event is not a list nor a condition.
+  expect(parseEvents('?event=e1')).toEqual({ list: null, conditions: LIST_AS_IS });
 });

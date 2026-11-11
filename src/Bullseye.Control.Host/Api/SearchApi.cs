@@ -35,6 +35,30 @@ public static class SearchApi
             .RequireAccess(AccessAction.UseApp)
             .Produces<EventSearchResponseModel>()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("search/events/{id}", OneEventAsync)
+            .WithName("SearchEvent").WithTags("Search")
+            .WithDescription("One event as a search result, by its id: what a notice's link opens. 404 alike for an event that is no longer kept and one the caller may not see.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<EventHitModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static async Task<IResult> OneEventAsync(string id, HttpContext context, EventSearch search, EventStore events, SettingsStore settings)
+    {
+        if (context.Principal() is not { } viewer)
+        {
+            return Problems.NoSession();
+        }
+
+        if (id.Length > MaxBeforeLength || events.Find(id) is not { } row
+            || await search.OneAsync(viewer, row, context.RequestAborted).ConfigureAwait(false) is not { } hit)
+        {
+            return Problems.Missing("The event");
+        }
+
+        // The clip window is its camera's pre-roll and post-roll, as a search result's.
+        return Results.Ok(new CameraRolls(settings.Snapshot()).Of(hit.Event.CameraId) is { } own ? hit with { PreRollMs = own.Pre, PostRollMs = own.Post } : hit);
     }
 
     // The leave-out, label and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so

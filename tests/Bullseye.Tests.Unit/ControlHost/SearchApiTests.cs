@@ -167,6 +167,40 @@ public sealed class SearchApiTests
     }
 
     [Fact]
+    public async Task One_event_by_its_id_is_the_result_a_search_gives_with_its_cameras_rolls()
+    {
+        await using ControlHostFixture host = await HostAsync("admin", seed: false);
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        MediaLinkTests.AddCamera(host, "gate");
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { PreRoll = TimeSpan.FromSeconds(2), PostRoll = TimeSpan.FromSeconds(9) }).IsSaved);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        BoxEvent person = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddMinutes(-59), new() { ["objectClass"] = "person" });
+
+        JsonElement searched = (await GetAsync(host, "api/v1/search/events")).GetProperty("items")[0];
+        JsonElement one = await GetAsync(host, $"api/v1/search/events/{person.Id}");
+
+        Assert.Equal(searched.ToString(), one.ToString());
+        Assert.Equal((2_000L, 9_000L), (one.GetProperty("preRollMs").GetInt64(), one.GetProperty("postRollMs").GetInt64()));
+    }
+
+    [Fact]
+    public async Task One_event_no_longer_kept_and_one_the_user_may_not_see_are_both_404()
+    {
+        await using ControlHostFixture host = await HostAsync("viewer-gate", seed: false);
+        DateTimeOffset now = host.Time.GetUtcNow();
+        BoxEvent yard = Raise(host, "onvif_profile_m", "person", "yard", now.AddHours(-1), now.AddMinutes(-59));
+        BoxEvent gate = Raise(host, "onvif_profile_m", "person", "gate", now.AddHours(-1), now.AddMinutes(-59));
+
+        foreach (string id in new[] { yard.Id, EventIds.Prefix(now) + "0000000000000000", new string('a', 65) })
+        {
+            using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/search/events/{id}");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        Assert.Equal(gate.Id, (await GetAsync(host, $"api/v1/search/events/{gate.Id}")).GetProperty("event").GetProperty("id").GetString());
+    }
+
+    [Fact]
     public async Task A_type_filter_matches_its_source_only()
     {
         await using ControlHostFixture host = await HostAsync("admin");

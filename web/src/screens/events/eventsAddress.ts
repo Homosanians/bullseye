@@ -11,7 +11,8 @@ import {
  * The Events page's addresses (the events page plan, E-R1):
  * - `#/events?show=detections`, `?show=all` or `?filter=<id>`: a list as it is;
  * - the conditions after it (`range`, `camera`, `source`, `type`, as Search wrote them): a search;
- * - `#/events` alone: the list this user chose last on this browser.
+ * - `#/events` alone: the list this user chose last on this browser;
+ * - `?event=<id>`: a notice's link, that event playing over the list (`eventHref`).
  * `#/events/notifications` is the Notifications tab, `?filter=<id>` with that row's panel open. Older addresses still land: `?view=<id>` is that view's filter (same id), `?show=alerts` is
  * Detections, and the old Rules tab's `#/events/rules/<id>` is the rule's filter (same id).
  * A range the address does not name is any time, as a list is read.
@@ -30,6 +31,21 @@ export function notificationFilterOf(path: string): string | null {
   const queryAt = path.indexOf('?');
   if (queryAt < 0 || path.slice(0, queryAt) !== 'notifications') return null;
   const id = new URLSearchParams(path.slice(queryAt + 1)).get('filter');
+  return id === null || id === '' ? null : id;
+}
+
+/**
+ * One event's preview (a notice's link, `NoticeTexts.EventPath` on the box): the Events page with
+ * that event playing, whether or not the list shown holds it.
+ */
+export const eventHref = (eventId: string) =>
+  `${EVENTS_HREF}?${new URLSearchParams({ event: eventId }).toString()}`;
+
+/** The event whose preview `?event=<id>` opens; null for none. */
+export function linkedEventOf(path: string): string | null {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return null;
+  const id = new URLSearchParams(path.slice(queryAt + 1)).get('event');
   return id === null || id === '' ? null : id;
 }
 

@@ -60,6 +60,8 @@ export interface Phase1cEnv {
    * box then refuses them at their field).
    */
   moduleSearch?: () => MockModuleSearch | null;
+  /** An event of the review feed by its id (an alert row's `eventId`), as a result; null for none. */
+  feedEvent?: (eventId: string) => { event: BoxEventModel; details: EventDetails } | null;
 }
 
 /** A module's read events and its matching of `text` and `list` (1f Task 18). */
@@ -417,6 +419,25 @@ export function createMockPhase1c(env: Phase1cEnv): {
               },
             }
           : {}),
+      });
+    },
+
+    // One event as a result (a notice's link): 404 alike for one not kept and one not the user's.
+    'GET search/events/{id}': (_request, id) => {
+      // The feed's events too (an alert's push names its event, which the demo's log does not hold).
+      const found =
+        [...(env.moduleSearch?.()?.events ?? []), ...events].find(({ event }) => event.id === id) ??
+        env.feedEvent?.(id) ??
+        undefined;
+      if (found === undefined || !env.maySeeEvent(found.event)) {
+        return notFound('The event was not found');
+      }
+      const { event, details } = found;
+      return ok(200, {
+        event,
+        details,
+        footage: footageOf(event),
+        ...(event.cameraId === null ? {} : { preRollMs: 5_000, postRollMs: 10_000 }),
       });
     },
 
