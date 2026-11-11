@@ -81,7 +81,7 @@ export function SettingResetButton({ reset }: { reset: SettingReset }) {
 export function SettingMark({ shown = true }: { shown?: boolean }) {
   return (
     <span
-      className={cx(styles.mark, !shown && styles.markSpace)}
+      className={cx(styles.overrideMark, !shown && styles.overrideMarkSpace)}
       data-setting-mark={shown ? 'shown' : 'space'}
       aria-hidden="true"
     />

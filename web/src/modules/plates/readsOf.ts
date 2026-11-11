@@ -44,6 +44,20 @@ class ReadsOfTracks {
     this.known.delete(objectId);
   }
 
+  /** Every page of the reads of these tracks: the box pages by its own cursor (`next`). */
+  private async allOf(objects: readonly string[]): Promise<PlateRead[]> {
+    const items: PlateRead[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await this.api.listPlateReads(
+        cursor === null ? { objects } : { objects, cursor },
+      );
+      items.push(...page.items);
+      cursor = page.next;
+    } while (cursor !== null);
+    return items;
+  }
+
   private send() {
     this.queued = false;
     const waiting = this.waiting;
@@ -51,12 +65,12 @@ class ReadsOfTracks {
     const ids = [...waiting.keys()];
     for (let at = 0; at < ids.length; at += ASK_AT_MOST) {
       const some = ids.slice(at, at + ASK_AT_MOST);
-      this.api.listPlateReads({ objects: some }).then(
-        (page) => {
+      this.allOf(some).then(
+        (items) => {
           for (const id of some) {
             // Answered: the next mount asks again, so a read made since (or a list changed) shows.
             this.known.delete(id);
-            const read = page.items.find((item) => item.objectId === id) ?? null;
+            const read = items.find((item) => item.objectId === id) ?? null;
             for (const one of waiting.get(id) ?? []) one.resolve(read);
           }
         },
