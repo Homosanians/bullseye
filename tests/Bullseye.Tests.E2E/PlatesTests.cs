@@ -155,8 +155,10 @@ public class PlatesTests(ITestOutputHelper output)
 
             // The pushed read is the newest on the list before the push: a car that crossed before the filter was followed is read
             // onto the list without a push, so the first read seen may be an earlier car's.
-            DateTimeOffset pushedCapture = (await ReadsAsync(admin, id, listId)).Select(read => read.GetProperty("at").GetDateTimeOffset()).Where(at => at <= pushed.At).Max();
-            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"dev stack, not a gate figure: capture to read seen {(seen - capture).TotalSeconds:0.0} s (polled every 0.5 s), capture to push {(pushed.At - pushedCapture).TotalSeconds:0.0} s"));
+            // The clocks of the test's machine and of Docker's may differ: with no read before the push, the figure is said not measured.
+            DateTimeOffset[] before = [.. (await ReadsAsync(admin, id, listId)).Select(read => read.GetProperty("at").GetDateTimeOffset()).Where(at => at <= pushed.At)];
+            string toPush = before.Length > 0 ? string.Create(CultureInfo.InvariantCulture, $"{(pushed.At - before.Max()).TotalSeconds:0.0} s") : "not measured";
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"dev stack, not a gate figure: capture to read seen {(seen - capture).TotalSeconds:0.0} s (polled every 0.5 s), capture to push {toPush}"));
         }
         finally
         {

@@ -10,7 +10,11 @@
 #                  "tier-2 s" column shows
 #   plates-busy    the plates as the owner set them while a re-index of one camera and hour runs (--reindex): the queue full,
 #                  the models loaded; the control host's figure against plates-idle is the queue's own cost on that side. Left
-#                  out without --reindex
+#                  out without --reindex. Each run starts that re-index again and cancels it at its end, so that hour's
+#                  plate reads end up partly read again by the same models: pick an hour whose reads may be redone.
+#
+# What it cannot put back: the plates switched off drop the plate jobs the queue holds when they come up (module_off), so the
+# detection row refuses to start while the backlog holds plate jobs, unless --drop-backlog says they may go.
 #
 # Per process (the media core, the control host, the AI host), by the supervisor's pid files in the container: CPU from
 # /proc/<pid>/stat (utime + stime over the run, in % of one core) and the mean RSS (VmRSS from /proc/<pid>/status, sampled
@@ -24,7 +28,7 @@
 # Run by the controller or the owner, never by an agent against the live box.
 #
 # usage: tools/gate/measure-1f.sh [--seconds 600] [--runs 3] [--settle 180] [--rows detection,plates-idle,plates-busy]
-#                                 [--reindex <camera id> <hour start, ISO 8601 UTC, such as 2026-11-11T08:00:00Z>]
+#                                 [--reindex <camera id> <hour start, ISO 8601 UTC, such as 2026-11-11T08:00:00Z>] [--drop-backlog]
 # environment:
 #   BULLSEYE_URL        the box, such as https://192.0.2.10 (no path)
 #   BULLSEYE_USER       an admin's user name
@@ -42,8 +46,10 @@ settle=180
 rows="detection,plates-idle,plates-busy"
 reindex_camera=""
 reindex_from=""
+drop_backlog=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --drop-backlog) drop_backlog=1; shift ;;
     --seconds) seconds="${2:?}"; shift 2 ;;
     --runs) runs="${2:?}"; shift 2 ;;
     --settle) settle="${2:?}"; shift 2 ;;
@@ -195,7 +201,13 @@ run() {
 
 # plates_off: analysis.plates off globally and on every camera whose own layer has it.
 plates_off() {
-  local camera answer value source
+  local camera answer value source queued
+  # The queue's plate jobs (every class of every plates row of GET tier2/backlog): switched off, they would be dropped.
+  queued="$(api GET tier2/backlog | grep -o '"module":"plates","queued":{[^}]*}' | grep -o ':[0-9][0-9]*' | tr -d : | awk '{ s += $1 } END { print s + 0 }')"
+  if [ "$queued" -gt 0 ] && [ "$drop_backlog" = 0 ]; then
+    echo "measure-1f: the backlog holds $queued plate jobs, which switching the plates off would drop; run the detection row when it is empty, or give --drop-backlog" >&2
+    exit 1
+  fi
   change global analysis.plates false
   for camera in $(api GET devices | grep -o '{"id":"[^"]*","kind":"' | sed 's/{"id":"\([^"]*\)".*/\1/'); do
     answer="$(api GET "devices/$camera/settings")"
