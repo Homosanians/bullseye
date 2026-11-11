@@ -150,9 +150,10 @@ test('16:9 tiles fill the width from the top left', () => {
   expect(rule).toMatch(/grid-auto-rows: var\(--live-row-height\);/);
   expect(rule).toMatch(/justify-content: start;/);
   expect(rule).toMatch(/align-content: start;/);
-  // The tile keeps its own 16:9: never stretched to a cell of another shape.
-  expect(/\n\.tile \{([^}]*)\}/.exec(css)?.[1]).toMatch(/aspect-ratio: 16 \/ 9;/);
-  expect(css).not.toMatch(/\.liveGrid\[data-whole-rows\] > li > \.tile/);
+  // The tile is its cell, whose shape `gridScreens` keeps 16:9 or within 10% of it.
+  const tile = /\.liveGrid\[data-whole-rows\] > li > \.tile \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(tile).toMatch(/height: 100%;/);
+  expect(tile).toMatch(/aspect-ratio: auto;/);
   const wholeRows = css.match(/\.liveGrid\[data-whole-rows\][^{]*\{[^}]*\}/g) ?? [];
   for (const block of wholeRows) {
     expect(block).not.toMatch(/(justify|align)-content: center/);

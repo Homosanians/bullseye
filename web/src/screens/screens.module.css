@@ -525,12 +525,12 @@
  * 16:9 tiles that fill the grid's width, as another recorder draws them (after
  * cells stretched to the room gave 1 column of thin strips and 4 columns of tall cells): the grid
  * is the room Live measured (`--live-room`), its columns equal shares of its width, each tile as
- * wide as its column at 16:9 (`.tile`'s own aspect-ratio, never stretched to its row), each row
- * as tall as its tiles (`--live-row-height`, `gridScreens`), nothing between the rows but the
- * gap. The tiles start at the top left and fill the rows one by one; what is left of the room's
- * height is under the last row. Fit, Fill or Stretch (`data-fit`) only matter for a stream of
- * another shape. Rows taller than the room scroll (`data-scrolls`), half a row a wheel notch
- * (`useScreenSteps`).
+ * wide as its column, each row `--live-row-height` (`gridScreens`): the tiles' 16:9 height, or a
+ * share of the room's height where that keeps the cells within 10% of 16:9, nothing between the
+ * rows but the gap. The tiles start at the top left and fill the rows one by one; with 16:9 rows,
+ * what is left of the room's height is under the last row. Fit, Fill or Stretch (`data-fit`)
+ * matter for a stream of another shape and the slight difference of a filled cell. Rows taller
+ * than the room scroll (`data-scrolls`), half a row a wheel notch (`useScreenSteps`).
  */
 .liveGrid[data-whole-rows] {
   height: var(--live-room);
@@ -542,6 +542,15 @@
 
 .liveGrid[data-whole-rows] > li {
   min-height: 0;
+}
+
+/*
+ * The tile is its cell: 16:9 from `gridScreens`, or within `CELL_SHAPE_TOLERANCE` of it where the
+ * rows fill the room's height exactly; never stretched further.
+ */
+.liveGrid[data-whole-rows] > li > .tile {
+  height: 100%;
+  aspect-ratio: auto;
 }
 
 /*

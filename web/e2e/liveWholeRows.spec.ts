@@ -115,17 +115,25 @@ async function fillsWidth(page: Page): Promise<void> {
   expect(Math.abs(off.between)).toBeLessThanOrEqual(1);
 }
 
-/** Every tile at the cameras' 16:9, ±1 px; never stretched nor squashed. */
+/**
+ * Every tile at the cameras' 16:9, ±1 px, or, where the rows fill the room exactly (no scroll),
+ * within 10% of it (1.6 to 1.96 wide for its height, `CELL_SHAPE_TOLERANCE`); never further.
+ */
 async function sixteenByNine(page: Page): Promise<void> {
-  const off = await grid(page)
+  const shapes = await grid(page)
     .getByRole('figure')
     .evaluateAll((tiles) =>
       tiles.map((tile) => {
         const { width, height } = tile.getBoundingClientRect();
-        return Math.abs((width * 9) / 16 - height);
+        return { off: Math.abs((width * 9) / 16 - height), shape: width / height };
       }),
     );
-  expect(Math.max(...off)).toBeLessThanOrEqual(1);
+  if (Math.max(...shapes.map((s) => s.off)) <= 1) return;
+  await expect(grid(page)).not.toHaveAttribute('data-scrolls');
+  for (const { shape } of shapes) {
+    expect(shape).toBeGreaterThanOrEqual(1.6 - 0.01);
+    expect(shape).toBeLessThanOrEqual(1.96 + 0.01);
+  }
 }
 
 /** Waits until the grid's scroll stops moving; returns where it rests and its screen's height. */

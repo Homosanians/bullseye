@@ -2744,7 +2744,7 @@ function LiveGridFillPattern() {
     <Block
       id="live-grid-tiles"
       title="Live grid tiles"
-      rule="The Live grid's tiles always keep 16:9, as another recorder draws them: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Rows taller than the room scroll; shorter, the rest of the room is under them. Fit, Fill and Stretch only matter for a stream that is not 16:9. On Auto, the count with the biggest tiles that shows every camera without scrolling; View options' Auto (N) is always that count."
+      rule="The Live grid's tiles always keep 16:9, as another recorder draws them: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Where rows sharing the room's height keep the cells within 10% of 16:9 (1.6 to 1.96), they fill it exactly; otherwise rows taller than the room scroll, and shorter leave the rest of the room under them. Fit, Fill and Stretch matter for a stream that is not 16:9. On Auto, the count with the biggest cells that shows every camera without scrolling; View options' Auto (N) is always that count."
     >
       <LiveGridFillSpecimen />
     </Block>

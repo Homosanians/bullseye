@@ -97,7 +97,11 @@ test('ten cameras on Auto at 1440 px fill the grid in whole rows, touching (seam
     await grid.evaluate((list) => getComputedStyle(list).getPropertyValue('--live-row-height')),
   );
   expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(columns);
-  for (const box of boxes) expect(box.height).toBeCloseTo((box.width * 9) / 16, 0);
+  // 16:9, or within 10% of it where the rows fill the room exactly.
+  for (const box of boxes) {
+    expect(box.width / box.height).toBeGreaterThanOrEqual(1.59);
+    expect(box.width / box.height).toBeLessThanOrEqual(1.97);
+  }
   expect(rowHeight).toBeCloseTo(first.height, 0);
   expect(first.y - area.y).toBeCloseTo(0, 0);
   expect(first.x).toBeCloseTo(area.x, 0);
