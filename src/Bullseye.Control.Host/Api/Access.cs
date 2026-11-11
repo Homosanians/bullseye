@@ -75,6 +75,70 @@ public static class Access
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
     /// <summary>
+    /// A feature level the route needs on top of its action (permissions layer 1): the route states its action with
+    /// <see cref="RequireAccess"/> first, and this filter, which runs after it, refuses a user whose level of <paramref name="feature"/>
+    /// is below <paramref name="level"/> with 403, logged and audited as every refusal is. The route says so with
+    /// <see cref="FeatureMetadata"/>, which the module gate and the route matrix read.
+    /// </summary>
+    public static RouteHandlerBuilder RequireFeature(this RouteHandlerBuilder route, UserFeature feature, FeatureLevel level)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        return route
+            .WithMetadata(new FeatureMetadata(feature, level))
+            .AddEndpointFilter(async (context, next) => FeatureRefusal(context.HttpContext, feature, level) ?? await next(context).ConfigureAwait(false))
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>The 403 when the signed-in user's level of <paramref name="feature"/> is below <paramref name="level"/>; null when it is not.</summary>
+    public static IResult? FeatureRefusal(HttpContext http, UserFeature feature, FeatureLevel level)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(feature);
+        if (http.Principal() is not { } principal)
+        {
+            http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
+            return Problems.NoSession();
+        }
+
+        AccessDecision decision = AccessControl.DecideFeature(principal, feature, level);
+        if (decision.Allowed)
+        {
+            return null;
+        }
+
+        ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        ControlLog.FeatureDenied(logger, principal.User.Id, feature.Id, FeatureRules.WireName(level), decision.Reason);
+        http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
+        try
+        {
+            AuditEntry entry = http.Audit(AuditActions.AccessRefused, $"{http.SignedInUser()?.Name ?? "A user"} was refused {feature.Id} ({FeatureRules.WireName(level)}).", null, "refused") with
+            {
+                FoldKey = string.Join('|', principal.User.Id, feature.Id, FeatureRules.WireName(level)),
+                FoldWithin = RefusalFold,
+            };
+            http.Record(entry);
+        }
+#pragma warning disable CA1031 // A refusal is answered whatever the audit does.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Not audited.
+        }
+
+        return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", decision.Reason.ToString());
+    }
+
+    /// <summary>The signed-in user's level of <paramref name="feature"/>, tokens and all; none without a session.</summary>
+    public static FeatureLevel FeatureLevelOf(HttpContext http, UserFeature feature)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        Principal? principal = http.Principal();
+        return AccessControl.DecideFeature(principal, feature, FeatureLevel.Manage).Allowed ? FeatureLevel.Manage
+            : AccessControl.DecideFeature(principal, feature, FeatureLevel.View).Allowed ? FeatureLevel.View
+            : FeatureLevel.None;
+    }
+
+    /// <summary>
     /// The access decision for a route about the camera in its <c>id</c> that does not tell a camera the user may not see from one
     /// that does not exist (the carried ruling of 1d Tasks 12a, 13 and 15): an id that names no camera, and a camera outside the
     /// user's view, both answer the same 404; a camera the user sees but may not do <paramref name="action"/> on answers 403.
@@ -201,6 +265,9 @@ public static class Access
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);
+
+    /// <summary>The feature level a route needs on top of its action (<see cref="RequireFeature"/>).</summary>
+    public sealed record FeatureMetadata(UserFeature Feature, FeatureLevel Level);
 
     /// <summary>
     /// A route that answers a camera outside the user's view as one that does not exist (<see cref="RequireCameraAccess"/>), and the

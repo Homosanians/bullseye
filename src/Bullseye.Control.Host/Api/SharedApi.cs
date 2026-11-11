@@ -269,11 +269,13 @@ public static class SharedApi
 
     /// <summary>
     /// The case of a link and the clips it serves: those of cameras its maker may export now, by the filter the owner's download uses
-    /// (a share never reaches further than its maker can). Null when the case is gone, or its maker is deleted or disabled.
+    /// (a share never reaches further than its maker can). Null when the case is gone, or its maker is deleted, disabled, or no longer
+    /// has the cases feature at all (permissions layer 1).
     /// </summary>
     private static (CaseRecord Case, IReadOnlyList<ClipRecord> All, ClipRecord[] Clips)? Served(ShareLinkRecord link, CaseStore cases, AccountStore accounts)
     {
-        if (cases.Find(link.CaseId) is not { } found || accounts.FindUser(link.CreatedBy) is not { Status: not UserStatus.Disabled } maker)
+        if (cases.Find(link.CaseId) is not { } found || accounts.FindUser(link.CreatedBy) is not { Status: not UserStatus.Disabled } maker
+            || maker.LevelOf(FeatureRules.Cases) == FeatureLevel.None)
         {
             return null;
         }

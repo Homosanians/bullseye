@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -12,21 +13,26 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
 
     public static SessionModel SignedOut { get; } = new("signedOut", null);
 
-    /// <summary>The session of <paramref name="user"/>, with the box's playback values every user follows (<paramref name="eventLeadIn"/>).</summary>
-    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn)
+    /// <summary>
+    /// The session of <paramref name="user"/>, with the box's playback values every user follows (<paramref name="eventLeadIn"/>) and their
+    /// level of each of <paramref name="features"/> (the core's when null).
+    /// </summary>
+    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn));
+        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features));
     }
 }
 
 /// <summary>
 /// The signed-in user as the web app needs them. <c>Permissions</c> lists every permission held, all of them for an admin.
 /// <paramref name="Playback"/> (add-only) carries the global playback values every user follows, since only admins may read the settings.
+/// <paramref name="Features"/> (add-only, permissions layer 1): the user's level of every feature the box declares, by feature id
+/// (<c>none</c>, <c>view</c>, <c>manage</c>), so the app shows what the box will allow.
 /// </summary>
-public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null)
+public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null, IReadOnlyDictionary<string, string>? Features = null)
 {
-    public static MeModel Of(UserRecord user, TimeSpan eventLeadIn)
+    public static MeModel Of(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         return new(
@@ -37,7 +43,8 @@ public sealed record MeModel(string Id, string Name, string? Email, string Level
             PermissionRules.WireNames(user.Role == Role.Admin ? Domain.Access.Permissions.All : user.Permissions),
             user.Role == Role.Admin,
             user.MustChangePassword,
-            new MePlaybackModel((int)Math.Round(eventLeadIn.TotalSeconds, MidpointRounding.AwayFromZero)));
+            new MePlaybackModel((int)Math.Round(eventLeadIn.TotalSeconds, MidpointRounding.AwayFromZero)),
+            UserWire.FeaturesOf(user, features));
     }
 }
 
@@ -50,7 +57,10 @@ public sealed record MePlaybackModel(int EventLeadInSeconds);
 /// <summary>A camera scope on the wire: <c>kind</c> is <c>allExcept</c> or <c>noneExcept</c>.</summary>
 public sealed record CameraScopeModel(string? Kind, IReadOnlyList<string>? Cameras);
 
-/// <summary>One user as an admin sees them. Never holds a password, a hash or a token.</summary>
+/// <summary>
+/// One user as an admin sees them. Never holds a password, a hash or a token. <paramref name="Features"/> (add-only, permissions layer 1):
+/// their level of every feature the box declares, by feature id, as it is in effect (chosen, else the preset's default; manage for an admin).
+/// </summary>
 public sealed record UserSummaryModel(
     string Id,
     string Name,
@@ -61,9 +71,10 @@ public sealed record UserSummaryModel(
     CameraScopeModel EditScope,
     string Status,
     DateTimeOffset? LastActiveAt,
-    bool IsYou)
+    bool IsYou,
+    IReadOnlyDictionary<string, string>? Features = null)
 {
-    public static UserSummaryModel Of(UserRecord user, string signedInUserId)
+    public static UserSummaryModel Of(UserRecord user, string signedInUserId, IReadOnlyList<UserFeature>? features = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         return new(
@@ -81,17 +92,47 @@ public sealed record UserSummaryModel(
                 _ => "disabled",
             },
             user.LastActiveUtc,
-            string.Equals(user.Id, signedInUserId, StringComparison.Ordinal));
+            string.Equals(user.Id, signedInUserId, StringComparison.Ordinal),
+            UserWire.FeaturesOf(user, features));
     }
 }
+
+/// <summary>
+/// A feature users are given a level of (permissions layer 1), as the Users panel draws it: its id, its name, what view and manage let a
+/// user do, its default by preset, and the module that declares it (null for the core's). The words are the manifest's (or the core's) in
+/// English; the app shows its own catalog's where it has them.
+/// </summary>
+public sealed record UserFeatureModel(string Id, string Name, string View, string Manage, UserFeatureDefaultsModel Defaults, string? Module)
+{
+    public static UserFeatureModel Of(UserFeature feature, ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        ArgumentNullException.ThrowIfNull(registry);
+        UserFeatureDefaultsModel defaults = new(FeatureRules.WireName(feature.Defaults.ViewOnly), FeatureRules.WireName(feature.Defaults.LiveOnly));
+        if (registry.All.FirstOrDefault(module => module.UserAccess?.Feature == feature.Id) is { UserAccess: { } access } module)
+        {
+            return new(feature.Id, access.Name, access.View, access.Manage, defaults, module.Id);
+        }
+
+        return feature.Id == FeatureRules.Cases.Id
+            ? new(feature.Id, "Cases", "Open cases, play their clips and download them.", "Also make cases, change them, add clips and notes, and share them.", defaults, null)
+            : new(feature.Id, feature.Id, "View", "Manage", defaults, null);
+    }
+}
+
+/// <summary>A feature's level by preset when nobody chose one: <c>none</c>, <c>view</c> or <c>manage</c>. Full is an admin, who manages.</summary>
+public sealed record UserFeatureDefaultsModel(string ViewOnly, string LiveOnly);
 
 /// <summary>An invite as it is shown once: the link holds the token in its fragment, so no server or proxy ever logs it.</summary>
 public sealed record InviteModel(string Link, DateTimeOffset ExpiresAt, bool Emailed, string? EmailNotice = null);
 
 public sealed record UserCreatedModel(UserSummaryModel User, InviteModel? Invite);
 
-/// <summary>The body of <c>POST users</c>. Without <c>Password</c> the user is invited.</summary>
-public sealed record NewUserRequest(string? Name, string? Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, string? Password)
+/// <summary>
+/// The body of <c>POST users</c>. Without <c>Password</c> the user is invited. <c>Features</c> (add-only): levels by feature id; a feature
+/// left out follows the preset.
+/// </summary>
+public sealed record NewUserRequest(string? Name, string? Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, string? Password, IReadOnlyDictionary<string, string?>? Features = null)
 {
     /// <summary>Without the password: a record prints every member.</summary>
     public override string ToString() => nameof(NewUserRequest);
@@ -99,9 +140,10 @@ public sealed record NewUserRequest(string? Name, string? Email, string? Level, 
 
 /// <summary>
 /// The body of <c>PATCH users/{userId}</c>. A member that is missing is left as it is. <c>Email</c> is a
-/// <see cref="System.Text.Json.JsonElement"/> so that a missing member (leave it) and <c>null</c> (remove it) differ.
+/// <see cref="System.Text.Json.JsonElement"/> so that a missing member (leave it) and <c>null</c> (remove it) differ. <c>Features</c>
+/// (add-only): levels by feature id; a feature left out keeps its level, and null clears it back to the preset's default.
 /// </summary>
-public sealed record UpdateUserRequest(string? Name, System.Text.Json.JsonElement Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, bool? Disabled);
+public sealed record UpdateUserRequest(string? Name, System.Text.Json.JsonElement Email, string? Level, IReadOnlyList<string>? Permissions, CameraScopeModel? ViewScope, CameraScopeModel? EditScope, bool? Disabled, IReadOnlyDictionary<string, string?>? Features = null);
 
 /// <summary>The body of <c>PUT users/{userId}/password</c>.</summary>
 public sealed record SetPasswordRequest(string? NewPassword)
@@ -153,6 +195,10 @@ internal static class UserWire
         };
         return Enum.IsDefined(level);
     }
+
+    /// <summary>The user's level of each feature in effect, by id: the core's features when <paramref name="features"/> is null.</summary>
+    public static IReadOnlyDictionary<string, string> FeaturesOf(UserRecord user, IReadOnlyList<UserFeature>? features) =>
+        (features ?? FeatureRules.Core).ToDictionary(feature => feature.Id, feature => FeatureRules.WireName(user.LevelOf(feature)), StringComparer.Ordinal);
 
     public static CameraScopeModel ScopeOf(CameraScope scope) => new(
         scope.Kind == ScopeKind.AllExcept ? "allExcept" : "noneExcept",

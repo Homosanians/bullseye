@@ -27,6 +27,13 @@ public sealed record User(string Id, Role Role, CameraScope ViewScope, CameraSco
         init => _permissions = value;
     }
 
+    /// <summary>
+    /// The feature levels chosen for the user, by feature id (permissions layer 1). A feature not in it follows the user's preset
+    /// (<see cref="FeatureRules.DefaultFor"/>); an admin manages every feature whatever it says. Read it through
+    /// <see cref="FeatureRules.LevelOf"/>.
+    /// </summary>
+    public FeatureLevelDictionary Features { get; init; } = FeatureLevelDictionary.None;
+
     public static User Admin(string id) => new(id, Role.Admin, CameraScope.All, CameraScope.All);
 
     public static User Editor(string id, CameraScope viewScope, CameraScope editScope) =>

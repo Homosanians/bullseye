@@ -10,6 +10,12 @@ internal sealed record ScopedUser(string Name, Role Role, Permissions Permission
 {
     private const string Password = "a-long-enough-password";
 
+    /// <summary>The feature levels chosen for the user (permissions layer 1); a feature left out follows the preset.</summary>
+    public IReadOnlyDictionary<string, FeatureLevel>? Features { get; init; }
+
+    /// <summary>The same user with the cases feature at manage: the level a user needs to make and change cases.</summary>
+    public ScopedUser ManagingCases() => this with { Features = new Dictionary<string, FeatureLevel>(Features ?? new Dictionary<string, FeatureLevel>()) { ["cases"] = FeatureLevel.Manage } };
+
     /// <summary>Every kind of user the box knows, each with the camera <c>gate</c> in view and <c>yard</c> out of it (and out of edit).</summary>
     public static IEnumerable<ScopedUser> Presets()
     {
@@ -37,7 +43,7 @@ internal sealed record ScopedUser(string Name, Role Role, Permissions Permission
     /// <summary>Makes the user in the store and signs <paramref name="client"/> in as them, choosing their own password as a first sign-in must.</summary>
     public async Task<string> SignInAsync(ControlHostFixture host, HttpClient client)
     {
-        UserRecord made = host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser(Name, null, Role, Permissions, ViewScope, EditScope, Password));
+        UserRecord made = host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser(Name, null, Role, Permissions, ViewScope, EditScope, Password) { Features = Features });
         (await client.PostAsJsonAsync("api/v1/session", new { username = Name, password = Password })).EnsureSuccessStatusCode();
         (await client.PutAsJsonAsync("api/v1/session/password", new { currentPassword = Password, newPassword = "another-long-enough-password" })).EnsureSuccessStatusCode();
         return made.Id;

@@ -361,7 +361,7 @@ public sealed class CaseArchiveTests
     {
         await using ControlHostFixture host = await CasesApiTests.HostAsync();
         Serve(host, "gate", "yard");
-        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard"), 44);
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard").ManagingCases(), 44);
         string caseId = await CasesApiTests.MakeCaseAsync(vic);
         await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("gate", 0, 1));
         await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{caseId}/clips", CasesApiTests.Clip("yard", 5, 6));

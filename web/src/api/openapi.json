@@ -500,6 +500,15 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "features": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -574,6 +583,46 @@
               "application/problem\u002Bjson": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/features": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "ListUserFeatures",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListModelOfUserFeatureModel"
                 }
               }
             }
@@ -687,6 +736,15 @@
                       "null",
                       "boolean"
                     ]
+                  },
+                  "features": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -21783,6 +21841,14 @@
           },
           "canShare": {
             "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean",
+            "default": false
+          },
+          "canDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -21827,6 +21893,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -24381,6 +24451,20 @@
           }
         }
       },
+      "ListModelOfUserFeatureModel": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserFeatureModel"
+            }
+          }
+        }
+      },
       "ListModelOfUserSummaryModel": {
         "required": [
           "items"
@@ -24499,6 +24583,15 @@
                 "$ref": "#/components/schemas/MePlaybackModel"
               }
             ]
+          },
+          "features": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -28966,6 +29059,55 @@
           }
         }
       },
+      "UserFeatureDefaultsModel": {
+        "required": [
+          "viewOnly",
+          "liveOnly"
+        ],
+        "type": "object",
+        "properties": {
+          "viewOnly": {
+            "type": "string"
+          },
+          "liveOnly": {
+            "type": "string"
+          }
+        }
+      },
+      "UserFeatureModel": {
+        "required": [
+          "id",
+          "name",
+          "view",
+          "manage",
+          "defaults",
+          "module"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "type": "string"
+          },
+          "manage": {
+            "type": "string"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/UserFeatureDefaultsModel"
+          },
+          "module": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "UserSummaryModel": {
         "required": [
           "id",
@@ -29020,6 +29162,15 @@
           },
           "isYou": {
             "type": "boolean"
+          },
+          "features": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

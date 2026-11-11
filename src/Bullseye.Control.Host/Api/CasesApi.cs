@@ -13,8 +13,11 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Api;
 
-/// <summary>One case in the list.</summary>
-public sealed record CaseSummaryModel(string Id, string Title, string Status, int ClipCount, IReadOnlyList<string> CameraIds, string OwnerName, DateTimeOffset UpdatedAt);
+/// <summary>
+/// One case in the list. <paramref name="CanDelete"/> (add-only, permissions layer 1): the caller may delete it, as its creator with the cases
+/// feature at manage, or as an admin.
+/// </summary>
+public sealed record CaseSummaryModel(string Id, string Title, string Status, int ClipCount, IReadOnlyList<string> CameraIds, string OwnerName, DateTimeOffset UpdatedAt, bool CanDelete = false);
 
 /// <summary>One clip of a case.</summary>
 public sealed record CaseClipModel(string Id, string CameraId, string CameraName, string Stream, DateTimeOffset Start, DateTimeOffset End, string Note, string AddedBy, DateTimeOffset AddedAt);
@@ -28,8 +31,12 @@ public sealed record NewShareRequest(string? ExpiresIn, int? MaxViewers);
 /// <summary>A new share link. <paramref name="Link"/> is <c>&lt;base&gt;/#/share/&lt;token&gt;</c>, answered this once and never again.</summary>
 public sealed record ShareCreatedModel(ShareLinkModel Share, string Link);
 
-/// <summary>A case with its clips. <paramref name="CanShare"/>: the user has Export on every camera of the case.</summary>
-public sealed record CaseModel(string Id, string Title, string Summary, string Status, string OwnerName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<CaseClipModel> Clips, IReadOnlyList<ShareLinkModel> Shares, bool CanShare);
+/// <summary>
+/// A case with its clips. <paramref name="CanShare"/>: the user has Export on every camera of the case. Add-only (permissions layer 1):
+/// <paramref name="CanEdit"/>, the caller's cases feature is at manage, so they may change it, its clips and its shares;
+/// <paramref name="CanDelete"/>, they may delete it (its creator at manage, or an admin).
+/// </summary>
+public sealed record CaseModel(string Id, string Title, string Summary, string Status, string OwnerName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<CaseClipModel> Clips, IReadOnlyList<ShareLinkModel> Shares, bool CanShare, bool CanEdit = false, bool CanDelete = false);
 
 /// <summary>The body of <c>POST cases</c>.</summary>
 public sealed record NewCaseRequest(string? Title);
@@ -48,8 +55,11 @@ public sealed record UpdateClipRequest(string? Note, DateTimeOffset? Start, Date
 /// one ZIP archive. Every route needs <see cref="AccessAction.ManageCases"/> (Playback and a view scope that holds a camera); the
 /// camera of a clip is checked in the handler, since it is in the body and not in the route.
 /// <para>
-/// A case is its owner's: another user's case, whoever asks, answers 404 as one that does not exist, so that no case id is
-/// confirmed to anyone else. An admin reaches every case.
+/// Permissions layer 1: on top of that, the user's level of the cases feature (<see cref="FeatureRules.Cases"/>).
+/// View lists and opens every case, plays its clips and downloads it (the download still needs Export on the cameras); manage also
+/// makes cases, changes them, adds and removes clips and notes, and makes and revokes share links. A case is deleted by its creator
+/// (at manage) or an admin; a case whose creator was deleted, by an admin only. Which clips a user sees stays camera-scoped. Before
+/// layer 1 a case was its owner's alone; now it is the box's, as a feature is (layer 2 will give a case editors and viewers of its own).
 /// </para>
 /// </summary>
 public static class CasesApi
@@ -63,11 +73,13 @@ public static class CasesApi
 
         group.MapGet("cases", List)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.View)
             .WithName("ListCases")
             .Produces<ListModel<CaseSummaryModel>>();
 
         group.MapPost("cases", CreateAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("CreateCase")
             .TakesJson<NewCaseRequest>()
             .Produces<CaseModel>(StatusCodes.Status201Created)
@@ -78,12 +90,14 @@ public static class CasesApi
 
         group.MapGet("cases/{caseId}", Get)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.View)
             .WithName("GetCase")
             .Produces<CaseModel>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPatch("cases/{caseId}", UpdateAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("UpdateCase")
             .TakesJson<UpdateCaseRequest>()
             .Produces<CaseModel>()
@@ -95,12 +109,14 @@ public static class CasesApi
 
         group.MapDelete("cases/{caseId}", Delete)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("DeleteCase")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("cases/{caseId}/clips", AddClipAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("AddCaseClip")
             .TakesJson<NewClipRequest>()
             .Produces<CaseClipModel>(StatusCodes.Status201Created)
@@ -113,6 +129,7 @@ public static class CasesApi
 
         group.MapPatch("cases/{caseId}/clips/{clipId}", UpdateClipAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("UpdateCaseClip")
             .TakesJson<UpdateClipRequest>()
             .Produces<CaseClipModel>()
@@ -125,6 +142,7 @@ public static class CasesApi
 
         group.MapDelete("cases/{caseId}/clips/{clipId}", RemoveClip)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("RemoveCaseClip")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -132,6 +150,7 @@ public static class CasesApi
         // The archive streams: a footage route, so a user who may only watch live reaches it by no route.
         group.MapGet("cases/{caseId}/download", DownloadAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.View)
             .ServesFootage()
             .WithName("DownloadCase")
             .Produces(StatusCodes.Status200OK, contentType: "application/zip")
@@ -141,6 +160,7 @@ public static class CasesApi
         // Task 19: a case shared by a signed, revocable link (D12, D13). The link is answered once, at its making.
         group.MapPost("cases/{caseId}/shares", ShareAsync)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("ShareCase")
             .TakesJson<NewShareRequest>()
             .Produces<ShareCreatedModel>(StatusCodes.Status201Created)
@@ -153,6 +173,7 @@ public static class CasesApi
 
         group.MapDelete("cases/{caseId}/shares/{shareId}", Revoke)
             .RequireAccess(AccessAction.ManageCases)
+            .RequireFeature(FeatureRules.Cases, FeatureLevel.Manage)
             .WithName("RevokeCaseShare")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -160,18 +181,17 @@ public static class CasesApi
 
     private static IResult List(HttpContext context, CaseStore store)
     {
-        UserRecord user = context.SignedInUser()!;
         Principal? principal = context.Principal();
         IReadOnlyDictionary<string, IReadOnlyList<(string Camera, int Clips)>> overview = store.Overview();
         return Results.Ok(new ListModel<CaseSummaryModel>(
         [
-            .. store.List(user.Role == Role.Admin ? null : user.Id).Select(found =>
+            .. store.List(null).Select(found =>
             {
                 // Clips of cameras the caller may no longer play back are not listed, nor counted.
                 (string Camera, int Clips)[] seen = overview.TryGetValue(found.Id, out IReadOnlyList<(string Camera, int Clips)>? known)
                     ? [.. known.Where(entry => MayPlay(principal, entry.Camera))]
                     : [];
-                return new CaseSummaryModel(found.Id, found.Title, found.Status, seen.Sum(entry => entry.Clips), [.. seen.Select(entry => entry.Camera)], found.OwnerName, found.UpdatedUtc);
+                return new CaseSummaryModel(found.Id, found.Title, found.Status, seen.Sum(entry => entry.Clips), [.. seen.Select(entry => entry.Camera)], found.OwnerName, found.UpdatedUtc, MayDelete(context, found));
             }),
         ]));
     }
@@ -258,9 +278,14 @@ public static class CasesApi
 
     private static IResult Delete(string caseId, HttpContext context, CaseStore store, ILoggerFactory loggers)
     {
-        if (Mine(context, store, caseId) is null)
+        if (Mine(context, store, caseId) is not { } found)
         {
             return Problems.Missing("The case");
+        }
+
+        if (!MayDelete(context, found))
+        {
+            return Forbidden("Only the user who made the case, or an admin, may delete it.");
         }
 
         int clips = store.Clips(caseId).Count;
@@ -630,12 +655,28 @@ public static class CasesApi
     private static ShareLinkModel ShareView(ShareLinkView view, DateTimeOffset now) =>
         new(view.Link.Id, view.Link.CreatedUtc, view.Link.ExpiresUtc, view.Link.MaxViewers, view.Viewers, view.Link.State(now));
 
-    /// <summary>The case, if it is the user's or the user is an admin; null otherwise, which the routes answer as 404.</summary>
-    private static CaseRecord? Mine(HttpContext context, CaseStore store, string caseId)
+    /// <summary>
+    /// The case; null when there is none, which the routes answer as 404. Every route has checked the cases feature already, so every case
+    /// is the user's to see (permissions layer 1); layer 2 narrows this to a case's own editors and viewers.
+    /// </summary>
+    private static CaseRecord? Mine(HttpContext context, CaseStore store, string caseId) => store.Find(caseId);
+
+    /// <summary>
+    /// Whether the caller may delete the case: an admin (acting as one: an admin's narrower token may not), or the user who made it with the
+    /// cases feature at manage. A case whose creator was deleted has no owner: only an admin deletes it.
+    /// </summary>
+    private static bool MayDelete(HttpContext context, CaseRecord found)
     {
-        UserRecord user = context.SignedInUser()!;
-        CaseRecord? found = store.Find(caseId);
-        return found is not null && (user.Role == Role.Admin || (found.OwnerId is not null && found.OwnerId == user.Id)) ? found : null;
+        Principal? principal = context.Principal();
+        if (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed)
+        {
+            return true;
+        }
+
+        return found.OwnerId is not null
+            && principal is not null
+            && string.Equals(found.OwnerId, principal.User.Id, StringComparison.Ordinal)
+            && AccessControl.DecideFeature(principal, FeatureRules.Cases, FeatureLevel.Manage).Allowed;
     }
 
     /// <summary>Whether the user has Export on every camera of the case; on an empty case, on at least one camera.</summary>
@@ -669,7 +710,9 @@ public static class CasesApi
             // A clip of a camera the caller may no longer play back is not listed. A share exposes every clip, so canShare is judged on all of them.
             [.. clips.Where(clip => MayPlay(principal, clip.CameraId)).Select(clip => ClipView(clip, names))],
             [.. context.RequestServices.GetRequiredService<ShareLinkStore>().ForCase(found.Id).Select(view => ShareView(view, now))],
-            MayExport(context, clips, context.RequestServices.GetRequiredService<CameraStore>()));
+            MayExport(context, clips, context.RequestServices.GetRequiredService<CameraStore>()),
+            AccessControl.DecideFeature(principal, FeatureRules.Cases, FeatureLevel.Manage).Allowed,
+            MayDelete(context, found));
     }
 
     private static bool MayPlay(Principal? principal, string cameraId) => AccessControl.Decide(principal, AccessAction.ViewRecordings, cameraId).Allowed;

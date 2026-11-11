@@ -31,7 +31,10 @@ public enum AccessAction
     /// <summary>Delete a camera's recorded footage: needs the DeleteFootage permission and the camera in view.</summary>
     DeleteFootage,
 
-    /// <summary>Open, change and close cases: needs Playback.</summary>
+    /// <summary>
+    /// Reach the cases at all: needs Playback (D2). What the user may do with them is the <see cref="FeatureRules.Cases"/> feature's
+    /// level, decided by <see cref="AccessControl.DecideFeature"/> on top (permissions layer 1).
+    /// </summary>
     ManageCases,
 
     /// <summary>Read the audit log: admins only.</summary>
@@ -94,6 +97,9 @@ public enum AccessReason
 
     /// <summary>Denied: the user lacks the permission the action needs, or one it depends on.</summary>
     PermissionMissing,
+
+    /// <summary>Denied: the user's level of the feature is below what the request needs (permissions layer 1).</summary>
+    FeatureLevelTooLow,
 }
 
 public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
@@ -344,6 +350,63 @@ public static class AccessControl
             default:
                 return Deny(AccessReason.UnknownAction);
         }
+    }
+
+    /// <summary>
+    /// Decides whether <paramref name="who"/> may use <paramref name="feature"/> at <paramref name="needed"/> or above (permissions
+    /// layer 1). An admin manages every feature. A token acts with its owner's level, and when its role is below its owner's, no higher
+    /// than that role's default (as <see cref="Decide"/> holds its permissions to its role's), so a viewer token never changes anything
+    /// an owner's view-only preset could not. A token's camera scope does not narrow a feature: a feature is not one camera's.
+    /// </summary>
+    public static AccessDecision DecideFeature(Principal? who, UserFeature feature, FeatureLevel needed)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        if (who?.User is not User owner)
+        {
+            return Deny(AccessReason.NoPrincipal);
+        }
+
+        if (!Enum.IsDefined(needed))
+        {
+            return Deny(AccessReason.UnknownAction);
+        }
+
+        FeatureLevel level = FeatureRules.LevelOf(owner, feature);
+        Role role = owner.Role;
+        if (who.Token is ApiToken token)
+        {
+            if (token.OwnerId is null || owner.Id is null || !string.Equals(token.OwnerId, owner.Id, StringComparison.Ordinal))
+            {
+                return Deny(AccessReason.TokenOwnerMismatch);
+            }
+
+            if (Rank(token.Role) < 0)
+            {
+                return Deny(AccessReason.RoleTooLow);
+            }
+
+            if (Rank(token.Role) < Rank(owner.Role))
+            {
+                role = token.Role;
+                FeatureLevel cap = FeatureRules.DefaultFor(feature, token.Role, PermissionRules.DefaultFor(token.Role));
+                if (cap < level)
+                {
+                    if (cap < needed && level >= needed)
+                    {
+                        return Deny(AccessReason.TokenTooNarrow);
+                    }
+
+                    level = cap;
+                }
+            }
+        }
+
+        if (level < needed)
+        {
+            return Deny(AccessReason.FeatureLevelTooLow);
+        }
+
+        return Allow(role == Role.Admin ? AccessReason.Admin : AccessReason.RoleAllows);
     }
 
     /// <summary>True when the scope can reach at least one camera: anything but a "none except" list with nothing in it.</summary>

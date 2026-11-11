@@ -126,6 +126,11 @@ public static class ModuleGate
             return true;
         }
 
+        if (metadata.GetMetadata<Access.FeatureMetadata>() is { } feature && !AccessControl.DecideFeature(principal, feature.Feature, feature.Level).Allowed)
+        {
+            return true;
+        }
+
         AccessAction action = stated.Action;
         string? cameraId = AccessControl.ConcernsCamera(action) ? context.GetRouteValue("id") as string : null;
         if (metadata.GetMetadata<Access.HidesCameraMetadata>() is not { } hides)

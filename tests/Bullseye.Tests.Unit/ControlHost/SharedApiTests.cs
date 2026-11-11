@@ -334,7 +334,7 @@ public sealed class SharedApiTests
         await using ControlHostFixture host = await HostAsync();
         const string Side = "sidedoor3";
         AddCamera(host, Side, "Front gate", "192.0.2.53");
-        (HttpClient owner, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard, Side), 44);
+        (HttpClient owner, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard, Side).ManagingCases(), 44);
         (string caseId, _) = await CaseAsync(owner, Clip(Gate, 0, 1, "The van."), Clip(Yard, 10, 11), Clip(Side, 20, 21));
         (_, string token, _) = await ShareAsync(owner, caseId);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
@@ -379,7 +379,7 @@ public sealed class SharedApiTests
     public async Task A_shared_download_says_plainly_what_is_left_out_and_is_refused_when_nothing_is_left()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient owner, string ownerId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard), 45);
+        (HttpClient owner, string ownerId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate, Yard).ManagingCases(), 45);
         (string mixedCase, _) = await CaseAsync(owner, Clip(Gate, 0, 1), Clip(Yard, 10, 11));
         (string yardCase, _) = await CaseAsync(owner, Clip(Yard, 20, 21));
         (_, string mixed, _) = await ShareAsync(owner, mixedCase);
@@ -407,6 +407,24 @@ public sealed class SharedApiTests
         (await owner.PostAsJsonAsync("api/v1/session", new { username = "ownerzed", password = "another-long-enough-password" })).EnsureSuccessStatusCode();
         (HttpStatusCode ownRefused, JsonElement ownProblem) = await CasesApiTests.SendAsync(owner, HttpMethod.Get, $"cases/{yardCase}/download");
         Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (ownRefused, Type(ownProblem)));
+    }
+
+    [Fact]
+    public async Task A_share_stops_opening_when_its_maker_no_longer_has_the_cases_feature()
+    {
+        // Permissions layer 1: a share never reaches further than its maker can, and a maker without cases reaches none.
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient owner, string ownerId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("ownerzed", Gate).ManagingCases(), 46);
+        (string caseId, _) = await CaseAsync(owner, Clip(Gate, 0, 1));
+        (_, string token, _) = await ShareAsync(owner, caseId);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.75"));
+        (HttpStatusCode before, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(ownerId, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["cases"] = FeatureLevel.None }));
+        (HttpStatusCode after, _, _) = await SendAsync(viewer, HttpMethod.Post, "shared/download", token);
+
+        Assert.Equal(HttpStatusCode.OK, before);
+        Assert.NotEqual(HttpStatusCode.OK, after);
     }
 
     [Fact]
@@ -457,21 +475,22 @@ public sealed class SharedApiTests
     public async Task Only_a_user_who_may_export_every_camera_of_the_case_may_share_it()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", Gate), 41);
-        (HttpClient cora, _) = await CasesApiTests.UserAsync(host, ScopedUser.Custom("cora", Permissions.Live | Permissions.Playback, Gate), 42);
+        (HttpClient vic, _) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", Gate).ManagingCases(), 41);
+        (HttpClient cora, _) = await CasesApiTests.UserAsync(host, ScopedUser.Custom("cora", Permissions.Live | Permissions.Playback, Gate).ManagingCases(), 42);
         (string vicCase, _) = await CaseAsync(vic, Clip(Gate, 0, 5));
         (string coraCase, _) = await CaseAsync(cora, Clip(Gate, 0, 5));
         (string adminCase, _) = await CaseAsync(host.Client, Clip(Gate, 0, 5));
 
         (HttpStatusCode vicShares, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{vicCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
         (HttpStatusCode coraShares, JsonElement coraProblem) = await CasesApiTests.SendAsync(cora, HttpMethod.Post, $"cases/{coraCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
-        (HttpStatusCode notHers, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
+        (HttpStatusCode others, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
         (_, JsonElement coraView) = await CasesApiTests.SendAsync(cora, HttpMethod.Get, $"cases/{coraCase}");
 
         Assert.Equal(HttpStatusCode.Created, vicShares);
         Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (coraShares, Type(coraProblem)));
         Assert.False(coraView.GetProperty("canShare").GetBoolean());
-        Assert.Equal(HttpStatusCode.NotFound, notHers);
+        // A manager of cases shares another user's case too (permissions layer 1), when they may export its cameras.
+        Assert.Equal(HttpStatusCode.Created, others);
 
         // A clip of a camera vic may not export (put there by other means) stops him sharing the case.
         host.Services.GetRequiredService<CaseStore>().AddClip(vicCase, Yard, "main", Noon, Noon.AddMinutes(1), string.Empty, "admin");
@@ -493,7 +512,7 @@ public sealed class SharedApiTests
     public async Task A_share_serves_only_the_clips_its_maker_may_still_export()
     {
         await using ControlHostFixture host = await HostAsync();
-        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", Gate, Yard), 43);
+        (HttpClient vic, string vicId) = await CasesApiTests.UserAsync(host, ScopedUser.ViewOnly("vic", Gate, Yard).ManagingCases(), 43);
         (string caseId, string[] clips) = await CaseAsync(vic, Clip(Gate, 0, 5), Clip(Yard, 10, 12));
         (_, string token, _) = await ShareAsync(vic, caseId);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.70"));

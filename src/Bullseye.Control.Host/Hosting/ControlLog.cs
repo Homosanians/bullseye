@@ -52,6 +52,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{UserId} was denied {Action} on camera {Camera}: {Reason}")]
     public static partial void AccessDenied(ILogger logger, string userId, AccessAction action, string camera, AccessReason reason);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{UserId} was denied the feature {Feature} at {Level}: {Reason}")]
+    public static partial void FeatureDenied(ILogger logger, string userId, string feature, string level, AccessReason reason);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A {Method} request to {Path} from {Source} was refused: it did not come from this site (origin {Origin}, fetch site {FetchSite})")]
     public static partial void CrossOrigin(ILogger logger, string method, PathString path, IPAddress? source, string origin, string fetchSite);
 

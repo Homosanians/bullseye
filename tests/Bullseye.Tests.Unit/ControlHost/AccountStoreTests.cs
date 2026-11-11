@@ -627,7 +627,7 @@ public sealed class AccountStoreTests : IDisposable
         Assert.DoesNotContain("a-password-nobody-else-uses", admin.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(hash, admin.ToString(), StringComparison.Ordinal);
         Assert.Equal(
-            ["EditScope", "Email", "Id", "LastActiveUtc", "Level", "MustChangePassword", "Name", "Permissions", "Role", "Status", "ViewScope"],
+            ["EditScope", "Email", "Features", "Id", "LastActiveUtc", "Level", "MustChangePassword", "Name", "Permissions", "Role", "Status", "ViewScope"],
             typeof(UserRecord).GetProperties().Select(property => property.Name).Where(name => name != "EqualityContract").Order());
     }
 

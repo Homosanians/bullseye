@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
@@ -61,6 +62,24 @@ public class ModuleRegistryTests
     }
 
     [Fact]
+    public void A_modules_feature_for_users_is_read_and_may_be_neither_the_cores_nor_another_modules()
+    {
+        // Permissions layer 1: plates declares its feature, with its defaults by preset, and the registry lists it after the core's.
+        ModuleRegistry builtin = ModuleRegistry.Builtin();
+        Assert.Equal(["cases", "plates"], builtin.Features.Select(feature => feature.Id));
+        Assert.Equal(new FeatureDefaults(FeatureLevel.View, FeatureLevel.None), builtin.Feature("plates")!.Defaults);
+        Assert.Equal("Licence plates", builtin.Find("plates")!.UserAccess!.Name);
+
+        JsonObject cases = ModuleManifestTests.Plates();
+        cases["userAccess"]!["feature"] = "cases";
+        Assert.Contains(Refused(cases), problem => problem.Contains("its feature cases is the core's", StringComparison.Ordinal));
+
+        JsonObject twin = Owning(SettingPaths.FaceRecognition, "faces", "/api/v1/faces");
+        twin["userAccess"] = ModuleManifestTests.Plates()["userAccess"]!.DeepClone();
+        Assert.Contains(Refused(ModuleManifestTests.Plates(), twin), problem => problem.Contains("The feature plates is declared by more than one module", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Two_manifests_may_not_claim_one_setting_or_route_prefix()
     {
         JsonObject first = ModuleManifestTests.Plates();
@@ -92,6 +111,7 @@ public class ModuleRegistryTests
         manifest["api"]!["prefix"] = prefix;
         manifest.Remove("contributes");
         manifest.Remove("tier2");
+        manifest.Remove("userAccess");
         return manifest;
     }
 }

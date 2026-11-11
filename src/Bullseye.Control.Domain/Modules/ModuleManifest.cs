@@ -37,6 +37,58 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// member they are known by and the route its API serves them under. Null for a module without identities.
     /// </summary>
     public ModuleIdentities? Identities { get; init; }
+
+    /// <summary>
+    /// The feature users are given a level of (schema 2; permissions layer 1): its id, what view and manage let a user
+    /// do, and its defaults by preset. Null for a module whose screens every user who may see them uses alike.
+    /// </summary>
+    public ModuleUserAccess? UserAccess { get; init; }
+}
+
+/// <summary>
+/// A module's feature for users (schema 2; permissions layer 1): <paramref name="Feature"/> is its id, unique on the box and never a core
+/// feature's (<see cref="Access.FeatureRules.Core"/>); <paramref name="Name"/> is how the Users panel names it; <paramref name="View"/> and
+/// <paramref name="Manage"/> say what each level lets a user do; <paramref name="Defaults"/> is the level by preset when nobody chose one.
+/// The module's own routes ask <see cref="Access.AccessControl.DecideFeature"/> with <see cref="ToFeature"/>.
+/// </summary>
+public sealed record ModuleUserAccess(string Feature, string Name, string View, string Manage, Access.FeatureDefaults Defaults)
+{
+    public Access.UserFeature ToFeature() => new(Feature, Defaults);
+}
+
+/// <summary>The rules of a manifest's userAccess block that a schema cannot state.</summary>
+public static class ModuleUserAccessRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.UserAccess is not { } access)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares userAccess, which comes with manifest schema 2.";
+        }
+
+        if (Access.FeatureRules.Core.Any(core => string.Equals(core.Id, access.Feature, StringComparison.Ordinal)))
+        {
+            yield return $"{who}: its feature {access.Feature} is the core's.";
+        }
+    }
+
+    /// <summary>A feature id another accepted module declared already.</summary>
+    public static IEnumerable<string> Conflicts(ModuleManifest manifest, ModuleManifest other)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(other);
+        if (manifest.UserAccess is { } mine && other.UserAccess is { } theirs && string.Equals(mine.Feature, theirs.Feature, StringComparison.Ordinal))
+        {
+            yield return $"The feature {mine.Feature} is declared by more than one module: {other.Id}, {manifest.Id}.";
+        }
+    }
 }
 
 /// <summary>
@@ -283,6 +335,7 @@ public static class ModuleManifestRules
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
         problems.AddRange(ModuleTier2Rules.Problems(manifest));
         problems.AddRange(ModuleIdentitiesRules.Problems(manifest));
+        problems.AddRange(ModuleUserAccessRules.Problems(manifest));
         problems.AddRange(ModuleTableRules.Problems(manifest));
         return problems;
     }
@@ -312,6 +365,7 @@ public static class ModuleManifestRules
             }
 
             problems.AddRange(ModuleTableRules.Conflicts(manifest, other));
+            problems.AddRange(ModuleUserAccessRules.Conflicts(manifest, other));
         }
 
         return problems;

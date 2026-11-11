@@ -197,11 +197,12 @@ public sealed class ModuleListsApiTests
         Assert.DoesNotContain("WW1234", body, StringComparison.Ordinal);
         Assert.Equal(2, (await host.Client.GetFromJsonAsync<JsonElement>(Vehicles)).GetProperty("items").GetArrayLength());
 
-        // A live-only user sees no reads, lists or vehicles at all.
+        // A live-only user has no plates by default (permissions layer 1): reads, lists and vehicles are refused.
         HttpClient live = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
         await ScopedUser.LiveOnly("lena", "gate").SignInAsync(host, live);
-        Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Lists)).GetProperty("items").EnumerateArray());
-        Assert.Empty((await live.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Lists)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Vehicles)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Reads)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync($"{Reads}/{gate}/crop")).StatusCode);
     }
 

@@ -49,8 +49,11 @@ public sealed class RoutePermissionMatrixTests(ITestOutputHelper output)
                 Access.HidesCameraMetadata? hides = route.Metadata.GetMetadata<Access.HidesCameraMetadata>();
                 foreach (string camera in new[] { "gate", "yard" })
                 {
-                    bool allowed = AccessControl.Decide(principal, action, AccessControl.ConcernsCamera(action) ? camera : null).Allowed
-                        || (hides?.Alternative is { } alternative && AccessControl.Decide(principal, alternative, camera).Allowed);
+                    // A feature level on top of the action (permissions layer 1) must allow it as well.
+                    Access.FeatureMetadata? feature = route.Metadata.GetMetadata<Access.FeatureMetadata>();
+                    bool allowed = (AccessControl.Decide(principal, action, AccessControl.ConcernsCamera(action) ? camera : null).Allowed
+                        || (hides?.Alternative is { } alternative && AccessControl.Decide(principal, alternative, camera).Allowed))
+                        && (feature is null || AccessControl.DecideFeature(principal, feature.Feature, feature.Level).Allowed);
                     HttpStatusCode refusal = hides is not null && !AccessControl.Decide(principal, AccessAction.ViewLive, camera).Allowed ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden;
                     string method = RouteRequests.MethodOf(route);
                     if (allowed && method != "GET")

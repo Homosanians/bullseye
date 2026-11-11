@@ -87,7 +87,9 @@ public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, strin
 /// The lists API of every module whose manifest declares identities (1f Task 13; D13, Q1, Q4), under the module's own API
 /// prefix, so the core names no module and faces (1h) reuse it:
 /// <list type="bullet">
-/// <item><c>lists</c>: its lists and their members. Writes are an admin's (<see cref="AccessAction.ChangeSystemSettings"/>), gated by
+/// <item><c>lists</c>: its lists and their members. Writes need the module's feature at manage (its manifest's <c>userAccess</c>;
+/// permissions layer 1), or are an admin's (<see cref="AccessAction.ChangeSystemSettings"/>) for a module that declares none; reads need
+/// the feature at view. Writes are gated by
 /// <see cref="ModuleGate"/> while the module is off, and audited; a name is unique within the module (422 at <c>name</c>).</item>
 /// <item>The identity route its manifest names (<c>identities.route</c>): its identities, each with its texts.</item>
 /// <item>With tier-2 text, <c>reads</c>: its tracks' best reads on the cameras whose recordings the user may see, and each read's
@@ -129,37 +131,38 @@ public static class ModuleListsApi
         string name = char.ToUpperInvariant(module.Id[0]) + module.Id[1..];
         string route = identities.Route;
         string noun = char.ToUpperInvariant(route[0]) + route[1..].Replace("-", string.Empty, StringComparison.Ordinal);
+        UserFeature? feature = module.UserAccess?.ToFeature();
 
         group.MapGet("lists", (HttpContext context, ListStore lists) => Results.Ok(new ModuleListsResponse(
-                Readable(context) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
-            .WithName($"Get{name}Lists").RequireAccess(AccessAction.UseApp)
+                Readable(context, feature) ? [.. lists.List(module.Id).Select(list => ListModel(lists, list))] : [])))
+            .WithName($"Get{name}Lists").Reading(feature)
             .Produces<ModuleListsResponse>();
 
         group.MapPost("lists", (HttpContext context, ListStore lists) => CreateList(context, module, lists))
-            .WithName($"Create{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveModuleListRequest>()
+            .WithName($"Create{name}List").Changing(feature).TakesJson<SaveModuleListRequest>()
             .Produces<ModuleListModel>(StatusCodes.Status201Created).Writes();
 
         group.MapPut("lists/{id}", (string id, HttpContext context, ListStore lists) => RenameList(context, module, lists, id))
-            .WithName($"Save{name}List").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveModuleListRequest>()
+            .WithName($"Save{name}List").Changing(feature).TakesJson<SaveModuleListRequest>()
             .Produces<ModuleListModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete("lists/{id}", (string id, HttpContext context, ListStore lists) => DeleteList(context, module, lists, id))
-            .WithName($"Delete{name}List").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Delete{name}List").Changing(feature)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore people) =>
             {
-                return Readable(context) && lists.Get(id) is { } list && list.Module == module.Id
+                return Readable(context, feature) && lists.Get(id) is { } list && list.Module == module.Id
                     ? Results.Ok(new ModuleListMembersResponse([.. lists.Members(id).Select(member => people.Get(member.IdentityId)).OfType<Identity>()
                         .Select(identity => new ModuleListMemberModel(identity.Id, identity.Name, Texts(people, identity.Id)))]))
                     : Problems.Missing("The list");
             })
-            .WithName($"Get{name}ListMembers").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}ListMembers").Reading(feature)
             .Produces<ModuleListMembersResponse>().ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPost("lists/{id}/members", (string id, HttpContext context, ListStore lists, IdentityStore people, TextReadStore reads) =>
                 AddMember(context, module, lists, people, reads, id))
-            .WithName($"Add{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<AddModuleListMemberRequest>()
+            .WithName($"Add{name}ListMember").Changing(feature).TakesJson<AddModuleListMemberRequest>()
             .Produces<ModuleListMemberModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete("lists/{id}/members/{identityId}", (string id, string identityId, HttpContext context, ListStore lists, IdentityStore people) =>
@@ -172,20 +175,20 @@ public static class ModuleListsApi
                 context.Record(AuditActions.ListChanged, $"{User(context)} took {Shown(people, identityId)} off the list {list.Name} of {module.Name}.");
                 return Results.NoContent();
             })
-            .WithName($"Remove{name}ListMember").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Remove{name}ListMember").Changing(feature)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet(route, (HttpContext context, IdentityStore people, ListStore lists) => Results.Ok(new ModuleIdentitiesResponse(
-                Readable(context) ? [.. people.List(module.Id, identities.Kind).Select(identity => IdentityModel(people, lists, identity))] : [])))
-            .WithName($"Get{name}{noun}").RequireAccess(AccessAction.UseApp)
+                Readable(context, feature) ? [.. people.List(module.Id, identities.Kind).Select(identity => IdentityModel(people, lists, identity))] : [])))
+            .WithName($"Get{name}{noun}").Reading(feature)
             .Produces<ModuleIdentitiesResponse>();
 
         group.MapPost(route, (HttpContext context, IdentityStore people, ListStore lists) => SaveIdentity(context, module, people, lists, null))
-            .WithName($"Create{name}{noun}").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveModuleIdentityRequest>()
+            .WithName($"Create{name}{noun}").Changing(feature).TakesJson<SaveModuleIdentityRequest>()
             .Produces<ModuleIdentityModel>(StatusCodes.Status201Created).Writes();
 
         group.MapPut(route + "/{id}", (string id, HttpContext context, IdentityStore people, ListStore lists) => SaveIdentity(context, module, people, lists, id))
-            .WithName($"Save{name}{noun}").RequireAccess(AccessAction.ChangeSystemSettings).TakesJson<SaveModuleIdentityRequest>()
+            .WithName($"Save{name}{noun}").Changing(feature).TakesJson<SaveModuleIdentityRequest>()
             .Produces<ModuleIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         group.MapDelete(route + "/{id}", (string id, HttpContext context, IdentityStore people) =>
@@ -204,7 +207,7 @@ public static class ModuleListsApi
                 context.Record(AuditActions.IdentityChanged, $"{User(context)} deleted {shown} of {module.Name}, with its lists' entries.");
                 return Results.NoContent();
             })
-            .WithName($"Delete{name}{noun}").RequireAccess(AccessAction.ChangeSystemSettings)
+            .WithName($"Delete{name}{noun}").Changing(feature)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status404NotFound);
 
         if (module.Tier2 is not { Text: true } tier2)
@@ -215,19 +218,33 @@ public static class ModuleListsApi
         group.MapGet("reads", (string? camera, string? from, string? to, string? text, string? list, string? cursor, HttpContext context, CameraStore cameras,
                 TextReadStore reads, IdentityStore people, ListStore lists, EnrichmentCropStore crops) =>
                 Reads(context, module, tier2, new ReadsQuery(camera, from, to, text, list, cursor), cameras, reads, people, lists, crops))
-            .WithName($"Get{name}Reads").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}Reads").Reading(feature)
             .Produces<ModuleReadsPage>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("reads/{id}/crop", (string id, HttpContext context, TextReadStore reads, EnrichmentCropStore crops) =>
                 Picture(context, module, tier2, reads, crops, id, wantContext: false))
-            .WithName($"Get{name}ReadCrop").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}ReadCrop").Reading(feature)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("reads/{id}/context", (string id, HttpContext context, TextReadStore reads, EnrichmentCropStore crops) =>
                 Picture(context, module, tier2, reads, crops, id, wantContext: true))
-            .WithName($"Get{name}ReadContext").RequireAccess(AccessAction.UseApp)
+            .WithName($"Get{name}ReadContext").Reading(feature)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    /// <summary>
+    /// A read of the module's: any signed-in user, and with the module's feature (its manifest's <c>userAccess</c>; permissions layer 1) at
+    /// view or above.
+    /// </summary>
+    private static RouteHandlerBuilder Reading(this RouteHandlerBuilder route, UserFeature? feature) =>
+        feature is null ? route.RequireAccess(AccessAction.UseApp) : route.RequireAccess(AccessAction.UseApp).RequireFeature(feature, FeatureLevel.View);
+
+    /// <summary>
+    /// A change to the module's lists or identities: with the module's feature at manage (permissions layer 1); an admin's alone for a module
+    /// that declares no feature.
+    /// </summary>
+    private static RouteHandlerBuilder Changing(this RouteHandlerBuilder route, UserFeature? feature) =>
+        feature is null ? route.RequireAccess(AccessAction.ChangeSystemSettings) : route.RequireAccess(AccessAction.UseApp).RequireFeature(feature, FeatureLevel.Manage);
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route
         .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -237,13 +254,15 @@ public static class ModuleListsApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     /// <summary>
-    /// Whether the user may read the module's lists and identities, every member's text among them: an admin, or a user who may see the
-    /// recordings of every camera. A camera-scoped user sees none (the routes state UseApp, so this narrows what they answer, never
-    /// refuses): only the reads of their own cameras, with the names of the lists those reads matched.
+    /// Whether the user may read the module's lists and identities, every member's text among them: an admin, a user with the module's
+    /// feature at manage (who changes them, so sees them), or a user who may see the recordings of every camera. A camera-scoped user at
+    /// view sees none (the read routes refuse only below view, so this narrows what they answer): only the reads of their own cameras, with
+    /// the names of the lists those reads matched.
     /// </summary>
-    private static bool Readable(HttpContext context) =>
+    private static bool Readable(HttpContext context, UserFeature? feature) =>
         context.Principal() is { } principal
         && (AccessControl.Decide(principal, AccessAction.ChangeSystemSettings).Allowed
+            || (feature is not null && AccessControl.DecideFeature(principal, feature, FeatureLevel.Manage).Allowed)
             || context.RequestServices.GetRequiredService<CameraStore>().List().All(camera => AccessControl.Decide(principal, AccessAction.ViewRecordings, camera.Id).Allowed));
 
     private static string User(HttpContext context) => context.SignedInUser()?.Name ?? "-";
