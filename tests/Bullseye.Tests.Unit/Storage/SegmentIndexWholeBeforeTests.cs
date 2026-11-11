@@ -89,6 +89,75 @@ public sealed class SegmentIndexWholeBeforeTests : IDisposable
     }
 
     [Fact]
+    public void A_moment_later_than_the_clock_is_removed_and_vouches_for_nothing_once_the_clock_is_put_right()
+    {
+        using (SegmentIndex first = Open())
+        {
+            first.MarkWholeBefore(T0.AddHours(2));
+        }
+
+        // The clock was set back an hour or more: this run records under it.
+        using (SegmentIndex setBack = Open())
+        {
+            Assert.Null(setBack.WholeBefore);
+        }
+
+        // Put right again, the moment would cover what was recorded under the wrong clock: it is gone.
+        _time.Advance(TimeSpan.FromHours(3));
+        using SegmentIndex putRight = Open();
+        Assert.Null(putRight.WholeBefore);
+    }
+
+    [Fact]
+    public void A_check_that_finds_the_file_damaged_takes_back_a_moment_it_vouched_for()
+    {
+        for (int i = 0; i < 2_000; i++)
+        {
+            Stored(i);
+        }
+
+        using (SegmentIndex first = SegmentIndex.OpenOrRebuild(IndexPath, _store, _time, out _, fill: true, verify: true))
+        {
+            first.MarkWholeBefore(T0.AddMinutes(30));
+        }
+
+        using SegmentIndex index = Open();
+        Assert.Equal(T0.AddMinutes(30), index.WholeBefore);
+
+        // The file goes bad under the running index (the first half, with the schema and the moment, stays whole).
+        using (var file = new FileStream(IndexPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        {
+            byte[] noise = new byte[file.Length / 2];
+            new Random(7).NextBytes(noise);
+            file.Position = file.Length - noise.Length;
+            file.Write(noise);
+        }
+
+        // A write, so that the readers read the file again rather than what they hold.
+        index.MarkWholeBefore(T0.AddMinutes(30));
+        Assert.False(index.Verify());
+
+        Assert.Null(index.WholeBefore);
+    }
+
+    [Fact]
+    public void A_segment_retention_is_removing_is_left_out_of_the_list_until_its_row_goes_or_its_delete_fails()
+    {
+        SegmentId gone = Stored(0);
+        SegmentId kept = Stored(5);
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, _store, _time, out _, fill: true, verify: true);
+
+        index.Removing(gone);
+        index.Removing(kept);
+        Assert.Empty(index.Segments("gate", StreamRole.Main, T0, T0.AddMinutes(10)));
+        Assert.NotNull(index.Find(gone));
+
+        index.NotRemoving(kept);
+        index.Removed([gone]);
+        Assert.Equal([kept], index.Segments("gate", StreamRole.Main, T0, T0.AddMinutes(10)).Select(segment => segment.Id));
+    }
+
+    [Fact]
     public void The_moment_kept_goes_back_to_the_oldest_segment_held_in_memory_which_has_no_row()
     {
         using SegmentIndex index = Open();

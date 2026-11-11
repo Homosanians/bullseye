@@ -400,6 +400,45 @@ public sealed class ClipApiTests
         });
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable)]
+    [InlineData(false, HttpStatusCode.OK)]
+    public async Task Whether_a_missing_file_is_still_listed_is_told_from_a_partial_list_too_never_as_indexing(bool stillListed, HttpStatusCode expected)
+    {
+        // The clip's span ends before the moment the index vouches for, so it was listed whole; the index is still filling, so
+        // the one-millisecond question is answered with the flag set. A partial list lacks no row the index has.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Serve(host);
+        long gone = Noon.ToUnixTimeMilliseconds();
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> list = host.Media.Segments;
+        host.Media.Segments = request =>
+        {
+            Wire.SegmentsReply reply = list(request);
+            if (request.ToUnixMs - request.FromUnixMs == 1)
+            {
+                reply.IndexIncomplete = true;
+                if (!stillListed)
+                {
+                    reply.Segments.Clear();
+                }
+            }
+
+            return reply;
+        };
+        host.Media.Segment = (_, _, start, _) => start == gone
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Segment(start)) };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(30))}");
+
+        Assert.Equal(expected, response.StatusCode);
+        if (!response.IsSuccessStatusCode)
+        {
+            using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.NotEqual("urn:bullseye:problem:recordings-indexing", problem.RootElement.GetProperty("type").GetString());
+        }
+    }
+
     [Fact]
     public async Task A_segment_retention_removed_since_it_was_listed_is_passed_over_as_before()
     {

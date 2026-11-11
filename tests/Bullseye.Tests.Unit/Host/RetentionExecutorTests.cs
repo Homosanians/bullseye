@@ -123,6 +123,41 @@ public sealed partial class RetentionExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_segment_is_left_out_of_the_lists_from_before_its_file_is_deleted_until_its_row_has_gone()
+    {
+        // A clip that finds the file missing between the delete and the removal of the row is told retention removed it.
+        SegmentId old = Recorded(daysAgo: 31);
+        Recorded(daysAgo: 29);
+        bool listedWhileDeleting = true;
+        _store.FailWhen = operation =>
+        {
+            if (operation == "delete")
+            {
+                listedWhileDeleting = _index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)).Count > 0;
+            }
+
+            return false;
+        };
+
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.False(listedWhileDeleting);
+        Assert.Null(_index.Find(old));
+        Assert.Empty(_index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)));
+    }
+
+    [Fact]
+    public async Task A_segment_whose_delete_failed_is_listed_again()
+    {
+        SegmentId old = Recorded(daysAgo: 31);
+        _store.FailWhen = operation => operation == "delete";
+
+        await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Single(_index.Segments(old.CameraId, old.Stream, old.StartUtc, old.StartUtc.AddMilliseconds(1)));
+    }
+
+    [Fact]
     public async Task Under_space_pressure_the_oldest_goes_first_until_what_is_kept_fits_the_limit()
     {
         _configuration = _configuration with { SpaceLimitBytes = 25 * U };

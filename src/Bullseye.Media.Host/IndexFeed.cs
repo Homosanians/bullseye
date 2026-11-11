@@ -331,6 +331,7 @@ internal sealed class IndexUpkeep : IDisposable
     internal static readonly TimeSpan WholeMargin = TimeSpan.FromMinutes(1);
 
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<TimeSpan>? _lag;
 
     /// <summary>Reports the index may have missed: lost on their way, or refused by it. Counted, so that a stop knows whether any came after the last clean reconcile.</summary>
     private long _doubts;
@@ -342,13 +343,15 @@ internal sealed class IndexUpkeep : IDisposable
     private volatile bool _volumeRecovered;
 
     /// <param name="clock">The clock the recorders stamp their segments by (the core's unified clock); the time's own when null.</param>
-    public IndexUpkeep(SegmentIndex index, ISegmentStore store, TimeProvider time, ILogger logger, Meter? meter, Func<DateTimeOffset>? clock = null)
+    /// <param name="lag">How far the camera timeline furthest behind that clock is behind it now, zero when none is; none when null.</param>
+    public IndexUpkeep(SegmentIndex index, ISegmentStore store, TimeProvider time, ILogger logger, Meter? meter, Func<DateTimeOffset>? clock = null, Func<TimeSpan>? lag = null)
     {
         _index = index;
         _store = store;
         _time = time;
         _logger = logger;
         _clock = clock ?? time.GetUtcNow;
+        _lag = lag;
 
         // Only a volume of files leaves partial files (RecoverVolume); any other store has none to give a name later.
         _volumeRecovered = store is not FileSegmentStore;
@@ -563,6 +566,7 @@ internal sealed class IndexUpkeep : IDisposable
     {
         long begun = _time.GetTimestamp();
         long doubts = Interlocked.Read(ref _doubts);
+        TimeSpan lagFrom = Lag();
         DateTimeOffset listingFrom = _clock();
         IndexRecovery recovery;
         try
@@ -605,9 +609,10 @@ internal sealed class IndexUpkeep : IDisposable
             }
         });
         Volatile.Write(ref _reconcileFailing, recovery.ListingFailure is not null);
-        if (recovery.ListingFailure is null && _volumeRecovered)
+        // A report missed while the scan ran may be of a segment the listing had already passed: no moment is kept for this one.
+        if (recovery.ListingFailure is null && _volumeRecovered && Interlocked.Read(ref _doubts) == doubts)
         {
-            KeepWholeBefore(recovery, listingFrom, doubts);
+            KeepWholeBefore(recovery, listingFrom, doubts, lagFrom);
         }
 
         return recovery.ListingFailure is null;
@@ -616,16 +621,20 @@ internal sealed class IndexUpkeep : IDisposable
     /// <summary>
     /// After a reconcile whose listing was clean, keeps the moment before which the index lacks no segment
     /// (<see cref="SegmentIndex.WholeBefore"/>): the moment the listing began, or the start of the oldest segment it left to
-    /// its writer if that is earlier, less <see cref="WholeMargin"/>. Every file the listing showed and that was no
-    /// writer's has its row; a segment begun after the listing began is stamped after the open one of its stream before
-    /// it, or after the listing began when its stream had none. A moment that cannot be written is told and the old one stays.
+    /// its writer if that is earlier, less <see cref="WholeMargin"/> and less the furthest any camera's timeline was behind
+    /// the clock at either end of the scan. Every file the listing showed and that was no writer's has its row; a segment
+    /// begun after the listing began is stamped after the open one of its stream before it, or after the listing began when
+    /// its stream had none, give or take its timeline's lag. A timeline that fell further behind than that within the scan
+    /// and lost a row exactly at a rollover is not covered. A moment that cannot be written is told and the old one stays.
     /// </summary>
-    private void KeepWholeBefore(IndexRecovery recovery, DateTimeOffset listingFrom, long doubts)
+    private void KeepWholeBefore(IndexRecovery recovery, DateTimeOffset listingFrom, long doubts, TimeSpan lagFrom)
     {
         DateTimeOffset moment = recovery.OldestLeftToWriters is { } left && left < listingFrom ? left : listingFrom;
+        TimeSpan lag = Lag();
+        TimeSpan margin = WholeMargin + (lag > lagFrom ? lag : lagFrom);
         try
         {
-            _index.MarkWholeBefore(moment - WholeMargin);
+            _index.MarkWholeBefore(moment - margin);
             Volatile.Write(ref _wholeDoubts, doubts);
         }
         catch (SqliteException error)
@@ -636,6 +645,14 @@ internal sealed class IndexUpkeep : IDisposable
         {
             // The stop closed the index.
         }
+    }
+
+    /// <summary>The lag of the timeline furthest behind the clock, never below zero; zero when it cannot be read.</summary>
+    private TimeSpan Lag()
+    {
+        TimeSpan lag = TimeSpan.Zero;
+        IndexFeed.Quietly(() => lag = _lag?.Invoke() ?? TimeSpan.Zero);
+        return lag < TimeSpan.Zero ? TimeSpan.Zero : lag;
     }
 
     /// <summary>The store as the reconcile sees it: the listing, and the reading of each file, end at the stop.</summary>

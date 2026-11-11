@@ -6,6 +6,7 @@ using Bullseye.Media.Recording;
 using Bullseye.Media.Retention;
 using Bullseye.Media.Storage;
 using Bullseye.Tests.Unit.Media;
+using Bullseye.Tests.Unit.Mp4;
 using Bullseye.Tests.Unit.Recording;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
@@ -366,6 +367,71 @@ public sealed class MediaCoreIndexTests : IDisposable
         }
 
         Assert.True(await upkeep.StopAsync(Soon));
+    }
+
+    [Fact]
+    public async Task A_report_lost_while_the_scan_runs_keeps_the_reconcile_from_keeping_a_moment()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        _store.Write(new SegmentId("gate", StreamRole.Main, StartUtc.AddDays(-1)));
+        _store.HoldRead = id => id.StartUtc < StartUtc;
+        SegmentIndex index = NewIndex();
+        using var upkeep = new IndexUpkeep(index, _store, time, _log, meter: null);
+        upkeep.Start();
+        await _store.Holding.Task.WaitAsync(Soon);
+
+        // A recorder's reports were lost meanwhile: its segment may be one the listing had already passed.
+        upkeep.AskForReconcile();
+        _store.Release();
+
+        // The reconcile it asked for waits its spacing.
+        Assert.Equal(IndexUpkeep.AskedSpacing, await time.NextDelayAsync());
+        Assert.True(index.IsComplete);
+        Assert.Null(index.WholeBefore);
+        Assert.False(upkeep.WholeAtStop);
+        Assert.True(await upkeep.StopAsync(Soon));
+    }
+
+    [Fact]
+    public async Task A_report_the_index_refused_keeps_the_stop_from_moving_the_moment()
+    {
+        var time = new ManualTimeProvider(StartUtc);
+        SegmentIndex index = NewIndex(time);
+        MediaCore core = Started(NewCore(index, TimeSpan.FromSeconds(60), [], time));
+        Until(() => index.WholeBefore is not null, "the start-up reconcile kept no moment");
+        DateTimeOffset kept = index.WholeBefore!.Value;
+
+        core.Feed!.Fault("gate", StreamRole.Main, new IOException("Injected: the index refused a report."));
+        time.Advance(TimeSpan.FromHours(1));
+        Assert.True(await core.StopAsync());
+        await core.DisposeAsync();
+
+        using SegmentIndex next = SegmentIndex.OpenOrRebuild(IndexPath, _store, time, out _, fill: false, verify: true);
+        Assert.Equal(kept, next.WholeBefore);
+    }
+
+    [Fact]
+    public async Task A_partial_file_the_look_over_the_volume_could_not_handle_keeps_both_moments_from_being_kept()
+    {
+        // A partial file with footage whose final name is taken is left and reported: a later start may name it, older than any moment.
+        var time = new ManualTimeProvider(StartUtc);
+        string recordings = Path.Combine(_directory.Path, "recordings");
+        string final = Path.Combine(recordings, SegmentPath.For(new SegmentId("gate", StreamRole.Main, StartUtc.AddDays(-1))));
+        Directory.CreateDirectory(Path.GetDirectoryName(final)!);
+        File.WriteAllBytes(final, Mp4Builder.Segment((0, 25)));
+        File.WriteAllBytes(final + FileSegmentStore.PartialSuffix, Mp4Builder.Segment((0, 25)));
+        var files = new FileSegmentStore(recordings);
+        SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, files, time, out _, fill: false, verify: false);
+        _indexes.Add(index);
+        using var upkeep = new IndexUpkeep(index, files, time, _log, meter: null);
+        upkeep.Start();
+
+        Until(() => index.IsComplete, "the reconcile did not complete");
+        Assert.True(await upkeep.StopAsync(Soon));
+
+        Assert.True(File.Exists(final + FileSegmentStore.PartialSuffix));
+        Assert.Null(index.WholeBefore);
+        Assert.False(upkeep.WholeAtStop);
     }
 
     [Fact]

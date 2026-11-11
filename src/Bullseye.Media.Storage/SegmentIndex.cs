@@ -197,6 +197,9 @@ public sealed class SegmentIndex : IDisposable
     /// <summary>The start, in unix milliseconds, of the oldest segment without a row that the running scan left to its writer; <see cref="long.MaxValue"/> for none. Touched by the scan only, under the scan lock.</summary>
     private long _oldestLeftMs = long.MaxValue;
 
+    /// <summary>The segments retention is deleting, or deleted while their row stayed (<see cref="Removing"/>).</summary>
+    private readonly ConcurrentDictionary<SegmentId, byte> _removing = new();
+
     private SegmentIndex(string path, SqliteConnection writer, FileStream held, TimeProvider time)
     {
         _path = path;
@@ -274,20 +277,33 @@ public sealed class SegmentIndex : IDisposable
         }
     }
 
-    /// <summary>Reads the moment kept by <see cref="MarkWholeBefore"/> in an earlier run; one later than <paramref name="now"/> is not taken.</summary>
+    /// <summary>
+    /// Reads the moment kept by <see cref="MarkWholeBefore"/> in an earlier run. One later than <paramref name="now"/> (the clock
+    /// was set back since) is not taken and is removed from the file: what this run records may be stamped before it, and once
+    /// the clock is put right again the moment would vouch for that too. Nothing is vouched for until a reconcile keeps a new one.
+    /// </summary>
     private void LoadWholeBefore(DateTimeOffset now)
     {
         lock (_writeGate)
         {
             using SqliteCommand read = Command(transaction: null, SegmentIndexSql.ReadMeta);
             read.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
-            if (read.ExecuteScalar() is string text
-                && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long ms)
+            if (read.ExecuteScalar() is not string text)
+            {
+                return;
+            }
+
+            if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long ms)
                 && ms >= DateTimeOffset.MinValue.ToUnixTimeMilliseconds()
                 && ms <= now.ToUnixTimeMilliseconds())
             {
                 Volatile.Write(ref _wholeBeforeMs, ms);
+                return;
             }
+
+            using SqliteCommand forget = Command(transaction: null, SegmentIndexSql.ForgetMeta);
+            forget.Parameters.AddWithValue("$key", SegmentIndexSql.WholeBeforeKey);
+            forget.ExecuteNonQuery();
         }
     }
 
@@ -736,7 +752,23 @@ public sealed class SegmentIndex : IDisposable
                 removed.Add(Key(id));
             }
         }
+
+        foreach (SegmentId id in ids)
+        {
+            _removing.TryRemove(Key(id), out _);
+        }
     }
+
+    /// <summary>
+    /// Retention is about to delete this segment's file, and its row goes only after (<see cref="Removed"/>): from now on
+    /// <see cref="Segments"/> leaves it out, so that a reader does not take a file retention deleted for one gone by other means.
+    /// Held in memory until <see cref="Removed"/> or <see cref="NotRemoving"/>; a row whose removal failed stays left out
+    /// for the rest of the run, as its file is gone.
+    /// </summary>
+    public void Removing(SegmentId id) => _removing.TryAdd(Key(id), 0);
+
+    /// <summary>Retention's delete of this segment's file failed: the file is there and the segment is listed again.</summary>
+    public void NotRemoving(SegmentId id) => _removing.TryRemove(Key(id), out _);
 
     /// <summary>
     /// The file of this segment is not there: its row goes. For a caller that went to open one segment
@@ -806,7 +838,7 @@ public sealed class SegmentIndex : IDisposable
     /// what a player needs, not for a month.
     /// </summary>
     public IReadOnlyList<IndexedSegment> Segments(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to) =>
-        [.. InRange(cameraId, stream, from, to)];
+        _removing.IsEmpty ? [.. InRange(cameraId, stream, from, to)] : [.. InRange(cameraId, stream, from, to).Where(segment => !_removing.ContainsKey(segment.Id))];
 
     /// <summary>The segment as the index has it, open or closed; null when it has none.</summary>
     public IndexedSegment? Find(SegmentId id)

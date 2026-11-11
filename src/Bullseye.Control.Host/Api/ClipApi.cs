@@ -119,6 +119,8 @@ public static class ClipApi
             catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && !response.HasStarted && chosen != other)
             {
                 // Nothing went out yet: the whole span may still come from the other stream, never a part of it from this one.
+                // HasStarted is false exactly while no byte was written: the writer asks for the body only for its first kept
+                // fragment, and the headers go out with that first write, so a clip that wrote nothing can still be answered whole.
                 unread = missing;
                 result = new ClipMp4Writer.Result(0, 0, []);
             }

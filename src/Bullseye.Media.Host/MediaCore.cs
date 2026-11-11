@@ -183,7 +183,7 @@ public sealed class MediaCore : IAsyncDisposable
         _meter = new Meter(new MeterOptions(MeterName) { Scope = this });
         if (_options.Index is { } index)
         {
-            _upkeep = new IndexUpkeep(index, store, time, _logger, _meter, () => Clock.Now.ToUtc());
+            _upkeep = new IndexUpkeep(index, store, time, _logger, _meter, () => Clock.Now.ToUtc(), LaggiestTimeline);
             _feed = new IndexFeed(index, _logger, _meter, _upkeep.AskForReconcile, _upkeep.AskForCheck, time, _upkeep.Doubt);
             _reportsLeft = _meter.CreateCounter<long>("bullseye.index.reports_left", unit: "{recorder}", description: "Recorders whose last reports had not reached the segment index when the stop stopped waiting for them.");
         }
@@ -770,6 +770,24 @@ public sealed class MediaCore : IAsyncDisposable
             .Select(refusal => new AppliedCamera(refusal.CameraId, null, refusal.Reason)));
         cameras.Sort(static (a, b) => string.CompareOrdinal(a.CameraId, b.CameraId));
         return cameras;
+    }
+
+    /// <summary>Where the recorders' reports go; null without an index. For tests that stand in for a report the index refused.</summary>
+    internal IndexFeed? Feed => _feed;
+
+    /// <summary>How far the video timeline furthest behind the box's clock is behind it now (its drift, as the status shows it); zero when none is.</summary>
+    private TimeSpan LaggiestTimeline()
+    {
+        TimeSpan lag = TimeSpan.Zero;
+        foreach (StreamPipeline stream in Streams)
+        {
+            if (stream.Timelines.VideoDrift is { } drift && -drift > lag)
+            {
+                lag = -drift;
+            }
+        }
+
+        return lag;
     }
 
     /// <summary>The streams that run now, by camera id and then main before sub. A removed stream is not in it; after the stop, the last set stays.</summary>

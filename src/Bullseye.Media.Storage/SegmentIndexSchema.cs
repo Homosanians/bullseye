@@ -406,6 +406,8 @@ internal static class SegmentIndexSql
 
     public const string ReadMeta = "SELECT value FROM meta WHERE key = $key;";
 
+    public const string ForgetMeta = "DELETE FROM meta WHERE key = $key;";
+
     public const string WriteMeta = "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value;";
 
     public const string ClosedFirstPage = """
