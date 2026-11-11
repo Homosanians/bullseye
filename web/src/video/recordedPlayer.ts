@@ -719,7 +719,11 @@ export class RecordedPlayer {
   private play(): void {
     const rate = decodedRate(this.rate);
     if (this.options.video.playbackRate !== rate) this.options.video.playbackRate = rate;
-    this.options.video.play().catch(() => undefined);
+    // A refusal (an unmuted picture the browser will not start) leaves the element paused: said
+    // in the diagnostics, where it can be told from a buffer with nothing to play.
+    this.options.video.play().catch((error: unknown) => {
+      this.options.onDiagnostic?.(`the video refused to play: ${String(error)}`);
+    });
   }
 
   private say(run: Run, state: PlaybackState, always = false): void {
