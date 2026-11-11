@@ -50,7 +50,9 @@ public sealed class SystemSampler(
     private bool _containerIo;
     private string? _processor;
     private long[]? _cpuLine;
-    private long? _lastSample;
+    private long? _mediaAsked;
+    private long? _aiAsked;
+    private long? _hostAsked;
     private long _lastCompact;
     private bool _mediaFailing;
     private bool _aiFailing;
@@ -123,14 +125,22 @@ public sealed class SystemSampler(
     {
         try
         {
+            // Each source is stamped just before it is asked: its figures are of a moment between that stamp and the end of
+            // the sample, so the time from the previous sample's stamp to the end of this one is the longest its totals can
+            // have counted. A rate over it is never more than the true one, however late a reply or a host file read came.
+            long mediaAsked = time.GetTimestamp();
             Wire.StatusReply? status = await ReadMediaAsync(cancellation).ConfigureAwait(false);
+            long aiAsked = time.GetTimestamp();
             AiStatusReply? detection = await ReadAiAsync(cancellation).ConfigureAwait(false);
+            long hostAsked = time.GetTimestamp();
             HostSnapshot host = ReadHost(status);
 
             long stamp = time.GetTimestamp();
-            TimeSpan elapsed = _lastSample is long last ? time.GetElapsedTime(last, stamp) : TimeSpan.Zero;
+            var elapsed = new SampleIntervals(Since(_hostAsked, stamp), Since(_mediaAsked, stamp), Since(_aiAsked, stamp));
             IReadOnlyDictionary<string, double?> values = _builder.Build(host, status, detection, elapsed);
-            _lastSample = stamp;
+            _mediaAsked = mediaAsked;
+            _aiAsked = aiAsked;
+            _hostAsked = hostAsked;
 
             HashSet<string> now = CameraIds();
             foreach (string removed in _cameras.Where(camera => !now.Contains(camera)).ToArray())
@@ -199,6 +209,9 @@ public sealed class SystemSampler(
             return null;
         }
     }
+
+    /// <summary>The time from <paramref name="asked"/> to <paramref name="stamp"/>; zero on the first sample.</summary>
+    private TimeSpan Since(long? asked, long stamp) => asked is long before ? time.GetElapsedTime(before, stamp) : TimeSpan.Zero;
 
     /// <summary>The AI host's status; null when detection is off or it is away (the client says so without throwing).</summary>
     private async Task<AiStatusReply?> ReadAiAsync(CancellationToken cancellation)

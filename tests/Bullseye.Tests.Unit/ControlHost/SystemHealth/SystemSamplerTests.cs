@@ -1,4 +1,6 @@
+using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.SystemHealth;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.SystemHealth;
 using Microsoft.Extensions.DependencyInjection;
@@ -114,6 +116,53 @@ public sealed class SystemSamplerTests
         Assert.Single(history.Read(SeriesKey.Load, Tier.Minute, 0));
         Assert.Single(history.Read(SeriesKey.Camera("yard", "received"), Tier.Minute, 0));
         Assert.Empty(history.Read(SeriesKey.Camera("gone", "received"), Tier.Minute, 0));
+    }
+
+    [Fact]
+    public async Task A_late_reply_does_not_turn_the_next_quick_sample_into_a_spike()
+    {
+        // On the box, a sample that ran over its five seconds was followed at once by the next tick: the counters had moved
+        // over the whole stall, the samples' own stamps were a fraction of a second apart, and the skipped frames read
+        // 150,000 a minute from cameras that make 10,000. Here the AI host's reply arrives five seconds late; the next
+        // sample comes 100 ms after it. Both cameras count 10 frames a second throughout.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Media.Status.Streams.Add(Stream("gate", 0));
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        DateTimeOffset start = host.Time.GetUtcNow();
+        long FramesSoFar() => (long)Math.Round((host.Time.GetUtcNow() - start).TotalSeconds * 10);
+        ai.StatusNow = () =>
+        {
+            var reply = new AiStatusReply { StartId = "run-1" };
+            reply.Cameras.Add(new CameraAnalysisStatus { CameraId = "gate", DecodedFps = 10, RateInForce = 10, ShedFramesTotal = FramesSoFar() });
+            return reply;
+        };
+        bool late = true;
+        ai.AfterStatus = () =>
+        {
+            if (late)
+            {
+                late = false;
+                host.Time.Advance(SystemSampler.Interval);
+            }
+        };
+        SystemSampler sampler = host.Services.GetRequiredService<SystemSampler>();
+        MetricHistory history = host.Services.GetRequiredService<MetricHistory>();
+        sampler.Start();
+
+        await sampler.SampleOnceAsync(CancellationToken.None);
+        host.Time.Advance(TimeSpan.FromMilliseconds(100));
+        host.Media.Status.Streams[0].FramesReceived = FramesSoFar();
+        host.Media.Status.Streams[0].FramesWritten = FramesSoFar();
+        await sampler.SampleOnceAsync(CancellationToken.None);
+
+        // At most the true rate (10 a second, 600 a minute), measured over the longest the interval can have been.
+        double? skipped = history.Read(SeriesKey.Skipped, Tier.Fine, 0)[^1].Value;
+        double? received = history.Read(SeriesKey.Camera("gate", "received"), Tier.Fine, 0)[^1].Value;
+        Assert.NotNull(skipped);
+        Assert.InRange(skipped.Value, 500, 600);
+        Assert.NotNull(received);
+        Assert.InRange(received.Value, 8, 10);
     }
 
     [Fact]

@@ -22,6 +22,14 @@ public readonly record struct HostSnapshot(
     double? CpuSystem);
 
 /// <summary>
+/// How long each source's running totals were counting since the previous sample: the host files, the media core's status and
+/// the AI host's status. Each is the longest it can have been, from just before the previous sample asked that source to the end
+/// of this sample, so a reply that came late (or a sample that ran over its five seconds, the next tick following at once) never
+/// shows a whole stall's frames as if they came in a fraction of a second.
+/// </summary>
+public readonly record struct SampleIntervals(TimeSpan Host, TimeSpan Media, TimeSpan Ai);
+
+/// <summary>
 /// Turns one sample of the host, the media core and the AI host into one point per series (<see cref="SeriesKey"/>). It keeps
 /// the previous running totals (disk, network, per stream the frames received, written and dropped, and per camera the frames
 /// the AI host shed) to turn them into rates over <c>elapsed</c>. A total that went down (a restart), a media core or AI host
@@ -46,12 +54,17 @@ internal sealed class SampleBuilder
     private Dictionary<string, long> _shedTotals = new(StringComparer.Ordinal);
     private string? _aiStarted;
 
-    public IReadOnlyDictionary<string, double?> Build(HostSnapshot host, Wire.StatusReply? media, AiStatusReply? ai, TimeSpan elapsed)
+    /// <summary>One sample, with one interval for all three sources (each read at the same moment).</summary>
+    public IReadOnlyDictionary<string, double?> Build(HostSnapshot host, Wire.StatusReply? media, AiStatusReply? ai, TimeSpan elapsed) =>
+        Build(host, media, ai, new SampleIntervals(elapsed, elapsed, elapsed));
+
+    /// <summary>One sample, each source's running totals turned into rates over that source's own interval.</summary>
+    public IReadOnlyDictionary<string, double?> Build(HostSnapshot host, Wire.StatusReply? media, AiStatusReply? ai, SampleIntervals elapsed)
     {
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
-        AddHost(values, host, ai, elapsed);
-        string[] cameras = AddMedia(values, media, elapsed);
-        AddDetection(values, ai, cameras, elapsed);
+        AddHost(values, host, ai, elapsed.Host);
+        string[] cameras = AddMedia(values, media, elapsed.Media);
+        AddDetection(values, ai, cameras, elapsed.Ai);
         return values;
     }
 
