@@ -144,6 +144,8 @@ function setup(
   answer: (start: number, url: string, init: FetchBytesInit) => Answer,
   overrides: Partial<RecordedPlayerOptions> = {},
   supported?: (type: string) => boolean,
+  /** What an append makes playable: by default its own stretch. */
+  playable: (bytes: ArrayBuffer) => [number, number] | null = spanOf,
 ) {
   const video = new FakeVideo();
   const { Source, made } = fakeSourceClass(supported);
@@ -192,7 +194,7 @@ function setup(
           each.open();
           moved = true;
         }
-        if (each.buffer.complete(spanOf)) moved = true;
+        if (each.buffer.complete(playable)) moved = true;
       }
       if (!moved) {
         await vi.advanceTimersByTimeAsync(0);
@@ -588,4 +590,113 @@ test('a sound run whose picture cannot play for want of sound at the playhead pl
   expect(box.video.currentTime).toBe(50);
   await box.playFor(2);
   expect(box.video.currentTime).toBeGreaterThan(50);
+});
+
+/**
+ * The both-tracks buffer as a browser has it: playable only where both tracks are. The audio of
+ * these files follows the picture of the same stretch, so an audio fragment makes its stretch
+ * playable and a picture alone makes nothing.
+ */
+const bothBuffered = (bytes: ArrayBuffer) => (fragmentTrack(bytes) === 2 ? spanOf(bytes) : null);
+
+/** Plays on as a browser does: only as far as the buffer can play. */
+async function playBuffered(box: ReturnType<typeof setup>, seconds: number) {
+  const source = box.made.at(-1);
+  for (let done = 0; done < seconds; done += TICK_MS / SECOND) {
+    const edge = box.made.at(-1)?.buffer.ranges.at(-1)?.[1] ?? 0;
+    if (source === box.made.at(-1) && !box.video.paused && box.video.currentTime < edge) {
+      box.video.playTo(Math.min(edge, box.video.currentTime + TICK_MS / SECOND));
+    }
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    await box.settle();
+  }
+}
+
+test('sound that comes seconds after its picture is waited for, and the run keeps its sound', async () => {
+  // A slow link, or the newest stretch of a file still being written: the sound lags the picture
+  // by a fragment and comes 4 s late. That is not a recording without sound.
+  const failures: string[] = [];
+  const video = (at: number) =>
+    new Uint8Array(recordedFile([at], { withInit: false, endSeconds: at + 2 }));
+  const audio = (at: number) => new Uint8Array(audioFragment(at, 2));
+  const first = new Uint8Array([...new Uint8Array(bothTracks(0)), ...video(0), ...video(2)]);
+  const rest: number[] = [...audio(0), ...audio(2)];
+  for (let at = 4; at < 60; at += 2) rest.push(...video(at), ...audio(at));
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => {
+      if (!url.includes('?')) return file(60);
+      const chunks: (() => Promise<Uint8Array | null>)[] = [
+        () => Promise.resolve(first),
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => {
+              resolve(new Uint8Array(rest));
+            }, 4 * SECOND);
+          }),
+      ];
+      return { read: () => chunks.shift()?.() ?? Promise.resolve(null) };
+    },
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+    undefined,
+    bothBuffered,
+  );
+  void box.player.seek(T0);
+  await box.settle();
+  await playBuffered(box, 10);
+
+  expect(failures).toEqual([]);
+  expect(box.made).toHaveLength(1);
+  expect(box.fetched.every((item) => item.url.includes('tracks=all'))).toBe(true);
+  expect(box.video.currentTime).toBeGreaterThan(4);
+});
+
+/** A browser that starts no unmuted picture without a gesture (Safari, Firefox). */
+function refusingUnmuted(box: ReturnType<typeof setup>, mutedToo = false) {
+  const video = box.video as FakeVideo & { muted: boolean };
+  video.muted = false;
+  const play = video.play.bind(video);
+  video.play = () =>
+    !video.muted || mutedToo
+      ? Promise.reject(new DOMException('no gesture', 'NotAllowedError'))
+      : play();
+  return video;
+}
+
+test('a sound run the browser will not start unmuted plays on muted and says the sound is unavailable', async () => {
+  const failures: string[] = [];
+  const states: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? bothTracks(60) : file(60)),
+    {
+      audio: TRANSCODED,
+      onAudioFailed: (failure) => failures.push(failure),
+      onState: (state) => states.push(state),
+    },
+  );
+  const video = refusingUnmuted(box);
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(1);
+
+  expect(failures).toEqual(['unsupported']);
+  expect(video.muted).toBe(true);
+  expect(video.paused).toBe(false);
+  expect(states.at(-1)).toBe('playing');
+});
+
+test('a picture the browser will not start even muted is said to be paused, not playing', async () => {
+  const states: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? bothTracks(60) : file(60)),
+    { audio: TRANSCODED, onState: (state) => states.push(state) },
+  );
+  refusingUnmuted(box, true);
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await vi.advanceTimersByTimeAsync(TICK_MS * 4);
+
+  expect(states.at(-1)).toBe('paused');
 });

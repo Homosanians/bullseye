@@ -84,6 +84,8 @@ export type PlaybackNote =
 /** A <video> as the player of recordings uses it. */
 export interface RecordedVideo extends VideoLike {
   readonly paused: boolean;
+  /** Muted: a browser plays a muted picture by itself, an unmuted one only after a gesture. */
+  muted?: boolean;
   /** Seeks to the nearest keyframe, fast; some browsers (Safari, Firefox) have it. */
   fastSeek?: (time: number) => void;
 }
@@ -454,6 +456,8 @@ interface Run {
   sounded: boolean;
   /** Since when (Date.now()) the sound run's picture is buffered past the playhead with nothing playable there; null while it plays. */
   soundlessSince: number | null;
+  /** The end of what the buffer could play at the last tick: more of it starts the wait over. */
+  soundlessEnd: number;
   /** The files fetched through the view with sound, by start: true for those that came silent (`Bullseye-Audio`). */
   soundFiles: Map<number, boolean>;
 }
@@ -719,11 +723,30 @@ export class RecordedPlayer {
   private play(): void {
     const rate = decodedRate(this.rate);
     if (this.options.video.playbackRate !== rate) this.options.video.playbackRate = rate;
-    // A refusal (an unmuted picture the browser will not start) leaves the element paused: said
-    // in the diagnostics, where it can be told from a buffer with nothing to play.
-    this.options.video.play().catch((error: unknown) => {
+    const video = this.options.video;
+    video.play().catch((error: unknown) => {
       this.options.onDiagnostic?.(`the video refused to play: ${String(error)}`);
+      if ((error as { name?: unknown } | null)?.name !== 'NotAllowedError') return;
+      // The browser starts no unmuted picture outside a gesture (Safari, Firefox: the sound run
+      // plays after its fetch, long after the speaker's click). The picture is never lost over
+      // sound: it plays on muted, and the sound is said unavailable.
+      if (this.sound !== undefined && video.muted === false) {
+        video.muted = true;
+        this.options.onAudioFailed?.('unsupported');
+        video.play().catch(() => {
+          this.refused();
+        });
+        return;
+      }
+      this.refused();
     });
+  }
+
+  /** The browser plays nothing without a gesture: the player says it is paused, as it is. */
+  private refused(): void {
+    if (this.run === null || this.userPaused) return;
+    this.userPaused = true;
+    this.say(this.run, 'paused');
   }
 
   private say(run: Run, state: PlaybackState, always = false): void {
@@ -830,6 +853,7 @@ export class RecordedPlayer {
         movedAt: Date.now(),
         sounded: false,
         soundlessSince: null,
+        soundlessEnd: Number.NEGATIVE_INFINITY,
         soundFiles: new Map(),
       };
       this.run = run;
@@ -948,12 +972,27 @@ export class RecordedPlayer {
     const ranges = this.mse?.buffered;
     const at = this.options.video.currentTime;
     let playable = false;
+    let end = Number.NEGATIVE_INFINITY;
     for (let index = 0; ranges && index < ranges.length; index += 1) {
       if (ranges.end(index) > at + SKIP_WITHIN_SECONDS) playable = true;
+      end = Math.max(end, ranges.end(index));
     }
+    // Sound that comes a little after its picture (a slow link, the newest stretch of a file
+    // still being written) is not missing: only a picture well past the playhead counts, and
+    // the wait starts over whenever more becomes playable.
     const pictureAhead =
-      (run.keyframes.at(-1) ?? Number.NEGATIVE_INFINITY) > at + SKIP_WITHIN_SECONDS;
-    if (this.sound === undefined || !run.sounded || this.userPaused || playable || !pictureAhead) {
+      (run.keyframes.at(-1) ?? Number.NEGATIVE_INFINITY) - at >
+      Math.max(CUSHION_SECONDS, 2 * run.pieceSeconds);
+    const grew = end > run.soundlessEnd;
+    run.soundlessEnd = end;
+    if (
+      this.sound === undefined ||
+      !run.sounded ||
+      this.userPaused ||
+      playable ||
+      !pictureAhead ||
+      grew
+    ) {
       run.soundlessSince = null;
       return false;
     }
