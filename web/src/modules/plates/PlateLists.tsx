@@ -16,6 +16,7 @@ import { KIND_ICONS } from '../../events/EventGlyph';
 import { filterHref } from '../../screens/events/eventsAddress';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
+import { usePlatesAccess } from './access';
 import styles from './plates.module.css';
 
 /** The names "New list" suggests (1f Task 17), the ones not taken yet. */
@@ -217,6 +218,7 @@ function AddPlateDialog({
 function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void }) {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = usePlatesAccess();
   const [members, setMembers] = useState<PlateListMember[] | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -257,34 +259,36 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
     <Card
       title={list.name}
       action={
-        <span className={styles.actions}>
-          <Button
-            variant="link"
-            onClick={() => {
-              setRenaming(true);
-            }}
-          >
-            {t('plates.rename')}
-          </Button>
-          <ConfirmAction
-            label={t('plates.delete')}
-            title={t('plates.deleteNamed', { name: list.name })}
-            confirmLabel={t('plates.delete')}
-            destructive
-            saveFailure={failures.of('delete')}
-            onConfirm={async () => {
-              failures.succeed('delete');
-              try {
-                await api.deletePlateList(list.id);
-                onChanged();
-              } catch (refused) {
-                failures.fail('delete', t('plates.delete'), reasonOf(refused));
-              }
-            }}
-          >
-            {t('plates.deleteList')}
-          </ConfirmAction>
-        </span>
+        canManage && (
+          <span className={styles.actions}>
+            <Button
+              variant="link"
+              onClick={() => {
+                setRenaming(true);
+              }}
+            >
+              {t('plates.rename')}
+            </Button>
+            <ConfirmAction
+              label={t('plates.delete')}
+              title={t('plates.deleteNamed', { name: list.name })}
+              confirmLabel={t('plates.delete')}
+              destructive
+              saveFailure={failures.of('delete')}
+              onConfirm={async () => {
+                failures.succeed('delete');
+                try {
+                  await api.deletePlateList(list.id);
+                  onChanged();
+                } catch (refused) {
+                  failures.fail('delete', t('plates.delete'), reasonOf(refused));
+                }
+              }}
+            >
+              {t('plates.deleteList')}
+            </ConfirmAction>
+          </span>
+        )
       }
     >
       <p className={styles.facts}>
@@ -304,30 +308,34 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
                   <span>{member.name ?? member.texts[0] ?? ''}</span>
                   <span className={styles.plateTexts}>{member.texts.join(', ')}</span>
                 </span>
-                <Button
-                  variant="link"
-                  busy={removing === member.identityId}
-                  saveFailure={failures.of(member.identityId)}
-                  aria-label={t('plates.takeOffNamed', {
-                    name: member.name ?? member.texts[0] ?? '',
-                  })}
-                  onClick={() => void remove(member)}
-                >
-                  {t('plates.takeOff')}
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="link"
+                    busy={removing === member.identityId}
+                    saveFailure={failures.of(member.identityId)}
+                    aria-label={t('plates.takeOffNamed', {
+                      name: member.name ?? member.texts[0] ?? '',
+                    })}
+                    onClick={() => void remove(member)}
+                  >
+                    {t('plates.takeOff')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )
       )}
-      <Button
-        className={styles.cardAction}
-        onClick={() => {
-          setAdding(true);
-        }}
-      >
-        <Icon icon={Plus} size="sm" /> {t('plates.addPlate')}
-      </Button>
+      {canManage && (
+        <Button
+          className={styles.cardAction}
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          <Icon icon={Plus} size="sm" /> {t('plates.addPlate')}
+        </Button>
+      )}
       {failures.announcer}
       {renaming && (
         <NameDialog
@@ -362,12 +370,14 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
 }
 
 /**
- * The Lists tab (an administrator's): each list with its vehicles and the filter it was born with,
- * which alerts for it (1f Q1, Task 14); "New list" suggests Blacklist, VIP and Staff.
+ * The Lists tab (who views plates reads it, who manages them changes it): each list with its
+ * vehicles and the filter it was born with, which alerts for it (1f Q1, Task 14); "New list"
+ * suggests Blacklist, VIP and Staff.
  */
 export function PlateLists() {
   const { t } = useTranslation('core');
   const api = useApi();
+  const { canManage } = usePlatesAccess();
   const [lists, setLists] = useState<PlateList[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
@@ -397,16 +407,18 @@ export function PlateLists() {
 
   return (
     <>
-      <div className={styles.head}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setMaking(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> {t('plates.newList')}
-        </Button>
-      </div>
+      {canManage && (
+        <div className={styles.head}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setMaking(true);
+            }}
+          >
+            <Icon icon={Plus} size="sm" /> {t('plates.newList')}
+          </Button>
+        </div>
+      )}
       {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
       {lists === null && failure === null && (
         <SkeletonGroup label={t('plates.listsTab')}>

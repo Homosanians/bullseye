@@ -1162,6 +1162,7 @@ export function createMockControlPlane(
     cameraIds: () => devices.map((device) => device.id),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     isAdmin: () => phase1b.me().isAdmin,
+    featureLevel: (feature) => phase1b.me().features?.[feature] ?? 'none',
     userName: () => phase1b.me().name,
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),

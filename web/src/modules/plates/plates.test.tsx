@@ -204,11 +204,31 @@ test('a new list made before a refused add is kept and chosen: a second try make
   expect(await within(await rowOf('QA2002')).findByText('VIP')).toBeInTheDocument();
 });
 
-test('a camera-scoped viewer sees the reads but no add-to-list action, lists or vehicles', async () => {
+test('a viewer of plates reads the lists and vehicles but adds and changes nothing', async () => {
+  // Permissions layer 1: the tabs follow plates at view, the changes plates at manage.
   const { api } = await box({ as: 'view' });
-  renderPlates(api, '', VIEWER);
+  const viewer: Me = { ...VIEWER, features: { cases: 'view', plates: 'view' } };
+  renderPlates(api, '', viewer);
   await rowOf('ZZ1001');
   expect(screen.queryByRole('button', { name: 'Add to list' })).toBeNull();
+  cleanup();
+  renderPlates(api, 'lists', viewer);
+  expect(await screen.findByRole('region', { name: 'Staff' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New list' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Vehicles' })).toBeInTheDocument();
+});
+
+test('a user who manages plates adds a read to a list without being an administrator', async () => {
+  const { api } = await box();
+  renderPlates(api, '', { ...VIEWER, features: { cases: 'view', plates: 'manage' } });
+  await rowOf('ZZ1001');
+  expect(screen.getAllByRole('button', { name: 'Add to list' }).length).toBeGreaterThan(0);
+});
+
+test('a user without plates sees no lists or vehicles', async () => {
+  const { api } = await box({ as: 'view' });
+  renderPlates(api, '', { ...VIEWER, features: { cases: 'view', plates: 'none' } });
   expect(screen.queryByRole('tab', { name: 'Lists' })).toBeNull();
   expect(screen.queryByRole('tab', { name: 'Vehicles' })).toBeNull();
 });

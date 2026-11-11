@@ -49,6 +49,7 @@ import {
   isSharedDownload,
   isUserCreated,
   isUserSummary,
+  isUserFeature,
   withMe,
   isAudioEncoder,
   isAudioEncoderApplied,
@@ -223,6 +224,7 @@ import type {
   UpdateClipRequest,
   UpdateUserRequest,
   UserCreated,
+  UserFeature,
   UserSummary,
   CaseStatus,
   ConfirmAdoptionRequest,
@@ -537,6 +539,8 @@ export interface ApiClient {
   /** Changes the signed-in user's own password. */
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   listUsers(): Promise<UserSummary[]>;
+  /** The features users are given a level of (permissions layer 1). */
+  listUserFeatures(): Promise<UserFeature[]>;
   createUser(request: NewUserRequest): Promise<UserCreated>;
   updateUser(userId: string, request: UpdateUserRequest): Promise<UserSummary>;
   deleteUser(userId: string): Promise<void>;
@@ -911,6 +915,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/calibration/end': null,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
+  'GET users/features': isListOf(isUserFeature),
   'POST users': isUserCreated,
   'PATCH users/{userId}': isUserSummary,
   'DELETE users/{userId}': null,
@@ -1577,6 +1582,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listUsers() {
       return (await call('GET users', null, undefined)).items;
+    },
+    async listUserFeatures() {
+      return (await call('GET users/features', null, undefined)).items;
     },
     createUser(request) {
       return call('POST users', null, request);

@@ -165,6 +165,25 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* A case read by a user who views cases (permissions layer 1): the title as text, where the field would be. */
+.titleText {
+  margin: 0;
+  padding: 0 var(--space-2);
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--size-control);
+}
+
+/* A note or a summary read, not edited. */
+.readText {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+
 .titleInput:hover {
   background: var(--color-surface-control);
 }

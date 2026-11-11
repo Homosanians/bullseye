@@ -7,6 +7,7 @@ import {
   PROBLEM_VALIDATION,
   type AccessLevel,
   type CameraScopeModel,
+  type FeatureLevel,
   type Invite,
   type NewUserRequest,
   type Permission,
@@ -23,6 +24,8 @@ import { SidePanel } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
+import { featureDefault } from '../../api/featureAccess';
+import { FeaturesField, useUserFeatures } from './FeaturesField';
 import { LEVEL_HELP, LEVEL_LABEL, PermissionTree, PRESETS } from './PermissionTree';
 import { ScopeField } from './ScopeField';
 import styles from './users.module.css';
@@ -210,8 +213,21 @@ export function UserPanel({
   const [settingPassword, setSettingPassword] = useState(false);
   // Changing a field marks the panel; the initial values are the user's own.
   const [touched, setTouched] = useState(false);
+  // Permissions layer 1: the features the box offers, the levels picked in this panel, and whether
+  // a new level was picked, so every feature shows (and is saved as) that level's default.
+  const features = useUserFeatures();
+  const [chosenFeatures, setChosenFeatures] = useState<Record<string, FeatureLevel>>({});
+  const [featuresFromPreset, setFeaturesFromPreset] = useState(false);
 
   const held = heldBy(level, permissions);
+  const featureLevels: Record<string, FeatureLevel> = Object.fromEntries(
+    features.map((feature) => [
+      feature.id,
+      chosenFeatures[feature.id] ??
+        (featuresFromPreset ? undefined : user?.features?.[feature.id]) ??
+        featureDefault(feature, level, held),
+    ]),
+  );
   const mayEdit = held.includes('editDeviceSettings');
   const touch =
     <Value,>(set: (value: Value) => void) =>
@@ -225,6 +241,9 @@ export function UserPanel({
     // A preset shows what it holds; Custom starts from what the person has now.
     if (next !== 'custom') setPermissions([...PRESETS[next]]);
     setLevel(next);
+    // A level shows its defaults for every feature, as the box will hold them.
+    setChosenFeatures({});
+    setFeaturesFromPreset(true);
     setTouched(true);
     onDirty(true);
   }
@@ -265,10 +284,22 @@ export function UserPanel({
       ...(level === 'full' ? {} : { viewScope }),
       ...(level !== 'full' && mayEdit ? { editScope } : {}),
     };
+    // A level picked here: every feature follows it but those picked after it (null clears a level
+    // chosen before). Else only the levels picked here change.
+    const pickedFeatures: Record<string, FeatureLevel | null> =
+      level === 'full'
+        ? {}
+        : featuresFromPreset && user !== null
+          ? Object.fromEntries(
+              features.map((feature) => [feature.id, chosenFeatures[feature.id] ?? null]),
+            )
+          : chosenFeatures;
+    const withFeatures = Object.keys(pickedFeatures).length > 0 ? { features: pickedFeatures } : {};
     void act(async () => {
       if (user === null) {
         const request: NewUserRequest = {
           ...shared,
+          ...(level === 'full' ? {} : { features: chosenFeatures }),
           viewScope: level === 'full' ? ALL : viewScope,
           ...(how === 'password' ? { password: typedPassword } : {}),
         };
@@ -279,7 +310,7 @@ export function UserPanel({
         if (created.invite) onInvite(created.invite, created.user.name, created.user.email);
         onClose();
       } else {
-        const request: UpdateUserRequest = shared;
+        const request: UpdateUserRequest = { ...shared, ...withFeatures };
         onChanged(await api.updateUser(user.id, request));
         onDirty(false);
         onClose();
@@ -372,6 +403,16 @@ export function UserPanel({
               )}
             </div>
           )}
+          <FeaturesField
+            features={features}
+            level={level}
+            value={featureLevels}
+            onChange={(feature, next) => {
+              setChosenFeatures((was) => ({ ...was, [feature]: next }));
+              setTouched(true);
+              onDirty(true);
+            }}
+          />
           {level !== 'full' && (
             <ScopeField
               key={`view-${level}`}

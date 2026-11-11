@@ -1,6 +1,7 @@
 import { ArrowRight, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../api/context';
+import { CASES_FEATURE, useFeatureAccess } from '../api/featureAccess';
 import type { CaseSummary } from '../api/types';
 import { StatusText } from '../components/ActionLinks';
 import { Button } from '../components/Button';
@@ -91,9 +92,9 @@ function EmptyState() {
 }
 
 /**
- * `#/cases`: the user's cases (an administrator sees all), newest change first, and "New case";
- * `#/cases/<id>`: one case. The area is for users who may play back; the server shows each user
- * only their own cases (an administrator all), whatever the address says.
+ * `#/cases`: the box's cases, newest change first, and "New case" for a user who manages cases;
+ * `#/cases/<id>`: one case. The area is for users who may play back and view cases (permissions
+ * layer 1); the server refuses the rest whatever the address says.
  */
 export function Cases({ path }: ScreenProps) {
   const caseId = path.split('?')[0]?.split('/')[0] ?? '';
@@ -109,6 +110,8 @@ function CaseList() {
   const [cases, setCases] = useState<CaseSummary[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+  // Permissions layer 1: who views cases reads them; who manages them makes them too.
+  const caseAccess = useFeatureAccess(CASES_FEATURE);
 
   useEffect(() => {
     let alive = true;
@@ -152,16 +155,18 @@ function CaseList() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.listHead}>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setMaking(true);
-          }}
-        >
-          <Icon icon={Plus} size="sm" /> New case
-        </Button>
-      </div>
+      {caseAccess.canManage && (
+        <div className={styles.listHead}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setMaking(true);
+            }}
+          >
+            <Icon icon={Plus} size="sm" /> New case
+          </Button>
+        </div>
+      )}
       {failure !== null && (
         <p role="alert" className={`${styles.message} ${styles.messageError}`}>
           The cases could not be loaded. {failure}.

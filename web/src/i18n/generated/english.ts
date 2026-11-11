@@ -583,6 +583,11 @@ export const english = {
       noVehicles: 'No known vehicles',
       keyframeHint:
         'Keyframes are far apart on {cameras}, so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
+      access: {
+        name: 'Licence plates',
+        view: 'See the plates read on their cameras, the lists and the known vehicles.',
+        manage: 'Also add, change and remove lists and known vehicles.',
+      },
     },
     tier2: {
       seconds: '{count} s',
@@ -705,6 +710,21 @@ export const english = {
       viewLabel: 'Show clips as',
       viewGrid: 'Grid',
       viewList: 'List',
+    },
+    userFeatures: {
+      heading: 'Features',
+      help: 'What they may do in each part of the app. Their cameras still decide whose footage they see.',
+      admin: 'Admins manage every feature.',
+      none: 'No access',
+      view: 'View',
+      manage: 'Manage',
+      noneHelp: 'They do not see it.',
+      cases: {
+        name: 'Cases',
+        view: 'Open cases, play their clips and download them.',
+        manage:
+          'Also make cases, change them, add clips and notes, and share them. A case is deleted by whoever made it, or an admin.',
+      },
     },
   },
 } as const;

@@ -33,6 +33,8 @@ export interface ScreensModule {
 export interface ScreensManifest {
   id: string;
   screens?: readonly { id: string; route: string; menu: string }[];
+  /** The module's feature for users (permissions layer 1): its screens open for who views it. */
+  userAccess?: { feature: string };
 }
 
 const folderOf = (file: string, name: string) =>
@@ -78,6 +80,7 @@ export function moduleAreas(
             screen: own.screen,
             module: manifest.id,
             ...(own.needs === undefined ? {} : { needs: own.needs }),
+            ...(manifest.userAccess === undefined ? {} : { feature: manifest.userAccess.feature }),
           },
         ];
       });

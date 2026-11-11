@@ -16,6 +16,7 @@ import { describeError } from '../../screens/errors';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { PlateReadRow } from './PlateReadRow';
+import { usePlatesAccess } from './access';
 import styles from './plates.module.css';
 
 /** Whether a search has any letter or digit: `?` and `*` alone are no search. */
@@ -29,7 +30,9 @@ const searches = (text: string) => /[\p{L}\p{N}]/u.test(text);
 export function PlateReads() {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { me, isAdmin } = usePermissions();
+  const { me } = usePermissions();
+  // Adding a read to a list changes the list: plates at manage (permissions layer 1).
+  const { canManage } = usePlatesAccess();
   const phone = useMediaQuery(PHONE_QUERY);
   const names = useCameraNames(true);
   const [typed, setTyped] = useState('');
@@ -61,7 +64,7 @@ export function PlateReads() {
   }, [api, text, round]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canManage) return;
     let alive = true;
     api.listPlateLists().then(
       (found) => {
@@ -72,7 +75,7 @@ export function PlateReads() {
     return () => {
       alive = false;
     };
-  }, [api, isAdmin, round]);
+  }, [api, canManage, round]);
 
   const showMore = useCallback(async () => {
     if (next === null) return;
@@ -163,7 +166,7 @@ export function PlateReads() {
                 read={read}
                 cameraName={names.get(read.camera) ?? read.camera}
                 me={me}
-                {...(isAdmin
+                {...(canManage
                   ? {
                       onAddToList: () => {
                         setAdding(read);
