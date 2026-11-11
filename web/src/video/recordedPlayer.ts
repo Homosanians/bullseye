@@ -84,6 +84,8 @@ export type PlaybackNote =
 /** A <video> as the player of recordings uses it. */
 export interface RecordedVideo extends VideoLike {
   readonly paused: boolean;
+  /** Muted: a browser plays a muted picture by itself, an unmuted one only after a gesture. */
+  muted?: boolean;
   /** Seeks to the nearest keyframe, fast; some browsers (Safari, Firefox) have it. */
   fastSeek?: (time: number) => void;
 }
@@ -244,6 +246,11 @@ export const NOTE_GAP_SECONDS = 1;
 export const STUCK_MS = 1000;
 /** The last frame of a stretch is taken to last as long as this at most (the box's was 2.4 s): a stall further from the end is a decoder stall, not a frozen last frame. */
 const LAST_FRAME_MAX_SECONDS = 5;
+/**
+ * A sound run whose picture is in the buffer past the playhead, with nothing playable there for
+ * this long, lacks the sound beside it (one buffer plays only where both tracks are): it plays on muted.
+ */
+export const SOUNDLESS_MS = 3000;
 export const TICK_MS = 250;
 export const FETCH_ATTEMPTS = 3;
 /** The wait before the second attempt; it doubles for each one after. */
@@ -447,6 +454,10 @@ interface Run {
   movedAt: number;
   /** An init segment with both tracks was handed to the buffer: it takes no picture-only one now. */
   sounded: boolean;
+  /** Since when (Date.now()) the sound run's picture is buffered past the playhead with nothing playable there; null while it plays. */
+  soundlessSince: number | null;
+  /** The end of what the buffer could play at the last tick: more of it starts the wait over. */
+  soundlessEnd: number;
   /** The files fetched through the view with sound, by start: true for those that came silent (`Bullseye-Audio`). */
   soundFiles: Map<number, boolean>;
 }
@@ -712,7 +723,30 @@ export class RecordedPlayer {
   private play(): void {
     const rate = decodedRate(this.rate);
     if (this.options.video.playbackRate !== rate) this.options.video.playbackRate = rate;
-    this.options.video.play().catch(() => undefined);
+    const video = this.options.video;
+    video.play().catch((error: unknown) => {
+      this.options.onDiagnostic?.(`the video refused to play: ${String(error)}`);
+      if ((error as { name?: unknown } | null)?.name !== 'NotAllowedError') return;
+      // The browser starts no unmuted picture outside a gesture (Safari, Firefox: the sound run
+      // plays after its fetch, long after the speaker's click). The picture is never lost over
+      // sound: it plays on muted, and the sound is said unavailable.
+      if (this.sound !== undefined && video.muted === false) {
+        video.muted = true;
+        this.options.onAudioFailed?.('unsupported');
+        video.play().catch(() => {
+          this.refused();
+        });
+        return;
+      }
+      this.refused();
+    });
+  }
+
+  /** The browser plays nothing without a gesture: the player says it is paused, as it is. */
+  private refused(): void {
+    if (this.run === null || this.userPaused) return;
+    this.userPaused = true;
+    this.say(this.run, 'paused');
   }
 
   private say(run: Run, state: PlaybackState, always = false): void {
@@ -818,6 +852,8 @@ export class RecordedPlayer {
         lastAt: Number.NaN,
         movedAt: Date.now(),
         sounded: false,
+        soundlessSince: null,
+        soundlessEnd: Number.NEGATIVE_INFINITY,
         soundFiles: new Map(),
       };
       this.run = run;
@@ -915,10 +951,60 @@ export class RecordedPlayer {
     this.muted = true;
     this.options.onAudioFailed?.('unsupported');
     if (!run.sounded) return 'read';
+    this.restartMuted(run);
+    throw new Superseded();
+  }
+
+  /** The run that had sound starts again muted, in a fresh media source, where its picture stands. */
+  private restartMuted(run: Run): void {
     // Before the first picture the playhead says nothing of the moment asked for: that moment.
     const at = this.pictureTimeMs ?? run.askedMs;
     void this.fullSeek(at);
-    throw new Superseded();
+  }
+
+  /**
+   * A both-tracks buffer plays only where both tracks are buffered. The picture is in past the
+   * playhead and nothing there plays, for SOUNDLESS_MS: the recording's sound does not cover the
+   * picture's moment, and the picture would stand still under a player that says it plays. The
+   * picture is never lost over sound: the run plays on muted, and the sound is said unavailable.
+   */
+  private soundless(run: Run, now: number): boolean {
+    const ranges = this.mse?.buffered;
+    const at = this.options.video.currentTime;
+    let playable = false;
+    let end = Number.NEGATIVE_INFINITY;
+    for (let index = 0; ranges && index < ranges.length; index += 1) {
+      if (ranges.end(index) > at + SKIP_WITHIN_SECONDS) playable = true;
+      end = Math.max(end, ranges.end(index));
+    }
+    // Sound that comes a little after its picture (a slow link, the newest stretch of a file
+    // still being written) is not missing: only a picture well past the playhead counts, and
+    // the wait starts over whenever more becomes playable.
+    const pictureAhead =
+      (run.keyframes.at(-1) ?? Number.NEGATIVE_INFINITY) - at >
+      Math.max(CUSHION_SECONDS, 2 * run.pieceSeconds);
+    const grew = end > run.soundlessEnd;
+    run.soundlessEnd = end;
+    if (
+      this.sound === undefined ||
+      !run.sounded ||
+      this.userPaused ||
+      playable ||
+      !pictureAhead ||
+      grew
+    ) {
+      run.soundlessSince = null;
+      return false;
+    }
+    run.soundlessSince ??= now;
+    if (now - run.soundlessSince < SOUNDLESS_MS) return false;
+    this.options.onDiagnostic?.(
+      `sound run stands still: picture buffered to ${String(run.keyframes.at(-1))} s, nothing playable at ${at.toFixed(3)} s; playing on muted`,
+    );
+    this.muted = true;
+    this.options.onAudioFailed?.('unsupported');
+    this.restartMuted(run);
+    return true;
   }
 
   /**
@@ -1311,6 +1397,7 @@ export class RecordedPlayer {
     }
     // Held where there is no footage, or not started: nothing to report or move yet.
     if (this.held || run.targetS !== null) return;
+    if (this.soundless(run, now)) return;
     const ranges = mse.buffered;
     let at = video.currentTime;
     this.options.onTime(run.originMs + at * 1000);

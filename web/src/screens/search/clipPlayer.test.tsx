@@ -586,6 +586,36 @@ test("the clip player has Playback's speaker: muted at first, and pressed it pla
   });
 });
 
+test('the clip player whose sound cannot be had plays the picture on muted, its speaker unavailable', async () => {
+  // The player gives up the run's sound (a picture that cannot play beside it, a box that cannot
+  // give it): the speaker says so, and no player is made with the sound again.
+  const sounds: unknown[] = [];
+  seek.mockImplementation(async function (this: RecordedPlayer, timeMs: number) {
+    const options = (this as unknown as { options: RecordedPlayerOptions }).options;
+    sounds.push(options.audio ?? null);
+    await options.segments(timeMs - 120_000, timeMs + 60_000);
+    if (options.audio !== undefined) options.onAudioFailed?.('unsupported');
+  });
+  vi.spyOn(RecordedPlayer.prototype, 'pictureTimeMs', 'get').mockReturnValue(FROM - 80_000);
+  vi.stubGlobal('MediaSource', { isTypeSupported: () => true });
+  const { user } = renderPlayer();
+  const bar = screen.getByRole('toolbar', { name: 'Player' });
+  await user.click(await within(bar).findByRole('button', { name: 'Turn sound on' }));
+
+  await waitFor(() => {
+    expect(within(bar).getByRole('button', { name: 'Turn sound on' })).toBeDisabled();
+  });
+  expect(within(bar).getByRole('button', { name: 'Turn sound on' })).toHaveAccessibleDescription(
+    'Sound unavailable in this browser',
+  );
+  const video = screen.getByLabelText('Recording of Gate');
+  if (!(video instanceof HTMLVideoElement)) throw new Error('no video');
+  expect(video.muted).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // One player asked for the sound; none after the failure.
+  expect(sounds.filter((sound) => sound !== null)).toHaveLength(1);
+});
+
 /*
  * No loading text, ever: while the box answers (another event, a moment
  * outside the buffer, a quality) the last frame stays and, past --motion-busy-delay, the shared
