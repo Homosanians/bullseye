@@ -43,7 +43,7 @@ public static class SearchApi
         HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,
         string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
         string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter,
-        string? timeOfDayFrom, string? timeOfDayTo)
+        string? timeOfDayFrom, string? timeOfDayTo, string? text, string[]? list)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -72,9 +72,9 @@ public static class SearchApi
 
         List<EventType> types = [];
         bool badType = false;
-        foreach (string text in (type ?? []).Distinct(StringComparer.Ordinal))
+        foreach (string written in (type ?? []).Distinct(StringComparer.Ordinal))
         {
-            if (EventType.TryParse(text, out EventType parsed))
+            if (EventType.TryParse(written, out EventType parsed))
             {
                 types.Add(parsed);
             }
@@ -101,6 +101,7 @@ public static class SearchApi
         }
 
         TimeOfDayWindow? timeOfDay = TimeOfDayOf(timeOfDayFrom, timeOfDayTo, errors);
+        Domain.Filters.FilterConditions? asked = ModuleConditions(text, list, errors);
 
         // An event id is 28 characters; anything much longer is not one.
         if (before is { Length: > MaxBeforeLength })
@@ -118,11 +119,18 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
+        if (asked is not null && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, asked) is { } off)
+        {
+            return Problems.Invalid(new FieldError(text is null ? "list" : "text", off.Message));
+        }
+
         (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)
         {
             return unknown;
         }
+
+        saved = WithConditions(saved, asked, Notifications.FilterEvents.Box(cameraStore, zones, settings));
 
         var query = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
         {
@@ -140,6 +148,61 @@ public static class SearchApi
             .. result.Items.Select(hit => rolls.Of(hit.Event.CameraId) is { } own ? hit with { PreRollMs = own.Pre, PostRollMs = own.Post } : hit),
         ];
         return Results.Ok(new EventSearchResponseModel(items, result.Next, result.Total));
+    }
+
+    /// <summary>
+    /// The conditions a module contributes, asked of Search as their own words (1f Task 18: they are the filter's conditions,
+    /// <c>text_match</c> and <c>list_match</c>, so a saved filter holds the same): <c>text</c>, a read's text (<c>?</c> one character, <c>*</c>
+    /// any run, similar characters alike, one character off without a wildcard), and <c>list</c>, the ids of lists a read is on (any of
+    /// them). Null when neither is asked; refused (the error added) when one cannot be used.
+    /// </summary>
+    public static Domain.Filters.FilterConditions? ModuleConditions(string? text, string[]? list, List<FieldError> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var conditions = new List<Domain.Filters.FilterCondition>();
+        if (text is not null)
+        {
+            conditions.Add(new Domain.Filters.TextMatchCondition(text.Trim()));
+        }
+
+        string[] lists = [.. (list ?? []).Distinct(StringComparer.Ordinal)];
+        if (lists.Length > 0)
+        {
+            conditions.Add(new Domain.Filters.ListMatchCondition(lists));
+        }
+
+        if (conditions.Count == 0)
+        {
+            return null;
+        }
+
+        var asked = new Domain.Filters.FilterConditions(conditions);
+        int before = errors.Count;
+        foreach (Domain.Alerts.RuleProblem problem in Domain.Filters.FilterConditions.Check(asked))
+        {
+            errors.Add(new FieldError(problem.Path.EndsWith(".text", StringComparison.Ordinal) ? "text" : "list", problem.Message));
+        }
+
+        return errors.Count == before ? asked : null;
+    }
+
+    /// <summary>
+    /// A saved filter's clause with the asked conditions ANDed in, over its alias. With no saved filter the clause is the conditions alone, and
+    /// keeps what the search reads without one: only what passed the camera's threshold (<c>weak = 0</c>).
+    /// </summary>
+    private static Domain.Filters.FilterClause? WithConditions(Domain.Filters.FilterClause? saved, Domain.Filters.FilterConditions? asked, Domain.Filters.FilterContext context)
+    {
+        if (asked is null)
+        {
+            return saved;
+        }
+
+        const string Alias = "sf";
+        var sql = new Domain.Filters.FilterSqlWriter("$sq");
+        string where = asked.Sql(sql, context, saved?.Alias ?? Alias);
+        return saved is null
+            ? new Domain.Filters.FilterClause(Alias, $"({where}) AND {Alias}.weak = 0", sql.Parameters)
+            : new Domain.Filters.FilterClause(saved.Alias, $"({saved.Sql}) AND ({where})", [.. saved.Parameters, .. sql.Parameters]);
     }
 
     /// <summary>

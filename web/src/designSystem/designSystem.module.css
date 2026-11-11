@@ -573,23 +573,3 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-
-/* The Live grid alignment specimen: a room drawn by Live's own whole-rows grid, outlined. */
-.gridAlignRoom {
-  max-width: 100%;
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: var(--radius-control);
-}
-
-.gridAlignTile {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}

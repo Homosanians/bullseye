@@ -60,6 +60,6 @@
         "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"]
       }
     ],
-    "filterConditions": ["list_match"]
+    "filterConditions": ["list_match", "text_match"]
   }
 }

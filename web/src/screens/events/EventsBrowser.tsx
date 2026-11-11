@@ -39,7 +39,13 @@ import { TimeMenu, timeOfDayWords } from '../search/TimeMenu';
 import { EventResults, daysOf, type ResultsView } from '../search/EventResults';
 import { QuickPlayer } from '../search/QuickPlayer';
 import { SearchFilters } from '../search/SearchFilters';
-import { searchesNothing, type EventSearchState } from '../search/searchAddress';
+import {
+  asksModules,
+  searchesNothing,
+  withoutModules,
+  type EventSearchState,
+} from '../search/searchAddress';
+import { useModuleSearchOn } from '../../modules/ModuleSearchFilters';
 import {
   kindGroupWords,
   kindTag,
@@ -193,10 +199,12 @@ export function EventsBrowser({
   const listed = useEventKinds();
   const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
   // An older address may name what is not a detection: it goes, silently, as the server drops it.
-  const conditions = useMemo(
-    () => withoutDiagnostics(asked, serverClasses),
-    [asked, serverClasses],
-  );
+  // A module's part (a plate, its lists) is asked only while a module that draws it is on.
+  const moduleSearchOn = useModuleSearchOn();
+  const conditions = useMemo<EventSearchState>(() => {
+    const searched = withoutDiagnostics(asked, serverClasses);
+    return moduleSearchOn || !asksModules(searched) ? searched : withoutModules(searched);
+  }, [asked, serverClasses, moduleSearchOn]);
   const { note } = listed;
   const kinds = useMemo<readonly EventKind[]>(
     () =>
@@ -359,10 +367,14 @@ export function EventsBrowser({
   ];
   // Every event type or every camera cleared counts as a filter too: it is not the default.
   const activeCount =
-    chips.length + (conditions.none === true ? 1 : 0) + (conditions.noCameras === true ? 1 : 0);
+    chips.length +
+    (conditions.none === true ? 1 : 0) +
+    (conditions.noCameras === true ? 1 : 0) +
+    ((conditions.text ?? '') === '' ? 0 : 1) +
+    ((conditions.lists ?? []).length === 0 ? 0 : 1);
   const clearFilters = () => {
     setConditions({
-      ...withoutTimeOfDay(conditions),
+      ...withoutModules(withoutTimeOfDay(conditions)),
       cameras: [],
       sources: [],
       types: [],
@@ -810,6 +822,8 @@ function ResultsColumns({
           onClose={() => {
             setOpened(null);
           }}
+          // The sheet's title says the rest; a module's read (and its Add to list) is under the player.
+          details={<EventDetails hit={selected} clock={clock} full={false} />}
         />
       )}
     </div>

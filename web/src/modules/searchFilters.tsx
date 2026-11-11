@@ -1,0 +1,133 @@
+import type { ComponentType } from 'react';
+import type { EventHit, ModuleInfo } from '../api/types';
+import { isModuleOn } from './useModules';
+
+/*
+ * The search-filter and read contribution points (1f Task 18): additive, found by file
+ * like the screens (`screens.ts`) and the field specs (`fieldSpecs.ts`), so adding a module adds no
+ * import to the core and the core names no module.
+ *
+ * - A module's `searchFilters.tsx` exports `SEARCH_FILTERS`, one entry per id its manifest lists in
+ *   `searchFilters`: the group it draws in the Events page's filter column, under the core's own,
+ *   and the words of what it asks for the column's count. Drawn only while the module is on; what
+ *   it asks is kept in the address while it is off and sent only while it is on.
+ * - A module's `reads.tsx` exports `READ`: what it read of an event's object (a plate's text and
+ *   format), drawn in a result's card, row and details and in the feed's rows, only while it is on.
+ *
+ * What a module asks is the filter in words the Search route takes (`text`, `list`): the
+ * box reads them as the conditions a saved filter holds (`text_match`, `list_match`).
+ */
+
+/** What the modules' search filters ask: a read's text and the lists a read is on. */
+export interface ModuleSearch {
+  /** `?` one character, `*` any run; the box also finds similar characters, and one character off without a wildcard. */
+  text?: string;
+  /** List ids: a read on any of them. */
+  lists?: readonly string[];
+}
+
+export interface SearchFilterProps {
+  value: ModuleSearch;
+  onChange: (next: ModuleSearch) => void;
+}
+
+/**
+ * One of a module's search filters, by the id its manifest lists: its group in the filter column (a
+ * `Collapsible` with its own words and controls). What it asks is counted in the column's count and
+ * cleared by Clear filters by the core, which knows the fields (`text`, `lists`), not the module.
+ */
+export interface SearchFilterSpec {
+  Filter: ComponentType<SearchFilterProps>;
+}
+
+/** What a module's `searchFilters.tsx` exports. */
+export interface SearchFiltersModule {
+  SEARCH_FILTERS: Readonly<Record<string, SearchFilterSpec>>;
+}
+
+/** Where a module's read is drawn: a result card, a phone's row, the event's details, a feed row. */
+export type ReadPlace = 'card' | 'row' | 'details' | 'feed';
+
+export interface ReadProps {
+  /** The object the event is about (`details.objectId`, a feed row's `objectId`). */
+  objectId: string;
+  /** Its label (a detection's `vehicle`) or the event's kind, so a module asks only for its own. */
+  label: string | null;
+  source: string;
+  kind: string;
+  cameraName: string;
+  place: ReadPlace;
+}
+
+/** What a module's `reads.tsx` exports. */
+export interface ReadsModule {
+  READ: {
+    /** Draws what the module read of the object, or nothing. */
+    Read: ComponentType<ReadProps>;
+    /** Whether the event is the module's own read event: its confidence is the module's, said in words, never a percentage. */
+    owns: (source: string, kind: string) => boolean;
+  };
+}
+
+const folderOf = (file: string) => /^\.\/([^/]+)\//.exec(file)?.[1];
+
+const byFolder = <T,>(files: Readonly<Record<string, T>>) =>
+  new Map(
+    Object.entries(files).flatMap(([file, module]) => {
+      const folder = folderOf(file);
+      return folder === undefined ? [] : [[folder, module] as const];
+    }),
+  );
+
+const FILTER_FILES = byFolder(
+  import.meta.glob<SearchFiltersModule>('./*/searchFilters.tsx', { eager: true }),
+);
+const READ_FILES = byFolder(import.meta.glob<ReadsModule>('./*/reads.tsx', { eager: true }));
+
+export interface PlacedSearchFilter {
+  module: string;
+  id: string;
+  spec: SearchFilterSpec;
+}
+
+/**
+ * The search filters of the modules that are on, each module's in its manifest's order, the
+ * modules by id. Only a module's own folder draws its filters; an id it does not draw is none.
+ */
+export function searchFiltersOn(
+  modules: readonly ModuleInfo[],
+  files: ReadonlyMap<string, SearchFiltersModule> = FILTER_FILES,
+): PlacedSearchFilter[] {
+  return modules
+    .filter((module) => isModuleOn(modules, module.id))
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .flatMap((module) => {
+      const drawn = files.get(module.id)?.SEARCH_FILTERS ?? {};
+      return module.searchFilters.flatMap((id) =>
+        Object.hasOwn(drawn, id)
+          ? [{ module: module.id, id, spec: drawn[id] as SearchFilterSpec }]
+          : [],
+      );
+    });
+}
+
+/** The read slots of the modules that are on. */
+export function readsOn(
+  modules: readonly ModuleInfo[],
+  files: ReadonlyMap<string, ReadsModule> = READ_FILES,
+): { module: string; read: ReadsModule['READ'] }[] {
+  return modules
+    .filter((module) => isModuleOn(modules, module.id))
+    .flatMap((module) => {
+      const read = files.get(module.id)?.READ;
+      return read === undefined ? [] : [{ module: module.id, read }];
+    });
+}
+
+/** The object a result is about, and its label: the feed row's, else the search's details. */
+export function objectOf(hit: EventHit): { objectId: string; label: string | null } | null {
+  const row = hit.feedRow;
+  const objectId = row?.objectId ?? hit.details.objectId ?? null;
+  if (objectId === null) return null;
+  return { objectId, label: row?.label ?? hit.details.objectClass };
+}

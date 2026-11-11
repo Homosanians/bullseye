@@ -77,6 +77,10 @@ export function conditionWords(
       return head;
     case 'any_of':
       return `${head} (${String(condition.groups.length)})`;
+    case 'list_match':
+      return `${head} (${String(condition.lists.length)})`;
+    case 'text_match':
+      return `${head}: ${condition.text}`;
   }
 }
 
@@ -148,6 +152,10 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return ['crosses a line'];
       case 'counted':
         return ['counted by the camera events rule'];
+      case 'list_match':
+        return ['on a list'];
+      case 'text_match':
+        return [`read as ${condition.text}`];
       case 'any_of':
         return [
           isPlacesGroup(condition)

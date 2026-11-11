@@ -93,7 +93,8 @@ public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, strin
 /// <see cref="ModuleGate"/> while the module is off, and audited; a name is unique within the module (422 at <c>name</c>).</item>
 /// <item>The identity route its manifest names (<c>identities.route</c>): its identities, each with its texts.</item>
 /// <item>With tier-2 text, <c>reads</c>: its tracks' best reads on the cameras whose recordings the user may see, and each read's
-/// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera.</item>
+/// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera. <c>object</c> (add-only, 1f Task 18; up to
+/// <see cref="MaxObjects"/>) asks the best reads of those tracks alone: what Search's results and the feed's rows show of their read.</item>
 /// </list>
 /// Lists and identities (every member's text) are read by admins and by users who may see every camera's recordings; a camera-scoped user gets none, only their cameras' reads with the names of the lists they matched. A read's text, and an identity's, never reaches a log line or
 /// an audit row unredacted (<see cref="EnrichmentText.Redact"/>). A list entry may carry <c>?</c> for a character no camera reads (Q4); a read
@@ -103,6 +104,9 @@ public static class ModuleListsApi
 {
     /// <summary>The longest name of a list or an identity.</summary>
     public const int MaxNameLength = 64;
+
+    /// <summary>The most tracks one <c>reads?object=</c> asks for: a page of results.</summary>
+    public const int MaxObjects = 200;
 
     /// <summary>The reads of one page: as many as the feed's.</summary>
     public const int PageSize = FeedApi.DefaultLimit;
@@ -215,9 +219,9 @@ public static class ModuleListsApi
             return;
         }
 
-        group.MapGet("reads", (string? camera, string? from, string? to, string? text, string? list, string? cursor, HttpContext context, CameraStore cameras,
-                TextReadStore reads, IdentityStore people, ListStore lists, EnrichmentCropStore crops) =>
-                Reads(context, module, tier2, new ReadsQuery(camera, from, to, text, list, cursor), cameras, reads, people, lists, crops))
+        group.MapGet("reads", (string? camera, string? from, string? to, string? text, string? list, string? cursor, string[]? @object, HttpContext context,
+                CameraStore cameras, TextReadStore reads, IdentityStore people, ListStore lists, EnrichmentCropStore crops) =>
+                Reads(context, module, tier2, new ReadsQuery(camera, from, to, text, list, cursor, @object), cameras, reads, people, lists, crops))
             .WithName($"Get{name}Reads").Reading(feature)
             .Produces<ModuleReadsPage>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -520,7 +524,7 @@ public static class ModuleListsApi
         return held is null ? Results.Created((string?)null, model) : Results.Ok(model);
     }
 
-    private sealed record ReadsQuery(string? Camera, string? From, string? To, string? Text, string? List, string? Cursor);
+    private sealed record ReadsQuery(string? Camera, string? From, string? To, string? Text, string? List, string? Cursor, string[]? Objects = null);
 
     /// <summary>One identity's texts, as a read is matched against them.</summary>
     private sealed record Known(Identity Identity, IReadOnlyList<string> Texts, IReadOnlyList<ModuleNamedRef> Lists);
@@ -556,6 +560,12 @@ public static class ModuleListsApi
             errors.Add(new FieldError("text", "Give some letters or digits; ? is one character and * any run."));
         }
 
+        string[]? objects = query.Objects is { Length: > 0 } asked ? [.. asked.Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)] : null;
+        if (objects is { Length: > MaxObjects })
+        {
+            errors.Add(new FieldError("object", string.Create(CultureInfo.InvariantCulture, $"At most {MaxObjects} objects.")));
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -583,8 +593,7 @@ public static class ModuleListsApi
         if (text is not null)
         {
             // The query's own matches: its pattern, or without a wildcard every key one edit away (D9), so the SQL finds them all at once.
-            string folded = EnrichmentText.FoldPattern(text);
-            patterns ??= EnrichmentText.HasWildcard(folded) ? [folded] : OneEdit(folded);
+            patterns ??= [.. EnrichmentText.SearchPatterns(text)];
         }
 
         var items = new List<ModuleReadModel>();
@@ -593,7 +602,7 @@ public static class ModuleListsApi
         int batch = PageSize * 4;
         while (items.Count <= PageSize)
         {
-            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch);
+            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch, objects);
             foreach (TextRead row in rows)
             {
                 scan = new TextReadCursor(row.At.ToUnixTimeMilliseconds(), row.Id);
@@ -654,29 +663,6 @@ public static class ModuleListsApi
         : EnrichmentText.MatchesAsWritten(text, read) ? "exact"
         : EnrichmentText.Distance(text, read) == 0 ? "similar"
         : "near";
-
-    /// <summary>
-    /// The keys and <c>GLOB</c> patterns of every folded text within one edit of <paramref name="folded"/> (<see cref="EnrichmentText.Distance"/>):
-    /// itself, each character changed (<c>?</c> in its place), each one left out, and one more anywhere.
-    /// </summary>
-    private static List<string> OneEdit(string folded)
-    {
-        var patterns = new HashSet<string>(StringComparer.Ordinal) { folded };
-        for (int i = 0; i <= folded.Length; i++)
-        {
-            patterns.Add(folded.Insert(i, "?"));
-            if (i < folded.Length)
-            {
-                patterns.Add(string.Concat(folded.AsSpan(0, i), "?", folded.AsSpan(i + 1)));
-                if (folded.Length > 1)
-                {
-                    patterns.Add(folded.Remove(i, 1));
-                }
-            }
-        }
-
-        return [.. patterns];
-    }
 
     /// <summary>A folded entry or pattern as a <c>GLOB</c> pattern over the search key: <c>?</c> one character, <c>*</c> any run.</summary>
     private static string Like(string entry) => EnrichmentText.FoldPattern(entry);

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { PlateList, PlateRead } from '../../api/types';
-import { AddToListDialog, ListNameRefused } from '../../components/AddToListDialog';
+import type { PlateRead } from '../../api/types';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { InfoTip } from '../../components/InfoTip';
@@ -16,7 +14,7 @@ import { describeError } from '../../screens/errors';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { PlateReadRow } from './PlateReadRow';
-import { usePlatesAccess } from './access';
+import { useAddToList } from './useAddToList';
 import styles from './plates.module.css';
 
 /** Whether a search has any letter or digit: `?` and `*` alone are no search. */
@@ -31,8 +29,6 @@ export function PlateReads() {
   const { t } = useTranslation('core');
   const api = useApi();
   const { me } = usePermissions();
-  // Adding a read to a list changes the list: plates at manage (permissions layer 1).
-  const { canManage } = usePlatesAccess();
   const phone = useMediaQuery(PHONE_QUERY);
   const names = useCameraNames(true);
   const [typed, setTyped] = useState('');
@@ -41,9 +37,11 @@ export function PlateReads() {
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [lists, setLists] = useState<PlateList[]>([]);
-  const [adding, setAdding] = useState<PlateRead | null>(null);
   const [round, setRound] = useState(0);
+  // An administrator's Add to list (shared with a search result's read); the list is read again after.
+  const adding = useAddToList(() => {
+    setRound((was) => was + 1);
+  });
 
   useEffect(() => {
     let alive = true;
@@ -63,20 +61,6 @@ export function PlateReads() {
     };
   }, [api, text, round]);
 
-  useEffect(() => {
-    if (!canManage) return;
-    let alive = true;
-    api.listPlateLists().then(
-      (found) => {
-        if (alive) setLists(found);
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, canManage, round]);
-
   const showMore = useCallback(async () => {
     if (next === null) return;
     setMore(true);
@@ -92,31 +76,6 @@ export function PlateReads() {
       setMore(false);
     }
   }, [api, next, text]);
-
-  async function createList(name: string) {
-    try {
-      const list = await api.createPlateList({ name });
-      setLists((was) => [...was, list]);
-      return list;
-    } catch (error) {
-      const field =
-        error instanceof ApiError
-          ? error.problem.errors?.find((one) => one.path === 'name')
-          : undefined;
-      if (field) throw new ListNameRefused(field.message);
-      throw new Error(describeError(error).title);
-    }
-  }
-
-  async function addTo(read: PlateRead, listId: string) {
-    try {
-      await api.addPlateListMember(listId, { readId: read.id });
-    } catch (error) {
-      throw new Error(describeError(error).title);
-    }
-    setAdding(null);
-    setRound((was) => was + 1);
-  }
 
   return (
     <>
@@ -166,10 +125,10 @@ export function PlateReads() {
                 read={read}
                 cameraName={names.get(read.camera) ?? read.camera}
                 me={me}
-                {...(canManage
+                {...(adding.may
                   ? {
                       onAddToList: () => {
-                        setAdding(read);
+                        adding.open(read);
                       },
                     }
                   : {})}
@@ -182,17 +141,7 @@ export function PlateReads() {
           {t('plates.showMore')}
         </Button>
       )}
-      {adding !== null && (
-        <AddToListDialog
-          subject={adding.text}
-          lists={lists}
-          onCreateList={createList}
-          onAdd={(listId) => addTo(adding, listId)}
-          onClose={() => {
-            setAdding(null);
-          }}
-        />
-      )}
+      {adding.dialog}
     </>
   );
 }

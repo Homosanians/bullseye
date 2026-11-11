@@ -122,7 +122,6 @@ import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
-import { LiveGridAlignSpecimen } from './LiveGridAlignSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
@@ -427,7 +426,6 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
-      ['live-grid-align', 'Live grid alignment'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
@@ -771,7 +769,6 @@ export function DesignSystemPage() {
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
         <LiveStepPattern />
-        <LiveGridAlignPattern />
         <CaseClipsPattern />
         <UserFeaturesPattern />
         <InfoBesidePattern />
@@ -2735,18 +2732,6 @@ function LiveStepPattern() {
       rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
     >
       <LiveStepSpecimen />
-    </Block>
-  );
-}
-
-function LiveGridAlignPattern() {
-  return (
-    <Block
-      id="live-grid-align"
-      title="Live grid alignment"
-      rule="The Live grid's tiles start at the top left and fill the room row by row, the last row from the left. Where they leave room (many columns, few rows), it is on the right and at the bottom, never around the block, in the window and in full screen. View options' Auto (N) is always the count Auto draws once picked."
-    >
-      <LiveGridAlignSpecimen />
     </Block>
   );
 }

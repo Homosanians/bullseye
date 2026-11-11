@@ -1794,11 +1794,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('PUT live-views/order', null, { order });
     },
     searchEvents(query) {
-      const { cameras, sources, types, ...single } = query;
+      const { cameras, sources, types, lists, ...single } = query;
       const search = new URLSearchParams(queryOf(single));
       for (const camera of cameras ?? []) search.append('camera', camera);
       for (const source of sources ?? []) search.append('source', source);
       for (const type of types ?? []) search.append('type', type);
+      for (const list of lists ?? []) search.append('list', list);
       return call('GET search/events', null, undefined, search);
     },
     getFootageDays(deviceId, range) {
@@ -1962,7 +1963,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('GET tier2/backlog', null, undefined);
     },
     listPlateReads(query = {}) {
-      return call('GET plates/reads', null, undefined, queryOf(query));
+      const { objects, ...single } = query;
+      const asked = new URLSearchParams(queryOf(single));
+      for (const object of objects ?? []) asked.append('object', object);
+      return call('GET plates/reads', null, undefined, asked);
     },
     async listPlateLists() {
       return (await call('GET plates/lists', null, undefined)).items;

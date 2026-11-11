@@ -722,6 +722,8 @@ export function createMockControlPlane(
   };
   const phase1c = createMockPhase1c({
     now,
+    // Made below with the modules: their read events and their text and lists (1f Task 18).
+    moduleSearch: () => phase1f.moduleSearch(),
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     ...(options.events !== undefined ? { eventCount: options.events } : {}),

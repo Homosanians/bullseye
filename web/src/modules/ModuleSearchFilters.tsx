@@ -1,0 +1,114 @@
+import { useMemo } from 'react';
+import type { EventHit } from '../api/types';
+import {
+  objectOf,
+  readsOn,
+  searchFiltersOn,
+  type ModuleSearch,
+  type ReadPlace,
+} from './searchFilters';
+import { useModules } from './useModules';
+
+/**
+ * The search filters of the modules that are on, after the core's groups in the Events page's
+ * filter column (patterns/events.md › A module's filters). None while every module is off: no
+ * placeholder and no disabled copy.
+ */
+export function ModuleSearchFilters({
+  value,
+  onChange,
+}: {
+  value: ModuleSearch;
+  onChange: (next: ModuleSearch) => void;
+}) {
+  const modules = useModules();
+  const placed = useMemo(() => searchFiltersOn(modules), [modules]);
+  return (
+    <>
+      {placed.map(({ module, id, spec: { Filter } }) => (
+        <Filter key={`${module}:${id}`} value={value} onChange={onChange} />
+      ))}
+    </>
+  );
+}
+
+/** Whether any module that is on draws a search filter: the modules' part of a search is asked only then. */
+export function useModuleSearchOn(): boolean {
+  const modules = useModules();
+  return useMemo(() => searchFiltersOn(modules).length > 0, [modules]);
+}
+
+/**
+ * What the modules that are on read of an event's object (a plate's text and format), drawn where
+ * `place` says; nothing for an event about no object, or one no module read.
+ */
+export function ModuleRead({
+  objectId,
+  label,
+  source,
+  kind,
+  cameraName,
+  place,
+}: {
+  objectId: string | null;
+  label: string | null;
+  source: string;
+  kind: string;
+  cameraName: string;
+  place: ReadPlace;
+}) {
+  const modules = useModules();
+  const reads = useMemo(() => readsOn(modules), [modules]);
+  if (objectId === null) return null;
+  return (
+    <>
+      {reads.map(({ module, read: { Read } }) => (
+        <Read
+          key={module}
+          objectId={objectId}
+          label={label}
+          source={source}
+          kind={kind}
+          cameraName={cameraName}
+          place={place}
+        />
+      ))}
+    </>
+  );
+}
+
+/** A result's read: its object from the feed row or the search's details. */
+export function HitRead({
+  hit,
+  cameraName,
+  place,
+}: {
+  hit: EventHit;
+  cameraName: string;
+  place: ReadPlace;
+}) {
+  const object = objectOf(hit);
+  return (
+    <ModuleRead
+      objectId={object?.objectId ?? null}
+      label={object?.label ?? null}
+      source={hit.event.source}
+      kind={hit.event.kind}
+      cameraName={cameraName}
+      place={place}
+    />
+  );
+}
+
+/**
+ * Whether a module that is on owns the event as its read event: its confidence is the module's, said
+ * in words by its read, so the result shows no percentage (owner: no percentages for a model's
+ * confidence).
+ */
+export function useModuleOwns(source: string, kind: string): boolean {
+  const modules = useModules();
+  return useMemo(
+    () => readsOn(modules).some(({ read }) => read.owns(source, kind)),
+    [modules, source, kind],
+  );
+}

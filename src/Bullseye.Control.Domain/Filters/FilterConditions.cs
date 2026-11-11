@@ -183,6 +183,13 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
 
                     break;
+                case TextMatchCondition textMatch:
+                    if (textMatch.Text.Length > TextMatchCondition.MaxLength || !TextMatchCondition.IsSearch(textMatch.Text))
+                    {
+                        problems.Add(new RuleProblem(at + ".text", Invariant($"Give some letters or digits, at most {TextMatchCondition.MaxLength} characters; ? is one character and * any run.")));
+                    }
+
+                    break;
                 case AnyOfCondition anyOf when nested:
                     problems.Add(new RuleProblem(at, "An OR group cannot hold another."));
                     break;
@@ -345,6 +352,9 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
 
                     json.WriteEndArray();
                     break;
+                case TextMatchCondition textMatch:
+                    json.WriteString("text", textMatch.Text);
+                    break;
                 case AnyOfCondition anyOf:
                     json.WriteStartArray("groups");
                     foreach (IReadOnlyList<FilterCondition> inner in anyOf.Groups)
@@ -495,6 +505,10 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 return item.TryGetProperty("lists", out JsonElement lists) && lists.ValueKind == JsonValueKind.Array
                     && lists.EnumerateArray().All(id => id.ValueKind == JsonValueKind.String)
                     ? new ListMatchCondition([.. lists.EnumerateArray().Select(id => id.GetString()!)])
+                    : null;
+            case TextMatchCondition.Name:
+                return item.TryGetProperty("text", out JsonElement text) && text.ValueKind == JsonValueKind.String
+                    ? new TextMatchCondition(text.GetString()!)
                     : null;
             case AnyOfCondition.Name:
                 if (!item.TryGetProperty("groups", out JsonElement groups) || groups.ValueKind != JsonValueKind.Array)

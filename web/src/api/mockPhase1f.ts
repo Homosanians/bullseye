@@ -18,6 +18,7 @@ import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
 import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
 import platesManifest from '../modules/plates/manifest.json';
+import type { MockModuleSearch } from './mockPhase1c';
 import {
   PHASE_1F_ROUTES,
   PROBLEM_FORBIDDEN,
@@ -109,6 +110,8 @@ export interface Phase1fEnv {
 
 export interface Phase1f {
   handlers: Phase1fHandlers & FacesHandlers;
+  /** Search's plate text and lists (1f Task 18): the reads as read events, and their matching; null while plates are off. */
+  moduleSearch(): MockModuleSearch | null;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
   unavailableSwitch(path: string, value: unknown): string | null;
 }
@@ -517,6 +520,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     'GET plates/reads': (_request, _id, query) => {
       const refused = refuseRead();
       if (refused) return refused;
+      const objects = query.getAll('object');
       const camera = query.get('camera');
       const text = query.get('text');
       const list = query.get('list');
@@ -525,6 +529,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       const items = reads
         .filter((read) => env.mayPlayBack(read.camera))
         .filter((read) => camera === null || read.camera === camera)
+        .filter((read) => objects.length === 0 || objects.includes(read.objectId))
         .filter((read) => from === null || read.at >= from)
         .filter((read) => to === null || read.at < to)
         .flatMap((read) => {
@@ -771,5 +776,44 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       : null;
   };
 
-  return { handlers, unavailableSwitch };
+  /**
+   * Search's plate text and lists (1f Task 18): each read as its track's read event, as the box's
+   * ingest writes it, and whether one passes the asked text (as written or with similar characters;
+   * the one-character-off match is the box's) and lists. Null while plates are off.
+   */
+  const moduleSearch = (): MockModuleSearch | null => {
+    if (!moduleOf(PLATES_MODULE).on) return null;
+    const [source = '', kind = ''] = (PLATES_MODULE.eventKinds[0] ?? '').split('.');
+    return {
+      events: reads.map((read) => ({
+        event: {
+          id: `event-${read.id}`,
+          source,
+          kind,
+          cameraId: read.camera,
+          severity: 'info' as const,
+          start: read.at,
+          end: new Date(Date.parse(read.at) + 5_000).toISOString(),
+          message: 'Licence plates: read',
+        },
+        details: {
+          rule: null,
+          objectClass: null,
+          confidence: read.confidence,
+          timeSource: null,
+          objectId: read.objectId,
+        },
+      })),
+      passes: (details, text, wanted) => {
+        const read = reads.find((one) => one.objectId === details.objectId);
+        if (read === undefined) return false;
+        return (
+          (text === null || matchOf(text, read.text) !== null) &&
+          (wanted.length === 0 || asRead(read, null).lists.some((list) => wanted.includes(list.id)))
+        );
+      },
+    };
+  };
+
+  return { handlers, unavailableSwitch, moduleSearch };
 }
