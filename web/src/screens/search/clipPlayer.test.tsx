@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vite
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { DeviceStream, StreamRole } from '../../api/types';
+import type { DeviceStream, SegmentAudio, StreamRole } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { RecordedPlayer, type RecordedPlayerOptions } from '../../video/recordedPlayer';
 import { FILL_WORDS } from '../holeFill';
@@ -52,6 +52,8 @@ function renderPlayer(
     span?: boolean;
     frame?: 'dialog' | 'pane';
     neighbours?: PlayerNeighbours;
+    /** The footage's segments over the window, each stream's with this sound. */
+    sound?: { main: SegmentAudio | null; sub: SegmentAudio | null };
   } = {},
 ) {
   const box = createMockControlPlane(FROM, {});
@@ -78,6 +80,21 @@ function renderPlayer(
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+    if (options.sound !== undefined && url.pathname.endsWith('/segments')) {
+      // Minute files over the window; main keeps the camera's sound, sub as `sound.sub` says.
+      const role = url.searchParams.get('stream');
+      const items = [];
+      for (let at = FROM - 120_000; at < TO + 60_000; at += 60_000) {
+        items.push({
+          start: iso(at),
+          durationMs: 60_000,
+          sizeBytes: 1000,
+          open: false,
+          audio: role === 'main' ? options.sound.main : options.sound.sub,
+        });
+      }
+      return Response.json({ items, indexIncomplete: false });
     }
     if (url.pathname.endsWith('/clip')) {
       clips.push(url);
@@ -584,6 +601,53 @@ test("the clip player has Playback's speaker: muted at first, and pressed it pla
   await waitFor(() => {
     expect(video.muted).toBe(true);
   });
+});
+
+const AAC: SegmentAudio = { codec: 'AAC', sampleRate: 16000, channels: 1, expired: false };
+
+test('with the sound on, a click on the bar plays from there with the sound, never from the start', async () => {
+  // Each player lists its own stream's footage (low quality without sound here, as a camera may
+  // record it) and says what it shows: the speaker and the next player follow them.
+  const calls: string[] = [];
+  const shown = new WeakMap<object, number>();
+  seek.mockImplementation(async function (this: RecordedPlayer, timeMs: number) {
+    const options = (this as unknown as { options: RecordedPlayerOptions }).options;
+    calls.push(`seek ${String((timeMs - FROM) / 1000)} ${options.audio ? 'sound' : 'muted'}`);
+    await options.segments(timeMs - 60_000, timeMs + 60_000);
+    shown.set(this, timeMs);
+    options.onState('playing');
+    options.onTime(timeMs);
+  });
+  previewSeek.mockImplementation(async function (this: RecordedPlayer, timeMs: number) {
+    const options = (this as unknown as { options: RecordedPlayerOptions }).options;
+    calls.push(`preview ${String((timeMs - FROM) / 1000)} ${options.audio ? 'sound' : 'muted'}`);
+    await options.segments(timeMs - 60_000, timeMs + 60_000);
+    shown.set(this, timeMs);
+  });
+  vi.spyOn(RecordedPlayer.prototype, 'pictureTimeMs', 'get').mockImplementation(function (
+    this: RecordedPlayer,
+  ) {
+    return shown.get(this) ?? null;
+  });
+  vi.stubGlobal('MediaSource', { isTypeSupported: () => true });
+  const { user } = renderPlayer({ sound: { main: AAC, sub: null } });
+  const bar = screen.getByRole('toolbar', { name: 'Player' });
+  await user.click(await within(bar).findByRole('button', { name: 'Turn sound on' }));
+  await waitFor(() => {
+    expect(calls.at(-1)).toBe('seek 0 sound');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  vi.spyOn(slider(), 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: WIDTH, height: 20 }),
+  );
+  const before = calls.length;
+  press(FROM + 40_000);
+  lift(FROM + 40_000);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  // The press shows the picture there (muted, a preview); the release plays it with the sound.
+  expect(calls.slice(before)).toEqual(['preview 40 muted', 'seek 40 sound']);
+  expect(within(bar).getByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
 });
 
 test('the clip player whose sound cannot be had plays the picture on muted, its speaker unavailable', async () => {

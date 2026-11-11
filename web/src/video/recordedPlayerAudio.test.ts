@@ -686,6 +686,46 @@ test('a sound run the browser will not start unmuted plays on muted and says the
   expect(states.at(-1)).toBe('playing');
 });
 
+test('a seek with sound, its file read a fragment at a time, starts at the moment asked and plays on from it', async () => {
+  // The box's answer comes a fragment at a time, as a network gives it: a picture's fragment is
+  // in hand with its audio behind it before the next picture's. The pictures before the moment
+  // are not put in the buffer (they did, from the file's start, and the playhead stood at the
+  // moment with nothing there), as a muted run's are not.
+  const streamed = (): ByteStream => {
+    const chunks: Uint8Array[] = [new Uint8Array(bothTracks(0))];
+    for (let at = 0; at < 60; at += 2) {
+      chunks.push(new Uint8Array(recordedFile([at], { withInit: false, endSeconds: at + 2 })));
+      chunks.push(new Uint8Array(audioFragment(at, 2)));
+    }
+    return {
+      read: () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(chunks.shift() ?? null);
+          }, 20);
+        }),
+    };
+  };
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? streamed() : file(60)),
+    { audio: TRANSCODED },
+    undefined,
+    bothBuffered,
+  );
+  void box.player.seek(T0 + 10 * SECOND);
+  await box.settle();
+  await playBuffered(box, 2);
+  // Out of the buffer, later in the same file: a new source, the file read from its start.
+  void box.player.seek(T0 + 41 * SECOND);
+  await box.settle();
+  await playBuffered(box, 3);
+
+  expect(box.made).toHaveLength(2);
+  expect(box.made[1]?.buffer.ranges[0]?.[0]).toBe(40);
+  expect(box.video.currentTime).toBeGreaterThan(41);
+});
+
 test('a picture the browser will not start even muted is said to be paused, not playing', async () => {
   const states: string[] = [];
   const box = setup(

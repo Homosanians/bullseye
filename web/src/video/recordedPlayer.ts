@@ -1296,8 +1296,14 @@ export class RecordedPlayer {
     const piece = run.queue[0];
     if (!piece) return;
     if (!piece.init && run.targetS !== null) {
-      // The piece that holds the moment is known only once the next one starts after it.
-      const next = run.queue[1];
+      // The piece that holds the moment is known only once the next one of its own track starts
+      // after it (or the file is read to its end). A sound run's audio piece behind a picture
+      // says nothing of where that picture ends: taken for its next, the pictures before the
+      // moment went in from the file's start, and the playhead stood at the moment asked for with
+      // nothing there until the whole file before it had come.
+      const next = run.queue.find(
+        (other, index) => index > 0 && (other.init || other.audio === piece.audio),
+      );
       const known = next !== undefined || !run.loading;
       if (!known) return;
     }
