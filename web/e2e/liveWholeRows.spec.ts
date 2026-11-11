@@ -26,7 +26,8 @@ async function openLive(page: Page, cameras: number, columns?: number): Promise<
 
 /**
  * At rest: the grid's bottom on the bottom of its room (what scrolls it, less its padding), ±1 px,
- * and, where the grid does not scroll, every tile wholly inside it. Returns the tiles shown whole.
+ * and every tile wholly inside it or wholly outside it, where it does not scroll and, where it
+ * does, at its top (whole rows fill the room). Returns the tiles shown whole.
  */
 async function wholeAtRest(page: Page): Promise<number> {
   return grid(page).evaluate((list) => {
@@ -58,7 +59,7 @@ async function wholeAtRest(page: Page): Promise<number> {
       const at = tile.getBoundingClientRect();
       const inside = at.top >= top - 1 && at.bottom <= bottom + 1;
       const outside = at.bottom <= top + 1 || at.top >= bottom - 1;
-      if (!inside && !outside && !list.hasAttribute('data-scrolls')) {
+      if (!inside && !outside && (!list.hasAttribute('data-scrolls') || list.scrollTop === 0)) {
         throw new Error(
           `a tile is cut: ${JSON.stringify({ top: at.top, bottom: at.bottom, from: top, to: bottom })}`,
         );
@@ -204,11 +205,11 @@ async function onScreen(page: Page, at: number, perScreen: number): Promise<void
   const first = at * perScreen;
   const shown = placed.slice(first, first + perScreen);
   expect(shown.length).toBeGreaterThan(0);
+  // The rows run to whole screens (`--live-rows`), so the last screen too rests on its top.
+  expect(Math.abs(shown[0]?.top ?? Infinity)).toBeLessThanOrEqual(1);
   expect(shown.every((cell) => cell.whole)).toBe(true);
-  if (first + perScreen < placed.length) {
-    expect(Math.abs(shown[0]?.top ?? Infinity)).toBeLessThanOrEqual(1);
-    expect(placed.slice(0, first).every((cell) => cell.gone)).toBe(true);
-  }
+  expect(placed.slice(0, first).every((cell) => cell.gone)).toBe(true);
+  expect(placed.slice(first + perScreen).every((cell) => cell.gone)).toBe(true);
 }
 
 for (const size of [
@@ -239,14 +240,9 @@ for (const size of [
           .poll(() => grid(page).evaluate((list) => getComputedStyle(list).gridTemplateColumns))
           .toMatch(/^\S+ \S+ \S+$/);
         await cellsFill(page);
-        const taller = await grid(page).evaluate(
-          (list) => list.scrollHeight > list.clientHeight + 1,
-        );
-        if (taller) await expect(grid(page)).toHaveAttribute('data-scrolls', '');
-        else {
-          await expect(grid(page)).not.toHaveAttribute('data-scrolls');
-          await expect.poll(() => wholeAtRest(page)).toBe(7);
-        }
+        // 3 rows of at least the least cell fit both sizes, in the window and in full screen.
+        await expect(grid(page)).not.toHaveAttribute('data-scrolls');
+        await expect.poll(() => wholeAtRest(page)).toBe(7);
       }
     });
 
@@ -286,7 +282,7 @@ for (const size of [
         expect((await rest(page)).top).toBe(0);
         await page.keyboard.press('PageDown');
         at = await rest(page);
-        expect(Math.abs(at.top - Math.min(at.screen, at.max))).toBeLessThanOrEqual(1);
+        expect(Math.abs(at.top - at.screen)).toBeLessThanOrEqual(1);
         await onScreen(page, 1, perScreen);
         await cellsFill(page);
       }

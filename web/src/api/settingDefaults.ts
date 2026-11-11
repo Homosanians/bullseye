@@ -55,7 +55,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'liveview.labels': 'hover',
   'liveview.dim_when_catching_up': false,
   'liveview.thumbnails_follow_playback': true,
-  'liveview.fit': 'stretch',
+  'liveview.fit': 'contain',
   'ptz.return_home_after': 0,
   'ptz.swap_axes': false,
   'ptz.invert_pan': false,

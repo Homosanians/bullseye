@@ -278,11 +278,11 @@ public class SettingsResolverTests
         Assert.Null(d.PtzViewTiltShare);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
-        // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.
+        // Task 63 and Task 79: labels on hover, no dimming; the whole picture, Fit.
         Assert.Equal(LiveLabels.Hover, d.LiveLabels);
         Assert.False(d.DimWhenCatchingUp);
         Assert.True(d.ThumbnailsFollowPlayback);
-        Assert.Equal(PictureFit.Stretch, d.LiveFit);
+        Assert.Equal(PictureFit.Contain, d.LiveFit);
 
         // Phase 1b: a camera is offline after a minute, the logs keep a year and three months, cameras follow the box's clock.
         Assert.Equal(TimeSpan.FromSeconds(60), d.OfflineAfter);

@@ -352,7 +352,9 @@ function screensAt(input: GridScreensInput, columns: number): GridScreens {
     tileHeight: rowHeight,
     rows,
     screens: Math.ceil(rows / rowsPerScreen),
-    scrolls: true,
+    // One row in a room lower than the least cell: there is nothing to scroll to, and a scroll
+    // bar would only take a strip of the width.
+    scrolls: rows > rowsPerScreen,
   };
 }
 
@@ -372,6 +374,7 @@ function pictureArea(at: GridScreens, aspect: number): number {
  */
 export function gridScreens(input: GridScreensInput): GridScreens {
   const { box, count, minTile, chosen, aspect = 16 / 9 } = input;
+  const leastHeight = minTile / aspect;
   const kept = Math.max(1, Math.floor(input.columns));
   if (count <= 0 || box.width <= 0 || box.height <= 0) {
     return {
@@ -390,7 +393,13 @@ export function gridScreens(input: GridScreensInput): GridScreens {
   let best: { at: GridScreens; area: number; empty: number } | null = null;
   for (let columns = 1; columns <= count; columns += 1) {
     const at = screensAt(input, columns);
-    if (at.scrolls || at.tileWidth + FIT_SLACK_PX < minTile) continue;
+    if (
+      at.scrolls ||
+      at.tileWidth + FIT_SLACK_PX < minTile ||
+      at.tileHeight + FIT_SLACK_PX < leastHeight
+    ) {
+      continue;
+    }
     const area = pictureArea(at, aspect);
     const empty = columns * at.rows - count;
     const better =
