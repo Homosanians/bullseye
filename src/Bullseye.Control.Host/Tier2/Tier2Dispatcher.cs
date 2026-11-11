@@ -5,8 +5,8 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Grpc.Core;
-using Wire = Bullseye.Contracts.Ai;
 using MediaWire = Bullseye.Contracts.Media;
+using Wire = Bullseye.Contracts.Ai;
 
 namespace Bullseye.Control.Host.Tier2;
 
