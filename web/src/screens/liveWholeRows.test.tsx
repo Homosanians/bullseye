@@ -72,37 +72,46 @@ async function renderLive() {
 
 const figures = (grid: HTMLElement) => within(grid).getAllByRole('figure');
 
-test('8 cameras at 1280 x 720 on Auto fill the room in 3 x 3 cells, nothing cut', async () => {
+test('8 cameras at 1280 x 720 on Auto take 3 columns of 16:9 tiles, nothing cut', async () => {
   const { grid, page } = await renderLive();
   expect(figures(grid)).toHaveLength(8);
   expect(grid).toHaveAttribute('data-whole-rows', '');
   expect(grid).not.toHaveAttribute('data-scrolls');
   expect(page).toHaveAttribute('data-whole-rows', '');
-  // 3 + 3 + 2: cells of 427 x 240 px (a 427 x 240 picture), against 320 x 360 for 4 + 4.
+  // 3 + 3 + 2 tiles of 427 x 240 px fill the room; 2 columns would be 4 rows of 360 px.
   expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
   expect(parseFloat(grid.style.getPropertyValue('--live-row-height'))).toBeCloseTo(240, 6);
   expect(grid.style.getPropertyValue('--live-room')).toBe('720px');
   expect(screen.queryByRole('navigation', { name: 'Camera pages' })).not.toBeInTheDocument();
 });
 
-test('a number under Columns keeps its columns, its rows filling the room', async () => {
+test('a number under Columns keeps its columns, its rows as tall as its 16:9 tiles', async () => {
   setLivePrefs({ columns: 4 });
   const { grid } = await renderLive();
   expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
-  // 2 rows of 360 px: the cells fill the room's height, whatever their shape.
-  expect(grid.style.getPropertyValue('--live-row-height')).toBe('360px');
+  // 2 rows of 320 x 180 px tiles; the rest of the room's height is under them.
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('180px');
   expect(grid).not.toHaveAttribute('data-scrolls');
 });
 
-test('a short room scrolls in whole rows of at least the least cell', async () => {
-  // No count shows all 8 in cells of at least 200 x 112.5 px, so Auto keeps the width class's
-  // 3 columns: 3 rows of 67 px would be under the least cell, so one row of 200 px a screen.
+test('one column stacks full-width 16:9 tiles and scrolls', async () => {
+  setLivePrefs({ columns: 1 });
+  const { grid } = await renderLive();
+  expect(grid.style.getPropertyValue('--live-columns')).toBe('1');
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('720px');
+  expect(grid).toHaveAttribute('data-scrolls', '');
+  expect(grid).toHaveAttribute('data-rows-per-screen', '1');
+});
+
+test('a short room scrolls in rows as tall as the tiles', async () => {
+  // No count shows all 8 without scrolling in tiles of at least 200 px, so Auto keeps the width
+  // class's 3 columns: rows of 240 px, one a screen.
   room.height = 200;
   const { grid } = await renderLive();
   expect(figures(grid)).toHaveLength(8);
   expect(grid).toHaveAttribute('data-scrolls', '');
   expect(grid).toHaveAttribute('data-rows-per-screen', '1');
-  expect(parseFloat(grid.style.getPropertyValue('--live-row-height'))).toBeCloseTo(200, 6);
+  expect(parseFloat(grid.style.getPropertyValue('--live-row-height'))).toBeCloseTo(240, 6);
   // Whole screens of rows: 3 screens of one row, so each screen's first row can reach the top.
   expect(grid.style.getPropertyValue('--live-rows')).toBe('3');
   // The grid comes to rest on the first camera of each screen only.
@@ -133,23 +142,28 @@ test('one camera opened large keeps its thumbnails, not the rows', async () => {
   expect(figures(grid)).toHaveLength(8);
 });
 
-test('the cells fill the room from the top left, the tiles their cells', () => {
+test('16:9 tiles fill the width from the top left', () => {
   const css = readFileSync(join(__dirname, 'screens.module.css'), 'utf8');
   const rule = /\.liveGrid\[data-whole-rows\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
-  // Equal shares of the width (no strip on the right), rows of Live's equal share of the height.
+  // Equal shares of the width (no strip on the right), rows as tall as the tiles.
   expect(rule).toMatch(/grid-template-columns: repeat\(var\(--live-columns\), minmax\(0, 1fr\)\);/);
   expect(rule).toMatch(/grid-auto-rows: var\(--live-row-height\);/);
   expect(rule).toMatch(/justify-content: start;/);
   expect(rule).toMatch(/align-content: start;/);
-  // The tile is its cell, any shape: never a 16:9 of its own inside a taller or wider cell.
+  // The tile is its cell, whose shape `gridScreens` keeps 16:9 or within 10% of it.
   const tile = /\.liveGrid\[data-whole-rows\] > li > \.tile \{([^}]*)\}/.exec(css)?.[1] ?? '';
   expect(tile).toMatch(/height: 100%;/);
   expect(tile).toMatch(/aspect-ratio: auto;/);
   const wholeRows = css.match(/\.liveGrid\[data-whole-rows\][^{]*\{[^}]*\}/g) ?? [];
   for (const block of wholeRows) {
     expect(block).not.toMatch(/(justify|align)-content: center/);
-    expect(block).not.toMatch(/--live-tile-width/);
   }
+  // Only where the room's height caps the tiles are the columns narrower than their share.
+  const capped = /\.liveGrid\[data-whole-rows\]\[data-capped\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(capped).toMatch(
+    /grid-template-columns: repeat\(var\(--live-columns\), var\(--live-tile-width\)\);/,
+  );
+  expect(rule).not.toMatch(/--live-tile-width/);
   // Only scrolling do the rows run to whole screens.
   const scrolling =
     /\.liveGrid\[data-whole-rows\]\[data-scrolls\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -160,8 +174,8 @@ test('the cells fill the room from the top left, the tiles their cells', () => {
 });
 
 test('auto’s number beside a chosen count is the one auto draws once picked', async () => {
-  // A 2560 px window: Auto's width class is 5, but 8 cameras show the biggest pictures in 3 x 3
-  // cells of 853 x 433 px (a 770 x 433 picture; 4 x 2 cells of 640 x 650 hold 640 x 360).
+  // A 2560 px window: Auto's width class is 5, but 8 cameras show the biggest tiles without
+  // scrolling in 4 columns (2 rows of 640 x 360 px; 3 columns would be 3 rows of 480 px).
   vi.stubGlobal('innerWidth', 2560);
   room.width = 2560;
   room.height = 1300;
@@ -173,12 +187,12 @@ test('auto’s number beside a chosen count is the one auto draws once picked', 
   });
   const columns = await screen.findByRole('radiogroup', { name: 'Columns' });
   // Was "Auto (5)": the width class, without the fit Auto then applies.
-  const auto = within(columns).getByRole('radio', { name: 'Auto (3)' });
+  const auto = within(columns).getByRole('radio', { name: 'Auto (4)' });
   act(() => {
     auto.click();
   });
-  expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
-  expect(within(columns).getByRole('radio', { name: 'Auto (3)' })).toBeChecked();
+  expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
+  expect(within(columns).getByRole('radio', { name: 'Auto (4)' })).toBeChecked();
 });
 
 test('auto’s columns fit the room’s whole width, its scroll bar included', async () => {
@@ -196,10 +210,11 @@ test('auto’s columns fit the room’s whole width, its scroll bar included', a
   expect(grid.style.getPropertyValue('--live-columns')).toBe('5');
 });
 
-test('one camera is the whole room, on an ultrawide and on a short room', async () => {
+test('one camera is a 16:9 tile as big as the room allows, never scrolling', async () => {
   for (const size of [
-    { width: 2560, height: 1080 },
-    { width: 600, height: 300 },
+    { width: 1280, height: 720, row: 720, tile: 1280, capped: false },
+    // An ultrawide: the room's height caps the tile, the spare room on the right.
+    { width: 2560, height: 1080, row: 1080, tile: 1920, capped: true },
   ]) {
     room.width = size.width;
     room.height = size.height;
@@ -219,8 +234,10 @@ test('one camera is the whole room, on an ultrawide and on a short room', async 
     const grid = await screen.findByRole('list', { name: 'Cameras' });
     await within(grid).findAllByRole('figure');
     expect(grid.style.getPropertyValue('--live-columns')).toBe('1');
-    expect(grid.style.getPropertyValue('--live-row-height')).toBe(`${String(size.height)}px`);
+    expect(grid.style.getPropertyValue('--live-row-height')).toBe(`${String(size.row)}px`);
+    expect(grid.style.getPropertyValue('--live-tile-width')).toBe(`${String(size.tile)}px`);
     expect(grid).not.toHaveAttribute('data-scrolls');
+    expect(grid.hasAttribute('data-capped')).toBe(size.capped);
     view.unmount();
   }
 });

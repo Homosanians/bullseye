@@ -1594,6 +1594,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 tabIndex={-1}
                 data-whole-rows={rows === null ? undefined : ''}
                 data-scrolls={rowsScroll ? '' : undefined}
+                // The room's height caps the tiles: columns of `--live-tile-width` from the left.
+                data-capped={rows?.capped === true && !stagedMode ? '' : undefined}
                 data-rows-per-screen={rows === null ? undefined : rows.rowsPerScreen}
                 style={
                   rows === null || room === null
@@ -1605,6 +1607,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         // Whole screens of rows: the last one's empty places keep their room, so
                         // the grid can come to rest on it.
                         '--live-row-height': `${String(rows.rowHeight)}px`,
+                        '--live-tile-width': `${String(rows.tileWidth)}px`,
                         // Scrolling, whole screens of rows: the last one's empty places keep
                         // their room, so the grid can come to rest on its top.
                         ...(rows.scrolls

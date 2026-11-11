@@ -233,7 +233,7 @@ export function wheelFactor(deltaY: number, pinch: boolean): number {
  */
 export const PICTURE_FITS = ['contain', 'cover', 'stretch'] as const;
 export type PictureFit = (typeof PICTURE_FITS)[number];
-/** Fit by default: the Live grid's cells are any shape, and nothing distorts. */
+/** Fit by default: a stream that is not 16:9 shows whole in its 16:9 tile, nothing distorted. */
 export const DEFAULT_FIT: PictureFit = 'contain';
 
 /** A fit from a settings value; anything unknown is the default. */

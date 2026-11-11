@@ -427,7 +427,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['analysis-replay', 'Analysis replay'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
-      ['live-grid-cells', 'Live grid cells'],
+      ['live-grid-tiles', 'Live grid tiles'],
       ['case-clips', "A case's clips"],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
@@ -2742,9 +2742,9 @@ function LiveStepPattern() {
 function LiveGridFillPattern() {
   return (
     <Block
-      id="live-grid-cells"
-      title="Live grid cells"
-      rule="The Live grid's cells fill its room, as other recorders do: the columns share its width and the rows its height, nothing left over and nothing between the cells but the gap, from the top left, the last row's empty cells empty. A cell is any shape; the picture in it follows Fit, Fill or Stretch, and one camera is the whole room. Only cells under the least cell scroll, in whole rows. On Auto, the count whose cell holds the biggest 16:9 picture with every camera on one screen; View options' Auto (N) is always that count."
+      id="live-grid-tiles"
+      title="Live grid tiles"
+      rule="The Live grid's tiles always keep 16:9, as another recorder draws them: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Where rows sharing the room's height keep the cells within 10% of 16:9 (1.6 to 1.96), they fill it exactly; otherwise rows taller than the room scroll, and shorter leave the rest of the room under them. One row never scrolls: the room's height caps its tiles, the spare room on the right. Fit, Fill and Stretch matter for a stream that is not 16:9. On Auto, the count with the biggest cells that shows every camera without scrolling, else the biggest height-capped tiles, so Auto never scrolls while some count shows every camera; View options' Auto (N) is always that count."
     >
       <LiveGridFillSpecimen />
     </Block>
