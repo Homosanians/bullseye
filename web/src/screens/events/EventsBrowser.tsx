@@ -822,6 +822,8 @@ function ResultsColumns({
           onClose={() => {
             setOpened(null);
           }}
+          // The sheet's title says the rest; a module's read (and its Add to list) is under the player.
+          details={<EventDetails hit={selected} clock={clock} full={false} />}
         />
       )}
     </div>
