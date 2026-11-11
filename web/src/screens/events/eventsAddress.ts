@@ -1,5 +1,6 @@
 import { currentChoice, filterIdOf, type FeedChoice } from '../../feed/feedChoice';
 import {
+  asksModules,
   conditionsOf,
   parseSearch,
   writeConditions,
@@ -51,7 +52,8 @@ export function isListAsIs(conditions: EventSearchState): boolean {
     conditions.types.length === 0 &&
     conditions.none !== true &&
     conditions.noCameras !== true &&
-    conditions.timeOfDay === undefined
+    conditions.timeOfDay === undefined &&
+    !asksModules(conditions)
   );
 }
 

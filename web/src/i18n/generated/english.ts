@@ -583,6 +583,13 @@ export const english = {
       noVehicles: 'No known vehicles',
       keyframeHint:
         'Keyframes are far apart on {cameras}, so plates are read late. For plates, set keyframes to 1–2 s and turn off the smart codec.',
+      list: 'List',
+      anyList: 'A read on any of these',
+      filterHint:
+        '? stands for one character and * for any run. Similar characters, such as 0 and O, count as one; without ? or *, plates one character off are found too.',
+      format: 'Format',
+      confidence: 'Confidence',
+      lists: 'Lists',
     },
     tier2: {
       seconds: '{count} s',

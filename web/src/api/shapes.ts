@@ -1622,7 +1622,8 @@ function isEventDetails(value: unknown): value is EventDetails {
     isNullable(isString)(value.rule) &&
     isNullable(isString)(value.objectClass) &&
     isNullable(isNumber)(value.confidence) &&
-    (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource))
+    (value.timeSource === null || isOneOf(EVENT_TIME_SOURCES, value.timeSource)) &&
+    (value.objectId === undefined || isNullable(isString)(value.objectId))
   );
 }
 

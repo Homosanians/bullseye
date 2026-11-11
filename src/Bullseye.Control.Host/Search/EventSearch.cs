@@ -10,7 +10,15 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Search;
 
 /// <summary>What a result says about the camera's analytics (D17): read from the event's data under these exact keys.</summary>
-public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double? Confidence, string? TimeSource);
+public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double? Confidence, string? TimeSource)
+{
+    /// <summary>
+    /// Add-only (1f Task 18): the tracked object the event is about, as its data names it (<c>objectId</c>: a module's read event, one per
+    /// track), so a module can show what it read of it; left out for none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObjectId { get; init; }
+}
 
 /// <summary>
 /// One result: the event as the event list gives it, its details, and whether footage of it may exist (<see cref="FootageStates"/>).
@@ -315,7 +323,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         }
 
         string? timeSource = Text(row, "timeSource") is "camera" or "arrival" ? Text(row, "timeSource") : null;
-        return new EventDetailsModel(rule, objectClass, confidence, timeSource);
+        return new EventDetailsModel(rule, objectClass, confidence, timeSource) { ObjectId = Text(row, "objectId") };
     }
 
     private static string? Text(BoxEvent row, string key) =>

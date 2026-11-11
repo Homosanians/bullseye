@@ -1,5 +1,6 @@
 import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
+import { HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import type { ZoneClock } from '../zoneClock';
 import { durationWords, kindTag, kindWords } from '../search/searchWords';
@@ -14,6 +15,8 @@ import styles from './events.module.css';
  */
 export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; full: boolean }) {
   const { event, details } = hit;
+  // A module's read event says its confidence in words, in its read (no percentage).
+  const owned = useModuleOwns(event.source, event.kind);
   const row = hit.feedRow;
   const alert = row?.show === 'alert' ? row : null;
   const start = Date.parse(event.start);
@@ -46,7 +49,7 @@ export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; f
     ...(details.objectClass === null
       ? []
       : [{ key: 'label', label: 'Label', value: details.objectClass }]),
-    ...(details.confidence === null
+    ...(details.confidence === null || owned
       ? []
       : [
           {
@@ -56,10 +59,14 @@ export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; f
           },
         ]),
   ];
-  if (!full) return null;
+  // What a module read of the event's object (a plate, and an administrator's Add to list): the
+  // phone's sheet too, where the rest is already said.
+  const read = <HitRead hit={hit} cameraName={event.cameraId ?? ''} place="details" />;
+  if (!full) return read;
   return (
     <div className={styles.eventsDetails}>
       <KeyValueList items={items} />
+      {read}
     </div>
   );
 }

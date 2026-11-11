@@ -54,6 +54,8 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   line: 'Crosses a line',
   counted: 'Counted by the camera events rule',
   any_of: 'Any of these groups',
+  list_match: 'On a list',
+  text_match: 'Read text',
 };
 
 export const COUNTED_FROM_CREATION = 'Counted from when it was created.';
@@ -226,7 +228,14 @@ export function keptAsIs(all: readonly FilterCondition[]): number[] {
       else kept.push(index);
       return;
     }
-    if (condition.kind === 'zone' || condition.kind === 'any_of' || condition.kind === 'counted') {
+    // A module's conditions (a list, a read's text) have no card here yet: kept as they are.
+    if (
+      condition.kind === 'zone' ||
+      condition.kind === 'any_of' ||
+      condition.kind === 'counted' ||
+      condition.kind === 'list_match' ||
+      condition.kind === 'text_match'
+    ) {
       kept.push(index);
       return;
     }
@@ -256,7 +265,7 @@ export const sameConditions = (a: FilterConditions | null, b: FilterConditions |
  */
 export function withSearch(
   conditions: FilterConditions,
-  search: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>,
+  search: Pick<EventSearchState, 'cameras' | 'sources' | 'types' | 'text' | 'lists'>,
 ): FilterConditions {
   let all = [...conditions.all];
   const add = (kind: 'camera' | 'source' | 'kind', values: readonly string[]) => {
@@ -281,6 +290,13 @@ export function withSearch(
     'kind',
     search.types.map((type) => type.slice(type.indexOf('.') + 1)),
   );
+  // A module's part of the search (1f Task 18) is the same filter's conditions: a copy keeps it.
+  if (search.text !== undefined && search.text !== '') {
+    all.push({ kind: 'text_match', text: search.text });
+  }
+  if (search.lists !== undefined && search.lists.length > 0) {
+    all.push({ kind: 'list_match', lists: [...search.lists] });
+  }
   return { ...conditions, all };
 }
 
