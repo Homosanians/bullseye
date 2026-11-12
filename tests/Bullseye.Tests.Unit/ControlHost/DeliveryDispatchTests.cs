@@ -21,6 +21,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class DeliveryDispatchTests
 {
     private const string Tamper = "onvif_profile_t.tamper";
+    private const string LineCross = "onvif_profile_m.line_cross";
     private const string AllEvents = "00000000000000000000000000000001";
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -30,16 +31,16 @@ public sealed class DeliveryDispatchTests
         return hours;
     }
 
-    /// <summary>Anna gets the gate's tamper by push and e-mail, through her subscription to its system filter, at <paramref name="level"/>.</summary>
+    /// <summary>Anna gets the gate's tamper (or <paramref name="trigger"/>) by push and e-mail, through her subscription to its system filter, at <paramref name="level"/>.</summary>
     private static async Task<(AlertWalk Walk, string Anna, Subscription Tamper)> StartAsync(
-        NoticeLevel level = NoticeLevel.Normal, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null)
+        NoticeLevel level = NoticeLevel.Normal, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null, string trigger = Tamper)
     {
         AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true, services: services);
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         UserRecord anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
-        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Tamper ? row with { Push = true, Email = true } : row)], CameraScope.All);
-        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
+        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == trigger ? row with { Push = true, Email = true } : row)], CameraScope.All);
+        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper), new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.LineCross)]);
 
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
@@ -53,7 +54,7 @@ public sealed class DeliveryDispatchTests
         });
         Assert.NotNull(walk.Host.Services.GetRequiredService<SubscriptionMigration>().Run());
         Execute(walk, $"UPDATE subscriptions SET level = '{NoticeLevels.Name(level)}', nudge = {(int)level} WHERE user_id = '{anna.Id}';");
-        Subscription tamper = walk.Host.Services.GetRequiredService<SubscriptionStore>().All().Single(one => one.UserId == anna.Id && one.FilterId == SystemFilters.IdOf(Tamper));
+        Subscription tamper = walk.Host.Services.GetRequiredService<SubscriptionStore>().All().Single(one => one.UserId == anna.Id && one.FilterId == SystemFilters.IdOf(trigger));
         Assert.True(tamper.On("push") && tamper.On("email"));
         return (walk, anna.Id, tamper);
     }
@@ -61,10 +62,12 @@ public sealed class DeliveryDispatchTests
     private static void Deliver(AlertWalk walk, string userId, DeliverySettings settings) =>
         walk.Host.Services.GetRequiredService<DeliverySettingsStore>().Save(userId, settings);
 
-    private static async Task RaiseAsync(AlertWalk walk)
+    private static Task RaiseAsync(AlertWalk walk) => RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper);
+
+    private static async Task RaiseAsync(AlertWalk walk, string source, string kind)
     {
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
-        await walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate", EventSeverity.Info, now, null,
+        await walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), source, kind, "gate", EventSeverity.Info, now, null,
             "The camera says so.", new Dictionary<string, string>()), EventPhase.Started));
     }
 
@@ -170,6 +173,44 @@ public sealed class DeliveryDispatchTests
         walk.Host.Time.Advance(TimeSpan.FromMinutes(11));
         await RaiseAsync(walk);
         Assert.Equal(2, Calls(walk, anna).Count);
+    }
+
+    [Theory]
+    [InlineData(NoticeLevel.Normal, 1)]
+    [InlineData(NoticeLevel.Important, 1)]
+    [InlineData(NoticeLevel.Critical, 3)]
+    public async Task A_critical_notice_is_held_by_neither_the_cameras_break_nor_the_window_and_the_others_are_as_before(NoticeLevel level, int pushes)
+    {
+        (AlertWalk walk, string anna, _) = await StartAsync(level, trigger: LineCross);
+        await using AlertWalk owned = walk;
+
+        // A line crossed at the gate, another inside the camera's 60 s break, and a third after the break but inside the five-minute window.
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
+
+        Assert.Equal(pushes, walk.Push.Calls.Count(call => call.UserId == anna));
+        Assert.Equal(pushes, walk.Email!.Calls.Count(call => call.UserId == anna));
+    }
+
+    [Theory]
+    [InlineData(NoticeLevel.Normal, 1)]
+    [InlineData(NoticeLevel.Critical, 2)]
+    public async Task A_critical_notice_is_not_held_by_the_filters_own_break(NoticeLevel level, int pushes)
+    {
+        (AlertWalk walk, string anna, Subscription crossing) = await StartAsync(level, trigger: LineCross);
+        await using AlertWalk owned = walk;
+        Execute(walk, $"UPDATE subscriptions SET break_ms = 600000 WHERE id = '{crossing.Id}';");
+        Assert.Equal(TimeSpan.FromMinutes(10), walk.Host.Services.GetRequiredService<SubscriptionStore>().All().Single(one => one.Id == crossing.Id).Break);
+
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
+        // The second is past the five-minute window but inside the subscription's own ten-minute break.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
+
+        Assert.Equal(pushes, walk.Push.Calls.Count(call => call.UserId == anna));
     }
 
     [Fact]

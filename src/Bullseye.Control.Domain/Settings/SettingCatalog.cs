@@ -390,7 +390,7 @@ public static class SettingCatalog
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
 
     public static SettingInfo NotificationBreakTime { get; } = new(
-        SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper and the box's own notices are never held. 0 to 3600; 0 is off.");
+        SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, the box's own notices and critical notices are never held. 0 to 3600; 0 is off.");
 
     // Licence plates (1f, D10): the plates module's switch and the reader's thresholds, global with a per-camera override.
     public static SettingInfo Plates { get; } = new(

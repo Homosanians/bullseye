@@ -461,7 +461,7 @@ export function BreakTimeSetting({ scope, layer }: { scope: SettingsScope; layer
       layer={layer}
       path="notifications.break_time"
       label="Break between pushes"
-      info="After a push about a camera, the next push about the same camera waits this long, whatever set it off. The next one says how many were held; every event stays on the timeline and in search. Tamper and offline cameras are never held. 0 turns the break off."
+      info="After a push about a camera, the next push about the same camera waits this long, whatever set it off. The next one says how many were held; every event stays on the timeline and in search. Tamper, offline cameras and critical notices are never held. 0 turns the break off."
       min={0}
       max={3600}
     />

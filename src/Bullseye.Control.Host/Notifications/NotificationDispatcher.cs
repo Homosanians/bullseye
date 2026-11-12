@@ -208,6 +208,9 @@ public sealed partial class NotificationDispatcher : BackgroundService
         // the camera's own or the global one. Read once for the event, not per user.
         (TimeSpan breakTime, string? breakScope) = BreakOf(trigger, e.CameraId);
         Domain.Alerts.AlertRule? alertRule = RuleOf(trigger);
+
+        // A critical alert rule's notice is held by no break, window or cap (critical always goes).
+        bool critical = NotificationTriggers.IsAlertRule(trigger) && alertRule is { Urgency: NoticeLevel.Critical };
         string windowTrigger = WindowOf(trigger, e);
         bool pushed = false;
         foreach (UserRecord user in _accounts.ListUsers())
@@ -237,7 +240,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
                 continue;
             }
 
-            CoalesceDecision decision = _coalescer.Offer(user.Id, windowTrigger, e.CameraId, _time.GetUtcNow(), breakTime, breakScope);
+            CoalesceDecision decision = _coalescer.Offer(user.Id, windowTrigger, e.CameraId, _time.GetUtcNow(), breakTime, breakScope, critical);
             if (!decision.Send)
             {
                 foreach (INotificationChannel channel in taken)

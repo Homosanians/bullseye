@@ -322,6 +322,11 @@ public enum HoldReason
 /// A held count waits in memory until the next push about that camera goes to the user, or until a restart, which forgets it.
 /// </para>
 /// <para>
+/// A critical notice (critical always goes) is held by none of them: not the break, the window nor the cap. It carries and
+/// clears what the break and the window held, so nothing held is lost, but it neither starts the break nor the window nor counts towards the
+/// cap: the normal and important notices after it go exactly as they would have without it.
+/// </para>
+/// <para>
 /// A list match (1f D14) is held by neither the break nor the window: its list's own cooldown, per list, identity and camera, holds it before
 /// the coalescer is asked, so two cars of one list a minute apart are two pushes. It counts towards the hourly cap with the camera events.
 /// </para>
@@ -356,7 +361,10 @@ public sealed class NoticeCoalescer
     /// <returns>Send with the numbers folded into it, or Hold.</returns>
     /// <param name="breakScope">Null for the camera's break; an alert rule's id for that rule's own cooldown, a break of its own per user,
     /// camera and rule.</param>
-    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null)
+    /// <param name="critical">True for a critical notice: always sent, carrying what was held, and leaving the break, the window and the cap as
+    /// they were.</param>
+    public CoalesceDecision Offer(
+        string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null, bool critical = false)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(trigger);
@@ -375,7 +383,7 @@ public sealed class NoticeCoalescer
                     _breaks[(userId, breakKey)] = pause;
                 }
 
-                if (breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
+                if (!critical && breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
                 {
                     pause.Held++;
                     return new CoalesceDecision(false, 0, HeldBy: breakScope is null ? HoldReason.Break : HoldReason.OwnBreak, LastSent: started);
@@ -395,6 +403,21 @@ public sealed class NoticeCoalescer
             while (sent.Count > 0 && now - sent.Peek() >= Hour)
             {
                 sent.Dequeue();
+            }
+
+            if (critical)
+            {
+                // Critical always goes: it takes what the break and the window held into its text, and starts neither of them.
+                int carried = slot.Held;
+                slot.Held = 0;
+                int carriedInBreak = 0;
+                if (pause is not null)
+                {
+                    carriedInBreak = pause.Held;
+                    pause.Held = 0;
+                }
+
+                return new CoalesceDecision(true, carried, HeldInBreak: carriedInBreak);
             }
 
             bool windowOpen = NotificationTriggers.IsListMatch(trigger) || slot.LastSent is not { } last || now - last >= Window || now < last;

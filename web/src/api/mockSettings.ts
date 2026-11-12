@@ -776,7 +776,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['notifications.break_time'] ?? null,
     unit: 'seconds',
     description:
-      "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper and the box's own notices are never held. 0 to 3600; 0 is off.",
+      "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, the box's own notices and critical notices are never held. 0 to 3600; 0 is off.",
     check: seconds(0, 3600),
   },
   {

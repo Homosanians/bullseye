@@ -136,7 +136,8 @@ export const english = {
         },
         criticalNote: 'Critical arrives as important in the browser.',
         breakLabel: 'At most once every',
-        breakInfo: "The camera's default is its own break between notices.",
+        breakInfo:
+          "The camera's default is its own break between notices. A critical notice always goes.",
         breakDefault: "Camera's default",
         breakSeconds: '{count} sec',
         breakMinutes: '{count} min',
