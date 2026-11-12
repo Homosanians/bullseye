@@ -6,8 +6,11 @@ public enum PtzHolderKind
     /// <summary>A person, through a signed-in session.</summary>
     Session,
 
-    /// <summary>A rule: autotracking, a patrol. Later phases.</summary>
+    /// <summary>A rule: a patrol. Later phases.</summary>
     Rule,
+
+    /// <summary>Autotrack following a target on the camera (1k): a person and a rule both take the camera from it; it takes it from the box's move home.</summary>
+    Autotrack,
 
     /// <summary>The box itself, for the move home after idle time. It never counts as activity.</summary>
     System,
@@ -33,6 +36,9 @@ public readonly record struct PtzHolder(PtzHolderKind Kind, string Id, string? C
     public static PtzHolder Rule(string ruleId) => new(PtzHolderKind.Rule, ruleId);
 
     public static PtzHolder System(string name) => new(PtzHolderKind.System, name);
+
+    /// <summary>Autotrack's follow on <paramref name="cameraId"/>: one holder per camera, whatever started the follow.</summary>
+    public static PtzHolder Autotrack(string cameraId) => new(PtzHolderKind.Autotrack, cameraId);
 }
 
 /// <summary>One lease: control of a camera's PTZ for a while.</summary>
@@ -63,6 +69,9 @@ public sealed class PtzLeases(TimeProvider time)
     /// <summary>The priority of a rule.</summary>
     public const int RulePriority = 50;
 
+    /// <summary>The priority of autotrack (1k): below a person and a rule, above the box's own move home.</summary>
+    public const int AutotrackPriority = 30;
+
     /// <summary>The priority of the box's own move home: it gives way to everyone.</summary>
     public const int SystemPriority = 10;
 
@@ -71,6 +80,12 @@ public sealed class PtzLeases(TimeProvider time)
     /// the longest script (10 s), so that a preset travel is not stopped by its own lease.
     /// </summary>
     public static readonly TimeSpan ManualTimeToLive = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How long autotrack's lease lasts without a command to renew it (a constant, 1k D5). Each of its commands renews it; a follow that went away without a
+    /// stop lets the camera go, and is stopped (<see cref="TakeExpired"/>), within this.
+    /// </summary>
+    public static readonly TimeSpan AutotrackTimeToLive = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a lease lives on after its holder stopped.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
@@ -169,7 +184,7 @@ public sealed class PtzLeases(TimeProvider time)
     }
 
     /// <summary>
-    /// The cameras whose leases of a person or a rule ran out since the last call, each with the epoch (how many leases the camera has had) at the time. A camera
+    /// The cameras whose leases of a person, a rule or autotrack ran out since the last call, each with the epoch (how many leases the camera has had) at the time. A camera
     /// whose holder was lost may still be moving, so the caller sends it a stop.
     /// </summary>
     public IReadOnlyList<(string Camera, long Epoch)> TakeExpired()

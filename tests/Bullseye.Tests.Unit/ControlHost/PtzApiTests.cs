@@ -618,6 +618,73 @@ public class PtzApiTests
         Assert.Equal("session", leases.Current("gate")!.Holder.Kind.ToString().ToLowerInvariant());
     }
 
+    // ---- autotrack (1k): its moves take the camera at their own priority
+
+    [Fact]
+    public async Task Busy_answer_says_heldBy_autotrack()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        PtzLeases leases = rig.Host.Services.GetRequiredService<PtzLeases>();
+        await service.MoveAsync("gate", PtzHolder.Autotrack("gate"), 0.3, 0, 0, TimeSpan.FromMilliseconds(300), PtzLeases.AutotrackPriority, CancellationToken.None);
+
+        PtzProblemException busy = await Assert.ThrowsAsync<PtzProblemException>(() => service.GoHomeAsync("gate", PtzHolder.System("return-home"), PtzLeases.SystemPriority, CancellationToken.None));
+        PtzLease held = leases.Current("gate")!;
+        JsonElement tookOver = await PostAsync(rig, "move", new { pan = -0.3, timeoutMs = 100 });
+
+        Assert.Equal(Problems.PtzBusy, busy.Type);
+        Assert.Equal("Autotrack is following on this camera", busy.Title);
+        Assert.Equal("autotrack", busy.Extensions!["heldBy"]);
+        Assert.Equal(PtzLeases.AutotrackPriority, held.Priority);
+        Assert.Equal(rig.Host.Time.GetUtcNow() + PtzLeases.AutotrackTimeToLive, held.ExpiresAt);
+        Assert.True(tookOver.GetProperty("ok").GetBoolean());
+        Assert.Equal(PtzHolderKind.Session, leases.Current("gate")!.Holder.Kind);
+    }
+
+    [Fact]
+    public async Task Moves_without_a_priority_keep_the_manual_priority()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        PtzLeases leases = rig.Host.Services.GetRequiredService<PtzLeases>();
+
+        await service.MoveAsync("gate", PtzHolder.Session("alice"), 0.3, 0, 0, TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        PtzLease moved = leases.Current("gate")!;
+        await service.StopAsync("gate", PtzHolder.Session("bob"), CancellationToken.None);
+        PtzLease stopped = leases.Current("gate")!;
+        await PostAsync(rig, "center", new { x = 0.6, y = 0.5 });
+        PtzLease centred = leases.Current("gate")!;
+
+        Assert.Equal(PtzLeases.ManualPriority, moved.Priority);
+        Assert.Equal(PtzLeases.ManualPriority, stopped.Priority);
+        Assert.Equal(PtzLeases.ManualPriority, centred.Priority);
+        Assert.Equal(rig.Host.Time.GetUtcNow() + PtzLeases.ManualTimeToLive, centred.ExpiresAt);
+        Assert.False(leases.TryAcquire("gate", PtzHolder.Autotrack("gate"), PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive).Granted);
+    }
+
+    [Fact]
+    public async Task An_expired_autotrack_lease_stops_the_camera()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        await service.MoveAsync("gate", PtzHolder.Autotrack("gate"), 0.3, 0, 0, TimeSpan.FromSeconds(10), PtzLeases.AutotrackPriority, CancellationToken.None);
+        using OnvifPtz ptz = await DriverAsync(rig.Responder);
+        Assert.True((await ptz.GetStatusAsync(CancellationToken.None)).Moving);
+
+        // Autotrack went away without a stop: its lease runs out after its short life, and the idle look stops the camera as it does a rule's.
+        rig.Host.Time.Advance(PtzLeases.AutotrackTimeToLive + TimeSpan.FromSeconds(1));
+        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
+        bool moving = true;
+        for (int i = 0; i < 100 && moving; i++)
+        {
+            await Task.Delay(20);
+            moving = (await ptz.GetStatusAsync(CancellationToken.None)).Moving;
+        }
+
+        Assert.False(moving);
+        Assert.Null(rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate"));
+    }
+
     [Fact]
     public async Task Every_write_goes_through_the_lock()
     {

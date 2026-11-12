@@ -36,7 +36,7 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
         await ReturnHomeAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>A lease of a person or a rule that ran out: whoever held it may be gone with the camera still moving. Each camera's actor is told and does the rest.</summary>
+    /// <summary>A lease of a person, a rule or autotrack that ran out: whoever held it may be gone with the camera still moving. Each camera's actor is told and does the rest.</summary>
     private void StopExpired()
     {
         foreach ((string camera, long epoch) in leases.TakeExpired())

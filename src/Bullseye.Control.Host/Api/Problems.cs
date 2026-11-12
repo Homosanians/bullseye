@@ -47,7 +47,7 @@ public static class Problems
 
     /// <summary>
     /// 409: someone else, or a rule of higher priority, has the camera's PTZ now (the PTZ lock). The extensions say
-    /// who in kind (<c>heldBy</c>: person, rule or system) and for how many seconds at most (<c>retryAfterSeconds</c>).
+    /// who in kind (<c>heldBy</c>: person, rule, autotrack, test, action or system) and for how many seconds at most (<c>retryAfterSeconds</c>).
     /// A request for the same camera while another PTZ action runs on it (a preset being saved, the self-test) is answered this way too.
     /// </summary>
     public const string PtzBusy = "urn:bullseye:problem:ptz-busy";
