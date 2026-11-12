@@ -663,6 +663,22 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task Autotrack_through_a_call_without_a_priority_is_still_refused_while_a_person_holds_the_camera()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
+        PtzLeases leases = rig.Host.Services.GetRequiredService<PtzLeases>();
+        await PostAsync(rig, "move", new { pan = 0.3, timeoutMs = 100 });
+        PtzHolder person = leases.Current("gate")!.Holder;
+
+        PtzProblemException busy = await Assert.ThrowsAsync<PtzProblemException>(() => service.StopAsync("gate", PtzHolder.Autotrack("gate"), false, CancellationToken.None));
+
+        Assert.Equal(Problems.PtzBusy, busy.Type);
+        Assert.Equal("person", busy.Extensions!["heldBy"]);
+        Assert.Equal(person, leases.Current("gate")!.Holder);
+    }
+
+    [Fact]
     public async Task An_expired_autotrack_lease_stops_the_camera()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

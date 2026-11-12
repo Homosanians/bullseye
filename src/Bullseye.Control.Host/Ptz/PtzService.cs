@@ -1649,7 +1649,10 @@ public sealed partial class PtzService(
     {
         // Autotrack's lease is short and renewed by each of its commands: a follow that went away lets the camera go soon (1k D5).
         TimeSpan life = timeToLive ?? (holder.Kind == PtzHolderKind.Autotrack ? PtzLeases.AutotrackTimeToLive : PtzLeases.ManualTimeToLive);
-        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, priority, life);
+        // Autotrack never asks above its own priority, whatever the call passed: a route or an overload that defaults to the manual priority must not let it take
+        // the camera from a person (1k: a person always wins).
+        int asked = holder.Kind == PtzHolderKind.Autotrack ? Math.Min(priority, PtzLeases.AutotrackPriority) : priority;
+        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, asked, life);
         if (result.Granted)
         {
             if (result.Replaced is { Holder.Kind: PtzHolderKind.System or PtzHolderKind.Autotrack } replaced && holder.Kind != replaced.Holder.Kind)
