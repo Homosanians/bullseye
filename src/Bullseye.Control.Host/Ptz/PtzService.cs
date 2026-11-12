@@ -320,12 +320,16 @@ public sealed partial class PtzService(
 
     // ---- moves
 
-    public async Task<PtzActionResult> MoveAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken)
+    public Task<PtzActionResult> MoveAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken) =>
+        MoveAsync(cameraId, holder, pan, tilt, zoom, timeout, PtzLeases.ManualPriority, cancellationToken);
+
+    /// <summary>A continuous move at the lease <paramref name="priority"/> of its holder (autotrack's is <see cref="PtzLeases.AutotrackPriority"/>); a person's is manual.</summary>
+    public async Task<PtzActionResult> MoveAsync(string cameraId, PtzHolder holder, double pan, double tilt, double zoom, TimeSpan timeout, int priority, CancellationToken cancellationToken)
     {
         long begun = time.GetTimestamp();
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        PtzLease lease = await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Move, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
         if ((pan != 0 || tilt != 0) && node.ContinuousPan is null)
@@ -376,11 +380,15 @@ public sealed partial class PtzService(
     /// A stop. <paramref name="letGo"/>: a person letting go of a control, which moves a tap at least <see cref="PtzOptions.MinMove"/> from its first send;
     /// any other stop goes at once.
     /// </summary>
-    public async Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, bool letGo, CancellationToken cancellationToken)
+    public Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, bool letGo, CancellationToken cancellationToken) =>
+        StopAsync(cameraId, holder, letGo, PtzLeases.ManualPriority, cancellationToken);
+
+    /// <summary>A stop at the lease <paramref name="priority"/> of its holder (autotrack's is <see cref="PtzLeases.AutotrackPriority"/>); a person's is manual.</summary>
+    public async Task<PtzActionResult> StopAsync(string cameraId, PtzHolder holder, bool letGo, int priority, CancellationToken cancellationToken)
     {
         long begun = time.GetTimestamp();
         _ = Camera(cameraId);
-        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
         TimeSpan prepare = time.GetElapsedTime(begun);
         long waiting = time.GetTimestamp();
         await ThroughActorAsync(WithActorVoidAsync(cameraId, actor => actor.StopAsync(letGo ? options.MinMove : TimeSpan.Zero, cancellationToken)), PtzOperation.Stop).ConfigureAwait(false);
@@ -472,11 +480,15 @@ public sealed partial class PtzService(
     /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>, PTZ round 2): a relative move in the field-of-view space, a calibrated relative move,
     /// or an absolute move to the worked-out position. The answer's method says which (<c>fov</c>, <c>proportional</c>, <c>absolute</c>).
     /// </summary>
-    public async Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, CancellationToken cancellationToken)
+    public Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, CancellationToken cancellationToken) =>
+        CenterAsync(cameraId, holder, x, y, zoomStep, PtzLeases.ManualPriority, cancellationToken);
+
+    /// <summary>A step to a point (as click to move) at the lease <paramref name="priority"/> of its holder: autotrack's steps go this way (1k D6).</summary>
+    public async Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, int priority, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
         PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
@@ -1635,12 +1647,18 @@ public sealed partial class PtzService(
     /// </summary>
     private async Task<PtzLease> LeaseAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken, TimeSpan? timeToLive = null)
     {
-        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, priority, timeToLive ?? PtzLeases.ManualTimeToLive);
+        // Autotrack's lease is short and renewed by each of its commands: a follow that went away lets the camera go soon (1k D5).
+        TimeSpan life = timeToLive ?? (holder.Kind == PtzHolderKind.Autotrack ? PtzLeases.AutotrackTimeToLive : PtzLeases.ManualTimeToLive);
+        // Autotrack never asks above its own priority, whatever the call passed: a route or an overload that defaults to the manual priority must not let it take
+        // the camera from a person (1k: a person always wins).
+        int asked = holder.Kind == PtzHolderKind.Autotrack ? Math.Min(priority, PtzLeases.AutotrackPriority) : priority;
+        PtzLeaseResult result = leases.TryAcquire(cameraId, holder, asked, life);
         if (result.Granted)
         {
-            if (result.Replaced is { Holder.Kind: PtzHolderKind.System } && holder.Kind != PtzHolderKind.System)
+            if (result.Replaced is { Holder.Kind: PtzHolderKind.System or PtzHolderKind.Autotrack } replaced && holder.Kind != replaced.Holder.Kind)
             {
-                // The box's own move home gives way: the stop cancels it, and the person's command waits behind the stop in the camera's queue.
+                // The box's own move home and autotrack give way: the stop cancels their move or step, and the new holder's command waits behind the stop in the
+                // camera's queue. A person is never kept waiting by autotrack (1k).
                 PostToActor(cameraId, actor => actor.PostStop());
             }
 
@@ -1660,6 +1678,7 @@ public sealed partial class PtzService(
         {
             PtzHolderKind.Session => "person",
             PtzHolderKind.Rule => "rule",
+            PtzHolderKind.Autotrack => "autotrack",
             _ => "system",
         };
         string title = by switch
@@ -1668,6 +1687,7 @@ public sealed partial class PtzService(
             "person" when held.Holder.SameOwner(holder) => "You are controlling this camera in another tab",
             "person" => "Someone else is controlling this camera",
             "rule" => "A rule is controlling this camera",
+            "autotrack" => "Autotrack is following on this camera",
             _ => "The server is moving this camera",
         };
         return new PtzProblemException(

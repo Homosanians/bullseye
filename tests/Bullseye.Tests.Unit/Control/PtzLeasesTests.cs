@@ -9,6 +9,7 @@ public class PtzLeasesTests
     private static readonly PtzHolder Bob = PtzHolder.Session("bob");
     private static readonly PtzHolder Patrol = PtzHolder.Rule("patrol");
     private static readonly PtzHolder Home = PtzHolder.System("home");
+    private static readonly PtzHolder Follow = PtzHolder.Autotrack("gate");
 
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 22, 8, 0, 0, TimeSpan.Zero));
 
@@ -183,5 +184,69 @@ public class PtzLeasesTests
 
         Assert.Equal(["gate"], leases.TakeExpired().Select(item => item.Camera));
         Assert.Empty(leases.TakeExpired());
+    }
+
+    // ---- autotrack (1k): a person beats a rule, which beats autotrack, which beats the box's move home
+
+    [Fact]
+    public void A_person_takes_over_from_autotrack_and_the_result_names_it_replaced()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive);
+
+        PtzLeaseResult result = leases.TryAcquire("gate", Alice, PtzLeases.ManualPriority, PtzLeases.ManualTimeToLive);
+
+        Assert.True(result.Granted);
+        Assert.Equal(Follow, result.Replaced!.Holder);
+        Assert.Equal(PtzHolderKind.Autotrack, result.Replaced.Holder.Kind);
+        Assert.Equal(Alice, leases.Current("gate")!.Holder);
+    }
+
+    [Fact]
+    public void Autotrack_is_refused_while_a_person_holds_the_camera()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Alice, PtzLeases.ManualPriority, PtzLeases.ManualTimeToLive);
+
+        PtzLeaseResult result = leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive);
+
+        Assert.False(result.Granted);
+        Assert.Equal(Alice, result.Held!.Holder);
+    }
+
+    [Fact]
+    public void A_rule_takes_over_from_autotrack()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive);
+
+        PtzLeaseResult result = leases.TryAcquire("gate", Patrol, PtzLeases.RulePriority, TimeSpan.FromSeconds(10));
+
+        Assert.True(result.Granted);
+        Assert.Equal(Follow, result.Replaced!.Holder);
+        Assert.False(leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive).Granted);
+    }
+
+    [Fact]
+    public void Autotrack_takes_over_from_the_idle_move_home()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Home, PtzLeases.SystemPriority, TimeSpan.FromSeconds(15));
+
+        PtzLeaseResult result = leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive);
+
+        Assert.True(result.Granted);
+        Assert.Equal(Home, result.Replaced!.Holder);
+        Assert.False(leases.TryAcquire("gate", Home, PtzLeases.SystemPriority, TimeSpan.FromSeconds(15)).Granted);
+    }
+
+    [Fact]
+    public void An_expired_autotrack_lease_is_taken_to_be_stopped()
+    {
+        PtzLeases leases = Leases();
+        leases.TryAcquire("gate", Follow, PtzLeases.AutotrackPriority, PtzLeases.AutotrackTimeToLive);
+        _time.Advance(PtzLeases.AutotrackTimeToLive + TimeSpan.FromSeconds(1));
+
+        Assert.Equal("gate", Assert.Single(leases.TakeExpired()).Camera);
     }
 }
