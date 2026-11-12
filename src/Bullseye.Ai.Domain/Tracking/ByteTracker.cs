@@ -230,6 +230,24 @@ public sealed class ByteTracker
         return changes ?? (IReadOnlyList<TrackUpdate>)Array.Empty<TrackUpdate>();
     }
 
+    /// <summary>
+    /// Moves every live box, tentative and lost ones too, by the image motion of the camera's own move (1k D4), so the
+    /// next step matches each detection to the track it was. The speeds stay.
+    /// </summary>
+    public void Shift(float dx, float dy, float scale)
+    {
+        if (dx == 0f && dy == 0f && scale == 1f)
+        {
+            return;
+        }
+
+        foreach (Track track in _tracks)
+        {
+            track.Kalman.Shift(dx, dy, scale);
+            track.LastBox = track.LastBox.Shifted(dx, dy, scale);
+        }
+    }
+
     /// <summary>Ends every live track (camera off, feed ended).</summary>
     public IReadOnlyList<TrackUpdate> EndAll(DateTimeOffset at)
     {

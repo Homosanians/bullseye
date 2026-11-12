@@ -60,6 +60,10 @@ public sealed class CameraPipeline
     // The verdicts' observer (analysis replay); null in live analysis, where each hook costs one null check.
     private readonly IPipelineTrace? _trace;
     private readonly StationaryMemory _stationary = new();
+
+    // 1k D4: the image motion of autotrack's own moves, and the time of the last tracker step it was applied up to.
+    private readonly MotionPlan _plan = new();
+    private DateTimeOffset? _lastStepAt;
     private readonly Dictionary<long, TrackState> _tracks = [];
 
     // F7 (detection.keep_weak): the weak tracker and its tracks, apart from the camera's own, which they never touch.
@@ -243,8 +247,12 @@ public sealed class CameraPipeline
         }
     }
 
-    /// <summary>D26: where the PTZ camera is. When a move ends, the live tracks end and the stationary memory is cleared, because boxes jump.</summary>
-    public void SetPtz(bool atHome, bool moving)
+    /// <summary>
+    /// D26: where the PTZ camera is. When a move ends, the live tracks end and the stationary memory is cleared, because boxes jump.
+    /// When the move that ends is autotrack's own (<paramref name="ownMove"/>, 1k D4), its image motion was applied to the boxes
+    /// (<see cref="SetMotion"/>), so the tracks go on; the stationary memory is cleared all the same.
+    /// </summary>
+    public void SetPtz(bool atHome, bool moving, bool ownMove = false)
     {
         if (!_settings.Ptz)
         {
@@ -252,13 +260,24 @@ public sealed class CameraPipeline
         }
 
         bool moveEnded = _ptz.Moving && !moving;
-        _ptz = new PtzState(IsPtz: true, AtHome: atHome, Moving: moving);
+        _ptz = new PtzState(IsPtz: true, AtHome: atHome, Moving: moving, OwnMove: ownMove);
         if (moveEnded)
         {
-            EndAll(remember: false, byPtz: true);
+            if (!ownMove)
+            {
+                EndAll(remember: false, byPtz: true);
+            }
+
             _stationary.Clear();
         }
     }
+
+    /// <summary>
+    /// 1k D4: the image motion autotrack's commands should cause, on the frames' timeline. Before each tracker step the pipeline adds up
+    /// the motion since the step before and shifts every live box, of the camera's tracker and the weak one, by it, and D23's moved test
+    /// by the same, so it compares places in the scene. The segments replace what was planned from their first start on.
+    /// </summary>
+    public void SetMotion(IReadOnlyList<MotionSegment> segments) => _plan.Set(segments);
 
     /// <summary>
     /// Changed settings for the camera: its live tracks end, and the stages start again with them; motion keeps its background.
@@ -533,6 +552,7 @@ public sealed class CameraPipeline
     private void Track(in AnalysisFrame frame)
     {
         DateTimeOffset at = frame.At;
+        ApplyMotion(at);
         _kept.Clear();
         foreach (Detection.Detection detection in frame.Detections)
         {
@@ -586,6 +606,38 @@ public sealed class CameraPipeline
         if (_weakTracker is not null)
         {
             TrackWeak(at);
+        }
+    }
+
+    /// <summary>
+    /// 1k D4: the image motion of our own moves since the last step, applied to every live box before this step: the trackers' predictions,
+    /// the tracks' last boxes, and the first box the moved test measures from. A time that does not go forward shifts nothing.
+    /// </summary>
+    private void ApplyMotion(DateTimeOffset at)
+    {
+        if (_lastStepAt is { } last && at > last)
+        {
+            MotionShift shift = _plan.Integral(last, at);
+            if (!shift.IsNone)
+            {
+                _tracker.Shift(shift.Dx, shift.Dy, shift.Scale);
+                _weakTracker?.Shift(shift.Dx, shift.Dy, shift.Scale);
+                Shift(_tracks.Values, shift);
+                Shift(_weakTracks.Values, shift);
+            }
+
+            _plan.DropBefore(at);
+        }
+
+        _lastStepAt = at;
+    }
+
+    private static void Shift(Dictionary<long, TrackState>.ValueCollection tracks, MotionShift shift)
+    {
+        foreach (TrackState track in tracks)
+        {
+            track.LastBox = track.LastBox.Shifted(shift.Dx, shift.Dy, shift.Scale);
+            track.FirstBox = track.FirstBox.Shifted(shift.Dx, shift.Dy, shift.Scale);
         }
     }
 
@@ -728,7 +780,8 @@ public sealed class CameraPipeline
         if (!track.Moved)
         {
             (float x, float y) = update.Box.GroundPoint;
-            float dx = x - track.FirstGround.X, dy = y - track.FirstGround.Y;
+            (float firstX, float firstY) = track.FirstBox.GroundPoint;
+            float dx = x - firstX, dy = y - firstY;
             track.Moved = (dx * dx) + (dy * dy) >= MovedDistance * MovedDistance;
         }
 
@@ -865,7 +918,7 @@ public sealed class CameraPipeline
             Label = confirmed.Label;
             Start = confirmed.Start;
             Model = model;
-            FirstGround = confirmed.Box.GroundPoint;
+            FirstBox = confirmed.Box;
             SubLabelScore = float.MinValue;
         }
 
@@ -880,7 +933,8 @@ public sealed class CameraPipeline
 
         public DetectorIdentity Model { get; }
 
-        public (float X, float Y) FirstGround { get; }
+        /// <summary>The box the track was confirmed with, shifted by our own moves since (1k D4): D23's moved test measures from its ground point.</summary>
+        public Box FirstBox { get; set; }
 
         public string? SubLabel { get; set; }
 

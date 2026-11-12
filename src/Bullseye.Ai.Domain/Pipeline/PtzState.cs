@@ -1,7 +1,10 @@
 namespace Bullseye.Ai.Domain.Pipeline;
 
-/// <summary>D26: a PTZ camera's place, as the control host reports it.</summary>
-public readonly record struct PtzState(bool IsPtz, bool AtHome, bool Moving)
+/// <summary>
+/// D26: a PTZ camera's place, as the control host reports it. <see cref="OwnMove"/> (1k D4) says the move is autotrack's own,
+/// whose image motion the pipeline was told and shifts its boxes by, so its end does not end the tracks.
+/// </summary>
+public readonly record struct PtzState(bool IsPtz, bool AtHome, bool Moving, bool OwnMove = false)
 {
     /// <summary>A camera without PTZ: always at home, never moving.</summary>
     public static PtzState Fixed { get; } = new(IsPtz: false, AtHome: true, Moving: false);
