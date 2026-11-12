@@ -323,6 +323,72 @@ public sealed class NotificationRulesTests
     }
 
     [Fact]
+    public void A_critical_notice_skips_the_break_carries_what_it_held_and_leaves_the_break_running()
+    {
+        var coalescer = new NoticeCoalescer();
+        TimeSpan pause = TimeSpan.FromSeconds(60);
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "gate", Start, pause).Send);
+        Assert.False(coalescer.Offer("u", "onvif_profile_m.vehicle", "gate", Start.AddSeconds(10), pause).Send);
+
+        // Critical goes inside the break and carries the one it held.
+        Assert.Equal(new CoalesceDecision(true, 0, HeldInBreak: 1), coalescer.Offer("u", "onvif_profile_m.person", "gate", Start.AddSeconds(20), pause, critical: true));
+
+        // The break from the first push still runs for the normal ones, and ends when it would have.
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Break, LastSent: Start), coalescer.Offer("u", "onvif_profile_m.vehicle", "gate", Start.AddSeconds(30), pause));
+        Assert.Equal(new CoalesceDecision(true, 0, HeldInBreak: 1), coalescer.Offer("u", "onvif_profile_m.line_cross", "gate", Start.AddSeconds(61), pause));
+    }
+
+    [Fact]
+    public void A_critical_notice_skips_the_filters_own_break()
+    {
+        var coalescer = new NoticeCoalescer();
+        TimeSpan pause = TimeSpan.FromMinutes(10);
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "gate", Start, pause, "f-gate").Send);
+
+        Assert.True(coalescer.Offer("u", "onvif_profile_m.person", "gate", Start.AddMinutes(1), pause, "f-gate", critical: true).Send);
+        Assert.Equal(HoldReason.OwnBreak, coalescer.Offer("u", "onvif_profile_m.person", "gate", Start.AddMinutes(2), pause, "f-gate").HeldBy);
+    }
+
+    [Fact]
+    public void A_critical_notice_skips_the_window_carries_what_it_held_and_leaves_the_window_running()
+    {
+        var coalescer = new NoticeCoalescer();
+        Assert.True(coalescer.Offer("u", "camera_offline", "gate", Start).Send);
+        Assert.False(coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(1)).Send);
+
+        Assert.Equal(new CoalesceDecision(true, 1), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(2), critical: true));
+
+        Assert.Equal(new CoalesceDecision(false, 0, HeldBy: HoldReason.Window, LastSent: Start), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(3)));
+        Assert.Equal(new CoalesceDecision(true, 1), coalescer.Offer("u", "camera_offline", "gate", Start.AddMinutes(5)));
+    }
+
+    [Fact]
+    public void A_critical_notice_starts_no_break_and_no_window_for_the_normal_ones_after_it()
+    {
+        var coalescer = new NoticeCoalescer();
+        TimeSpan pause = TimeSpan.FromSeconds(60);
+        Assert.Equal(new CoalesceDecision(true, 0), coalescer.Offer("u", "onvif_profile_m.person", "gate", Start, pause, critical: true));
+
+        Assert.Equal(new CoalesceDecision(true, 0), coalescer.Offer("u", "onvif_profile_m.person", "gate", Start.AddSeconds(5), pause));
+        Assert.False(coalescer.Offer("u", "onvif_profile_m.vehicle", "gate", Start.AddSeconds(10), pause).Send);
+    }
+
+    [Fact]
+    public void A_critical_notice_goes_over_the_hourly_cap_and_does_not_count_towards_it()
+    {
+        var coalescer = new NoticeCoalescer();
+        for (int camera = 0; camera < NoticeCoalescer.MaxPerHour - 1; camera++)
+        {
+            Assert.True(coalescer.Offer("u", "camera_offline", $"cam-{camera}", Start).Send);
+        }
+
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-critical", Start.AddSeconds(1), critical: true).Send);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-last", Start.AddSeconds(2)).Send);
+        Assert.Equal(HoldReason.HourlyCap, coalescer.Offer("u", "camera_offline", "cam-over", Start.AddSeconds(3)).HeldBy);
+        Assert.True(coalescer.Offer("u", "camera_offline", "cam-critical-2", Start.AddSeconds(4), critical: true).Send);
+    }
+
+    [Fact]
     public void The_coalescer_counts_each_user_trigger_and_camera_on_its_own()
     {
         var coalescer = new NoticeCoalescer();

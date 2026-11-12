@@ -262,7 +262,10 @@ public sealed partial class NotificationDispatcher
                 }
             }
 
-            foreach ((Subscription subscription, DeliveryPlan plan) in mine.OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1))
+            // Critical before the rest of those that go: a normal notice the break holds must never take the channel from a critical one.
+            foreach ((Subscription subscription, DeliveryPlan plan) in mine
+                .OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1)
+                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1))
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
@@ -332,10 +335,13 @@ public sealed partial class NotificationDispatcher
                 }
 
                 // The subscription's own break, a slot of its own per user, camera and filter (a rule's cooldown); none: the camera's break.
+                // A critical notice is held by neither break, nor by the window or the cap: read on the subscription's own
+                // level, as the critical guarantee reads it.
                 (TimeSpan breakTime, string? breakScope) = e.CameraId is not { } held || !NotificationTriggers.IsHeldByTheBreak(trigger)
                     ? (TimeSpan.Zero, null)
                     : subscription.Break is { } own ? (own, filter.Id) : (_settings.Resolve(held).Settings.NotificationBreakTime, null);
-                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope);
+                bool critical = Urgencies.TimingLevel(subscription, subscription.Level) == NoticeLevel.Critical;
+                CoalesceDecision decision = _coalescer.Offer(user.Id, WindowOf(trigger, e), e.CameraId, now, breakTime, breakScope, critical);
                 if (!decision.Send)
                 {
                     NoticeReason? heldBy = NoticeReason.Of(decision, breakTime);
