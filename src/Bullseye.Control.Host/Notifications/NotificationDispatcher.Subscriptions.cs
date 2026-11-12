@@ -262,7 +262,10 @@ public sealed partial class NotificationDispatcher
                 }
             }
 
-            foreach ((Subscription subscription, DeliveryPlan plan) in mine.OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1))
+            // Critical before the rest of those that go: a normal notice the break holds must never take the channel from a critical one.
+            foreach ((Subscription subscription, DeliveryPlan plan) in mine
+                .OrderBy(one => NoticeDeliveries.Goes(one.Plan.Outcome) ? 0 : 1)
+                .ThenBy(one => Urgencies.TimingLevel(one.Subscription, one.Subscription.Level) == NoticeLevel.Critical ? 0 : 1))
             {
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];

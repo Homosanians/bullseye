@@ -209,8 +209,9 @@ public sealed partial class NotificationDispatcher : BackgroundService
         (TimeSpan breakTime, string? breakScope) = BreakOf(trigger, e.CameraId);
         Domain.Alerts.AlertRule? alertRule = RuleOf(trigger);
 
-        // A critical alert rule's notice is held by no break, window or cap (critical always goes).
-        bool critical = NotificationTriggers.IsAlertRule(trigger) && alertRule is { Urgency: NoticeLevel.Critical };
+        // A critical rule's notice (an alert rule, or the built-in camera events rule for a camera's own event) is held by no break, window
+        // or cap (critical always goes).
+        bool critical = alertRule is { Urgency: NoticeLevel.Critical };
         string windowTrigger = WindowOf(trigger, e);
         bool pushed = false;
         foreach (UserRecord user in _accounts.ListUsers())

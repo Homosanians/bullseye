@@ -64,11 +64,11 @@ public sealed class DeliveryDispatchTests
 
     private static Task RaiseAsync(AlertWalk walk) => RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper);
 
-    private static async Task RaiseAsync(AlertWalk walk, string source, string kind)
+    private static async Task RaiseAsync(AlertWalk walk, string source, string kind, Dictionary<string, string>? data = null)
     {
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         await walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), source, kind, "gate", EventSeverity.Info, now, null,
-            "The camera says so.", new Dictionary<string, string>()), EventPhase.Started));
+            "The camera says so.", data ?? new Dictionary<string, string>()), EventPhase.Started));
     }
 
     private static List<FakeNotificationChannel.Call> Calls(AlertWalk walk, string userId) =>
@@ -211,6 +211,27 @@ public sealed class DeliveryDispatchTests
         await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross);
 
         Assert.Equal(pushes, walk.Push.Calls.Count(call => call.UserId == anna));
+    }
+
+    [Fact]
+    public async Task A_normal_notice_ranked_first_and_held_by_the_break_never_takes_the_channel_from_a_critical_one()
+    {
+        (AlertWalk walk, string anna, Subscription crossing) = await StartAsync(NoticeLevel.Normal, trigger: LineCross);
+        await using AlertWalk owned = walk;
+
+        // Anna also follows "All events" at critical, ranked after the normal one: both pass every crossing at the gate.
+        Assert.True(walk.Host.Services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            "all-events-anna", anna, AllEvents, ["push"], NoticeLevel.Critical, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
+        var ranked = new Dictionary<string, string>(StringComparer.Ordinal) { [AlertData.Rules] = $"{crossing.FilterId},{AllEvents}" };
+
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross, ranked);
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross, ranked);
+
+        // Inside the camera's break the critical one still goes, both times, before the normal one can take its channel.
+        Assert.Equal(2, walk.Push.Calls.Count(call => call.UserId == anna));
+        Assert.Equal(2, walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 20)
+            .Count(row => row.SubscriptionId == "all-events-anna" && row.Channel == "push" && row.Result == DeliveryStates.Sent));
     }
 
     [Fact]
