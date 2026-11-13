@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
@@ -25,7 +26,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// be the same, to the same users, on the same channels, in one order across the channels. Armed was removed: a rule that
 /// pushed only while armed now always goes out on both paths, so on a box that was disarmed these are the one difference; the test lists them.
 /// </summary>
-public sealed class NotificationGateTests(ITestOutputHelper output)
+public sealed partial class NotificationGateTests(ITestOutputHelper output)
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -398,9 +399,24 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
             }
         }
 
-        // F5b: one list across the channels, in the order they were sent. A rule is named by its name: its id is the box's own.
-        return [.. calls.OrderBy(call => call.Order).Select(call => call.Line)];
+        // F5b: one list across the channels, in the order they were sent. A rule is named by its name: its id is the box's own. So is an
+        // event's id (random on each box) in a notice's link to its preview: named by the order it was first linked, so the two boxes compare
+        // and two notices of one event still name the same one.
+        var events = new Dictionary<string, string>(StringComparer.Ordinal);
+        return [.. calls.OrderBy(call => call.Order).Select(call => EventLink().Replace(call.Line, match =>
+        {
+            if (!events.TryGetValue(match.Groups[1].Value, out string? named))
+            {
+                named = $"event-{events.Count + 1}";
+                events[match.Groups[1].Value] = named;
+            }
+
+            return "event=" + named;
+        }))];
     }
+
+    [GeneratedRegex("event=([0-9a-z]+)")]
+    private static partial Regex EventLink();
 
     private static UserRecord User(AlertWalk walk, string name) => walk.Host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == name);
 
