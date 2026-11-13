@@ -12,7 +12,7 @@ namespace Bullseye.Ai.Host;
 /// <summary>
 /// The AI host's control link, as the control host calls it. <c>Apply</c> stores the configuration and hands it to the analysis
 /// runtime, <c>GetStatus</c> answers what runs, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and <c>SetPtzState</c>
-/// go to the camera; <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
+/// go to the camera, as do autotrack's <c>Follow</c> and <c>SetPtzMotion</c> (1k D2); <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
 /// <c>PutModel</c> and <c>RemoveModel</c> go to the cache of the models the control host sent (1d Task 18b), <c>TestModel</c> to the
 /// detector factory.
 /// </summary>
@@ -227,6 +227,31 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         ArgumentNullException.ThrowIfNull(request);
         _runtime?.SetPtzState(request);
         return Task.FromResult(new PtzStateReply());
+    }
+
+    /// <summary>1k D2: autotrack's pick by point, or its stop. Without analysis every camera is refused not_running.</summary>
+    public override Task<FollowReply> Follow(FollowRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _runtime is null
+            ? Task.FromResult(request.Stop ? new FollowReply() : new FollowReply { Refused = Domain.Pipeline.FollowTarget.NotRunning })
+            : _runtime.FollowAsync(request, context?.CancellationToken ?? default);
+    }
+
+    /// <summary>1k D4: the image motion of autotrack's commands; segments the pipeline cannot take are refused as an invalid argument.</summary>
+    public override Task<PtzMotionReply> SetPtzMotion(PtzMotion request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            _runtime?.SetPtzMotion(request);
+        }
+        catch (ArgumentException error)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, error.Message));
+        }
+
+        return Task.FromResult(new PtzMotionReply());
     }
 
     public override Task<PutModelReply> PutModel(IAsyncStreamReader<ModelPart> requestStream, ServerCallContext context)

@@ -39,6 +39,9 @@ public sealed class KalmanBox
         }
     }
 
+    /// <summary>The centre's estimated speed, fractions of the frame per second (1k D2: autotrack predicts the target by it).</summary>
+    public (float X, float Y) Velocity => (_cx.Speed, _cy.Speed);
+
     /// <summary>Moves the state forward to <paramref name="at"/>. A time not after the current one changes nothing.</summary>
     public void Predict(DateTimeOffset at)
     {

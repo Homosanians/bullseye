@@ -116,4 +116,9 @@ public interface IPipelineSink
 
     /// <summary>D15: the frame as a JPEG of at most about 40 KB, encoded during the call; empty when it cannot be encoded.</summary>
     byte[] EncodeBestFrame(DecodedFrame frame);
+
+    /// <summary>1k D2: the followed track at a detector step of a followed camera. A sink that follows nothing leaves it.</summary>
+    void Target(TargetReport report)
+    {
+    }
 }

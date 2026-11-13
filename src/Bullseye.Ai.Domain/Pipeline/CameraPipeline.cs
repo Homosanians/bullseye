@@ -64,6 +64,13 @@ public sealed class CameraPipeline
     // 1k D4: the image motion of autotrack's own moves, and the time of the last tracker step it was applied up to.
     private readonly MotionPlan _plan = new();
     private DateTimeOffset? _lastStepAt;
+
+    // 1k D2, D3: the followed track's number while autotrack follows one; tier 0 stays on, and its box goes out at every detector step.
+    private long? _follow;
+
+    // The token of the request that made the follow: only that request's undo (UndoFollow) ends it.
+    private long _followToken;
+    private readonly List<FollowCandidate> _candidates = [];
     private readonly Dictionary<long, TrackState> _tracks = [];
 
     // F7 (detection.keep_weak): the weak tracker and its tracks, apart from the camera's own, which they never touch.
@@ -143,6 +150,9 @@ public sealed class CameraPipeline
 
     /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
     internal MotionDetector? Motion => _motion;
+
+    /// <summary>1k D2: the number of the track autotrack follows; null while none is.</summary>
+    public long? Followed => _follow;
 
     /// <summary>Confirmed tracks alive now, reported or not.</summary>
     public int LiveTracks => _tracks.Count;
@@ -279,6 +289,70 @@ public sealed class CameraPipeline
     /// by the same, so it compares places in the scene. The segments replace what was planned from their first start on.
     /// </summary>
     public void SetMotion(IReadOnlyList<MotionSegment> segments) => _plan.Set(segments);
+
+    /// <summary>
+    /// 1k D2: autotrack follows the track picked at (<paramref name="x"/>, <paramref name="y"/>) among the camera's confirmed tracks of
+    /// <paramref name="labels"/> (<see cref="FollowTarget.Pick"/>). From then on tier 0 stays on (D3) and each detector step sends the
+    /// track's box (<see cref="IPipelineSink.Target"/>). Every follow ends with exactly one lost box: its track ended, another pick
+    /// replaced it, <see cref="StopFollow"/>, or <see cref="UndoFollow"/>. Refused <see cref="FollowTarget.NothingThere"/> when no track
+    /// is picked; the follow before it then goes on. Picking the track followed already keeps its follow, with the new token.
+    /// </summary>
+    /// <param name="token">The request's own number, for <see cref="UndoFollow"/>; 0 for none.</param>
+    public FollowOutcome Follow(float x, float y, IReadOnlyCollection<string> labels, long token = 0)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        _candidates.Clear();
+        foreach (TrackState track in _tracks.Values)
+        {
+            _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+        }
+
+        int picked = FollowTarget.Pick(_candidates, x, y, labels);
+        if (picked < 0)
+        {
+            return FollowOutcome.Refuse(FollowTarget.NothingThere);
+        }
+
+        FollowCandidate target = _candidates[picked];
+        if (_follow != target.Number)
+        {
+            EndFollow(FollowTarget.Replaced);
+        }
+
+        _follow = target.Number;
+        _followToken = token;
+        return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null);
+    }
+
+    /// <summary>1k D2: autotrack follows nothing any more (its lost box goes out); the detector's gate is the camera's own again.</summary>
+    public void StopFollow() => EndFollow(FollowTarget.Stopped);
+
+    /// <summary>
+    /// 1k D2: the request <paramref name="token"/> made a follow its caller never learnt of (it gave up waiting): when that follow is still
+    /// the one in force, it ends, with its lost box. Otherwise (the request was refused, or its follow was replaced, stopped or ended)
+    /// nothing changes: no follow is ever put back.
+    /// </summary>
+    public void UndoFollow(long token)
+    {
+        if (token != 0 && _follow is not null && _followToken == token)
+        {
+            EndFollow(FollowTarget.Undone);
+        }
+    }
+
+    // The follow in force ends: its last box goes out, lost, with the reason.
+    private void EndFollow(string reason)
+    {
+        if (_follow is not { } number)
+        {
+            return;
+        }
+
+        _follow = null;
+        _followToken = 0;
+        Box box = _tracks.TryGetValue(number, out TrackState? track) ? track.LastBox : default;
+        _sink.Target(new TargetReport(CameraId, number, box, 0f, 0f, _lastFrameAt, Matched: false, Lost: true, reason));
+    }
 
     /// <summary>
     /// Changed settings for the camera: its live tracks end, and the stages start again with them; motion keeps its background.
@@ -422,7 +496,8 @@ public sealed class CameraPipeline
     private void Gate(in AnalysisFrame frame)
     {
         DateTimeOffset at = frame.At;
-        bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true };
+        // 1k D3: a followed camera runs at its rate whatever motion says. The trace names no cause of its own (a replay never follows).
+        bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true } || _follow is not null;
         bool woke = tierZero && !_awake;
         if (woke)
         {
@@ -610,6 +685,20 @@ public sealed class CameraPipeline
         {
             TrackWeak(at);
         }
+
+        SendTarget(at);
+    }
+
+    /// <summary>1k D2: the followed track's box at this step, while one is followed (its end sends the last one, lost).</summary>
+    private void SendTarget(DateTimeOffset at)
+    {
+        if (_follow is not { } number || !_tracks.TryGetValue(number, out TrackState? track))
+        {
+            return;
+        }
+
+        _tracker.TryEstimate(number, out _, out float vx, out float vy);
+        _sink.Target(new TargetReport(CameraId, number, track.LastBox, vx, vy, at, Matched: track.LastMatchedAt == at, Lost: false));
     }
 
     /// <summary>
@@ -867,6 +956,14 @@ public sealed class CameraPipeline
     /// <param name="merged">F7: a weak track ended because it lay over a live track (the trace's reason).</param>
     private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
     {
+        if (!track.Weak && _follow == track.Number)
+        {
+            // 1k D2: the followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
+            _follow = null;
+            _followToken = 0;
+            _sink.Target(new TargetReport(CameraId, track.Number, track.LastBox, 0f, 0f, at, Matched: false, Lost: true, FollowTarget.Ended));
+        }
+
         IReadOnlyList<ZoneVisit> visits = _zones.Close(track.Number, track.LastMatchedAt);
         bool remembered = false;
         if (track.Reported)

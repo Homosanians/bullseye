@@ -36,6 +36,29 @@ public interface IAiHost
     Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation);
 
     /// <summary>
+    /// The same, saying (1k D4) whether the move is autotrack's own, whose motion <see cref="SetPtzMotionAsync"/> sent: its end then keeps
+    /// the camera's tracks. A link that cannot say it sends the state alone, and the move's end ends the tracks (D26).
+    /// </summary>
+    Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, bool ownMove, CancellationToken cancellation) =>
+        SetPtzStateAsync(cameraId, atHome, moving, cancellation);
+
+    /// <summary>
+    /// 1k D2: follows the camera's track at the request's point (its reply names the track, or why not: <c>nothing_there</c>,
+    /// <c>not_running</c>), or with <c>stop</c> follows nothing. The followed track's boxes come in <see cref="WatchAsync"/> as targets.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host cannot be reached or did not answer in time.</exception>
+    Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link follows nothing.");
+
+    /// <summary>
+    /// 1k D2, D4: the image motion autotrack's commands should cause (picture motion, on the frames' timeline). Nothing is sent while the
+    /// AI host is not dialled.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host cannot be reached, did not answer, or refused the segments.</exception>
+    Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation) =>
+        throw new AiHostUnavailableException("This AI host link sends no motion.");
+
+    /// <summary>
     /// Sends one model of the library (1d Task 18b): <paramref name="first"/> carries its entry and size, <paramref name="file"/> its bytes
     /// (null for an entry without a file). The AI host keeps it only when the hash is the entry's.
     /// </summary>

@@ -30,6 +30,12 @@ service AiHostControl {
   // Analysis replay: one camera's recorded span through its tier 0 and tier 1 code, with every stage's verdict streamed back in
   // batches. Nothing is stored. One replay at a time; a second call ends at once with `busy`. Cancelling the call cancels the replay.
   rpc RunReplay(ReplayRequest) returns (stream ReplayBatch);
+  // 1k D2: autotrack picks its target by a point on the picture. The camera's confirmed track whose box holds the point (reported or
+  // not), else the nearest within 0.1 of the picture, of the asked labels, becomes the followed one: its TargetBox is then sent at every
+  // detector step, and the detector runs at the camera's rate while it is followed. `stop` ends the follow.
+  rpc Follow(FollowRequest) returns (FollowReply);
+  // 1k D2, D4: the image motion autotrack's commands should cause. The pipeline shifts every live box by it before each tracker step.
+  rpc SetPtzMotion(PtzMotion) returns (PtzMotionReply);
 }
 
 message AnalysisConfiguration {
@@ -81,8 +87,40 @@ message ApplyAnalysisReply { int64 applied_version = 1; repeated string refused_
 
 message TriggerRequest { string camera_id = 1; int64 until_unix_ms = 2; string source = 3; string kind = 4; }
 message TriggerReply {}
-message PtzStateRequest { string camera_id = 1; bool at_home = 2; bool moving = 3; int64 at_unix_ms = 4; }
+// own_move (1k D4): the move that is ending is autotrack's own, whose motion SetPtzMotion sent: its end does not end the tracks.
+message PtzStateRequest { string camera_id = 1; bool at_home = 2; bool moving = 3; int64 at_unix_ms = 4; bool own_move = 5; }
 message PtzStateReply {}
+
+// A box as fractions 0..1 of the picture: its top-left and bottom-right corners.
+message FrameBox { float x1 = 1; float y1 = 2; float x2 = 3; float y2 = 4; }
+// 1k D2. x and y are fractions of the picture; labels are the labels or sub-labels a target may have (empty: any). at_unix_ms is when
+// the point was chosen, on the unified timeline; the pick is made on the camera's tracks as they are when the request is taken.
+// stop alone ends the camera's follow.
+message FollowRequest { string camera_id = 1; float x = 2; float y = 3; int64 at_unix_ms = 4; repeated string labels = 5; bool stop = 6; }
+// refused: nothing_there (no track of the labels at the point) | not_running (the camera's analysis does not run); empty when picked
+// or stopped.
+message FollowReply { string track_id = 1; string label = 2; FrameBox box = 3; string refused = 4; string sub_label = 5; }
+// 1k D2: the followed track at one detector step. box is its last matched box shifted by our own motion since; vx and vy its tracker's
+// speed, fractions of the picture per second; matched whether this step's detections fed it; lost when the follow ended, the last box
+// of it: every follow ends with exactly one lost, its reason ended (the track ended) | replaced (another pick) | stopped | undone (the
+// request that made it was given up by its caller, so this track id may be one the control host never got).
+message TargetBox {
+  string camera_id = 1;
+  string track_id = 2;
+  FrameBox box = 3;
+  float vx = 4;
+  float vy = 5;
+  int64 at_unix_ms = 6;
+  bool matched = 7;
+  bool lost = 8;
+  string reason = 9;                 // on a lost box only; empty otherwise
+}
+// 1k D2: segment times are on the unified timeline of the frames (the camera's clock corrected by its offset). Picture motion, not the
+// camera's: a pan right moves the picture left (dx < 0). scale_per_s is the rate of the log of the size (0: no zoom). The segments
+// replace what was planned from their first start on.
+message PtzMotion { string camera_id = 1; repeated PtzMotionSegment segments = 2; }
+message PtzMotionSegment { int64 from_unix_ms = 1; int64 to_unix_ms = 2; float dx_per_s = 3; float dy_per_s = 4; float scale_per_s = 5; }
+message PtzMotionReply {}
 
 message WatchResultsRequest {}
 message AnalysisResult {
@@ -90,6 +128,7 @@ message AnalysisResult {
     MotionChange motion = 1;
     TrackChange track = 2;
     FeedState feed = 3;
+    TargetBox target = 4;            // 1k D2: the followed track, at every detector step of a followed camera
   }
 }
 message MotionChange { string camera_id = 1; bool started = 2; int64 at_unix_ms = 3; }

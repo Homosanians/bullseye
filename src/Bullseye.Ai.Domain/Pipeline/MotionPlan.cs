@@ -39,11 +39,11 @@ public sealed class MotionPlan
 
     /// <summary>
     /// Takes <paramref name="segments"/> in place of what was planned from the earliest of their starts on: a segment held that runs past
-    /// that start is cut there. No segments changes nothing; a segment that ends before it starts, or a speed that is not a number, is refused.
+    /// that start is cut there. No segments changes nothing; segments <see cref="Check"/> refuses are refused.
     /// </summary>
     public void Set(IReadOnlyList<MotionSegment> segments)
     {
-        ArgumentNullException.ThrowIfNull(segments);
+        Check(segments);
         if (segments.Count == 0)
         {
             return;
@@ -52,21 +52,6 @@ public sealed class MotionPlan
         DateTimeOffset from = DateTimeOffset.MaxValue;
         foreach (MotionSegment segment in segments)
         {
-            if (segment.To < segment.From)
-            {
-                throw new ArgumentException("A motion segment cannot end before it starts.", nameof(segments));
-            }
-
-            if (!float.IsFinite(segment.DxPerS) || !float.IsFinite(segment.DyPerS) || !float.IsFinite(segment.ScalePerS))
-            {
-                throw new ArgumentException("A motion segment's speeds must be finite numbers.", nameof(segments));
-            }
-
-            if (Math.Abs(segment.ScalePerS) > MaxScalePerS)
-            {
-                throw new ArgumentException("A motion segment's zoom rate is beyond what a camera can do.", nameof(segments));
-            }
-
             from = segment.From < from ? segment.From : from;
         }
 
@@ -85,6 +70,33 @@ public sealed class MotionPlan
         _segments.RemoveRange(kept, _segments.Count - kept);
         _segments.AddRange(segments);
         _segments.Sort(static (a, b) => a.From.CompareTo(b.From));
+    }
+
+    /// <summary>
+    /// Refuses, with <see cref="ArgumentException"/>, segments <see cref="Set"/> cannot take: one that ends before it starts, a speed that is
+    /// not a number, or a zoom rate past <see cref="MaxScalePerS"/>. Where segments come in (the AI host's <c>SetPtzMotion</c>) they are
+    /// checked by it, so the pipeline's thread never meets a bad one.
+    /// </summary>
+    public static void Check(IReadOnlyList<MotionSegment> segments)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        foreach (MotionSegment segment in segments)
+        {
+            if (segment.To < segment.From)
+            {
+                throw new ArgumentException("A motion segment cannot end before it starts.", nameof(segments));
+            }
+
+            if (!float.IsFinite(segment.DxPerS) || !float.IsFinite(segment.DyPerS) || !float.IsFinite(segment.ScalePerS))
+            {
+                throw new ArgumentException("A motion segment's speeds must be finite numbers.", nameof(segments));
+            }
+
+            if (Math.Abs(segment.ScalePerS) > MaxScalePerS)
+            {
+                throw new ArgumentException("A motion segment's zoom rate is beyond what a camera can do.", nameof(segments));
+            }
+        }
     }
 
     /// <summary>Drops every segment.</summary>

@@ -71,6 +71,7 @@ public sealed class AnalysisRuntime : IDisposable
     private string _requestedModel = string.Empty;
     private string _refusedModel = string.Empty;
     private long _trackNumbers;
+    private long _followTokens;
     private int _analysisWidth;
     private long _order;
     private bool _disposed;
@@ -188,18 +189,119 @@ public sealed class AnalysisRuntime : IDisposable
         runner?.Trigger(DateTimeOffset.FromUnixTimeMilliseconds(request.UntilUnixMs));
     }
 
-    /// <summary>D26: where a PTZ camera is. Kept for a camera that is not running yet.</summary>
+    /// <summary>D26: where a PTZ camera is, and (1k D4) whether the move is autotrack's own. Kept for a camera that is not running yet.</summary>
     public void SetPtzState(PtzStateRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         CameraRunner? runner;
         lock (_gate)
         {
-            _ptz[request.CameraId] = new PtzCommandState(request.AtHome, request.Moving);
+            _ptz[request.CameraId] = new PtzCommandState(request.AtHome, request.Moving, request.OwnMove);
             _runners.TryGetValue(request.CameraId, out runner);
         }
 
-        runner?.SetPtz(request.AtHome, request.Moving);
+        runner?.SetPtz(request.AtHome, request.Moving, request.OwnMove);
+    }
+
+    /// <summary>
+    /// 1k D2: how long a follow request waits for its camera's thread to take it (its next unit or frame). A camera whose feed is quiet
+    /// that long is answered <see cref="FollowTarget.NotRunning"/>.
+    /// </summary>
+    public static readonly TimeSpan FollowWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// 1k D2: picks the camera's track at the request's point and follows it, or, with <c>stop</c>, follows nothing. A camera whose analysis
+    /// does not run is refused <see cref="FollowTarget.NotRunning"/>; a point on no track of the labels, <see cref="FollowTarget.NothingThere"/>.
+    /// </summary>
+    public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        CameraRunner? runner;
+        lock (_gate)
+        {
+            _runners.TryGetValue(request.CameraId, out runner);
+        }
+
+        if (request.Stop)
+        {
+            runner?.StopFollow();
+            return new FollowReply();
+        }
+
+        if (runner is null)
+        {
+            return new FollowReply { Refused = FollowTarget.NotRunning };
+        }
+
+        var ticket = new FollowTicket(Interlocked.Increment(ref _followTokens));
+        FollowOutcome outcome;
+        try
+        {
+            outcome = await runner.FollowAsync(request.X, request.Y, [.. request.Labels], ticket).WaitAsync(FollowWait, _time, cancellation).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The camera's thread did not take it in time (a quiet feed).
+            GiveUp(runner, ticket);
+            return new FollowReply { Refused = FollowTarget.NotRunning };
+        }
+        catch (OperationCanceledException)
+        {
+            GiveUp(runner, ticket);
+            throw;
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            // Picked, but the caller is gone and will not get the reply.
+            GiveUp(runner, ticket);
+            cancellation.ThrowIfCancellationRequested();
+        }
+
+        return outcome.Refused is { } refused
+            ? new FollowReply { Refused = refused }
+            : new FollowReply { TrackId = runner.TrackId(outcome.Number), Label = outcome.Label, SubLabel = outcome.SubLabel ?? string.Empty, Box = CameraRunner.ToWire(outcome.Box) };
+    }
+
+    /// <summary>
+    /// A follow request whose reply will not reach its caller makes no follow: not yet taken, it never will be; taken, the follow it made
+    /// ends (lost, undone) if it is still the one in force. Any other follow of the camera stays; none is put back.
+    /// </summary>
+    private static void GiveUp(CameraRunner runner, FollowTicket ticket)
+    {
+        if (!ticket.TryAbandon())
+        {
+            runner.UndoFollow(ticket.Token);
+        }
+    }
+
+    /// <summary>
+    /// 1k D4: the image motion autotrack's commands should cause, for the camera's pipeline. Segments it cannot take are refused here with
+    /// <see cref="ArgumentException"/>, never on the camera's thread. A camera that is not running drops them: it has no tracks to shift.
+    /// </summary>
+    public void SetPtzMotion(PtzMotion request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var segments = new MotionSegment[request.Segments.Count];
+        for (int i = 0; i < segments.Length; i++)
+        {
+            PtzMotionSegment segment = request.Segments[i];
+            segments[i] = new MotionSegment(
+                DateTimeOffset.FromUnixTimeMilliseconds(segment.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(segment.ToUnixMs),
+                segment.DxPerS, segment.DyPerS, segment.ScalePerS);
+        }
+
+        MotionPlan.Check(segments);
+        CameraRunner? runner;
+        lock (_gate)
+        {
+            _runners.TryGetValue(request.CameraId, out runner);
+        }
+
+        if (segments.Length > 0)
+        {
+            runner?.SetMotion(segments);
+        }
     }
 
     public AiStatusReply GetStatus()
@@ -492,7 +594,7 @@ public sealed class AnalysisRuntime : IDisposable
             _decoderMetrics, _time, _logger, format, _feed.Buffer(settings.CameraId), PipelineTrace);
         if (_ptz.TryGetValue(settings.CameraId, out PtzCommandState ptz))
         {
-            runner.SetPtz(ptz.AtHome, ptz.Moving);
+            runner.SetPtz(ptz.AtHome, ptz.Moving, ptz.OwnMove);
         }
 
         runner.Start();
@@ -659,5 +761,5 @@ public sealed class AnalysisRuntime : IDisposable
 
     private sealed record Restart(CameraRunner Old, CameraSettings Settings, CameraAnalysis Source);
 
-    private readonly record struct PtzCommandState(bool AtHome, bool Moving);
+    private readonly record struct PtzCommandState(bool AtHome, bool Moving, bool OwnMove);
 }

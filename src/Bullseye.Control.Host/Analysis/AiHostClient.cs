@@ -277,7 +277,10 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         await CallAsync((client, options) => client.TriggerAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
-    public async Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation)
+    public Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation) =>
+        SetPtzStateAsync(cameraId, atHome, moving, ownMove: false, cancellation);
+
+    public async Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, bool ownMove, CancellationToken cancellation)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         if (!_marker.IsWanted)
@@ -285,8 +288,33 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
             return;
         }
 
-        var request = new PtzStateRequest { CameraId = cameraId, AtHome = atHome, Moving = moving, AtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds() };
+        var request = new PtzStateRequest { CameraId = cameraId, AtHome = atHome, Moving = moving, AtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds(), OwnMove = ownMove };
         await CallAsync((client, options) => client.SetPtzStateAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
+    }
+
+    public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrEmpty(request.CameraId);
+        if (!_marker.IsWanted)
+        {
+            // No camera uses the detector: none can be followed, and the AI host is not dialled.
+            return request.Stop ? new FollowReply() : new FollowReply { Refused = "not_running" };
+        }
+
+        return await CallAsync((client, options) => client.FollowAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
+    }
+
+    public async Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(motion);
+        ArgumentException.ThrowIfNullOrEmpty(motion.CameraId);
+        if (!_marker.IsWanted)
+        {
+            return;
+        }
+
+        await CallAsync((client, options) => client.SetPtzMotionAsync(motion, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
