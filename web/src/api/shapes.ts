@@ -134,8 +134,10 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
+  type PtzSpeedStep,
   type PtzCalibrationAxis,
   type PtzCalibrationPoint,
   type PtzCalibrationStart,
@@ -956,7 +958,29 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isNullable(isPtzNode)(value.node) &&
     isPtzHome(value.home) &&
     (value.moveModes === undefined ||
-      (Array.isArray(value.moveModes) && value.moveModes.every(isString)))
+      (Array.isArray(value.moveModes) && value.moveModes.every(isString))) &&
+    (value.response === undefined || isNullable(isPtzResponse)(value.response))
+  );
+}
+
+const isPtzSpeedStep = (value: unknown): value is PtzSpeedStep =>
+  isRecord(value) && isNumber(value.velocity) && isNumber(value.imageSpeed);
+
+export function isPtzResponse(value: unknown): value is PtzResponse {
+  return (
+    isRecord(value) &&
+    isIso(value.measuredAt) &&
+    isNullable(isNumber)(value.stepDelayMs) &&
+    isNullable(isNumber)(value.stepTimeMs) &&
+    isNullable(isNumber)(value.continuousDelayMs) &&
+    Array.isArray(value.panSpeeds) &&
+    value.panSpeeds.every(isPtzSpeedStep) &&
+    Array.isArray(value.tiltSpeeds) &&
+    value.tiltSpeeds.every(isPtzSpeedStep) &&
+    isBoolean(value.panContinuous) &&
+    isBoolean(value.tiltContinuous) &&
+    isRecord(value.missing) &&
+    Object.values(value.missing).every(isString)
   );
 }
 

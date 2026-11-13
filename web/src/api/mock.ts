@@ -1980,6 +1980,9 @@ export function createMockControlPlane(
       return ptzAnswer(outcome);
     },
 
+    'POST devices/{id}/ptz/response/measure': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.measureResponse(id)) : deviceMissing(),
+
     'POST devices/{id}/ptz/calibration/end': (_request, id) => {
       if (!findDevice(id)) return deviceMissing();
       const outcome = ptz.calibrationEnd(id);

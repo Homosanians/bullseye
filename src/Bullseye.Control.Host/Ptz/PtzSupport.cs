@@ -170,6 +170,15 @@ public sealed class PtzOptions
     /// <summary>The most the self-test takes. It usually takes under ten seconds; a slow camera (a tested camera ran past 30) takes longer.</summary>
     public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// How long each speed run of the response measurement (1k D8) reads the camera once it is seen to move: long enough for a speed that cheap cameras ramp up
+    /// to, short enough that five runs a way fit in the range. Wall-clock.
+    /// </summary>
+    public TimeSpan ResponseSample { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>The most the response measurement takes: a step, then five speed runs on each axis, each with its settle.</summary>
+    public TimeSpan ResponseBudget { get; init; } = TimeSpan.FromSeconds(90);
+
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);
 }

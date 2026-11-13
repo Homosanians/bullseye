@@ -37,6 +37,7 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
   type PtzZoomRequest,
@@ -105,6 +106,8 @@ interface State {
     start: State['position'];
     step: { axis: PtzCalibrationAxis; turn: number } | null;
   } | null;
+  /** When the response measurement ran; null until it has. Its speeds are read with the shares of the moment, as the box does. */
+  responseMeasuredAt: string | null;
 }
 
 /** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
@@ -216,6 +219,7 @@ function seed(behaviour: Behaviour): State {
     told: [],
     shares: { pan: null, tilt: null },
     calibration: null,
+    responseMeasuredAt: null,
   };
 }
 
@@ -274,6 +278,8 @@ export interface MockPtz {
     request: PtzCalibrationPointRequest,
   ) => PtzOutcome<PtzCalibrationPoint>;
   calibrationEnd: (deviceId: string) => PtzOutcome<undefined>;
+  /** Measures how the camera answers (autotrack): a camera that does not report where it points is refused; an uncalibrated axis gets no speeds. */
+  measureResponse: (deviceId: string) => PtzOutcome<PtzResponse>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
@@ -320,6 +326,46 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       'No calibration was started',
       'Start the calibration again from the camera’s PTZ settings.',
     );
+
+  /**
+   * The measured response, its speeds worked out with the shares saved now (a picture a second at full velocity on a quarter-range view), so a calibration
+   * made after the measurement shows at once; null until it has run.
+   */
+  function responseOf(state: State): PtzResponse | null {
+    return state.responseMeasuredAt === null ? null : responseAt(state, state.responseMeasuredAt);
+  }
+
+  function responseAt(state: State, measuredAt: string): PtzResponse {
+    const speeds = (share: number | null) =>
+      share === null
+        ? []
+        : [0.2, 0.4, 0.6, 0.8, 1].map((velocity) => ({
+            velocity,
+            imageSpeed: Math.round(((velocity * 0.25) / share) * 1000) / 1000,
+          }));
+    const uncalibrated = [
+      state.shares.pan === null ? 'pan' : null,
+      state.shares.tilt === null ? 'tilt' : null,
+    ]
+      .filter((axis) => axis !== null)
+      .join(' and ');
+    return {
+      measuredAt,
+      stepDelayMs: 600,
+      stepTimeMs: 700,
+      continuousDelayMs: 550,
+      panSpeeds: speeds(state.shares.pan),
+      tiltSpeeds: speeds(state.shares.tilt),
+      // Continuous only with a table of speeds to drive it by, as the box says: an uncalibrated axis has none yet.
+      panContinuous: state.shares.pan !== null,
+      tiltContinuous: state.shares.tilt !== null,
+      missing: uncalibrated
+        ? {
+            calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.`,
+          }
+        : {},
+    };
+  }
 
   /** What passed the test, for the capabilities and for what is offered. */
   function caps(state: State): PtzCapabilities {
@@ -371,6 +417,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
       moveModes: full ? ['fov', 'absolute'] : ['fov'],
+      response: responseOf(state),
     };
   }
 
@@ -930,6 +977,24 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
                   ]
                 : [],
           });
+        },
+        true,
+      ),
+    measureResponse: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (!reports(state)) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              "This camera's response can't be measured",
+              'It does not say where it points, so there is nothing to time its moves by. Autotrack moves it in steps with standard timings.',
+            );
+          }
+          const measuredAt = new Date(now()).toISOString();
+          state.responseMeasuredAt = measuredAt;
+          return done(responseAt(state, measuredAt));
         },
         true,
       ),

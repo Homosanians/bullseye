@@ -45,6 +45,12 @@ public sealed record PtzCapabilities
     /// <summary>Where the camera was after the test sent it home and it was seen to move there; null where that was not seen.</summary>
     public PtzPoint? HomePosition { get; init; }
 
+    /// <summary>
+    /// How the camera answers its commands, as the response measurement found (1k D8); null until it has run. Kept through a self-test, which measures none
+    /// of it (<c>PtzStore.SaveCapabilities</c>).
+    /// </summary>
+    public Autotrack.PtzResponse? Response { get; init; }
+
     public bool Tested => TestedAt is not null;
 
     /// <summary>
