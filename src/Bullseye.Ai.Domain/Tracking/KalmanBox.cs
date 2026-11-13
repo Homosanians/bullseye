@@ -55,6 +55,34 @@ public sealed class KalmanBox
         At = at;
     }
 
+    /// <summary>
+    /// Moves the box by the image motion of the camera's own move, as <see cref="Box.Shifted"/> does: a zoom by
+    /// <paramref name="scale"/> about the middle of the picture, then a move by <paramref name="dx"/> and <paramref name="dy"/>
+    /// (fractions of the frame). The speeds are multiplied by the zoom, since the object's pace looks that much larger; a pan leaves
+    /// them as they are. The uncertainty stays.
+    /// </summary>
+    public void Shift(float dx, float dy, float scale)
+    {
+        if (!float.IsFinite(dx) || !float.IsFinite(dy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(dx), "A shift must be a finite number.");
+        }
+
+        if (!float.IsFinite(scale) || scale <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), scale, "A scale must be a finite number above 0.");
+        }
+
+        _cx.Position = 0.5f + (scale * (_cx.Position - 0.5f)) + dx;
+        _cy.Position = 0.5f + (scale * (_cy.Position - 0.5f)) + dy;
+        _w.Position *= scale;
+        _h.Position *= scale;
+        _cx.Speed *= scale;
+        _cy.Speed *= scale;
+        _w.Speed *= scale;
+        _h.Speed *= scale;
+    }
+
     /// <summary>Corrects the state, at its current time, with a measured box.</summary>
     public void Update(Box measured)
     {

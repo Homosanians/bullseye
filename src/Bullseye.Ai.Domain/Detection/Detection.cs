@@ -10,6 +10,18 @@ public readonly record struct Box(float X1, float Y1, float X2, float Y2)
     /// <summary>The bottom centre of the box: the point that is tested against a zone, never the overlap.</summary>
     public (float X, float Y) GroundPoint => ((X1 + X2) / 2f, Y2);
 
+    /// <summary>
+    /// Where the camera's own move puts the box in the picture: a zoom by <paramref name="scale"/> about the middle of the
+    /// picture (0.5, 0.5), which moves the centre away from the middle and multiplies the size, then a move by <paramref name="dx"/> and
+    /// <paramref name="dy"/> (fractions of the frame).
+    /// </summary>
+    public Box Shifted(float dx, float dy, float scale)
+    {
+        float cx = 0.5f + (scale * (((X1 + X2) / 2f) - 0.5f)) + dx, cy = 0.5f + (scale * (((Y1 + Y2) / 2f) - 0.5f)) + dy;
+        float halfWidth = Width * scale / 2f, halfHeight = Height * scale / 2f;
+        return new Box(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight);
+    }
+
     /// <summary>The area of the overlap over the area of the union; 0 for boxes that do not overlap, and for empty ones.</summary>
     public static float IoU(Box a, Box b)
     {
