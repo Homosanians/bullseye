@@ -102,7 +102,7 @@ public class FollowTargetTests
             DateTimeOffset at = PipelineRig.At(i / 10.0);
             if (i == 20)
             {
-                driver.Apply(new DriverCommand.Follow(0.34f, 0.6f, [], o => outcome = o));
+                driver.Apply(new DriverCommand.Follow(0.34f, 0.6f, [], new FollowTicket(1), o => outcome = o));
             }
 
             // Past the trigger and the tracker's remove-after, a followed camera still decodes each unit and keeps its target.
@@ -185,6 +185,74 @@ public class FollowTargetTests
     }
 
     [Fact]
+    public void An_undone_follow_gives_back_the_one_it_replaced_and_no_other_is_touched()
+    {
+        PipelineRig rig = Standing(0.2, 0.6);
+        long first = rig.Pipeline.Follow(0.24f, 0.6f, [], token: 1).Number;
+        long second = rig.Pipeline.Follow(0.64f, 0.6f, [], token: 2).Number;
+        Assert.NotEqual(first, second);
+
+        // A token that is not the follow in force changes nothing; the one that is gives the first follow back.
+        rig.Pipeline.UndoFollow(1);
+        Assert.Equal(second, rig.Pipeline.Followed);
+        rig.Pipeline.UndoFollow(2);
+        Assert.Equal(first, rig.Pipeline.Followed);
+
+        // The first is its own token's again: undoing the second once more changes nothing.
+        rig.Pipeline.UndoFollow(2);
+        Assert.Equal(first, rig.Pipeline.Followed);
+        rig.Pipeline.UndoFollow(1);
+        Assert.Null(rig.Pipeline.Followed);
+    }
+
+    [Fact]
+    public void A_request_its_caller_gave_up_on_is_never_picked()
+    {
+        var sink = new PipelineRig();
+        var driver = new CameraPipelineDriver(PipelineRig.Settings(), () => 1, sink);
+        driver.Apply(new DriverCommand.Wake(PipelineRig.At(2), ArrivedAt: PipelineRig.At(0)));
+        Run(driver, new SceneRenderer(), PipelineRig.ColorBlob(), 0, 2, PipelineRig.Walker(0.3));
+        var ticket = new FollowTicket(5);
+        Assert.True(ticket.TryAbandon());
+        FollowOutcome? outcome = null;
+
+        driver.Apply(new DriverCommand.Follow(0.34f, 0.6f, [], ticket, o => outcome = o));
+
+        Assert.Equal(FollowTarget.NotRunning, outcome?.Refused);
+        Assert.Null(driver.Pipeline.Followed);
+        Assert.False(ticket.TryTake());
+    }
+
+    [Fact]
+    public void A_move_that_is_not_ours_sends_the_target_lost()
+    {
+        var rig = new PipelineRig(PipelineRig.Settings(ptz: true));
+        rig.Pipeline.Trigger(PipelineRig.At(2));
+        rig.Run(0, 2, _ => [PipelineRig.Walker(0.3)]);
+        long number = rig.Pipeline.Follow(0.34f, 0.6f, []).Number;
+
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+
+        TargetReport last = Assert.Single(rig.Targets, t => t.Lost);
+        Assert.Equal(number, last.Number);
+        Assert.Null(rig.Pipeline.Followed);
+    }
+
+    [Fact]
+    public void New_settings_send_the_target_lost()
+    {
+        PipelineRig rig = Standing(0.3);
+        long number = rig.Pipeline.Follow(0.34f, 0.6f, []).Number;
+
+        rig.Pipeline.Configure(rig.Pipeline.Settings with { RateFps = 4 });
+
+        TargetReport last = Assert.Single(rig.Targets, t => t.Lost);
+        Assert.Equal(number, last.Number);
+        Assert.Null(rig.Pipeline.Followed);
+    }
+
+    [Fact]
     public void A_planned_pan_right_shifts_an_unseen_target_left()
     {
         // Through the camera's command queue, as the AI host sends them: our own move, and its motion. A pan right moves the picture
@@ -196,7 +264,7 @@ public class FollowTargetTests
         driver.Apply(new DriverCommand.Wake(PipelineRig.At(2), ArrivedAt: PipelineRig.At(0)));
         Run(driver, scene, detect, 0, 2, PipelineRig.Walker(0.46));
         FollowOutcome? outcome = null;
-        driver.Apply(new DriverCommand.Follow(0.5f, 0.6f, [], o => outcome = o));
+        driver.Apply(new DriverCommand.Follow(0.5f, 0.6f, [], new FollowTicket(1), o => outcome = o));
         Assert.Null(outcome?.Refused);
 
         driver.Apply(new DriverCommand.Ptz(AtHome: false, Moving: true, OwnMove: true));

@@ -136,8 +136,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// 1k D2: follow the track at a point. Answered on the camera's thread at its next unit or frame; a runner that has stopped answers
     /// <see cref="FollowTarget.NotRunning"/> at once. The caller bounds the wait, since a quiet feed takes it late.
     /// </summary>
-    public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels)
+    public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels, FollowTicket ticket)
     {
+        ArgumentNullException.ThrowIfNull(ticket);
         var reply = new TaskCompletionSource<FollowOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (_stopped)
         {
@@ -145,12 +146,15 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return reply.Task;
         }
 
-        _inbox.Enqueue(new DriverCommand.Follow(x, y, labels, outcome => reply.TrySetResult(outcome)));
+        _inbox.Enqueue(new DriverCommand.Follow(x, y, labels, ticket, outcome => reply.TrySetResult(outcome)));
         return reply.Task;
     }
 
     /// <summary>1k D2: follow nothing any more.</summary>
     public void StopFollow() => _inbox.Enqueue(DriverCommand.StopFollow.Instance);
+
+    /// <summary>1k D2: the follow request <paramref name="token"/> made goes, its caller having given up on it; any other follow stays.</summary>
+    public void UndoFollow(long token) => _inbox.Enqueue(new DriverCommand.UndoFollow(token));
 
     /// <summary>D30's id of the camera's track numbered <paramref name="number"/>.</summary>
     public string TrackId(long number) => _trackPrefix() + ":" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -384,6 +388,13 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 }
 
                 _slot.Return(frame);
+            }
+            else if (item is DriverCommand.Follow follow && _stopped)
+            {
+                // Stopping: the camera's tracks are about to end (their ended changes, a followed one's lost box), so a follow is not
+                // started now. Its caller is told the camera is not running, never of a track whose lost box may reach the control
+                // host before the reply.
+                follow.Reply(FollowOutcome.Refuse(FollowTarget.NotRunning));
             }
             else if (item is DriverCommand command)
             {

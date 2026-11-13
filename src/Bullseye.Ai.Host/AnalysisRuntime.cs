@@ -71,6 +71,7 @@ public sealed class AnalysisRuntime : IDisposable
     private string _requestedModel = string.Empty;
     private string _refusedModel = string.Empty;
     private long _trackNumbers;
+    private long _followTokens;
     private int _analysisWidth;
     private long _order;
     private bool _disposed;
@@ -232,22 +233,46 @@ public sealed class AnalysisRuntime : IDisposable
             return new FollowReply { Refused = FollowTarget.NotRunning };
         }
 
+        var ticket = new FollowTicket(Interlocked.Increment(ref _followTokens));
         FollowOutcome outcome;
         try
         {
-            outcome = await runner.FollowAsync(request.X, request.Y, [.. request.Labels]).WaitAsync(FollowWait, _time, cancellation).ConfigureAwait(false);
+            outcome = await runner.FollowAsync(request.X, request.Y, [.. request.Labels], ticket).WaitAsync(FollowWait, _time, cancellation).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            // The camera's thread did not take it in time (a quiet feed). It may still take it later: a stop queued behind it undoes
-            // that, so a follow nobody was told of never keeps the detector awake.
-            runner.StopFollow();
+            // The camera's thread did not take it in time (a quiet feed).
+            GiveUp(runner, ticket);
             return new FollowReply { Refused = FollowTarget.NotRunning };
+        }
+        catch (OperationCanceledException)
+        {
+            GiveUp(runner, ticket);
+            throw;
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            // Picked, but the caller is gone and will not get the reply.
+            GiveUp(runner, ticket);
+            cancellation.ThrowIfCancellationRequested();
         }
 
         return outcome.Refused is { } refused
             ? new FollowReply { Refused = refused }
             : new FollowReply { TrackId = runner.TrackId(outcome.Number), Label = outcome.Label, SubLabel = outcome.SubLabel ?? string.Empty, Box = CameraRunner.ToWire(outcome.Box) };
+    }
+
+    /// <summary>
+    /// A follow request whose reply will not reach its caller makes no follow: not yet taken, it never will be; taken, the follow it made
+    /// goes and the one it replaced comes back. Any other follow of the camera stays.
+    /// </summary>
+    private static void GiveUp(CameraRunner runner, FollowTicket ticket)
+    {
+        if (!ticket.TryAbandon())
+        {
+            runner.UndoFollow(ticket.Token);
+        }
     }
 
     /// <summary>

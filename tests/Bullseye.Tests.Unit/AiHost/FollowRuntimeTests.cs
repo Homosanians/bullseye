@@ -3,6 +3,7 @@ using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host;
 using Bullseye.Contracts.Ai;
 using Bullseye.Tests.Unit.Ai;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Google.Protobuf.Reflection;
 
@@ -61,6 +62,52 @@ public class FollowRuntimeTests
     }
 
     [Fact]
+    public async Task A_cancelled_follow_leaves_no_follow_behind()
+    {
+        await using var rig = new RuntimeRig();
+        await StandingAsync(rig, 0.3);
+
+        // The feed is quiet: the request waits in the camera's queue, and its caller goes away.
+        using var cancel = new CancellationTokenSource();
+        Task<FollowReply> following = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.34f, Y = 0.6f }, cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => following);
+
+        // The camera takes it at its next unit, and makes no follow: no target box, and the detector sleeps on a standing person.
+        rig.Pump("gate", 2, 5);
+        rig.SettleResults();
+        Assert.Null(rig.Runtime.Runner("gate")!.Pipeline.Followed);
+        Assert.Empty(Targets(rig));
+    }
+
+    [Fact]
+    public async Task A_timed_out_re_pick_keeps_the_earlier_follow()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        await using var rig = new RuntimeRig(time);
+        await StandingAsync(rig, 0.2, 0.6);
+        Task<FollowReply> first = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.24f, Y = 0.6f });
+        rig.Pump("gate", 2, 2.1);
+        FollowReply followed = await first.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Empty(followed.Refused);
+
+        // A re-pick of the other person, on a quiet feed, times out.
+        int timers = time.ActiveTimers;
+        Task<FollowReply> second = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.64f, Y = 0.6f });
+        RuntimeRig.Until(() => time.ActiveTimers > timers, "the follow's wait to start");
+        time.Advance(AnalysisRuntime.FollowWait);
+        Assert.Equal(FollowTarget.NotRunning, (await second.WaitAsync(TimeSpan.FromSeconds(30))).Refused);
+
+        // Taken late, it makes no follow, and the first goes on.
+        rig.Pump("gate", 2.1, 3);
+        rig.SettleResults();
+        Assert.EndsWith(":" + rig.Runtime.Runner("gate")!.Pipeline.Followed, followed.TrackId, StringComparison.Ordinal);
+        List<TargetBox> targets = Targets(rig);
+        Assert.NotEmpty(targets);
+        Assert.All(targets, t => Assert.Equal(followed.TrackId, t.TrackId));
+    }
+
+    [Fact]
     public async Task Motion_the_pipeline_cannot_take_is_refused_before_the_cameras_thread()
     {
         await using var rig = new RuntimeRig();
@@ -88,6 +135,23 @@ public class FollowRuntimeTests
         // The fields before 1k keep their numbers.
         Assert.Equal((1, 2, 3), (AnalysisResult.Descriptor.FindFieldByName("motion").FieldNumber, AnalysisResult.Descriptor.FindFieldByName("track").FieldNumber, AnalysisResult.Descriptor.FindFieldByName("feed").FieldNumber));
         Assert.Equal(4, PtzStateRequest.Descriptor.FindFieldByName("at_unix_ms").FieldNumber);
+    }
+
+    // A person standing at each place, tracked over two seconds of a camera event on camera "gate".
+    private static async Task StandingAsync(RuntimeRig rig, params double[] lefts)
+    {
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        rig.Scenes["gate"] = _ => [.. lefts.Select(PipelineRig.Walker)];
+        rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds(), Source = "camera", Kind = "motion" });
+        rig.Pump("gate", 0, 2);
+    }
+
+    private static List<TargetBox> Targets(RuntimeRig rig)
+    {
+        lock (rig.Received)
+        {
+            return [.. rig.Received.Where(r => r.ResultCase == AnalysisResult.ResultOneofCase.Target).Select(r => r.Target)];
+        }
     }
 
     [Fact]

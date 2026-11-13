@@ -15,6 +15,26 @@ public sealed record FollowOutcome(long Number, string Label, string? SubLabel, 
 }
 
 /// <summary>
+/// 1k D2: one follow request on its way to the camera's thread, shared by the caller that waits and the thread that takes it. Exactly one
+/// of the two wins: the thread takes it (<see cref="TryTake"/>) and picks, or the caller gives up first (<see cref="TryAbandon"/>) and it is
+/// never picked. A caller that gives up after it was taken undoes its follow by <see cref="Token"/> (<see cref="CameraPipeline.UndoFollow"/>).
+/// </summary>
+public sealed class FollowTicket(long token)
+{
+    private const int Waiting = 0, Taken = 1, Abandoned = 2;
+    private int _state;
+
+    /// <summary>The request's own number, above 0.</summary>
+    public long Token { get; } = token > 0 ? token : throw new ArgumentOutOfRangeException(nameof(token), token, "A follow request's token is above 0.");
+
+    /// <summary>The camera's thread takes the request; false when its caller gave up first.</summary>
+    public bool TryTake() => Interlocked.CompareExchange(ref _state, Taken, Waiting) == Waiting;
+
+    /// <summary>The caller gives up; false when the camera's thread took it first (its follow is then to be undone).</summary>
+    public bool TryAbandon() => Interlocked.CompareExchange(ref _state, Abandoned, Waiting) == Waiting;
+}
+
+/// <summary>
 /// 1k D2: the followed track at one detector step of a followed camera. <see cref="Box"/> is its last matched box, shifted by our own motion
 /// since (D4); <see cref="Vx"/> and <see cref="Vy"/> its tracker's speed, fractions of the frame per second; <see cref="Matched"/> whether
 /// the step's detections fed it; <see cref="Lost"/> that the track ended, which ends the follow (this is then the last one).

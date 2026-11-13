@@ -136,7 +136,13 @@ public sealed class CameraPipelineDriver
                 Pipeline.SetMotion(motion.Segments);
                 break;
             case DriverCommand.Follow follow:
-                follow.Reply(Pipeline.Follow(follow.X, follow.Y, follow.Labels));
+                // A request its caller gave up on is never picked: nobody would be told of the follow.
+                follow.Reply(follow.Ticket.TryTake()
+                    ? Pipeline.Follow(follow.X, follow.Y, follow.Labels, follow.Ticket.Token)
+                    : FollowOutcome.Refuse(FollowTarget.NotRunning));
+                break;
+            case DriverCommand.UndoFollow undo:
+                Pipeline.UndoFollow(undo.Token);
                 break;
             case DriverCommand.StopFollow:
                 Pipeline.StopFollow();
@@ -170,8 +176,14 @@ public abstract record DriverCommand
     /// <summary>1k D4: the image motion autotrack's commands should cause; checked where it entered (<see cref="MotionPlan.Check"/>).</summary>
     public sealed record Motion(IReadOnlyList<MotionSegment> Segments) : DriverCommand;
 
-    /// <summary>1k D2: follow the track at a point; <see cref="Reply"/> gets what came of it, on the pipeline's thread.</summary>
-    public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, Action<FollowOutcome> Reply) : DriverCommand;
+    /// <summary>
+    /// 1k D2: follow the track at a point, unless <see cref="Ticket"/>'s caller gave up first; <see cref="Reply"/> gets what came of it, on
+    /// the pipeline's thread.
+    /// </summary>
+    public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, FollowTicket Ticket, Action<FollowOutcome> Reply) : DriverCommand;
+
+    /// <summary>1k D2: the request with this token was taken after its caller gave up: its follow goes (<see cref="CameraPipeline.UndoFollow"/>).</summary>
+    public sealed record UndoFollow(long Token) : DriverCommand;
 
     /// <summary>1k D2: follow nothing any more.</summary>
     public sealed record StopFollow : DriverCommand

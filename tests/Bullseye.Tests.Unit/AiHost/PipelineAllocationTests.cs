@@ -42,6 +42,20 @@ public class PipelineAllocationTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// 1k D2: a followed camera's frame costs no more: its target box goes out at every step as a value, and the pick allocates nothing
+    /// once made.
+    /// </summary>
+    [Fact]
+    public void A_followed_frame_allocates_nothing_beyond_the_known_figure()
+    {
+        long followed = MeasureLiveFrames(trace: null, follow: true);
+        long plain = MeasureLiveFrames(trace: null);
+
+        Assert.True(followed / Measured <= KnownBytesPerFrame, $"{followed / Measured} bytes a frame followed");
+        Assert.True(followed / Measured < (plain / Measured) + NewAllocationPerFrame, $"{followed / Measured} bytes a frame followed, {plain / Measured} not");
+    }
+
+    /// <summary>
     /// The baseline is this run's own: the same scene with a trace that keeps nothing, so a runtime's update moves both alike. The
     /// trace-off pipeline allocates no more than it: no hook builds anything for a trace that is not there. (An allocation made
     /// before a hook's null check would land in both measures alike; the known figure above is the bound on that.)
@@ -176,7 +190,8 @@ public class PipelineAllocationTests(ITestOutputHelper output)
 
     /// <summary>The bytes a pipeline allocates over <see cref="Measured"/> frames of the steady state.</summary>
     /// <param name="extra">More detections on each due frame, none of which makes a track: half too small, half under the least score.</param>
-    private long MeasureLiveFrames(IPipelineTrace? trace, int extra = 0)
+    /// <param name="follow">1k D2: the walker is followed from the end of the warm-up: one target box per detector step.</param>
+    private long MeasureLiveFrames(IPipelineTrace? trace, int extra = 0, bool follow = false)
     {
         // Everything a decoder and a detector would hand over is made first: 20 pictures of a walker pacing to and fro, their
         // detections, and a frame wrapper per time (a decoder allocates that wrapper, not the pipeline).
@@ -234,6 +249,12 @@ public class PipelineAllocationTests(ITestOutputHelper output)
             Run(i);
         }
 
+        if (follow)
+        {
+            // The walker paces between 0.2 and 0.47: a point in the middle of its walk is within 0.1 of its box wherever it is.
+            Assert.Null(pipeline.Follow(0.34f, 0.6f, []).Refused);
+        }
+
         int dueBefore = due, reportsBefore = sink.Reports;
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = warmUp; i < warmUp + Measured; i++)
@@ -249,6 +270,7 @@ public class PipelineAllocationTests(ITestOutputHelper output)
         Assert.True(pipeline.MotionActive);
         Assert.InRange(due - dueBefore, 450, 550);
         Assert.InRange(sink.Reports - reportsBefore, 45, 55);
+        Assert.Equal(follow ? due - dueBefore : 0, sink.Targets);
         return bytes;
     }
 
@@ -293,6 +315,10 @@ public class PipelineAllocationTests(ITestOutputHelper output)
         private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
 
         public int Reports { get; private set; }
+
+        public int Targets { get; private set; }
+
+        public void Target(TargetReport report) => Targets++;
 
         public void Motion(string cameraId, MotionChange change)
         {
