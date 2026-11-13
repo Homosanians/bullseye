@@ -41,7 +41,11 @@ public sealed record PtzOffer(
     bool SelfTest,
     bool Nudge = false);
 
-public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer);
+public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer)
+{
+    /// <summary>The measured response's speeds, read with the view shares in use now (1k D8); null when the response has not been measured.</summary>
+    public Bullseye.Control.Domain.Autotrack.PtzResponseSpeeds? ResponseSpeeds { get; init; }
+}
 
 /// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
 public sealed record PtzDeleteResult(PtzActionResult? Done, IReadOnlyList<PtzPresetUse> Uses);
@@ -316,7 +320,7 @@ public sealed partial class PtzService(
             SelfTest: hasPtz,
             // A tap is a short continuous move, or a relative step on a camera that takes steps only (PtzNudge.Choose).
             Nudge: hasPtz && (node.ContinuousPanTilt || node.ContinuousZoom || node.RelativePanTilt));
-        return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer);
+        return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer) { ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null };
     }
 
     // ---- moves

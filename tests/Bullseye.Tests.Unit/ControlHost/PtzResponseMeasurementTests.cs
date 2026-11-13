@@ -35,9 +35,15 @@ public class PtzResponseMeasurementTests
         SimulatedCamera.PtzFull with { Ptz = ptz ?? new SimulatedPtz { StartDelay = StartDelay, MoveTime = MoveTime, NoDiagonalMoves = true } };
 
     /// <summary>The ONVIF calls that reached the camera, by name, in order, over every session the box opened to it.</summary>
-    private sealed class Tape(ConcurrentQueue<string> calls, HttpMessageHandler inner) : DelegatingHandler(inner)
-    {
+    /// <summary>A camera's fault for a call it refuses, as an ONVIF camera answers one.</summary>
+    private const string Refusal =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:ter=\"http://www.onvif.org/ver10/error\"><s:Body><s:Fault>"
+        + "<s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:InvalidArgVal</s:Value></s:Subcode></s:Code>"
+        + "<s:Reason><s:Text xml:lang=\"en\">Refused</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>";
 
+    /// <summary>The ONVIF calls that reached the camera, by name, in order, over every session the box opened to it; the calls named in <paramref name="refused"/> are refused.</summary>
+    private sealed class Tape(ConcurrentQueue<string> calls, ConcurrentDictionary<string, byte> refused, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -45,30 +51,56 @@ public class PtzResponseMeasurementTests
             if (start >= 0)
             {
                 start += "<s:Body>".Length + 1;
-                calls.Enqueue(body[start..body.IndexOfAny([' ', '>', '/'], start)]);
+                string call = body[start..body.IndexOfAny([' ', '>', '/'], start)];
+                calls.Enqueue(call);
+                if (refused.ContainsKey(call))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(Refusal, System.Text.Encoding.UTF8, "application/soap+xml") };
+                }
             }
 
             return await base.SendAsync(request, cancellationToken);
         }
     }
 
-    private sealed record Rig(ControlHostFixture Host, OnvifResponder Responder, ConcurrentQueue<string> Calls) : IAsyncDisposable
+    private sealed record Rig(ControlHostFixture Host, OnvifResponder Responder, ConcurrentQueue<string> Calls, ConcurrentDictionary<string, byte> Refused) : IAsyncDisposable
     {
         public HttpClient Client => Host.Client;
 
         public PtzResponse? Stored => Host.Services.GetRequiredService<PtzStore>().Capabilities("gate")?.Response;
 
         public ValueTask DisposeAsync() => Host.DisposeAsync();
+
+        public void Calibrate(double pan, double tilt)
+        {
+            SettingsSaveResult saved = Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
+            {
+                [SettingPaths.PtzViewPanShare] = JsonSerializer.SerializeToElement(pan),
+                [SettingPaths.PtzViewTiltShare] = JsonSerializer.SerializeToElement(tilt),
+            });
+            Assert.True(saved.IsSaved);
+        }
+
+        public async Task UntilCalledAsync(string call, int count = 1)
+        {
+            for (int i = 0; i < 1000 && Calls.Count(seen => seen == call) < count; i++)
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.True(Calls.Count(seen => seen == call) >= count, $"{call} was not sent {count} times");
+        }
     }
 
     private static async Task<Rig> RigAsync(SimulatedCamera camera, bool calibrated)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
+        var refused = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new Tape(calls, new SimulatedCameraHandler(responder)));
+            services.AddSingleton<OnvifConnector>(_ => _ => new Tape(calls, refused, new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
             services.AddSingleton(new PtzOptions
             {
@@ -86,18 +118,14 @@ public class PtzResponseMeasurementTests
         host.Services.GetRequiredService<CameraStore>().Add(
             new CameraRecord("gate", "Gate", camera.Manufacturer, camera.Model, "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
             new CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        var rig = new Rig(host, responder, calls, refused);
         if (calibrated)
         {
             // The view spans a quarter of the pan range and a fifth of the tilt range: a full velocity (0.5 units a second over a range of 2) is a picture a second on pan.
-            SettingsSaveResult saved = host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
-            {
-                [SettingPaths.PtzViewPanShare] = JsonSerializer.SerializeToElement(0.25),
-                [SettingPaths.PtzViewTiltShare] = JsonSerializer.SerializeToElement(0.2),
-            });
-            Assert.True(saved.IsSaved);
+            rig.Calibrate(0.25, 0.2);
         }
 
-        return new Rig(host, responder, calls);
+        return rig;
     }
 
     private static async Task<JsonElement> MeasureAsync(Rig rig, HttpStatusCode expected = HttpStatusCode.OK)
@@ -198,10 +226,7 @@ public class PtzResponseMeasurementTests
         Task<JsonElement> measuring = MeasureAsync(rig, HttpStatusCode.Conflict);
 
         // Once the speed runs have begun, the same person presses a control in another tab.
-        for (int i = 0; i < 500 && !rig.Calls.Contains("ContinuousMove"); i++)
-        {
-            await Task.Delay(10);
-        }
+        await rig.UntilCalledAsync("ContinuousMove");
 
         using var press = new HttpRequestMessage(HttpMethod.Post, Base + "move") { Content = JsonContent.Create(new { pan = 0.5, tilt = 0, zoom = 0, timeoutMs = 500 }) };
         press.Headers.Add("X-Bullseye-Ptz-Client", "tab-b");
@@ -226,13 +251,107 @@ public class PtzResponseMeasurementTests
 
         JsonElement measured = await MeasureAsync(rig);
 
-        // The step is timed all the same; the speeds wait for the calibration, and the camera is not turned for them.
+        // The step is timed and the rates measured all the same; the speeds in shares of the picture wait for the calibration.
         Assert.True(measured.GetProperty("stepDelayMs").GetInt32() > 0);
         Assert.Equal(0, measured.GetProperty("panSpeeds").GetArrayLength());
-        Assert.False(measured.GetProperty("panContinuous").GetBoolean());
+        Assert.True(measured.GetProperty("panContinuous").GetBoolean());
         string missing = measured.GetProperty("missing").GetProperty(PtzResponseGaps.Calibration).GetString()!;
         Assert.Contains("Calibrate the view", missing, StringComparison.Ordinal);
-        Assert.DoesNotContain("ContinuousMove", rig.Calls);
+        Assert.Contains("pan and tilt", missing, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_speeds_follow_a_calibration_made_after_the_measurement()
+    {
+        await using Rig rig = await RigAsync(Camera(), calibrated: false);
+        await MeasureAsync(rig);
+
+        rig.Calibrate(0.25, 0.2);
+        double[] quarter = await PanSpeedsAsync(rig);
+        rig.Calibrate(0.5, 0.2);
+        double[] half = await PanSpeedsAsync(rig);
+
+        // A picture a second at a full velocity on a quarter-range view; half that on a view twice as wide. Nothing was measured again: one step, one move back.
+        Assert.Equal(5, quarter.Length);
+        Assert.InRange(quarter[^1], 0.85, 1.15);
+        for (int i = 0; i < quarter.Length; i++)
+        {
+            Assert.Equal(quarter[i] / 2, half[i], 3);
+        }
+
+        Assert.Equal(2, rig.Calls.Count(call => call == "AbsoluteMove"));
+    }
+
+    [Fact]
+    public async Task A_second_measurement_on_the_camera_meanwhile_is_turned_away_as_busy()
+    {
+        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        Task<JsonElement> first = MeasureAsync(rig);
+        await rig.UntilCalledAsync("AbsoluteMove");
+
+        using var second = new HttpRequestMessage(HttpMethod.Post, Base + "response/measure");
+        second.Headers.Add("X-Bullseye-Ptz-Client", "tab-b");
+        using HttpResponseMessage busy = await rig.Client.SendAsync(second);
+        JsonElement problem = JsonDocument.Parse(await busy.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
+        Assert.Equal("The response is already being measured on this camera", problem.GetProperty("title").GetString());
+
+        // The first goes on to the end, untouched.
+        JsonElement measured = await first.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(5, measured.GetProperty("panSpeeds").GetArrayLength());
+        Assert.NotNull(rig.Stored);
+    }
+
+    [Fact]
+    public async Task A_measurement_that_runs_out_of_time_stops_the_camera()
+    {
+        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        Task<JsonElement> measuring = MeasureAsync(rig, HttpStatusCode.GatewayTimeout);
+        await rig.UntilCalledAsync("ContinuousMove", 2);
+        int callsAtExpiry = rig.Calls.Count;
+
+        rig.Host.Time.Advance(new PtzOptions().ResponseBudget + TimeSpan.FromSeconds(1));
+        JsonElement problem = await measuring.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal("The camera took too long to measure", problem.GetProperty("title").GetString());
+        Assert.Contains("Stop", rig.Calls.Skip(callsAtExpiry));
+        Assert.Null(rig.Stored);
+    }
+
+    [Fact]
+    public async Task A_camera_without_absolute_moves_is_turned_back_by_a_relative_move()
+    {
+        await using Rig rig = await RigAsync(Camera(new SimulatedPtz { SupportsAbsolute = false, StartDelay = StartDelay, MoveTime = MoveTime }), calibrated: true);
+        PtzStatus before = await StatusAsync(rig.Responder);
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        PtzStatus after = await StatusAsync(rig.Responder);
+        Assert.Equal(before.Position!.Value.Pan!.Value, after.Position!.Value.Pan!.Value, 2);
+        Assert.Equal(before.Position.Value.Tilt!.Value, after.Position.Value.Tilt!.Value, 2);
+        Assert.Equal("RelativeMove", rig.Calls.Last(call => call is "AbsoluteMove" or "ContinuousMove" or "RelativeMove"));
+        Assert.False(measured.GetProperty("missing").TryGetProperty(PtzResponseGaps.PutBack, out _));
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_continuous_moves_is_measured_in_steps_and_says_so()
+    {
+        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        rig.Refused.TryAdd("ContinuousMove", 0);
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.True(measured.GetProperty("stepTimeMs").GetInt32() > 0);
+        Assert.False(measured.GetProperty("panContinuous").GetBoolean());
+        Assert.Contains("refused a continuous move", measured.GetProperty("missing").GetProperty(PtzResponseGaps.Continuous).GetString(), StringComparison.Ordinal);
+        Assert.NotNull(rig.Stored);
+    }
+
+    private static async Task<double[]> PanSpeedsAsync(Rig rig)
+    {
+        JsonElement capabilities = JsonDocument.Parse(await rig.Client.GetStringAsync(Base + "capabilities")).RootElement;
+        return [.. capabilities.GetProperty("response").GetProperty("panSpeeds").EnumerateArray().Select(step => step.GetProperty("imageSpeed").GetDouble())];
     }
 
     [Fact]

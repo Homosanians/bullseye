@@ -177,10 +177,11 @@ public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
 
 /// <summary>
 /// How the camera answers its commands, as the response measurement found (1k D8): measured facts, shown read-only, never a setting. A figure is null where it
-/// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>).
+/// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>, <c>putBack</c>).
+/// The speeds are worked out when read, with the view calibration in use then: a calibration made after the measurement applies without measuring again.
 /// <paramref name="StepDelayMs"/>: from a step sent to the camera's first motion. <paramref name="StepTimeMs"/>: to the camera settled, the delay included.
 /// <paramref name="ContinuousDelayMs"/>: from a continuous move sent to the first motion. The speeds are the camera's own axes, slowest first.
-/// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with a usable table of speeds.
+/// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with at least two distinct speeds.
 /// </summary>
 public sealed record PtzResponseModel(
     DateTimeOffset MeasuredAt,
@@ -913,9 +914,9 @@ public static class PtzApi
 
     private static Task<IResult> MeasureResponseAsync(string id, HttpContext context, PtzService service) => Run(async () =>
     {
-        PtzResponse response = await service.MeasureResponseAsync(id, context.SignedInUser()!.Id, context.RequestAborted).ConfigureAwait(false);
+        PtzResponseReading reading = await service.MeasureResponseAsync(id, context.SignedInUser()!.Id, context.RequestAborted).ConfigureAwait(false);
         Audit(context, "measure-response", id, "done");
-        return Results.Ok(Model(response));
+        return Results.Ok(Model(reading.Response, reading.Speeds));
     });
 
     private static void Velocity(List<FieldError> errors, string path, double value)
@@ -965,19 +966,19 @@ public static class PtzApi
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
             new PtzHomeModel(offer.GoHome, offer.SetHome),
             node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,
-            caps.Response is { } response ? Model(response) : null);
+            caps.Response is { } response && view.ResponseSpeeds is { } speeds ? Model(response, speeds) : null);
     }
 
-    private static PtzResponseModel Model(PtzResponse response) => new(
+    private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(
         response.MeasuredAt,
         Milliseconds(response.StepDelay),
         Milliseconds(response.StepTime),
         Milliseconds(response.ContinuousDelay),
-        [.. response.PanSpeeds.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
-        [.. response.TiltSpeeds.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
+        [.. speeds.Pan.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
+        [.. speeds.Tilt.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
         response.PanContinuous,
         response.TiltContinuous,
-        response.Missing);
+        speeds.Missing);
 
     private static int? Milliseconds(TimeSpan? span) => span is { } value ? (int)Math.Round(value.TotalMilliseconds) : null;
 }

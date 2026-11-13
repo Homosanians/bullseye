@@ -26,15 +26,45 @@ public class PtzResponseFitTests
     {
         // A camera with three real speeds: 0.4 and 0.6 snap to the same one, and 1.0 never moved (a velocity it refused). The view spans 0.25 of a range of 2.
         (double Velocity, double UnitsPerSecond)[] runs = [(0.2, 0.05), (0.4, 0.2), (0.6, 0.21), (0.8, 0.4), (1.0, 0)];
-        var measured = runs.Select(run => (run.Velocity, PtzResponseFit.Speed(Run(run.UnitsPerSecond, 150)) is { } speed ? PtzResponseFit.ImageSpeed(speed, 0.25, 2) : (double?)null));
 
-        IReadOnlyList<SpeedStep> steps = PtzResponseFit.SpeedSteps(measured);
+        IReadOnlyList<AxisRate> rates = PtzResponseFit.Rates(runs.Select(run => (run.Velocity, PtzResponseFit.Speed(Run(run.UnitsPerSecond, 150)))));
+        IReadOnlyList<SpeedStep> steps = PtzResponseFit.ToSpeeds(rates, 0.25, 2);
 
         Assert.Equal([0.2, 0.4, 0.8], steps.Select(step => step.Velocity));
         Assert.Equal(0.1, steps[0].ImageSpeed, 3);
         Assert.Equal(0.4, steps[1].ImageSpeed, 3);
         Assert.Equal(0.8, steps[2].ImageSpeed, 3);
-        Assert.True(PtzResponseFit.Usable(steps));
+        Assert.True(PtzResponseFit.Usable(rates));
+    }
+
+    [Fact]
+    public void A_pan_that_crosses_its_seam_is_unwrapped_before_the_fit()
+    {
+        // A pan that turns all the way round: from 0.9 at 0.5 units a second, it reads -1 + what is past 1 once it crosses the seam.
+        PositionSample[] samples = [.. Run(0.5, 100, reads: 12, start: 0.9, limit: 10).Select(sample => sample with { Position = sample.Position > 1 ? sample.Position - 2 : sample.Position })];
+        Assert.Contains(samples, sample => sample.Position < 0);
+
+        Assert.True(PtzResponseFit.CrossesSeam(samples, 2));
+        Assert.Equal(0.5, PtzResponseFit.Speed(samples, 2)!.Value, 2);
+        Assert.Equal(TimeSpan.FromMilliseconds(150), PtzResponseFit.FirstMotion(samples, 2));
+    }
+
+    [Fact]
+    public void The_speeds_follow_the_calibration_in_use_when_they_are_read()
+    {
+        var response = new PtzResponse { PanRates = [new AxisRate(0.2, 0.1), new AxisRate(1, 0.5)], PanWidth = 2, TiltRates = [new AxisRate(1, 0.5)], TiltWidth = 2 };
+
+        PtzResponseSpeeds before = response.Speeds(null, null);
+        PtzResponseSpeeds quarter = response.Speeds(0.25, null);
+        PtzResponseSpeeds half = response.Speeds(0.5, 0.2);
+
+        Assert.Empty(before.Pan);
+        Assert.Contains("pan and tilt", before.Missing[PtzResponseGaps.Calibration], StringComparison.Ordinal);
+        Assert.Equal([0.2, 1.0], quarter.Pan.Select(step => step.ImageSpeed));
+        Assert.Contains("(tilt)", quarter.Missing[PtzResponseGaps.Calibration], StringComparison.Ordinal);
+        Assert.Equal([0.1, 0.5], half.Pan.Select(step => step.ImageSpeed));
+        Assert.Equal(1.25, half.Tilt[0].ImageSpeed);
+        Assert.False(half.Missing.ContainsKey(PtzResponseGaps.Calibration));
     }
 
     [Fact]
@@ -54,8 +84,8 @@ public class PtzResponseFitTests
 
         Assert.Null(PtzResponseFit.Speed(samples));
         Assert.Null(PtzResponseFit.FirstMotion(samples));
-        Assert.Empty(PtzResponseFit.SpeedSteps([(0.2, null), (0.4, 0)]));
-        Assert.False(PtzResponseFit.Usable([new SpeedStep(1, 0.5)]));
+        Assert.Empty(PtzResponseFit.Rates([(0.2, null), (0.4, 0)]));
+        Assert.False(PtzResponseFit.Usable([new AxisRate(1, 0.5)]));
     }
 
     [Fact]
@@ -67,17 +97,19 @@ public class PtzResponseFitTests
             MeasuredAt = new DateTimeOffset(2026, 11, 14, 8, 0, 0, TimeSpan.Zero),
             StepDelay = TimeSpan.FromMilliseconds(320),
             StepTime = TimeSpan.FromMilliseconds(710),
-            PanSpeeds = [new SpeedStep(0.2, 0.1), new SpeedStep(0.4, 0.2)],
+            PanRates = [new AxisRate(0.2, 0.05), new AxisRate(0.4, 0.1)],
+            PanWidth = 2,
             PanContinuous = true,
-            Missing = new Dictionary<string, string> { [PtzResponseGaps.Calibration] = "Calibrate the tilt." },
+            Missing = new Dictionary<string, string> { [PtzResponseGaps.PutBack] = "Left where it ended." },
         };
 
         PtzCapabilities back = JsonSerializer.Deserialize<PtzCapabilities>(JsonSerializer.Serialize(PtzCapabilities.Untested with { Response = response }, options), options)!;
 
         Assert.Equal(response.StepDelay, back.Response!.StepDelay);
         Assert.Equal(response.StepTime, back.Response.StepTime);
-        Assert.Equal(response.PanSpeeds, back.Response.PanSpeeds);
+        Assert.Equal(response.PanRates, back.Response.PanRates);
+        Assert.Equal(2, back.Response.PanWidth);
         Assert.True(back.Response.PanContinuous);
-        Assert.Equal("Calibrate the tilt.", back.Response.Missing[PtzResponseGaps.Calibration]);
+        Assert.Equal("Left where it ended.", back.Response.Missing[PtzResponseGaps.PutBack]);
     }
 }

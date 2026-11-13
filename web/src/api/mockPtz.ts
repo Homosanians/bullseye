@@ -106,8 +106,8 @@ interface State {
     start: State['position'];
     step: { axis: PtzCalibrationAxis; turn: number } | null;
   } | null;
-  /** What the response measurement found; null until it has run. */
-  response: PtzResponse | null;
+  /** When the response measurement ran; null until it has. Its speeds are read with the shares of the moment, as the box does. */
+  responseMeasuredAt: string | null;
 }
 
 /** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
@@ -219,7 +219,7 @@ function seed(behaviour: Behaviour): State {
     told: [],
     shares: { pan: null, tilt: null },
     calibration: null,
-    response: null,
+    responseMeasuredAt: null,
   };
 }
 
@@ -327,6 +327,45 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       'Start the calibration again from the camera’s PTZ settings.',
     );
 
+  /**
+   * The measured response, its speeds worked out with the shares saved now (a picture a second at full velocity on a quarter-range view), so a calibration
+   * made after the measurement shows at once; null until it has run.
+   */
+  function responseOf(state: State): PtzResponse | null {
+    return state.responseMeasuredAt === null ? null : responseAt(state, state.responseMeasuredAt);
+  }
+
+  function responseAt(state: State, measuredAt: string): PtzResponse {
+    const speeds = (share: number | null) =>
+      share === null
+        ? []
+        : [0.2, 0.4, 0.6, 0.8, 1].map((velocity) => ({
+            velocity,
+            imageSpeed: Math.round(((velocity * 0.25) / share) * 1000) / 1000,
+          }));
+    const uncalibrated = [
+      state.shares.pan === null ? 'pan' : null,
+      state.shares.tilt === null ? 'tilt' : null,
+    ]
+      .filter((axis) => axis !== null)
+      .join(' and ');
+    return {
+      measuredAt,
+      stepDelayMs: 600,
+      stepTimeMs: 700,
+      continuousDelayMs: 550,
+      panSpeeds: speeds(state.shares.pan),
+      tiltSpeeds: speeds(state.shares.tilt),
+      panContinuous: true,
+      tiltContinuous: true,
+      missing: uncalibrated
+        ? {
+            calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.`,
+          }
+        : {},
+    };
+  }
+
   /** What passed the test, for the capabilities and for what is offered. */
   function caps(state: State): PtzCapabilities {
     const full = state.behaviour === 'positions';
@@ -377,7 +416,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
       moveModes: full ? ['fov', 'absolute'] : ['fov'],
-      response: state.response,
+      response: responseOf(state),
     };
   }
 
@@ -952,38 +991,9 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               'It does not say where it points, so there is nothing to time its moves by. Autotrack moves it in steps with standard timings.',
             );
           }
-          // The mock camera's speeds: a picture a second at full velocity, over the calibrated share of each axis.
-          const speeds = (share: number | null) =>
-            share === null
-              ? []
-              : [0.2, 0.4, 0.6, 0.8, 1].map((velocity) => ({
-                  velocity,
-                  imageSpeed: Math.round(((velocity * 0.25) / share) * 1000) / 1000,
-                }));
-          const panSpeeds = speeds(state.shares.pan);
-          const tiltSpeeds = speeds(state.shares.tilt);
-          const uncalibrated = [
-            state.shares.pan === null ? 'pan' : null,
-            state.shares.tilt === null ? 'tilt' : null,
-          ]
-            .filter((axis) => axis !== null)
-            .join(' and ');
-          state.response = {
-            measuredAt: new Date(now()).toISOString(),
-            stepDelayMs: 600,
-            stepTimeMs: 700,
-            continuousDelayMs: panSpeeds.length + tiltSpeeds.length > 0 ? 550 : null,
-            panSpeeds,
-            tiltSpeeds,
-            panContinuous: panSpeeds.length >= 2,
-            tiltContinuous: tiltSpeeds.length >= 2,
-            missing: uncalibrated
-              ? {
-                  calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}), then measure again. The speeds of continuous moves are worked out from it.`,
-                }
-              : {},
-          };
-          return done(state.response);
+          const measuredAt = new Date(now()).toISOString();
+          state.responseMeasuredAt = measuredAt;
+          return done(responseAt(state, measuredAt));
         },
         true,
       ),

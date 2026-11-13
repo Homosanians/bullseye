@@ -424,7 +424,7 @@ test('a step toward an end with no room is refused and the other way still turns
   });
 });
 
-test('the response measurement is kept with the capabilities, and names the calibration an axis lacks', async () => {
+test('the response measurement is kept with the capabilities, and its speeds follow the calibration', async () => {
   const { client } = box();
 
   expect(await problemOf(client.measurePtzResponse('orchard'))).toMatchObject({
@@ -435,7 +435,15 @@ test('the response measurement is kept with the capabilities, and names the cali
 
   expect(measured.stepDelayMs).toBeGreaterThan(0);
   expect(measured.panSpeeds).toEqual([]);
-  expect(measured.panContinuous).toBe(false);
+  expect(measured.panContinuous).toBe(true);
   expect(measured.missing.calibration).toContain('Calibrate the view');
   expect((await client.getPtzCapabilities('yard')).response).toEqual(measured);
+
+  // A calibration made after the measurement gives the speeds at once.
+  await client.updateCameraSettings('yard', {
+    values: { 'ptz.view_pan_share': 0.25, 'ptz.view_tilt_share': 0.25 },
+  });
+  const calibrated = (await client.getPtzCapabilities('yard')).response;
+  expect(calibrated?.panSpeeds.at(-1)?.imageSpeed).toBe(1);
+  expect(calibrated?.missing).toEqual({});
 });

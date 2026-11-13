@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
@@ -10,6 +11,9 @@ using Bullseye.Control.Onvif;
 // A part of PtzService (it needs the camera's lease, its loop and its session), kept beside the rest of autotrack.
 namespace Bullseye.Control.Host.Ptz;
 
+/// <summary>What a response measurement came to: the record kept, and its speeds as read with the view shares in use now.</summary>
+public sealed record PtzResponseReading(PtzResponse Response, PtzResponseSpeeds Speeds);
+
 /// <summary>
 /// The response measurement (1k D8, spec "per-camera command→motion delay at adoption"): how the camera answers its commands, measured on it and kept with its
 /// capabilities.
@@ -17,12 +21,14 @@ namespace Bullseye.Control.Host.Ptz;
 /// <item><b>A step:</b> a quarter of the view on pan, toward the side of the range with room, by an absolute move (else a relative one). The delay is from the
 /// send to the first change of the position read back; the step time to the read at which it settled.</item>
 /// <item><b>Speeds:</b> on each axis, one at a time, a continuous move at each of <see cref="ResponseVelocities"/>, each toward the side with room from where the
-/// camera is then; the position is read every <see cref="ResponsePoll"/> for <see cref="PtzOptions.ResponseSample"/> after it sets off, and the slope is the
-/// axis's speed, turned into shares of the widest picture by the axis's calibrated view share. An axis whose view is not calibrated is not turned.</item>
+/// camera is then (on a pan that turns all the way round, once its seam is seen, always the same way); the position is read every <see cref="ResponsePoll"/> for
+/// <see cref="PtzOptions.ResponseSample"/> after it sets off, and the slope is the axis's rate in position units a second. The rates are kept as they are and
+/// turned into shares of the picture when read, with the calibration of that moment (<see cref="PtzResponse.Speeds"/>).</item>
 /// </list>
-/// The camera is held under a person's lease of its own (the client <see cref="ResponseClient"/>) in one script that yields to moves: any control a person presses
-/// (a move, a stop, a step, a preset) takes the camera at once and ends the measurement, which then keeps nothing and does not move the camera back. Otherwise
-/// the camera is put back where it was. The self-test is not touched.
+/// One measurement a camera at a time: a second one meanwhile (a double click, another tab) is 409 <c>ptz-busy</c>. The camera is held under a person's lease of
+/// its own (the client <see cref="ResponseClient"/>) in one script that yields to moves: any control a person presses (a move, a stop, a step, a preset) takes the
+/// camera at once and ends the measurement, which then keeps nothing, sends nothing more and does not move the camera back. Otherwise the camera is put back where
+/// it was: by an absolute move, else a relative one. The self-test is not touched.
 /// </summary>
 public sealed partial class PtzService
 {
@@ -50,17 +56,51 @@ public sealed partial class PtzService
     /// <summary>The ONVIF generic space's width, for a camera that lists no absolute range.</summary>
     private const double GenericWidth = 2;
 
+    /// <summary>The cameras a response measurement runs on now.</summary>
+    private readonly ConcurrentDictionary<string, byte> _measuring = new(StringComparer.Ordinal);
+
+    /// <summary>The camera's measured response read with the view shares in use now: a calibration made since applies at once.</summary>
+    public PtzResponseSpeeds ResponseSpeeds(string cameraId, PtzResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
+        return response.Speeds(resolved?.PtzViewPanShare, resolved?.PtzViewTiltShare);
+    }
+
     /// <summary>
     /// Measures the camera's response, keeps it with its capabilities and answers it. 422 for a camera that does not report where it points; 409
-    /// <c>ptz-stopped</c> when a person took the camera meanwhile (nothing is kept); 409 <c>ptz-busy</c> when someone holds it.
+    /// <c>ptz-stopped</c> when a person took the camera meanwhile (nothing is kept); 409 <c>ptz-busy</c> when someone holds it or a measurement already runs on it.
     /// </summary>
-    public async Task<PtzResponse> MeasureResponseAsync(string cameraId, string userId, CancellationToken cancellationToken)
+    public async Task<PtzResponseReading> MeasureResponseAsync(string cameraId, string userId, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
-        var holder = new PtzHolder(PtzHolderKind.Session, userId, ResponseClient);
+        if (!_measuring.TryAdd(cameraId, 0))
+        {
+            // Two runs would share the holder: the second would renew the first's lease and cancel its script, and the first's end would let go of the second's camera.
+            throw new PtzProblemException(
+                StatusCodes.Status409Conflict,
+                Problems.PtzBusy,
+                "The response is already being measured on this camera",
+                "Wait for it to finish, then try again.",
+                new Dictionary<string, object?> { ["heldBy"] = "action", ["retryAfterSeconds"] = 30, ["sameUser"] = false });
+        }
+
+        try
+        {
+            return await MeasureHeldAsync(camera, new PtzHolder(PtzHolderKind.Session, userId, ResponseClient), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _measuring.TryRemove(cameraId, out _);
+        }
+    }
+
+    private async Task<PtzResponseReading> MeasureHeldAsync(CameraRecord camera, PtzHolder holder, CancellationToken cancellationToken)
+    {
+        string cameraId = camera.Id;
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken, options.ResponseBudget + TimeSpan.FromSeconds(10)).ConfigureAwait(false);
         PtzPosition? start = null;
-        bool back = false;
+        PtzResponse? kept = null;
         PtzScriptHandle? script = null;
         using var budget = new CancellationTokenSource(options.ResponseBudget, time);
         try
@@ -68,6 +108,11 @@ public sealed partial class PtzService
             script = await ScriptAsync(cameraId, cancellationToken, options.ResponseBudget + TimeSpan.FromSeconds(5), yieldsToMoves: true).ConfigureAwait(false);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, script.Token);
             CancellationToken token = linked.Token;
+            PtzScriptHandle held = script;
+
+            // A person pressed a control: the script was taken over, not timed out, and neither the budget nor the caller ended it.
+            bool Pressed() => held.Token.IsCancellationRequested && !held.TimedOut && !budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested;
+
             reads.Invalidate(cameraId);
             IPtz ptz = await OpenAsync(camera, PtzOperation.Move, token).ConfigureAwait(false);
             PtzStatus? first = await SettleAsync(cameraId, ptz, token).ConfigureAwait(false);
@@ -79,8 +124,20 @@ public sealed partial class PtzService
             }
 
             start = position;
-            PtzResponse response = await MeasureAsync(cameraId, ptz, position, token).ConfigureAwait(false);
+            PtzResponse response = await MeasureAsync(cameraId, ptz, position, Pressed, token).ConfigureAwait(false);
+            if (!CanTurnBack(ptz.Node))
+            {
+                response = response with
+                {
+                    Missing = new Dictionary<string, string>(response.Missing)
+                    {
+                        [PtzResponseGaps.PutBack] = "This camera takes no absolute or relative move, so it was left where the measurement ended.",
+                    },
+                };
+            }
+
             store.SaveResponse(cameraId, response);
+            kept = response;
             int? stepDelayMs = Milliseconds(response.StepDelay);
             int? stepTimeMs = Milliseconds(response.StepTime);
             ControlLog.PtzResponseMeasured(
@@ -88,26 +145,37 @@ public sealed partial class PtzService
                 cameraId,
                 stepDelayMs,
                 stepTimeMs,
-                response.PanSpeeds.Count,
-                response.TiltSpeeds.Count,
+                response.PanRates.Count,
+                response.TiltRates.Count,
                 response.PanContinuous,
                 response.TiltContinuous);
 
-            // Back where it was, still in the script: a person who presses meanwhile takes the camera from the move back too.
-            back = true;
-            await TurnBackAsync(cameraId, ptz, position, token).ConfigureAwait(false);
-            script.Moved();
-            return response;
+            // Back where it was, still in the script: a person who presses meanwhile takes the camera from the move back too, and the measurement still stands.
+            try
+            {
+                await TurnBackAsync(cameraId, ptz, position, token).ConfigureAwait(false);
+                script.Moved();
+            }
+            catch (PtzProblemException failure) when (failure.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+            {
+                // What was measured stands; the camera stays where the measurement ended.
+                ControlLog.PtzResponseProblem(_logger, cameraId, "it was not put back: " + failure.Type);
+            }
+
+            return new PtzResponseReading(response, ResponseSpeeds(cameraId, response));
         }
-        catch (OperationCanceledException) when (script is { TimedOut: false } && script.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (kept is not null && script is { TimedOut: false } && script.Token.IsCancellationRequested && !budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Taken while being put back: the person has the camera, which is where they want it; what was measured is kept and answered as any measurement.
+            return new PtzResponseReading(kept, ResponseSpeeds(cameraId, kept));
+        }
+        catch (OperationCanceledException) when (script is { TimedOut: false } && script.Token.IsCancellationRequested && !budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new PtzProblemException(
                 StatusCodes.Status409Conflict,
                 Problems.PtzStopped,
                 "The measurement stopped",
-                back
-                    ? "Someone took the camera while it was being put back. What was measured is kept."
-                    : "Someone took the camera. Nothing was kept. Measure again when the camera is free.");
+                "Someone took the camera. Nothing was kept. Measure again when the camera is free.");
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -120,7 +188,7 @@ public sealed partial class PtzService
         finally
         {
             script?.Dispose();
-            if (start is { } from && !back)
+            if (start is { } from && kept is null)
             {
                 await PutBackAfterFailureAsync(camera, holder, from).ConfigureAwait(false);
             }
@@ -130,52 +198,31 @@ public sealed partial class PtzService
         }
     }
 
-    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, CancellationToken token)
+    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, Func<bool> pressed, CancellationToken token)
     {
         PtzNode node = ptz.Node;
         var missing = new Dictionary<string, string>();
         EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
-        double? panShare = resolved?.PtzViewPanShare;
-        double? tiltShare = resolved?.PtzViewTiltShare;
 
-        (TimeSpan? delay, TimeSpan? stepTime) = await TimeStepAsync(cameraId, ptz, node, start, panShare ?? PtzGeometry.WidePanShare, missing, token).ConfigureAwait(false);
+        (TimeSpan? delay, TimeSpan? stepTime) = await TimeStepAsync(cameraId, ptz, node, start, resolved?.PtzViewPanShare ?? PtzGeometry.WidePanShare, missing, token).ConfigureAwait(false);
 
         var delays = new List<TimeSpan?>();
-        IReadOnlyList<SpeedStep> panSpeeds = [];
-        IReadOnlyList<SpeedStep> tiltSpeeds = [];
+        double panWidth = node.AbsolutePan?.Width ?? GenericWidth;
+        double tiltWidth = node.AbsoluteTilt?.Width ?? GenericWidth;
+        IReadOnlyList<AxisRate> panRates = [];
+        IReadOnlyList<AxisRate> tiltRates = [];
         if (node.ContinuousPan is not { } panRange)
         {
             missing[PtzResponseGaps.Continuous] = "This camera takes no continuous move, so autotrack moves it in steps.";
         }
         else
         {
-            if (panShare is { } pan)
+            var runs = new SpeedRuns(cameraId, ptz, pressed, delays, missing);
+            panRates = await SpeedRunsAsync(runs, true, panRange, node.AbsolutePan, panWidth, token).ConfigureAwait(false);
+            tiltRates = await SpeedRunsAsync(runs, false, node.ContinuousTilt ?? panRange, node.AbsoluteTilt, null, token).ConfigureAwait(false);
+            if (!PtzResponseFit.Usable(panRates) && !PtzResponseFit.Usable(tiltRates))
             {
-                panSpeeds = await SpeedRunsAsync(cameraId, ptz, true, panRange, node.AbsolutePan, pan, delays, token).ConfigureAwait(false);
-            }
-
-            if (tiltShare is { } tilt)
-            {
-                tiltSpeeds = await SpeedRunsAsync(cameraId, ptz, false, node.ContinuousTilt ?? panRange, node.AbsoluteTilt, tilt, delays, token).ConfigureAwait(false);
-            }
-
-            string? uncalibrated = (panShare, tiltShare) switch
-            {
-                (null, null) => "pan and tilt",
-                (null, _) => "pan",
-                (_, null) => "tilt",
-                _ => null,
-            };
-            if (uncalibrated is not null)
-            {
-                missing[PtzResponseGaps.Calibration] =
-                    $"Calibrate the view in this camera's PTZ settings ({uncalibrated}), then measure again. The speeds of continuous moves are worked out from it.";
-            }
-
-            bool measuredAny = panShare is not null || tiltShare is not null;
-            if (measuredAny && !PtzResponseFit.Usable(panSpeeds) && !PtzResponseFit.Usable(tiltSpeeds))
-            {
-                missing[PtzResponseGaps.Continuous] = "Continuous moves did not give a usable set of speeds on this camera, so autotrack moves it in steps.";
+                missing.TryAdd(PtzResponseGaps.Continuous, "Continuous moves did not give a usable set of speeds on this camera, so autotrack moves it in steps.");
             }
         }
 
@@ -185,10 +232,12 @@ public sealed partial class PtzService
             StepDelay = delay,
             StepTime = stepTime,
             ContinuousDelay = PtzResponseFit.Median(delays),
-            PanSpeeds = panSpeeds,
-            TiltSpeeds = tiltSpeeds,
-            PanContinuous = PtzResponseFit.Usable(panSpeeds),
-            TiltContinuous = PtzResponseFit.Usable(tiltSpeeds),
+            PanRates = panRates,
+            TiltRates = tiltRates,
+            PanWidth = panWidth,
+            TiltWidth = tiltWidth,
+            PanContinuous = PtzResponseFit.Usable(panRates),
+            TiltContinuous = PtzResponseFit.Usable(tiltRates),
             Missing = missing,
         };
     }
@@ -198,6 +247,7 @@ public sealed partial class PtzService
         string cameraId, IPtz ptz, PtzNode node, PtzPosition from, double panShare, Dictionary<string, string> missing, CancellationToken token)
     {
         double pan = from.Pan!.Value;
+        double wrap = node.AbsolutePan?.Width ?? GenericWidth;
         Func<CancellationToken, Task> send;
         if (node.CanAbsolute && node.AbsolutePan is { } range)
         {
@@ -238,7 +288,7 @@ public sealed partial class PtzService
             }
 
             samples.Add(new PositionSample(at, now));
-            if (PtzResponseFit.FirstMotion(samples) is null)
+            if (PtzResponseFit.FirstMotion(samples, wrap) is null)
             {
                 if (at > ResponseStartLimit)
                 {
@@ -263,7 +313,7 @@ public sealed partial class PtzService
             previous = status;
         }
 
-        TimeSpan? delay = PtzResponseFit.FirstMotion(samples);
+        TimeSpan? delay = PtzResponseFit.FirstMotion(samples, wrap);
         if (delay is null || settled is null)
         {
             missing[PtzResponseGaps.Steps] = delay is null
@@ -274,15 +324,20 @@ public sealed partial class PtzService
         return (delay, settled);
     }
 
+    /// <summary>What every speed run of one measurement shares.</summary>
+    private sealed record SpeedRuns(string CameraId, IPtz Ptz, Func<bool> Pressed, List<TimeSpan?> Delays, Dictionary<string, string> Missing);
+
     /// <summary>
     /// The speed runs of one axis: each velocity toward the side with room from where the camera is, read for the sample time after it sets off, then stopped.
-    /// Adds each run's delay to <paramref name="delays"/>.
+    /// <paramref name="wrapWidth"/>: the width of a pan that may turn all the way round (null for tilt). A camera that refuses a continuous move on the axis
+    /// ends that axis's runs, and the refusal is recorded as missing, not as a failure of the measurement.
     /// </summary>
-    private async Task<IReadOnlyList<SpeedStep>> SpeedRunsAsync(
-        string cameraId, IPtz ptz, bool pan, PtzRange speeds, PtzRange? absolute, double viewShare, List<TimeSpan?> delays, CancellationToken token)
+    private async Task<IReadOnlyList<AxisRate>> SpeedRunsAsync(SpeedRuns runs, bool pan, PtzRange speeds, PtzRange? absolute, double? wrapWidth, CancellationToken token)
     {
-        double width = absolute?.Width ?? GenericWidth;
-        var measured = new List<(double Velocity, double? ImageSpeed)>();
+        string cameraId = runs.CameraId;
+        IPtz ptz = runs.Ptz;
+        var measured = new List<(double Velocity, double? UnitsPerSecond)>();
+        bool wraps = false;
         foreach (double share in ResponseVelocities)
         {
             PtzStatus? here = await SettleAsync(cameraId, ptz, token).ConfigureAwait(false);
@@ -291,11 +346,21 @@ public sealed partial class PtzService
                 break;
             }
 
-            bool low = absolute is { } range ? TowardLow(at, range) : at > 0;
+            // A pan that turns all the way round has no end to keep away from: once its seam is seen, the runs go on the same way.
+            bool low = !wraps && (absolute is { } range ? TowardLow(at, range) : at > 0);
             double velocity = low ? speeds.Min * share : speeds.Max * share;
             var samples = new List<PositionSample> { new(TimeSpan.Zero, at) };
             long sent = Stopwatch.GetTimestamp();
-            await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan ? velocity : 0, pan ? 0 : velocity, 0, ResponseRunTimeout, call), token).ConfigureAwait(false);
+            try
+            {
+                await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan ? velocity : 0, pan ? 0 : velocity, 0, ResponseRunTimeout, call), token).ConfigureAwait(false);
+            }
+            catch (PtzProblemException failure) when (failure.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+            {
+                runs.Missing[PtzResponseGaps.Continuous] = $"The camera refused a continuous move on its {(pan ? "pan" : "tilt")}, so its speeds there could not be measured.";
+                break;
+            }
+
             try
             {
                 while (true)
@@ -309,7 +374,7 @@ public sealed partial class PtzService
                     }
 
                     samples.Add(new PositionSample(elapsed, now));
-                    TimeSpan? off = PtzResponseFit.FirstMotion(samples);
+                    TimeSpan? off = PtzResponseFit.FirstMotion(samples, wrapWidth);
                     if (off is null ? elapsed > ResponseStartLimit : elapsed - off.Value >= options.ResponseSample)
                     {
                         break;
@@ -318,37 +383,74 @@ public sealed partial class PtzService
             }
             finally
             {
-                // Stopped whatever happened, unless a person took the camera (their command is on its way, and a stop now would cut it short).
-                if (!token.IsCancellationRequested)
+                // Stopped whatever happened (the budget, the caller gone, a refusal), but never after a person's press: their command is on its way, and a
+                // stop now would cut it short. Bounded by a token of its own, since the measurement's may be the one that ended.
+                if (!runs.Pressed())
                 {
-                    await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, false, call), token).ConfigureAwait(false);
+                    await StopRunAsync(cameraId, ptz).ConfigureAwait(false);
                 }
             }
 
-            delays.Add(PtzResponseFit.FirstMotion(samples));
-            double? speed = PtzResponseFit.Speed(samples);
-            measured.Add((share, speed is { } units ? PtzResponseFit.ImageSpeed(units, viewShare, width) : null));
+            wraps |= wrapWidth is { } width && PtzResponseFit.CrossesSeam(samples, width);
+            runs.Delays.Add(PtzResponseFit.FirstMotion(samples, wrapWidth));
+            measured.Add((share, PtzResponseFit.Speed(samples, wrapWidth)));
         }
 
-        return PtzResponseFit.SpeedSteps(measured);
+        return PtzResponseFit.Rates(measured);
     }
 
-    /// <summary>Back where the measurement began, and waits for it to get there.</summary>
+    /// <summary>The stop at the end of a speed run, with a time of its own. A camera that does not take it still stops at the run's own timeout.</summary>
+    private async Task StopRunAsync(string cameraId, IPtz ptz)
+    {
+        try
+        {
+            using var bounded = new CancellationTokenSource(options.StopSendTimeout, time);
+            await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, false, call), bounded.Token).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
+        {
+            ControlLog.PtzResponseProblem(_logger, cameraId, "the stop after a speed run was not taken: " + (failure is PtzProblemException problem ? problem.Type : "no answer in time"));
+        }
+    }
+
+    private static bool CanTurnBack(PtzNode node) => node.CanAbsolute || node.RelativePan is not null;
+
+    /// <summary>
+    /// Back where the measurement began, and waits for it to get there: by an absolute move, else by a relative one in the generic space by the difference from
+    /// where the camera is now. A camera that takes neither is left where it is (the measurement records it as missing).
+    /// </summary>
     private async Task TurnBackAsync(string cameraId, IPtz ptz, PtzPosition start, CancellationToken token)
     {
-        if (!ptz.Node.CanAbsolute)
+        var point = new PtzPoint(start.Pan, start.Tilt, null);
+        if (ptz.Node.CanAbsolute)
         {
+            await CallAsync(cameraId, PtzOperation.Move, call => ptz.AbsoluteMoveAsync(new PtzPosition(start.Pan, start.Tilt, null), call), token).ConfigureAwait(false);
+        }
+        else if (ptz.Node.RelativePan is not null)
+        {
+            PtzStatus? now = await SettleAsync(cameraId, ptz, token).ConfigureAwait(false);
+            if (now?.Position is not { Pan: { } pan, Tilt: { } tilt })
+            {
+                ControlLog.PtzResponseProblem(_logger, cameraId, "it was not put back: its position could not be read");
+                return;
+            }
+
+            double dPan = start.Pan!.Value - pan;
+            double dTilt = start.Tilt!.Value - tilt;
+            await CallAsync(cameraId, PtzOperation.Move, call => ptz.RelativeMoveAsync(new PtzRelativeMove(dPan, dTilt, null, false), call), token).ConfigureAwait(false);
+        }
+        else
+        {
+            ControlLog.PtzResponseProblem(_logger, cameraId, "it was not put back: it takes no absolute or relative move");
             return;
         }
 
-        var point = new PtzPoint(start.Pan, start.Tilt, null);
-        await CallAsync(cameraId, PtzOperation.Move, call => ptz.AbsoluteMoveAsync(new PtzPosition(start.Pan, start.Tilt, null), call), token).ConfigureAwait(false);
         await SettleAsync(cameraId, ptz, token, point).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// A measurement that failed (the camera refused something, the budget ran out) puts the camera back, in a script of its own and with a little time of its own,
-    /// while the camera is still the measurement's: someone who took it meanwhile is never moved back.
+    /// A measurement that failed (the camera refused something, the budget ran out, the caller went away) puts the camera back, in a script of its own and with a
+    /// little time of its own, while the camera is still the measurement's: someone who took it meanwhile is never moved back.
     /// </summary>
     private async Task PutBackAfterFailureAsync(CameraRecord camera, PtzHolder holder, PtzPosition start)
     {
@@ -367,7 +469,7 @@ public sealed partial class PtzService
         }
         catch (Exception failure) when (failure is PtzProblemException or PtzActorDeadException or OperationCanceledException or ObjectDisposedException)
         {
-            ControlLog.PtzResponseNotPutBack(_logger, camera.Id, failure is PtzProblemException problem ? problem.Type : failure.GetType().Name);
+            ControlLog.PtzResponseProblem(_logger, camera.Id, "it was not put back after a failure: " + (failure is PtzProblemException problem ? problem.Type : failure.GetType().Name));
         }
     }
 

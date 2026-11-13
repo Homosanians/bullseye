@@ -4,9 +4,10 @@ namespace Bullseye.Control.Domain.Autotrack;
 /// How a camera's PTZ answers its commands, measured on the camera (1k D8, spec "per-camera command→motion delay at adoption"): facts about the camera, kept with
 /// its capabilities, never a setting. A member is null (or a list empty) where it was not measured; <see cref="Missing"/> says why in plain words.
 /// <para>
-/// The speeds are the camera's own axes (its pan and its tilt, before <c>ptz.swap_axes</c>), in shares of the widest picture a second: the angle the camera turns
-/// a second, from its position read-back, over the angle its widest picture spans (<c>ptz.view_pan_share</c> and <c>ptz.view_tilt_share</c> of its range). The
-/// angle turned does not depend on the zoom, so the speeds are those at the widest zoom whatever the zoom was during the measurement.
+/// The speeds are kept as the camera measured them: position units a second on its own axes (its pan and its tilt, before <c>ptz.swap_axes</c>), with the width of
+/// each axis's range. They are turned into shares of the widest picture when they are read (<see cref="Speeds"/>), with the view shares of that moment
+/// (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>), so a calibration made after the measurement applies at once and never leaves stale speeds. The angle
+/// turned a second does not depend on the zoom, so the speeds are those at the widest zoom whatever the zoom was during the measurement.
 /// </para>
 /// </summary>
 public sealed record PtzResponse
@@ -23,49 +24,92 @@ public sealed record PtzResponse
     /// <summary>From a continuous move sent to the first change of the position: the middle of the speed runs.</summary>
     public TimeSpan? ContinuousDelay { get; init; }
 
-    /// <summary>The camera's pan speeds, slowest first (<see cref="PtzResponseFit.SpeedSteps"/>).</summary>
-    public IReadOnlyList<SpeedStep> PanSpeeds { get; init; } = [];
+    /// <summary>The camera's pan rates, slowest first, one per distinct speed (<see cref="PtzResponseFit.Rates"/>).</summary>
+    public IReadOnlyList<AxisRate> PanRates { get; init; } = [];
 
-    /// <summary>The camera's tilt speeds, slowest first, in shares of the picture's height a second.</summary>
-    public IReadOnlyList<SpeedStep> TiltSpeeds { get; init; } = [];
+    /// <summary>The camera's tilt rates, slowest first.</summary>
+    public IReadOnlyList<AxisRate> TiltRates { get; init; } = [];
 
-    /// <summary>Continuous moves work on the camera's pan, with a usable table of speeds (<see cref="PtzResponseFit.Usable"/>). <c>autotrack.move_mode</c> <c>auto</c> reads it (D6).</summary>
+    /// <summary>The width of the pan range the pan rates are in (the absolute range's, else the generic space's 2).</summary>
+    public double PanWidth { get; init; }
+
+    /// <summary>The width of the tilt range the tilt rates are in.</summary>
+    public double TiltWidth { get; init; }
+
+    /// <summary>
+    /// Continuous moves work on the camera's pan, with at least <see cref="PtzResponseFit.UsableSteps"/> distinct speeds. It does not depend on the calibration
+    /// (the speeds compare the same way in any unit). <c>autotrack.move_mode</c> <c>auto</c> reads it (D6).
+    /// </summary>
     public bool PanContinuous { get; init; }
 
     /// <summary>The same for the camera's tilt.</summary>
     public bool TiltContinuous { get; init; }
 
     /// <summary>
-    /// For each part that could not be measured, why, and the step that would let it (keys <see cref="PtzResponseGaps.Calibration"/>,
-    /// <see cref="PtzResponseGaps.Continuous"/>, <see cref="PtzResponseGaps.Steps"/>).
+    /// For each part the measurement could not do, why, in plain words (keys <see cref="PtzResponseGaps.Continuous"/>, <see cref="PtzResponseGaps.Steps"/>,
+    /// <see cref="PtzResponseGaps.PutBack"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
     /// </summary>
     public IReadOnlyDictionary<string, string> Missing { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The speeds in shares of the widest picture a second, with the view shares in use now (null: the axis is not calibrated, and has no speeds), and what is
+    /// missing: <see cref="Missing"/>, and the calibration of an axis that has rates but no share.
+    /// </summary>
+    public PtzResponseSpeeds Speeds(double? panShare, double? tiltShare)
+    {
+        IReadOnlyList<SpeedStep> pan = panShare is { } p ? PtzResponseFit.ToSpeeds(PanRates, p, PanWidth) : [];
+        IReadOnlyList<SpeedStep> tilt = tiltShare is { } t ? PtzResponseFit.ToSpeeds(TiltRates, t, TiltWidth) : [];
+        var missing = new Dictionary<string, string>(Missing);
+        string? uncalibrated = (PanRates.Count > 0 && panShare is null, TiltRates.Count > 0 && tiltShare is null) switch
+        {
+            (true, true) => "pan and tilt",
+            (true, false) => "pan",
+            (false, true) => "tilt",
+            _ => null,
+        };
+        if (uncalibrated is not null)
+        {
+            missing[PtzResponseGaps.Calibration] =
+                $"Calibrate the view in this camera's PTZ settings ({uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.";
+        }
+
+        return new PtzResponseSpeeds(pan, tilt, missing);
+    }
 }
 
-/// <summary>The keys of <see cref="PtzResponse.Missing"/>.</summary>
+/// <summary>A camera's speeds as read now: each axis in shares of the widest picture a second, slowest first, and what is missing, in plain words.</summary>
+public sealed record PtzResponseSpeeds(IReadOnlyList<SpeedStep> Pan, IReadOnlyList<SpeedStep> Tilt, IReadOnlyDictionary<string, string> Missing);
+
+/// <summary>One speed of a camera's axis as measured: the velocity sent (0..1 of its range) and the position units a second it turned.</summary>
+public readonly record struct AxisRate(double Velocity, double UnitsPerSecond);
+
+/// <summary>The keys of <see cref="PtzResponse.Missing"/> and <see cref="PtzResponseSpeeds.Missing"/>.</summary>
 public static class PtzResponseGaps
 {
     /// <summary>The view is not calibrated on an axis, so its speeds cannot be given in shares of the picture.</summary>
     public const string Calibration = "calibration";
 
-    /// <summary>The camera takes no continuous move, or one that turned it was not seen.</summary>
+    /// <summary>The camera takes no continuous move, refused one, or one that turned it was not seen.</summary>
     public const string Continuous = "continuous";
 
     /// <summary>The camera takes no step (no absolute or relative move), or one was not seen to arrive.</summary>
     public const string Steps = "steps";
+
+    /// <summary>The camera could not be put back where the measurement began.</summary>
+    public const string PutBack = "putBack";
 }
 
 /// <summary>One read of a camera's position on one axis during a measurement: when, from the command sent, and where.</summary>
 public readonly record struct PositionSample(TimeSpan At, double Position);
 
-/// <summary>The pure part of the response measurement: when the camera set off, how fast it went, and its speed steps from the speeds of each velocity.</summary>
+/// <summary>The pure part of the response measurement: when the camera set off, how fast it went, and its distinct speeds.</summary>
 public static class PtzResponseFit
 {
     /// <summary>A position this far from the first read is a camera that moved (the self-test's own threshold).</summary>
     public const double Moved = 0.005;
 
     /// <summary>
-    /// A speed within this share above the slower step's is the same speed: cheap cameras snap the velocities they are sent to a few speeds, and a velocity
+    /// A speed within this share above the slower one is the same speed: cheap cameras snap the velocities they are sent to a few speeds, and a velocity
     /// that gave no faster speed is no step of its own.
     /// </summary>
     public const double SameSpeed = 0.15;
@@ -73,31 +117,82 @@ public static class PtzResponseFit
     /// <summary>A table of speeds is usable for continuous moves with at least this many steps: one speed only is a stop-and-go.</summary>
     public const int UsableSteps = 2;
 
-    /// <summary>When the position first moved off the first read; null when it never did.</summary>
-    public static TimeSpan? FirstMotion(IReadOnlyList<PositionSample> samples)
+    /// <summary>
+    /// The reads with the seam taken out: on an axis that turns all the way round, the position jumps from one end of the range to the other; a jump of more
+    /// than half of <paramref name="wrapWidth"/> between two reads is taken as that, and every read after it is shifted by the width. Null leaves them as they are.
+    /// </summary>
+    public static IReadOnlyList<PositionSample> Unwrap(IReadOnlyList<PositionSample> samples, double? wrapWidth)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        int index = FirstMoved(samples);
-        return index < 0 ? null : samples[index].At;
+        if (wrapWidth is not { } width || width <= 0 || samples.Count < 2)
+        {
+            return samples;
+        }
+
+        var unwrapped = new PositionSample[samples.Count];
+        unwrapped[0] = samples[0];
+        double offset = 0;
+        for (int i = 1; i < samples.Count; i++)
+        {
+            double jump = samples[i].Position - samples[i - 1].Position;
+            if (jump > width / 2)
+            {
+                offset -= width;
+            }
+            else if (jump < -width / 2)
+            {
+                offset += width;
+            }
+
+            unwrapped[i] = samples[i] with { Position = samples[i].Position + offset };
+        }
+
+        return unwrapped;
+    }
+
+    /// <summary>True when the reads cross the seam of an axis that turns all the way round (<see cref="Unwrap"/>).</summary>
+    public static bool CrossesSeam(IReadOnlyList<PositionSample> samples, double wrapWidth)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        for (int i = 1; i < samples.Count; i++)
+        {
+            if (Math.Abs(samples[i].Position - samples[i - 1].Position) > wrapWidth / 2)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>When the position first moved off the first read; null when it never did. <paramref name="wrapWidth"/> as for <see cref="Unwrap"/>.</summary>
+    public static TimeSpan? FirstMotion(IReadOnlyList<PositionSample> samples, double? wrapWidth = null)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        IReadOnlyList<PositionSample> reads = Unwrap(samples, wrapWidth);
+        int index = FirstMoved(reads);
+        return index < 0 ? null : reads[index].At;
     }
 
     /// <summary>
     /// The speed on the axis, in position units a second, signed: the least-squares slope of the reads from the first that moved to the last before the camera
-    /// stopped changing (a camera held at the end of its range, or one already stopped). Null when it never moved, or moved in fewer than two reads.
+    /// stopped changing (a camera held at the end of its range, or one already stopped). A seam crossed is taken out first (<see cref="Unwrap"/>). Null when it
+    /// never moved, or moved in fewer than two reads.
     /// </summary>
-    public static double? Speed(IReadOnlyList<PositionSample> samples)
+    public static double? Speed(IReadOnlyList<PositionSample> samples, double? wrapWidth = null)
     {
         ArgumentNullException.ThrowIfNull(samples);
-        int first = FirstMoved(samples);
+        IReadOnlyList<PositionSample> reads = Unwrap(samples, wrapWidth);
+        int first = FirstMoved(reads);
         if (first < 0)
         {
             return null;
         }
 
         // The last read that still differs from the final one: the reads after it are the camera held still (at a limit, or stopped).
-        double final = samples[^1].Position;
-        int last = samples.Count - 1;
-        while (last > first && Math.Abs(samples[last - 1].Position - final) <= Moved / 5)
+        double final = reads[^1].Position;
+        int last = reads.Count - 1;
+        while (last > first && Math.Abs(reads[last - 1].Position - final) <= Moved / 5)
         {
             last--;
         }
@@ -112,8 +207,8 @@ public static class PtzResponseFit
         int count = last - first + 1;
         for (int i = first; i <= last; i++)
         {
-            meanT += samples[i].At.TotalSeconds;
-            meanP += samples[i].Position;
+            meanT += reads[i].At.TotalSeconds;
+            meanP += reads[i].Position;
         }
 
         meanT /= count;
@@ -122,8 +217,8 @@ public static class PtzResponseFit
         double square = 0;
         for (int i = first; i <= last; i++)
         {
-            double dt = samples[i].At.TotalSeconds - meanT;
-            cross += dt * (samples[i].Position - meanP);
+            double dt = reads[i].At.TotalSeconds - meanT;
+            cross += dt * (reads[i].Position - meanP);
             square += dt * dt;
         }
 
@@ -138,34 +233,42 @@ public static class PtzResponseFit
         viewShare > 0 && rangeWidth > 0 ? Math.Abs(unitsPerSecond) / (viewShare * rangeWidth) : 0;
 
     /// <summary>
-    /// The camera's speed steps from the picture speed each velocity made (null where it did not move): slowest velocity first, each step faster than the one
-    /// before by more than <see cref="SameSpeed"/>. A velocity that gave no faster speed is dropped, the slower velocity kept for that speed.
+    /// The camera's distinct speeds from the rate each velocity made (null where it did not move): slowest velocity first, each faster than the one before by
+    /// more than <see cref="SameSpeed"/>. A velocity that gave no faster speed is dropped, the slower velocity kept for that speed. Rates are kept positive.
     /// </summary>
-    public static IReadOnlyList<SpeedStep> SpeedSteps(IEnumerable<(double Velocity, double? ImageSpeed)> measured)
+    public static IReadOnlyList<AxisRate> Rates(IEnumerable<(double Velocity, double? UnitsPerSecond)> measured)
     {
         ArgumentNullException.ThrowIfNull(measured);
-        var steps = new List<SpeedStep>();
-        foreach ((double velocity, double? speed) in measured.OrderBy(item => Math.Abs(item.Velocity)))
+        var rates = new List<AxisRate>();
+        foreach ((double velocity, double? rate) in measured.OrderBy(item => Math.Abs(item.Velocity)))
         {
-            if (speed is not { } value || !double.IsFinite(value) || value <= 0)
+            if (rate is not { } value || !double.IsFinite(value) || Math.Abs(value) <= 0)
             {
                 continue;
             }
 
-            if (steps.Count == 0 || value > steps[^1].ImageSpeed * (1 + SameSpeed))
+            double speed = Math.Abs(value);
+            if (rates.Count == 0 || speed > rates[^1].UnitsPerSecond * (1 + SameSpeed))
             {
-                steps.Add(new SpeedStep(Math.Round(Math.Abs(velocity), 4), Math.Round(value, 4)));
+                rates.Add(new AxisRate(Math.Round(Math.Abs(velocity), 4), Math.Round(speed, 6)));
             }
         }
 
-        return steps;
+        return rates;
     }
 
-    /// <summary>A table of speeds continuous moves can be driven by (<see cref="UsableSteps"/> steps at least).</summary>
-    public static bool Usable(IReadOnlyList<SpeedStep> steps)
+    /// <summary>The rates in shares of the widest picture a second (<see cref="ImageSpeed"/>), slowest first.</summary>
+    public static IReadOnlyList<SpeedStep> ToSpeeds(IReadOnlyList<AxisRate> rates, double viewShare, double rangeWidth)
     {
-        ArgumentNullException.ThrowIfNull(steps);
-        return steps.Count >= UsableSteps;
+        ArgumentNullException.ThrowIfNull(rates);
+        return [.. rates.Select(rate => new SpeedStep(rate.Velocity, Math.Round(ImageSpeed(rate.UnitsPerSecond, viewShare, rangeWidth), 4)))];
+    }
+
+    /// <summary>Enough distinct speeds for continuous moves (<see cref="UsableSteps"/> at least).</summary>
+    public static bool Usable(IReadOnlyList<AxisRate> rates)
+    {
+        ArgumentNullException.ThrowIfNull(rates);
+        return rates.Count >= UsableSteps;
     }
 
     /// <summary>The middle of the delays seen; null when none was.</summary>
