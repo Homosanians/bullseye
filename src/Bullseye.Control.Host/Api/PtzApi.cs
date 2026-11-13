@@ -181,7 +181,8 @@ public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
 /// The speeds are worked out when read, with the view calibration in use then: a calibration made after the measurement applies without measuring again.
 /// <paramref name="StepDelayMs"/>: from a step sent to the camera's first motion. <paramref name="StepTimeMs"/>: to the camera settled, the delay included.
 /// <paramref name="ContinuousDelayMs"/>: from a continuous move sent to the first motion. The speeds are the camera's own axes, slowest first.
-/// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with at least two distinct speeds.
+/// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with at least two distinct speeds, and the axis is
+/// calibrated, so its speeds are listed.
 /// </summary>
 public sealed record PtzResponseModel(
     DateTimeOffset MeasuredAt,
@@ -976,8 +977,8 @@ public static class PtzApi
         Milliseconds(response.ContinuousDelay),
         [.. speeds.Pan.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
         [.. speeds.Tilt.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
-        response.PanContinuous,
-        response.TiltContinuous,
+        speeds.PanContinuous,
+        speeds.TiltContinuous,
         speeds.Missing);
 
     private static int? Milliseconds(TimeSpan? span) => span is { } value ? (int)Math.Round(value.TotalMilliseconds) : null;

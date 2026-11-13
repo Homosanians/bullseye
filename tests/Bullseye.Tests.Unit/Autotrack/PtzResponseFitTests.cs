@@ -52,13 +52,16 @@ public class PtzResponseFitTests
     [Fact]
     public void The_speeds_follow_the_calibration_in_use_when_they_are_read()
     {
-        var response = new PtzResponse { PanRates = [new AxisRate(0.2, 0.1), new AxisRate(1, 0.5)], PanWidth = 2, TiltRates = [new AxisRate(1, 0.5)], TiltWidth = 2 };
+        var response = new PtzResponse { PanRates = [new AxisRate(0.2, 0.1), new AxisRate(1, 0.5)], PanWidth = 2, TiltRates = [new AxisRate(1, 0.5)], TiltWidth = 2, PanContinuous = true };
 
         PtzResponseSpeeds before = response.Speeds(null, null);
         PtzResponseSpeeds quarter = response.Speeds(0.25, null);
         PtzResponseSpeeds half = response.Speeds(0.5, 0.2);
 
         Assert.Empty(before.Pan);
+        Assert.False(before.PanContinuous);
+        Assert.True(quarter.PanContinuous);
+        Assert.False(half.TiltContinuous);
         Assert.Contains("pan and tilt", before.Missing[PtzResponseGaps.Calibration], StringComparison.Ordinal);
         Assert.Equal([0.2, 1.0], quarter.Pan.Select(step => step.ImageSpeed));
         Assert.Contains("(tilt)", quarter.Missing[PtzResponseGaps.Calibration], StringComparison.Ordinal);

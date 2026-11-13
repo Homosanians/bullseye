@@ -254,7 +254,11 @@ public class PtzResponseMeasurementTests
         // The step is timed and the rates measured all the same; the speeds in shares of the picture wait for the calibration.
         Assert.True(measured.GetProperty("stepDelayMs").GetInt32() > 0);
         Assert.Equal(0, measured.GetProperty("panSpeeds").GetArrayLength());
-        Assert.True(measured.GetProperty("panContinuous").GetBoolean());
+
+        // The camera takes continuous moves with distinct speeds, but nothing says so until there is a table of speeds to drive them by.
+        Assert.False(measured.GetProperty("panContinuous").GetBoolean());
+        Assert.False(measured.GetProperty("tiltContinuous").GetBoolean());
+        Assert.True(rig.Stored!.PanContinuous);
         string missing = measured.GetProperty("missing").GetProperty(PtzResponseGaps.Calibration).GetString()!;
         Assert.Contains("Calibrate the view", missing, StringComparison.Ordinal);
         Assert.Contains("pan and tilt", missing, StringComparison.Ordinal);
@@ -317,6 +321,23 @@ public class PtzResponseMeasurementTests
         Assert.Equal("The camera took too long to measure", problem.GetProperty("title").GetString());
         Assert.Contains("Stop", rig.Calls.Skip(callsAtExpiry));
         Assert.Null(rig.Stored);
+    }
+
+    [Fact]
+    public async Task A_measurement_that_runs_out_of_time_while_putting_the_camera_back_is_kept_and_audited()
+    {
+        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        Task<JsonElement> measuring = MeasureAsync(rig);
+
+        // The second absolute move is the one back, after the measurement was kept.
+        await rig.UntilCalledAsync("AbsoluteMove", 2);
+        rig.Host.Time.Advance(new PtzOptions().ResponseBudget + TimeSpan.FromSeconds(1));
+        JsonElement measured = await measuring.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(5, measured.GetProperty("panSpeeds").GetArrayLength());
+        Assert.Contains("could not be put back", measured.GetProperty("missing").GetProperty(PtzResponseGaps.PutBack).GetString(), StringComparison.Ordinal);
+        Assert.True(rig.Stored!.Missing.ContainsKey(PtzResponseGaps.PutBack));
+        Assert.Contains("PTZ measure-response on device gate", rig.Host.Logs.Text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -818,7 +818,7 @@ export interface PtzSpeedStep {
 /**
  * How the camera answers its commands (autotrack's response measurement): measured facts, shown read-only. A figure is null where it
  * was not measured, and `missing` says why in plain words (keys `calibration`, `continuous`, `steps`, `putBack`). The speeds are the camera's own
- * axes, slowest first; `panContinuous` and `tiltContinuous` say continuous moves work on the axis with a usable table of speeds.
+ * axes, slowest first; `panContinuous` and `tiltContinuous` say continuous moves work on the axis and it is calibrated, so its speeds are listed.
  */
 export interface PtzResponse {
   measuredAt: string;

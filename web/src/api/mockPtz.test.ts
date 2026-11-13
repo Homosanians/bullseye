@@ -435,7 +435,7 @@ test('the response measurement is kept with the capabilities, and its speeds fol
 
   expect(measured.stepDelayMs).toBeGreaterThan(0);
   expect(measured.panSpeeds).toEqual([]);
-  expect(measured.panContinuous).toBe(true);
+  expect(measured.panContinuous).toBe(false);
   expect(measured.missing.calibration).toContain('Calibrate the view');
   expect((await client.getPtzCapabilities('yard')).response).toEqual(measured);
 
@@ -446,4 +446,5 @@ test('the response measurement is kept with the capabilities, and its speeds fol
   const calibrated = (await client.getPtzCapabilities('yard')).response;
   expect(calibrated?.panSpeeds.at(-1)?.imageSpeed).toBe(1);
   expect(calibrated?.missing).toEqual({});
+  expect(calibrated?.panContinuous).toBe(true);
 });

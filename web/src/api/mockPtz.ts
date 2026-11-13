@@ -356,8 +356,9 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       continuousDelayMs: 550,
       panSpeeds: speeds(state.shares.pan),
       tiltSpeeds: speeds(state.shares.tilt),
-      panContinuous: true,
-      tiltContinuous: true,
+      // Continuous only with a table of speeds to drive it by, as the box says: an uncalibrated axis has none yet.
+      panContinuous: state.shares.pan !== null,
+      tiltContinuous: state.shares.tilt !== null,
       missing: uncalibrated
         ? {
             calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.`,

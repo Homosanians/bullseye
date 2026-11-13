@@ -73,12 +73,16 @@ public sealed record PtzResponse
                 $"Calibrate the view in this camera's PTZ settings ({uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.";
         }
 
-        return new PtzResponseSpeeds(pan, tilt, missing);
+        // Continuous only with a table to drive it by: an axis that is not calibrated has rates but no speeds yet.
+        return new PtzResponseSpeeds(pan, tilt, PanContinuous && pan.Count >= PtzResponseFit.UsableSteps, TiltContinuous && tilt.Count >= PtzResponseFit.UsableSteps, missing);
     }
 }
 
-/// <summary>A camera's speeds as read now: each axis in shares of the widest picture a second, slowest first, and what is missing, in plain words.</summary>
-public sealed record PtzResponseSpeeds(IReadOnlyList<SpeedStep> Pan, IReadOnlyList<SpeedStep> Tilt, IReadOnlyDictionary<string, string> Missing);
+/// <summary>
+/// A camera's speeds as read now: each axis in shares of the widest picture a second, slowest first; whether continuous moves can be driven on it now (the camera
+/// takes them with distinct speeds, and the axis is calibrated, so there is a table of speeds); and what is missing, in plain words.
+/// </summary>
+public sealed record PtzResponseSpeeds(IReadOnlyList<SpeedStep> Pan, IReadOnlyList<SpeedStep> Tilt, bool PanContinuous, bool TiltContinuous, IReadOnlyDictionary<string, string> Missing);
 
 /// <summary>One speed of a camera's axis as measured: the velocity sent (0..1 of its range) and the position units a second it turned.</summary>
 public readonly record struct AxisRate(double Velocity, double UnitsPerSecond);

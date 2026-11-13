@@ -150,24 +150,36 @@ public sealed partial class PtzService
                 response.PanContinuous,
                 response.TiltContinuous);
 
-            // Back where it was, still in the script: a person who presses meanwhile takes the camera from the move back too, and the measurement still stands.
+            // Back where it was, still in the script. Whatever stops the move back, what was measured stands and is answered as any measurement: a person who
+            // presses meanwhile has the camera where they want it; any other end (the budget, the caller gone, a camera that refuses or stops answering) leaves
+            // the camera where the measurement ended, and the record says so.
             try
             {
                 await TurnBackAsync(cameraId, ptz, position, token).ConfigureAwait(false);
                 script.Moved();
             }
-            catch (PtzProblemException failure) when (failure.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+            catch (OperationCanceledException) when (Pressed())
             {
-                // What was measured stands; the camera stays where the measurement ended.
-                ControlLog.PtzResponseProblem(_logger, cameraId, "it was not put back: " + failure.Type);
+                // Taken while being put back.
+            }
+            catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
+            {
+                string why = failure is PtzProblemException problem ? problem.Type
+                    : budget.IsCancellationRequested ? "the measurement ran out of time"
+                    : "the request ended";
+                ControlLog.PtzResponseProblem(_logger, cameraId, "it was not put back: " + why);
+                response = response with
+                {
+                    Missing = new Dictionary<string, string>(response.Missing)
+                    {
+                        [PtzResponseGaps.PutBack] = "The camera could not be put back where the measurement began, so it was left where the measurement ended.",
+                    },
+                };
+                store.SaveResponse(cameraId, response);
+                kept = response;
             }
 
             return new PtzResponseReading(response, ResponseSpeeds(cameraId, response));
-        }
-        catch (OperationCanceledException) when (kept is not null && script is { TimedOut: false } && script.Token.IsCancellationRequested && !budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            // Taken while being put back: the person has the camera, which is where they want it; what was measured is kept and answered as any measurement.
-            return new PtzResponseReading(kept, ResponseSpeeds(cameraId, kept));
         }
         catch (OperationCanceledException) when (script is { TimedOut: false } && script.Token.IsCancellationRequested && !budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
