@@ -162,4 +162,33 @@ public class FollowSessionTests
         Assert.Equal(returns, session.ReturnsToPoint);
         Assert.Equal(T0 + TimeSpan.FromSeconds(3), session.EndedAt);
     }
+
+    [Fact]
+    public void A_lost_target_is_carried_ahead_only_so_far()
+    {
+        // Walking right at 0.12 a second and gone at 0: after 5 s its velocity would carry it 0.6 ahead, but the search stops LostLead (2 s, 0.24) ahead.
+        var session = new FollowSession(Box(1, 0.3, 0.5, T0, vx: 0.12), T0, FollowLimits.Default);
+        DateTimeOffset now = Unseen(session, T0, TimeSpan.FromSeconds(5));
+
+        now += Frame;
+        session.Observe(now, null, [Box(5, 0.3 + (0.12 * (now - T0).TotalSeconds), 0.5, now)]);
+
+        Assert.Equal(FollowState.Lost, session.State);
+        Assert.Equal(1, session.Target.TrackId);
+    }
+
+    [Fact]
+    public void The_search_allows_for_the_cameras_own_move()
+    {
+        // The target stood at 0.8 when the camera stepped right by 0.3 and the target went missing: the new track at 0.5 is where it now shows.
+        var session = new FollowSession(Box(1, 0.8, 0.5, T0), T0, FollowLimits.Default);
+        ImageMotion[] step = [new(T0 + TimeSpan.FromMilliseconds(600), T0 + TimeSpan.FromMilliseconds(700), 3, 0)];
+        DateTimeOffset now = Unseen(session, T0, TimeSpan.FromSeconds(1.2));
+
+        now += Frame;
+        session.Observe(now, null, [Box(5, 0.5, 0.5, now)], step);
+
+        Assert.Equal(FollowState.Following, session.State);
+        Assert.Equal(5, session.Target.TrackId);
+    }
 }

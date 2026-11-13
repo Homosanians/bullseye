@@ -51,25 +51,41 @@ public static class MotionPredictor
     /// Where the aim point will be in the picture at <paramref name="at"/>: carried by the target's velocity from its sighting, and moved against each stretch
     /// of the camera's own motion (<paramref name="own"/>) that falls between the sighting and <paramref name="at"/>.
     /// </summary>
-    public static (double X, double Y) Predict(TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null)
+    /// <remarks><paramref name="maxLead"/>, when given, caps how far the target's own velocity carries it; the camera's motion is taken away in full.</remarks>
+    public static (double X, double Y) Predict(TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         (double x, double y) = Aim(target);
         double seconds = (at - target.At).TotalSeconds;
-        x += target.Vx * seconds;
-        y += target.Vy * seconds;
+        if (maxLead is { } cap)
+        {
+            seconds = Math.Min(seconds, cap.TotalSeconds);
+        }
+
+        (double pan, double tilt) = OwnShift(target.At, at, own);
+        return (x + (target.Vx * seconds) - pan, y + (target.Vy * seconds) + tilt);
+    }
+
+    /// <summary>
+    /// How far the camera's own motion turned the view between <paramref name="from"/> and <paramref name="to"/>, in shares of the picture, pan right and tilt up
+    /// positive: what stands still moves left by the pan and down by the tilt.
+    /// </summary>
+    public static (double Pan, double Tilt) OwnShift(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ImageMotion>? own)
+    {
+        double pan = 0;
+        double tilt = 0;
         foreach (ImageMotion motion in own ?? [])
         {
-            DateTimeOffset from = motion.From > target.At ? motion.From : target.At;
-            DateTimeOffset to = motion.To < at ? motion.To : at;
-            double overlap = (to - from).TotalSeconds;
+            DateTimeOffset start = motion.From > from ? motion.From : from;
+            DateTimeOffset end = motion.To < to ? motion.To : to;
+            double overlap = (end - start).TotalSeconds;
             if (overlap > 0)
             {
-                x -= motion.Pan * overlap;
-                y += motion.Tilt * overlap;
+                pan += motion.Pan * overlap;
+                tilt += motion.Tilt * overlap;
             }
         }
 
-        return (x, y);
+        return (pan, tilt);
     }
 }

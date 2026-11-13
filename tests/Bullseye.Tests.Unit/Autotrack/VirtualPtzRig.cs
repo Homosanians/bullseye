@@ -121,9 +121,10 @@ internal sealed class VirtualPtzRig
 
     /// <summary>
     /// Follows <paramref name="target"/> for <paramref name="seconds"/>, with <paramref name="others"/> walking about too. The camera starts pointing at the home
-    /// picture. The target's track is lost to the tracker in <paramref name="hidden"/> (seconds from the start, from and to), as when it walks behind something.
+    /// picture. The target's track is lost to the tracker in <paramref name="hidden"/> (seconds from the start, from and to), as when it walks behind something;
+    /// after it, the tracker reports it under the track <paramref name="retrack"/> when one is given, as a tracker that broke the track does.
     /// </summary>
-    public RigRun Run(Walker target, double seconds, AutotrackTuning tuning, IReadOnlyList<Walker>? others = null, (double From, double To)? hidden = null, FollowLimits? limits = null)
+    public RigRun Run(Walker target, double seconds, AutotrackTuning tuning, IReadOnlyList<Walker>? others = null, (double From, double To)? hidden = null, FollowLimits? limits = null, long? retrack = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(tuning);
@@ -161,7 +162,8 @@ internal sealed class VirtualPtzRig
 
                 bool shows = InPicture(truth) && !(hidden is { } h && t >= h.From && t < h.To);
                 List<TargetSighting> seen = [.. others.Select(other => Sight(other, t, noisy: true)).Where(InPicture)];
-                frames.Enqueue((Now, shows ? Sight(target, t, noisy: true) : null, seen));
+                Walker reported = retrack is { } id && hidden is { } gone && t >= gone.To ? target with { TrackId = id } : target;
+                frames.Enqueue((Now, shows ? Sight(reported, t, noisy: true) : null, seen));
                 nextFrame += FrameEvery;
             }
 
@@ -181,7 +183,7 @@ internal sealed class VirtualPtzRig
                 {
                     TargetSighting? mine = sighting is not null && sighting.TrackId == session.Target.TrackId ? sighting : null;
                     List<TargetSighting> rest = [.. seen, .. sighting is not null && mine is null ? [sighting] : Array.Empty<TargetSighting>()];
-                    session.Observe(Now, mine, rest);
+                    session.Observe(Now, mine, rest, controller.OwnMotion);
                 }
 
                 AutotrackCommand? command = session.State switch

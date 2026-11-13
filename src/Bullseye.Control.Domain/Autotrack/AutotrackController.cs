@@ -40,6 +40,18 @@ public static class AutotrackFigures
     /// <summary>Where on a person's box the camera aims: this share of its height down from its top.</summary>
     public const double PersonAim = 0.35;
 
+    /// <summary>
+    /// How far ahead a lost target is carried by its last velocity; past this it is held where it would be then. A target is looked for anywhere between where it
+    /// was last seen and that point, so a walker who stopped behind cover is found where it stopped, and one who walked on is found ahead.
+    /// </summary>
+    public static readonly TimeSpan LostLead = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// How far back the controller looks to tell a moving target from a standing one: inside the dead zone the camera keeps pace only when the target's box has
+    /// really moved over this long (the camera's own motion taken away), not on a velocity estimate alone, which is noisy on a person standing still.
+    /// </summary>
+    public static readonly TimeSpan SteadyWindow = TimeSpan.FromSeconds(1);
+
     /// <summary>A target not matched for this long is lost: the camera stops and holds, and a new track near the prediction may be taken.</summary>
     public static readonly TimeSpan MissedForLost = TimeSpan.FromSeconds(1);
 
@@ -128,6 +140,7 @@ public sealed class AutotrackController
 {
     private readonly AutotrackTuning _tuning;
     private readonly List<ImageMotion> _own = [];
+    private readonly Queue<TargetSighting> _recent = new();
     private DateTimeOffset? _lastStep;
     private (double Pan, double Tilt)? _sent;
     private DateTimeOffset _sentAt;
@@ -138,7 +151,7 @@ public sealed class AutotrackController
         _tuning = tuning;
     }
 
-    /// <summary>The camera's own motion the controller has commanded (continuous moves), for the prediction and for the tracker's shift.</summary>
+    /// <summary>The camera's own motion the controller has commanded (steps and continuous moves), for the prediction, the lost target's search and the tracker's shift.</summary>
     public IReadOnlyList<ImageMotion> OwnMotion => _own;
 
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
@@ -158,7 +171,7 @@ public sealed class AutotrackController
             return null;
         }
 
-        (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay);
+        (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay, _own);
         bool panOut = Math.Abs(x - 0.5) > _tuning.DeadZone;
         bool tiltOut = Math.Abs(y - 0.5) > _tuning.DeadZone;
         if (!panOut && !tiltOut)
@@ -167,7 +180,14 @@ public sealed class AutotrackController
         }
 
         _lastStep = now;
-        return new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
+        var step = new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
+
+        // The picture moves by the step between the first motion and the camera settled.
+        DateTimeOffset from = now + _tuning.CommandDelay;
+        DateTimeOffset to = now + _tuning.StepTime > from + MinStepMotion ? now + _tuning.StepTime : from + MinStepMotion;
+        double seconds = (to - from).TotalSeconds;
+        Record(new ImageMotion(from, to, (step.X - 0.5) / seconds, (0.5 - step.Y) / seconds), now);
+        return step;
     }
 
     private AutotrackCommand? NextVelocity(TargetSighting target, DateTimeOffset now)
@@ -175,8 +195,9 @@ public sealed class AutotrackController
         (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay, _own);
         double right = x - 0.5;
         double up = 0.5 - y;
-        double pan = Axis(right, target.Vx, _tuning.PanSpeeds);
-        double tilt = Axis(up, -target.Vy, _tuning.TiltSpeeds);
+        (double? movedRight, double? movedUp) = Moved(target);
+        double pan = Axis(right, target.Vx, movedRight, _tuning.PanSpeeds);
+        double tilt = Axis(up, -target.Vy, movedUp, _tuning.TiltSpeeds);
         if (!_tuning.CanMoveDiagonally)
         {
             (pan, tilt) = PtzGeometry.OneAxis(pan, tilt);
@@ -201,18 +222,60 @@ public sealed class AutotrackController
 
     /// <summary>
     /// The velocity on one axis for an <paramref name="offset"/> from the middle and the target's own <paramref name="pace"/> on it (both right or up positive).
-    /// Outside the dead zone: the gain times the offset plus the pace. Inside it: the pace alone when the target moves at least as fast as the slowest step, so a
-    /// walker in the middle is kept there without the camera stopping and starting; else nothing.
+    /// Outside the dead zone: the gain times the offset plus the pace. Inside it: the pace alone when the target is clearly walking, so a walker in the middle is
+    /// kept there without the camera stopping and starting; else nothing. Clearly walking: the pace is at least the slowest step, and the box really moved that
+    /// way over <see cref="AutotrackFigures.SteadyWindow"/> (<paramref name="moved"/>, a speed) at least half as fast. A person standing still has a noisy pace
+    /// but a box that stays put, so the camera does not creep.
     /// </summary>
-    private double Axis(double offset, double pace, IReadOnlyList<SpeedStep> steps)
+    private double Axis(double offset, double pace, double? moved, IReadOnlyList<SpeedStep> steps)
     {
         if (Math.Abs(offset) > _tuning.DeadZone)
         {
             return Snap((_tuning.Gain * offset) + pace, steps);
         }
 
-        return steps.Count > 0 && Math.Abs(pace) >= steps.Min(step => step.ImageSpeed) ? Snap(pace, steps) : 0;
+        if (steps.Count == 0 || moved is not { } speed)
+        {
+            return 0;
+        }
+
+        double slowest = steps.Min(step => step.ImageSpeed);
+        bool walking = Math.Abs(pace) >= slowest && Math.Sign(speed) == Math.Sign(pace) && Math.Abs(speed) >= slowest / 2;
+        return walking ? Snap(pace, steps) : 0;
     }
+
+    /// <summary>
+    /// How fast the target's aim point really moved in the scene over the last <see cref="AutotrackFigures.SteadyWindow"/> (right and up positive, shares of the
+    /// picture a second), the camera's own motion taken away; null until the same track has been seen for most of that window.
+    /// </summary>
+    private (double? Right, double? Up) Moved(TargetSighting target)
+    {
+        if (_recent.Count > 0 && _recent.Peek().TrackId != target.TrackId)
+        {
+            _recent.Clear();
+        }
+
+        _recent.Enqueue(target);
+        while (_recent.Count > 1 && target.At - _recent.Peek().At > AutotrackFigures.SteadyWindow)
+        {
+            _recent.Dequeue();
+        }
+
+        TargetSighting then = _recent.Peek();
+        double seconds = (target.At - then.At).TotalSeconds;
+        if (seconds < AutotrackFigures.SteadyWindow.TotalSeconds * 0.6)
+        {
+            return (null, null);
+        }
+
+        (double x0, double y0) = MotionPredictor.Aim(then);
+        (double x1, double y1) = MotionPredictor.Aim(target);
+        (double panShift, double tiltShift) = MotionPredictor.OwnShift(then.At, target.At, _own);
+        return (((x1 - x0) + panShift) / seconds, (-(y1 - y0) + tiltShift) / seconds);
+    }
+
+    /// <summary>The shortest a step's motion is taken to last, for a camera whose step time is no longer than its delay.</summary>
+    private static readonly TimeSpan MinStepMotion = TimeSpan.FromMilliseconds(50);
 
     private AutotrackStop Stop(DateTimeOffset now)
     {

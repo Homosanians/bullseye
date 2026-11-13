@@ -52,7 +52,9 @@ public sealed record FollowLimits(TimeSpan LostAfter, TimeSpan MaxDuration)
 /// in the picture.
 /// <list type="bullet">
 /// <item>Not matched for <see cref="AutotrackFigures.MissedForLost"/>, the target is <see cref="FollowState.Lost"/>. While lost, a different confirmed track of
-/// the same label within <see cref="AutotrackFigures.RetakeRadius"/> of the predicted middle is taken as the target (the tracker broke the track).</item>
+/// the same label within <see cref="AutotrackFigures.RetakeRadius"/> of the lost target's path is taken as the target (the tracker broke the track). The path
+/// runs from where the target was last seen to where its velocity carries it in <see cref="AutotrackFigures.LostLead"/>, both moved by the camera's own
+/// motion since, so a step or a catch-up under way when the target went missing does not throw the search off.</item>
 /// <item>Not matched for the limits' <c>LostAfter</c>, counted from the last match, the follow ends as <see cref="FollowEnd.Lost"/>; once the longest follow has
 /// passed, as <see cref="FollowEnd.Timeout"/>. Other ends come from outside through <see cref="Stop"/>.</item>
 /// </list>
@@ -92,18 +94,24 @@ public sealed class FollowSession
     /// <summary>The camera goes back to its return point after this end: a loss, a timeout, or detection or the AI host going away. After Stop or a take-over it stays put.</summary>
     public bool ReturnsToPoint => End is FollowEnd.Lost or FollowEnd.Timeout or FollowEnd.DetectionOff or FollowEnd.AiGone;
 
-    /// <summary>Where the target's middle should be at <paramref name="at"/>, from its last sighting and velocity.</summary>
-    public (double X, double Y) Predicted(DateTimeOffset at)
+    /// <summary>
+    /// The lost target's path in the picture at <paramref name="at"/>: from where it was last seen to where its velocity carries it, at most
+    /// <see cref="AutotrackFigures.LostLead"/> ahead, both moved by the camera's own motion since (<paramref name="own"/>). Aim points, as
+    /// <see cref="MotionPredictor.Aim"/>.
+    /// </summary>
+    public ((double X, double Y) Seen, (double X, double Y) Ahead) Path(DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null)
     {
-        double seconds = (at - Target.At).TotalSeconds;
-        return (Target.Box.CenterX + (Target.Vx * seconds), Target.Box.CenterY + (Target.Vy * seconds));
+        (double x, double y) = MotionPredictor.Aim(Target);
+        (double pan, double tilt) = MotionPredictor.OwnShift(Target.At, at, own);
+        return ((x - pan, y + tilt), MotionPredictor.Predict(Target, at, own, AutotrackFigures.LostLead));
     }
 
     /// <summary>
     /// One detector step at <paramref name="now"/>: <paramref name="target"/> is the target's sighting when the tracker has it (it counts as a match unless it is
-    /// unmatched or lost), and <paramref name="others"/> the other tracks in the picture. Returns the state after it.
+    /// unmatched or lost), <paramref name="others"/> the other tracks in the picture, and <paramref name="own"/> the camera's own motion the controller commanded
+    /// (<see cref="AutotrackController.OwnMotion"/>). Returns the state after it.
     /// </summary>
-    public FollowState Observe(DateTimeOffset now, TargetSighting? target, IReadOnlyList<TargetSighting> others)
+    public FollowState Observe(DateTimeOffset now, TargetSighting? target, IReadOnlyList<TargetSighting> others, IReadOnlyList<ImageMotion>? own = null)
     {
         ArgumentNullException.ThrowIfNull(others);
         if (State == FollowState.Ended)
@@ -136,10 +144,9 @@ public sealed class FollowSession
         if (now - LastMatchedAt >= AutotrackFigures.MissedForLost)
         {
             State = FollowState.Lost;
-            (double x, double y) = Predicted(now);
             TargetSighting? near = others
                 .Where(other => other.TrackId != Target.TrackId && other.Confirmed && other.Matched && !other.Lost && other.Label == Target.Label)
-                .Select(other => (Other: other, Distance: Math.Sqrt(Math.Pow(other.Box.CenterX - x, 2) + Math.Pow(other.Box.CenterY - y, 2))))
+                .Select(other => (Other: other, Distance: FromPath(other, own)))
                 .Where(pair => pair.Distance <= AutotrackFigures.RetakeRadius)
                 .OrderBy(pair => pair.Distance)
                 .Select(pair => pair.Other)
@@ -163,6 +170,18 @@ public sealed class FollowSession
         {
             Finish(reason, now);
         }
+    }
+
+    /// <summary>How far <paramref name="other"/>'s aim point is from the lost target's path at the time it was seen.</summary>
+    private double FromPath(TargetSighting other, IReadOnlyList<ImageMotion>? own)
+    {
+        ((double ax, double ay), (double bx, double by)) = Path(other.At, own);
+        (double px, double py) = MotionPredictor.Aim(other);
+        double dx = bx - ax;
+        double dy = by - ay;
+        double length = (dx * dx) + (dy * dy);
+        double along = length > 0 ? Math.Clamp((((px - ax) * dx) + ((py - ay) * dy)) / length, 0, 1) : 0;
+        return Math.Sqrt(Math.Pow(px - (ax + (along * dx)), 2) + Math.Pow(py - (ay + (along * dy)), 2));
     }
 
     private FollowState Finish(FollowEnd reason, DateTimeOffset now)

@@ -215,4 +215,48 @@ public class AutotrackControllerTests
         Assert.True(run.PanSignChanges <= 1, $"{run.PanSignChanges} sign changes");
         Assert.True(run.InPictureShare >= 0.95, $"in the picture {run.InPictureShare:P1}");
     }
+
+    [Theory]
+    [InlineData(AutotrackMoveKind.Steps)]
+    [InlineData(AutotrackMoveKind.Continuous)]
+    public void A_target_hidden_right_after_a_move_is_taken_again_where_the_camera_moved_it(AutotrackMoveKind mode)
+    {
+        // Well off the middle, so the first move is large (a step of about 0.35, or a catch-up at speed), and gone from the tracker just after it is sent. It
+        // stops there and comes back as a new track: the search must allow for the move under way, or it looks a third of the picture off and the follow ends
+        // lost.
+        var walker = new Walker(1, DetectorLabels.Person, 0.76, 0.395, 0.08, 0.3, [new WalkLeg(0.5, Walker.WalkingSpeed, 0), new WalkLeg(30, 0, 0)]);
+
+        RigRun run = new VirtualPtzRig(new RigCamera()).Run(walker, 14, new AutotrackTuning { Mode = mode }, hidden: (0.3, 2.6), retrack: 5);
+
+        Assert.Equal(FollowState.Following, run.Session.State);
+        Assert.Equal(5, run.Session.Target.TrackId);
+        Assert.Equal(1, run.Session.Retakes);
+    }
+
+    [Theory]
+    [InlineData(AutotrackMoveKind.Steps)]
+    [InlineData(AutotrackMoveKind.Continuous)]
+    public void A_walker_who_stops_behind_cover_is_taken_again_where_it_stopped(AutotrackMoveKind mode)
+    {
+        // Walks for 3 s, stops behind cover, and steps out at 6 s as a new track. Carried on by its old velocity for the whole 3 s, it would be looked for 0.36
+        // of the picture ahead.
+        var walker = new Walker(1, DetectorLabels.Person, 0.46, 0.395, 0.08, 0.3, [new WalkLeg(3, Walker.WalkingSpeed, 0), new WalkLeg(30, 0, 0)]);
+
+        RigRun run = new VirtualPtzRig(new RigCamera()).Run(walker, 7, new AutotrackTuning { Mode = mode }, hidden: (3, 6), retrack: 5);
+
+        Assert.Equal(FollowState.Following, run.Session.State);
+        Assert.Equal(5, run.Session.Target.TrackId);
+    }
+
+    [Fact]
+    public void A_person_standing_in_the_middle_with_a_noisy_velocity_gets_no_move()
+    {
+        // The tracker's velocity of a person standing still wanders by 0.04 of the picture a second, as much as the camera's slowest speed.
+        var camera = new RigCamera { SpeedNoise = 0.04 };
+        var standing = new Walker(1, DetectorLabels.Person, 0.46, 0.395, 0.08, 0.3, [new WalkLeg(30, 0, 0)]);
+
+        RigRun run = new VirtualPtzRig(camera).Run(standing, 20, Continuous);
+
+        Assert.DoesNotContain(run.Commands, command => command.At - run.Session.StartedAt > TimeSpan.FromSeconds(2));
+    }
 }
