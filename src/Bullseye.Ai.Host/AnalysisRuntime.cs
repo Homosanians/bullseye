@@ -265,7 +265,7 @@ public sealed class AnalysisRuntime : IDisposable
 
     /// <summary>
     /// A follow request whose reply will not reach its caller makes no follow: not yet taken, it never will be; taken, the follow it made
-    /// goes and the one it replaced comes back. Any other follow of the camera stays.
+    /// ends (lost, undone) if it is still the one in force. Any other follow of the camera stays; none is put back.
     /// </summary>
     private static void GiveUp(CameraRunner runner, FollowTicket ticket)
     {

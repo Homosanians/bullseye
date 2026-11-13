@@ -17,7 +17,7 @@ public sealed record FollowOutcome(long Number, string Label, string? SubLabel, 
 /// <summary>
 /// 1k D2: one follow request on its way to the camera's thread, shared by the caller that waits and the thread that takes it. Exactly one
 /// of the two wins: the thread takes it (<see cref="TryTake"/>) and picks, or the caller gives up first (<see cref="TryAbandon"/>) and it is
-/// never picked. A caller that gives up after it was taken undoes its follow by <see cref="Token"/> (<see cref="CameraPipeline.UndoFollow"/>).
+/// never picked. A caller that gives up after it was taken ends its follow by <see cref="Token"/> (<see cref="CameraPipeline.UndoFollow"/>).
 /// </summary>
 public sealed class FollowTicket(long token)
 {
@@ -39,7 +39,9 @@ public sealed class FollowTicket(long token)
 /// since (D4); <see cref="Vx"/> and <see cref="Vy"/> its tracker's speed, fractions of the frame per second; <see cref="Matched"/> whether
 /// the step's detections fed it; <see cref="Lost"/> that the track ended, which ends the follow (this is then the last one).
 /// </summary>
-public readonly record struct TargetReport(string CameraId, long Number, Box Box, float Vx, float Vy, DateTimeOffset At, bool Matched, bool Lost);
+/// <param name="Reason">Why a lost box's follow ended: <see cref="FollowTarget.Ended"/>, <see cref="FollowTarget.Replaced"/>,
+/// <see cref="FollowTarget.Stopped"/> or <see cref="FollowTarget.Undone"/>; null on every other box.</param>
+public readonly record struct TargetReport(string CameraId, long Number, Box Box, float Vx, float Vy, DateTimeOffset At, bool Matched, bool Lost, string? Reason = null);
 
 /// <summary>
 /// 1k D2, the pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
@@ -55,6 +57,18 @@ public static class FollowTarget
 
     /// <summary>The camera's analysis does not run (no detector, no feed, or it did not answer in time).</summary>
     public const string NotRunning = "not_running";
+
+    /// <summary>A lost box's reason: the followed track ended (unseen, a move not ours, new settings, the feed's end).</summary>
+    public const string Ended = "ended";
+
+    /// <summary>A lost box's reason: another pick replaced the follow.</summary>
+    public const string Replaced = "replaced";
+
+    /// <summary>A lost box's reason: the follow was stopped.</summary>
+    public const string Stopped = "stopped";
+
+    /// <summary>A lost box's reason: the request that made the follow was given up by its caller (it never learnt of the follow).</summary>
+    public const string Undone = "undone";
 
     /// <summary>
     /// The index in <paramref name="candidates"/> of the track picked at (<paramref name="x"/>, <paramref name="y"/>), or -1 for none.

@@ -101,8 +101,9 @@ message FollowRequest { string camera_id = 1; float x = 2; float y = 3; int64 at
 // or stopped.
 message FollowReply { string track_id = 1; string label = 2; FrameBox box = 3; string refused = 4; string sub_label = 5; }
 // 1k D2: the followed track at one detector step. box is its last matched box shifted by our own motion since; vx and vy its tracker's
-// speed, fractions of the picture per second; matched whether this step's detections fed it; lost when the track ended (the follow ends
-// with it, and this is the last one).
+// speed, fractions of the picture per second; matched whether this step's detections fed it; lost when the follow ended, the last box
+// of it: every follow ends with exactly one lost, its reason ended (the track ended) | replaced (another pick) | stopped | undone (the
+// request that made it was given up by its caller, so this track id may be one the control host never got).
 message TargetBox {
   string camera_id = 1;
   string track_id = 2;
@@ -112,6 +113,7 @@ message TargetBox {
   int64 at_unix_ms = 6;
   bool matched = 7;
   bool lost = 8;
+  string reason = 9;                 // on a lost box only; empty otherwise
 }
 // 1k D2: segment times are on the unified timeline of the frames (the camera's clock corrected by its offset). Picture motion, not the
 // camera's: a pan right moves the picture left (dx < 0). scale_per_s is the rate of the log of the size (0: no zoom). The segments

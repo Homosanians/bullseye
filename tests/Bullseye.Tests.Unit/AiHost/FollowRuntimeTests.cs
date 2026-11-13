@@ -167,5 +167,7 @@ public class FollowRuntimeTests
         Assert.Equal(RuntimeRig.Start.ToUnixTimeMilliseconds(), wire.AtUnixMs);
         Assert.True(wire.Matched);
         Assert.False(wire.Lost);
+        Assert.Empty(wire.Reason);
+        Assert.Equal(FollowTarget.Replaced, CameraRunner.ToWire(report with { Lost = true, Reason = FollowTarget.Replaced }, "site:start").Reason);
     }
 }

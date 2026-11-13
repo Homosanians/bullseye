@@ -157,6 +157,7 @@ public class FollowTargetTests
 
         TargetReport last = rig.Targets[^1];
         Assert.True(last.Lost);
+        Assert.Equal(FollowTarget.Ended, last.Reason);
         Assert.Equal(outcome.Number, last.Number);
         Assert.Single(rig.Targets, t => t.Lost);
         Assert.Contains(rig.Targets, t => !t.Matched && !t.Lost);
@@ -179,30 +180,69 @@ public class FollowTargetTests
         rig.Run(3, 6, _ => [PipelineRig.Walker(0.3)]);
 
         Assert.Null(rig.Pipeline.Followed);
-        Assert.Equal(targets, rig.Targets.Count);
+        Assert.Equal(targets + 1, rig.Targets.Count);
+        Assert.Equal((true, FollowTarget.Stopped), (rig.Targets[^1].Lost, rig.Targets[^1].Reason));
         Assert.Equal(0, rig.DetectorCallsBetween(3, 6));
         Assert.Equal(1, rig.Pipeline.LiveTracks);
     }
 
     [Fact]
-    public void An_undone_follow_gives_back_the_one_it_replaced_and_no_other_is_touched()
+    public void A_new_pick_sends_the_replaced_follows_lost()
+    {
+        PipelineRig rig = Standing(0.2, 0.6);
+        long first = rig.Pipeline.Follow(0.24f, 0.6f, [], token: 1).Number;
+
+        long second = rig.Pipeline.Follow(0.64f, 0.6f, [], token: 2).Number;
+
+        TargetReport lost = Assert.Single(rig.Targets, t => t.Lost);
+        Assert.Equal((first, FollowTarget.Replaced), (lost.Number, lost.Reason));
+        Assert.Equal(second, rig.Pipeline.Followed);
+
+        // Picking the track followed already keeps its follow: no lost.
+        rig.Pipeline.Follow(0.64f, 0.6f, [], token: 3);
+        Assert.Single(rig.Targets, t => t.Lost);
+        Assert.Equal(second, rig.Pipeline.Followed);
+    }
+
+    [Fact]
+    public void An_undo_after_a_replace_leaves_no_follow_and_nothing_awake()
     {
         PipelineRig rig = Standing(0.2, 0.6);
         long first = rig.Pipeline.Follow(0.24f, 0.6f, [], token: 1).Number;
         long second = rig.Pipeline.Follow(0.64f, 0.6f, [], token: 2).Number;
-        Assert.NotEqual(first, second);
 
-        // A token that is not the follow in force changes nothing; the one that is gives the first follow back.
-        rig.Pipeline.UndoFollow(1);
-        Assert.Equal(second, rig.Pipeline.Followed);
         rig.Pipeline.UndoFollow(2);
-        Assert.Equal(first, rig.Pipeline.Followed);
+        rig.Pipeline.UndoFollow(1);
+        rig.Run(2, 5, _ => [PipelineRig.Walker(0.2), PipelineRig.Walker(0.6)]);
 
-        // The first is its own token's again: undoing the second once more changes nothing.
-        rig.Pipeline.UndoFollow(2);
-        Assert.Equal(first, rig.Pipeline.Followed);
-        rig.Pipeline.UndoFollow(1);
+        // Each follow ended once: the first replaced, the second undone. Nothing is put back, and the detector sleeps.
         Assert.Null(rig.Pipeline.Followed);
+        Assert.Equal(
+            [(first, FollowTarget.Replaced), (second, FollowTarget.Undone)],
+            rig.Targets.Select(t => (t.Number, t.Reason)));
+        Assert.All(rig.Targets, t => Assert.True(t.Lost));
+        Assert.Equal(0, rig.DetectorCallsBetween(2, 5));
+    }
+
+    [Fact]
+    public void Undoing_requests_out_of_order_never_brings_back_a_follow_whose_caller_gave_up()
+    {
+        // A is followed and delivered; B is taken, then C is taken before B's undo arrives; then both callers' undos come.
+        PipelineRig rig = Standing(0.1, 0.4, 0.7);
+        long a = rig.Pipeline.Follow(0.14f, 0.6f, [], token: 1).Number;
+        long b = rig.Pipeline.Follow(0.44f, 0.6f, [], token: 2).Number;
+        long c = rig.Pipeline.Follow(0.74f, 0.6f, [], token: 3).Number;
+
+        rig.Pipeline.UndoFollow(2);
+        Assert.Equal(c, rig.Pipeline.Followed);
+        rig.Pipeline.UndoFollow(3);
+        rig.Run(2, 5, _ => [PipelineRig.Walker(0.1), PipelineRig.Walker(0.4), PipelineRig.Walker(0.7)]);
+
+        Assert.Null(rig.Pipeline.Followed);
+        Assert.Equal(
+            [(a, FollowTarget.Replaced), (b, FollowTarget.Replaced), (c, FollowTarget.Undone)],
+            rig.Targets.Select(t => (t.Number, t.Reason)));
+        Assert.Equal(0, rig.DetectorCallsBetween(2, 5));
     }
 
     [Fact]

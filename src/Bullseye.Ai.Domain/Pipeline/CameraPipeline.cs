@@ -68,11 +68,8 @@ public sealed class CameraPipeline
     // 1k D2, D3: the followed track's number while autotrack follows one; tier 0 stays on, and its box goes out at every detector step.
     private long? _follow;
 
-    // The token of the request that made the follow, and the follow it replaced with its token: an undone request (UndoFollow) puts
-    // that one back.
+    // The token of the request that made the follow: only that request's undo (UndoFollow) ends it.
     private long _followToken;
-    private long? _replaced;
-    private long _replacedToken;
     private readonly List<FollowCandidate> _candidates = [];
     private readonly Dictionary<long, TrackState> _tracks = [];
 
@@ -295,9 +292,10 @@ public sealed class CameraPipeline
 
     /// <summary>
     /// 1k D2: autotrack follows the track picked at (<paramref name="x"/>, <paramref name="y"/>) among the camera's confirmed tracks of
-    /// <paramref name="labels"/> (<see cref="FollowTarget.Pick"/>), in place of any it followed. From then on tier 0 stays on (D3) and each
-    /// detector step sends the track's box (<see cref="IPipelineSink.Target"/>) until it ends or <see cref="StopFollow"/>. Refused
-    /// <see cref="FollowTarget.NothingThere"/> when no track is picked; the follow before it then goes on.
+    /// <paramref name="labels"/> (<see cref="FollowTarget.Pick"/>). From then on tier 0 stays on (D3) and each detector step sends the
+    /// track's box (<see cref="IPipelineSink.Target"/>). Every follow ends with exactly one lost box: its track ended, another pick
+    /// replaced it, <see cref="StopFollow"/>, or <see cref="UndoFollow"/>. Refused <see cref="FollowTarget.NothingThere"/> when no track
+    /// is picked; the follow before it then goes on. Picking the track followed already keeps its follow, with the new token.
     /// </summary>
     /// <param name="token">The request's own number, for <see cref="UndoFollow"/>; 0 for none.</param>
     public FollowOutcome Follow(float x, float y, IReadOnlyCollection<string> labels, long token = 0)
@@ -316,36 +314,44 @@ public sealed class CameraPipeline
         }
 
         FollowCandidate target = _candidates[picked];
-        (_replaced, _replacedToken) = (_follow, _followToken);
+        if (_follow != target.Number)
+        {
+            EndFollow(FollowTarget.Replaced);
+        }
+
         _follow = target.Number;
         _followToken = token;
         return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null);
     }
 
-    /// <summary>1k D2: autotrack follows nothing any more; the detector's gate is the camera's own again.</summary>
-    public void StopFollow()
-    {
-        _follow = null;
-        _followToken = 0;
-        _replaced = null;
-    }
+    /// <summary>1k D2: autotrack follows nothing any more (its lost box goes out); the detector's gate is the camera's own again.</summary>
+    public void StopFollow() => EndFollow(FollowTarget.Stopped);
 
     /// <summary>
-    /// 1k D2: the request <paramref name="token"/> made a follow its caller never learnt of (it gave up waiting): that follow goes, and the
-    /// one it replaced, if its track is still live, is followed again. A request whose follow is no longer the one in force (it was refused,
-    /// replaced, stopped or its track ended) changes nothing.
+    /// 1k D2: the request <paramref name="token"/> made a follow its caller never learnt of (it gave up waiting): when that follow is still
+    /// the one in force, it ends, with its lost box. Otherwise (the request was refused, or its follow was replaced, stopped or ended)
+    /// nothing changes: no follow is ever put back.
     /// </summary>
     public void UndoFollow(long token)
     {
-        if (token == 0 || _follow is null || _followToken != token)
+        if (token != 0 && _follow is not null && _followToken == token)
+        {
+            EndFollow(FollowTarget.Undone);
+        }
+    }
+
+    // The follow in force ends: its last box goes out, lost, with the reason.
+    private void EndFollow(string reason)
+    {
+        if (_follow is not { } number)
         {
             return;
         }
 
-        bool back = _replaced is { } replaced && _tracks.ContainsKey(replaced);
-        _follow = back ? _replaced : null;
-        _followToken = back ? _replacedToken : 0;
-        _replaced = null;
+        _follow = null;
+        _followToken = 0;
+        Box box = _tracks.TryGetValue(number, out TrackState? track) ? track.LastBox : default;
+        _sink.Target(new TargetReport(CameraId, number, box, 0f, 0f, _lastFrameAt, Matched: false, Lost: true, reason));
     }
 
     /// <summary>
@@ -955,7 +961,7 @@ public sealed class CameraPipeline
             // 1k D2: the followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
             _follow = null;
             _followToken = 0;
-            _sink.Target(new TargetReport(CameraId, track.Number, track.LastBox, 0f, 0f, at, Matched: false, Lost: true));
+            _sink.Target(new TargetReport(CameraId, track.Number, track.LastBox, 0f, 0f, at, Matched: false, Lost: true, FollowTarget.Ended));
         }
 
         IReadOnlyList<ZoneVisit> visits = _zones.Close(track.Number, track.LastMatchedAt);

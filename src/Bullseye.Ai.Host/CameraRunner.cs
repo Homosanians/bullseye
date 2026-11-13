@@ -231,6 +231,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         AtUnixMs = report.At.ToUnixTimeMilliseconds(),
         Matched = report.Matched,
         Lost = report.Lost,
+        Reason = report.Reason ?? string.Empty,
     };
 
     internal static FrameBox ToWire(Box box) => new() { X1 = box.X1, Y1 = box.Y1, X2 = box.X2, Y2 = box.Y2 };
