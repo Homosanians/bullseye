@@ -240,6 +240,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: {Axis} share {Share}")]
     public static partial void PtzCalibrated(ILogger logger, string id, string axis, double share);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ response of device {Id}: step delay {StepDelayMs} ms, step time {StepTimeMs} ms, pan speeds {PanSteps}, tilt speeds {TiltSteps}, continuous pan {PanContinuous}, continuous tilt {TiltContinuous}")]
+    public static partial void PtzResponseMeasured(ILogger logger, string id, int? stepDelayMs, int? stepTimeMs, int panSteps, int tiltSteps, bool panContinuous, bool tiltContinuous);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ response measurement of device {Id} failed and the camera was not put back: {Reason}")]
+    public static partial void PtzResponseNotPutBack(ILogger logger, string id, string reason);
+
     // The page's measurement from the picture, so that a refused one can be told from the box's log (2026-10-30: why a Dahua's pan was refused was not): what it measured for a
     // click, and why it refused one. Numbers the API checked and a reason from its fixed list only; nothing else the page writes.
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} measured from the picture: {Axis} stage {Stage}, middle moved dx {Dx} dy {Dy} (whole picture dx {CoarseDx} dy {CoarseDy}), confidence {Confidence}, turned {Direction}")]

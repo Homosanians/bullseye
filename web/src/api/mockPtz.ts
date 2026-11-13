@@ -37,6 +37,7 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
   type PtzZoomRequest,
@@ -105,6 +106,8 @@ interface State {
     start: State['position'];
     step: { axis: PtzCalibrationAxis; turn: number } | null;
   } | null;
+  /** What the response measurement found; null until it has run. */
+  response: PtzResponse | null;
 }
 
 /** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
@@ -216,6 +219,7 @@ function seed(behaviour: Behaviour): State {
     told: [],
     shares: { pan: null, tilt: null },
     calibration: null,
+    response: null,
   };
 }
 
@@ -274,6 +278,8 @@ export interface MockPtz {
     request: PtzCalibrationPointRequest,
   ) => PtzOutcome<PtzCalibrationPoint>;
   calibrationEnd: (deviceId: string) => PtzOutcome<undefined>;
+  /** Measures how the camera answers (autotrack): a camera that does not report where it points is refused; an uncalibrated axis gets no speeds. */
+  measureResponse: (deviceId: string) => PtzOutcome<PtzResponse>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
@@ -371,6 +377,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
       moveModes: full ? ['fov', 'absolute'] : ['fov'],
+      response: state.response,
     };
   }
 
@@ -930,6 +937,53 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
                   ]
                 : [],
           });
+        },
+        true,
+      ),
+    measureResponse: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (!reports(state)) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              "This camera's response can't be measured",
+              'It does not say where it points, so there is nothing to time its moves by. Autotrack moves it in steps with standard timings.',
+            );
+          }
+          // The mock camera's speeds: a picture a second at full velocity, over the calibrated share of each axis.
+          const speeds = (share: number | null) =>
+            share === null
+              ? []
+              : [0.2, 0.4, 0.6, 0.8, 1].map((velocity) => ({
+                  velocity,
+                  imageSpeed: Math.round(((velocity * 0.25) / share) * 1000) / 1000,
+                }));
+          const panSpeeds = speeds(state.shares.pan);
+          const tiltSpeeds = speeds(state.shares.tilt);
+          const uncalibrated = [
+            state.shares.pan === null ? 'pan' : null,
+            state.shares.tilt === null ? 'tilt' : null,
+          ]
+            .filter((axis) => axis !== null)
+            .join(' and ');
+          state.response = {
+            measuredAt: new Date(now()).toISOString(),
+            stepDelayMs: 600,
+            stepTimeMs: 700,
+            continuousDelayMs: panSpeeds.length + tiltSpeeds.length > 0 ? 550 : null,
+            panSpeeds,
+            tiltSpeeds,
+            panContinuous: panSpeeds.length >= 2,
+            tiltContinuous: tiltSpeeds.length >= 2,
+            missing: uncalibrated
+              ? {
+                  calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}), then measure again. The speeds of continuous moves are worked out from it.`,
+                }
+              : {},
+          };
+          return done(state.response);
         },
         true,
       ),

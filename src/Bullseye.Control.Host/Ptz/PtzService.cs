@@ -131,7 +131,8 @@ public sealed partial class PtzService(
         }
 
         // Kept (as a claim, never with a model's quirks), so that the next opening of the view does not wait for the camera's session.
-        PtzCapabilities found = PtzCapabilities.Untested with { Node = NodeFacts(ptz.Node), NodeReadAt = time.GetUtcNow() };
+        // A response measured before the node was kept (1k D8) is shown with it.
+        PtzCapabilities found = PtzCapabilities.Untested with { Node = NodeFacts(ptz.Node), NodeReadAt = time.GetUtcNow(), Response = stored?.Response };
         KeepNode(cameraId, found.Node, onlyIfMissing: true);
         return View(camera, true, Effective(camera, found));
     }

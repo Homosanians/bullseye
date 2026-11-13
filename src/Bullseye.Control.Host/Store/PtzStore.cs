@@ -37,6 +37,10 @@ public sealed class PtzStore(ControlDatabase database)
         }
     }
 
+    /// <summary>
+    /// Writes the camera's record. A record with no <see cref="PtzCapabilities.Response"/> keeps the one already kept: the self-test measures none of the
+    /// camera's response, and a test run again does not throw the measurement away (1k D8).
+    /// </summary>
     /// <returns>False when there is no such camera.</returns>
     public bool SaveCapabilities(string cameraId, PtzCapabilities capabilities)
     {
@@ -44,17 +48,12 @@ public sealed class PtzStore(ControlDatabase database)
         ArgumentNullException.ThrowIfNull(capabilities);
         return database.Write((connection, transaction) =>
         {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO ptz_capabilities (camera_id, json, tested_ms)
-                SELECT $id, $json, $tested WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $id)
-                ON CONFLICT (camera_id) DO UPDATE SET json = excluded.json, tested_ms = excluded.tested_ms;
-                """;
-            command.Parameters.AddWithValue("$id", cameraId);
-            command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(capabilities, Json));
-            command.Parameters.AddWithValue("$tested", capabilities.TestedAt?.ToUnixTimeMilliseconds() ?? 0);
-            return command.ExecuteNonQuery() > 0;
+            if (capabilities.Response is null && Read(connection, transaction, cameraId)?.Response is { } kept)
+            {
+                capabilities = capabilities with { Response = kept };
+            }
+
+            return Upsert(connection, transaction, cameraId, capabilities);
         });
     }
 
@@ -69,33 +68,51 @@ public sealed class PtzStore(ControlDatabase database)
         ArgumentNullException.ThrowIfNull(cameraId);
         return database.Write((connection, transaction) =>
         {
-            PtzCapabilities? current;
-            using (SqliteCommand read = connection.CreateCommand())
-            {
-                read.Transaction = transaction;
-                read.CommandText = "SELECT json FROM ptz_capabilities WHERE camera_id = $id;";
-                read.Parameters.AddWithValue("$id", cameraId);
-                current = read.ExecuteScalar() is string text ? Parse(text) : null;
-            }
-
+            PtzCapabilities? current = Read(connection, transaction, cameraId);
             if (onlyIfMissing && current?.Node is not null)
             {
                 return false;
             }
 
-            PtzCapabilities record = (current ?? PtzCapabilities.Untested) with { Node = node, NodeReadAt = readAt };
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO ptz_capabilities (camera_id, json, tested_ms)
-                SELECT $id, $json, $tested WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $id)
-                ON CONFLICT (camera_id) DO UPDATE SET json = excluded.json, tested_ms = excluded.tested_ms;
-                """;
-            command.Parameters.AddWithValue("$id", cameraId);
-            command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(record, Json));
-            command.Parameters.AddWithValue("$tested", record.TestedAt?.ToUnixTimeMilliseconds() ?? 0);
-            return command.ExecuteNonQuery() > 0;
+            return Upsert(connection, transaction, cameraId, (current ?? PtzCapabilities.Untested) with { Node = node, NodeReadAt = readAt });
         });
+    }
+
+    /// <summary>
+    /// Writes the camera's measured response (1k D8) into its record and nothing else, in one write transaction, as <see cref="SaveNode"/> does. A camera with
+    /// no record gets an untested one.
+    /// </summary>
+    /// <returns>False when there is no such camera.</returns>
+    public bool SaveResponse(string cameraId, Domain.Autotrack.PtzResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(response);
+        return database.Write((connection, transaction) =>
+            Upsert(connection, transaction, cameraId, (Read(connection, transaction, cameraId) ?? PtzCapabilities.Untested) with { Response = response }));
+    }
+
+    private static PtzCapabilities? Read(SqliteConnection connection, SqliteTransaction transaction, string cameraId)
+    {
+        using SqliteCommand read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT json FROM ptz_capabilities WHERE camera_id = $id;";
+        read.Parameters.AddWithValue("$id", cameraId);
+        return read.ExecuteScalar() is string text ? Parse(text) : null;
+    }
+
+    private static bool Upsert(SqliteConnection connection, SqliteTransaction transaction, string cameraId, PtzCapabilities record)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO ptz_capabilities (camera_id, json, tested_ms)
+            SELECT $id, $json, $tested WHERE EXISTS (SELECT 1 FROM cameras WHERE id = $id)
+            ON CONFLICT (camera_id) DO UPDATE SET json = excluded.json, tested_ms = excluded.tested_ms;
+            """;
+        command.Parameters.AddWithValue("$id", cameraId);
+        command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(record, Json));
+        command.Parameters.AddWithValue("$tested", record.TestedAt?.ToUnixTimeMilliseconds() ?? 0);
+        return command.ExecuteNonQuery() > 0;
     }
 
     private static PtzCapabilities? Parse(string text)

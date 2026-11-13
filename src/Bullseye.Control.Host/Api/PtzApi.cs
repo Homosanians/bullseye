@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
@@ -168,7 +169,29 @@ public sealed record PtzCapabilitiesModel(
     PtzOfferModel Offer,
     PtzNodeModel? Node,
     PtzHomeModel Home,
-    IReadOnlyList<string> MoveModes);
+    IReadOnlyList<string> MoveModes,
+    PtzResponseModel? Response = null);
+
+/// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
+public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
+
+/// <summary>
+/// How the camera answers its commands, as the response measurement found (1k D8): measured facts, shown read-only, never a setting. A figure is null where it
+/// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>).
+/// <paramref name="StepDelayMs"/>: from a step sent to the camera's first motion. <paramref name="StepTimeMs"/>: to the camera settled, the delay included.
+/// <paramref name="ContinuousDelayMs"/>: from a continuous move sent to the first motion. The speeds are the camera's own axes, slowest first.
+/// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with a usable table of speeds.
+/// </summary>
+public sealed record PtzResponseModel(
+    DateTimeOffset MeasuredAt,
+    int? StepDelayMs,
+    int? StepTimeMs,
+    int? ContinuousDelayMs,
+    IReadOnlyList<PtzSpeedStepModel> PanSpeeds,
+    IReadOnlyList<PtzSpeedStepModel> TiltSpeeds,
+    bool PanContinuous,
+    bool TiltContinuous,
+    IReadOnlyDictionary<string, string> Missing);
 
 /// <summary>The result of the self-test: the camera's capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back).</summary>
 public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
@@ -267,6 +290,9 @@ public static class PtzApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        // The response measurement (1k D8): moves the camera for about twenty seconds and keeps what it measured with its capabilities. A press of any control ends it.
+        Write<PtzResponseModel>(api.MapPost("devices/{id}/ptz/response/measure", MeasureResponseAsync), "MeasureDevicePtzResponse");
     }
 
     /// <summary>The PTZ client header as the API document shows it.</summary>
@@ -317,7 +343,8 @@ public static class PtzApi
     {
         string? client = context.Request.Headers[ClientHeader].ToString();
         // The self-test's own client is reserved: a tab that named it would be the person's test holder.
-        bool valid = client is { Length: > 0 and <= 64 } && client.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && !string.Equals(client, PtzHolder.TestClient, StringComparison.OrdinalIgnoreCase);
+        bool valid = client is { Length: > 0 and <= 64 } && client.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && !string.Equals(client, PtzHolder.TestClient, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(client, PtzService.ResponseClient, StringComparison.OrdinalIgnoreCase);
         return PtzHolder.Session(context.SignedInUser()!.Id, valid ? client : null);
     }
 
@@ -392,6 +419,7 @@ public static class PtzApi
             "go-to-preset" => $"moved {camera} to a PTZ preset",
             "go-home" => $"moved {camera} to its home position",
             "set-home" => $"set the home position of {camera}",
+            "measure-response" => $"measured the PTZ response of {camera}",
             _ => $"tested PTZ on {camera}",
         };
         context.Record(context.Audit(AuditActions.DeviceChanged, $"{user} {what}.", CameraIds.IsCanonical(id) ? id : null, outcome == "not done" ? "refused" : "done"));
@@ -883,6 +911,13 @@ public static class PtzApi
         }).ConfigureAwait(false);
     }
 
+    private static Task<IResult> MeasureResponseAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzResponse response = await service.MeasureResponseAsync(id, context.SignedInUser()!.Id, context.RequestAborted).ConfigureAwait(false);
+        Audit(context, "measure-response", id, "done");
+        return Results.Ok(Model(response));
+    });
+
     private static void Velocity(List<FieldError> errors, string path, double value)
     {
         if (!double.IsFinite(value) || value is < -1 or > 1)
@@ -929,6 +964,20 @@ public static class PtzApi
             new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge),
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
             new PtzHomeModel(offer.GoHome, offer.SetHome),
-            node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes);
+            node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,
+            caps.Response is { } response ? Model(response) : null);
     }
+
+    private static PtzResponseModel Model(PtzResponse response) => new(
+        response.MeasuredAt,
+        Milliseconds(response.StepDelay),
+        Milliseconds(response.StepTime),
+        Milliseconds(response.ContinuousDelay),
+        [.. response.PanSpeeds.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
+        [.. response.TiltSpeeds.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
+        response.PanContinuous,
+        response.TiltContinuous,
+        response.Missing);
+
+    private static int? Milliseconds(TimeSpan? span) => span is { } value ? (int)Math.Round(value.TotalMilliseconds) : null;
 }

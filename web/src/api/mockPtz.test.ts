@@ -423,3 +423,19 @@ test('a step toward an end with no room is refused and the other way still turns
     direction: 'negative',
   });
 });
+
+test('the response measurement is kept with the capabilities, and names the calibration an axis lacks', async () => {
+  const { client } = box();
+
+  expect(await problemOf(client.measurePtzResponse('orchard'))).toMatchObject({
+    status: 422,
+    type: PROBLEM_PTZ_UNSUPPORTED,
+  });
+  const measured = await client.measurePtzResponse('yard');
+
+  expect(measured.stepDelayMs).toBeGreaterThan(0);
+  expect(measured.panSpeeds).toEqual([]);
+  expect(measured.panContinuous).toBe(false);
+  expect(measured.missing.calibration).toContain('Calibrate the view');
+  expect((await client.getPtzCapabilities('yard')).response).toEqual(measured);
+});

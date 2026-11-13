@@ -97,6 +97,7 @@ import {
   isPtzDeleted,
   isPtzPresets,
   isPtzRewritten,
+  isPtzResponse,
   isPtzSelfTest,
   isPtzCalibrationPoint,
   isPtzCalibrationStart,
@@ -254,6 +255,7 @@ import type {
   PtzMoveRequest,
   PtzNudgeRequest,
   PtzPresets,
+  PtzResponse,
   PtzRewritten,
   PtzSelfTest,
   PtzZoomRequest,
@@ -471,6 +473,8 @@ export interface ApiClient {
   setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
   /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
+  /** Measures how the camera answers its commands, for autotrack (it moves for about twenty seconds); a press of any control ends it. */
+  measurePtzResponse(deviceId: string): Promise<PtzResponse>;
   /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
   startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
   /**
@@ -925,6 +929,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/calibration/step': isPtzCalibrationStep,
   'POST devices/{id}/ptz/calibration/point': isPtzCalibrationPoint,
   'POST devices/{id}/ptz/calibration/end': null,
+  'POST devices/{id}/ptz/response/measure': isPtzResponse,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
   'GET users/features': isListOf(isUserFeature),
@@ -1506,6 +1511,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     testPtz(deviceId, consent) {
       return call('POST devices/{id}/ptz/self-test', deviceId, { consent });
+    },
+    measurePtzResponse(deviceId) {
+      return call('POST devices/{id}/ptz/response/measure', deviceId, undefined);
     },
     startPtzCalibration(deviceId) {
       return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);

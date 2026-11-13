@@ -805,6 +805,31 @@ export interface PtzCapabilities {
   home: PtzHome;
   /** The move modes the camera supports for click to move (`ptz.move_mode`): `fov`, `absolute`; `auto` always. Older boxes leave it out. */
   moveModes?: string[];
+  /** How the camera answers its commands, as the response measurement found; null until it has run. Older boxes leave it out. */
+  response?: PtzResponse | null;
+}
+
+/** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */
+export interface PtzSpeedStep {
+  velocity: number;
+  imageSpeed: number;
+}
+
+/**
+ * How the camera answers its commands (autotrack's response measurement): measured facts, shown read-only. A figure is null where it
+ * was not measured, and `missing` says why in plain words (keys `calibration`, `continuous`, `steps`). The speeds are the camera's own
+ * axes, slowest first; `panContinuous` and `tiltContinuous` say continuous moves work on the axis with a usable table of speeds.
+ */
+export interface PtzResponse {
+  measuredAt: string;
+  stepDelayMs: number | null;
+  stepTimeMs: number | null;
+  continuousDelayMs: number | null;
+  panSpeeds: PtzSpeedStep[];
+  tiltSpeeds: PtzSpeedStep[];
+  panContinuous: boolean;
+  tiltContinuous: boolean;
+  missing: Record<string, string>;
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -2427,6 +2452,11 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/calibration/point': Route<PtzCalibrationPointRequest, PtzCalibrationPoint>;
   /** Returns the camera to the start and lets go (204). The body is optional: why the last measurement from the picture was refused, for the log. */
   'POST devices/{id}/ptz/calibration/end': Route<PtzCalibrationEndRequest | undefined, undefined>;
+  /**
+   * Measures how the camera answers its commands (about twenty seconds; it moves) and keeps it with its capabilities. 422
+   * `PROBLEM_PTZ_UNSUPPORTED` for a camera that does not report where it points; 409 `PROBLEM_PTZ_STOPPED` when a person pressed a control meanwhile.
+   */
+  'POST devices/{id}/ptz/response/measure': Route<undefined, PtzResponse>;
 
   // ---------- Phase 1b ----------
 
@@ -3326,6 +3356,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/calibration/step',
   'POST devices/{id}/ptz/calibration/point',
   'POST devices/{id}/ptz/calibration/end',
+  'POST devices/{id}/ptz/response/measure',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */

@@ -252,8 +252,8 @@ public class PtzApiTests
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
         string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go"];
 
-        // Fifteen (with the preset rewrite), and the four of the view calibration (start, step, point, end).
-        Assert.Equal(19, routes.Length);
+        // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), and the response measurement (1k).
+        Assert.Equal(20, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {
