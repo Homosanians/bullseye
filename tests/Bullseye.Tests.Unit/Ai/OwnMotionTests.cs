@@ -44,14 +44,51 @@ public class OwnMotionTests
     [Fact]
     public void A_scale_shift_grows_the_box_about_its_centre()
     {
-        var filter = new KalmanBox(At(0.3f, width: 0.1f), PipelineRig.Start);
+        // A box in the middle of the picture grows about its own centre; one off the middle also moves away from it, as a zoom does.
+        var middle = new KalmanBox(At(0.5f, width: 0.1f), PipelineRig.Start);
+        var aside = new KalmanBox(At(0.3f, width: 0.1f), PipelineRig.Start);
+
+        middle.Shift(0f, 0f, 1.5f);
+        aside.Shift(0f, 0f, 1.5f);
+
+        Assert.Equal(0.5f, CentreX(middle.Box), 4);
+        Assert.Equal(0.5f, (middle.Box.Y1 + middle.Box.Y2) / 2f, 4);
+        Assert.Equal(0.15f, middle.Box.Width, 4);
+        Assert.Equal(0.3f, middle.Box.Height, 4);
+        Assert.Equal(0.5f + (1.5f * (0.3f - 0.5f)), CentreX(aside.Box), 4);
+        Assert.Equal(0.15f, aside.Box.Width, 4);
+        Assert.Equal(aside.Box, At(0.3f, width: 0.1f).Shifted(0f, 0f, 1.5f));
+    }
+
+    [Fact]
+    public void A_zoom_multiplies_the_speed()
+    {
+        // A box walking at 0.25 of the frame a second walks at 0.375 once the picture is 1.5 times larger.
+        var filter = new KalmanBox(At(0.3f), PipelineRig.Start);
+        for (int step = 1; step <= 10; step++)
+        {
+            filter.Predict(PipelineRig.At(0.2 * step));
+            filter.Update(At(0.3f + (0.05f * step)));
+        }
 
         filter.Shift(0f, 0f, 1.5f);
+        float before = CentreX(filter.Box);
+        filter.Predict(PipelineRig.At(2.2));
 
-        Assert.Equal(0.3f, CentreX(filter.Box), 4);
-        Assert.Equal(0.5f, (filter.Box.Y1 + filter.Box.Y2) / 2f, 4);
-        Assert.Equal(0.15f, filter.Box.Width, 4);
-        Assert.Equal(0.3f, filter.Box.Height, 4);
+        Assert.InRange(CentreX(filter.Box) - before, (0.375f * 0.2f) - 0.005f, (0.375f * 0.2f) + 0.005f);
+    }
+
+    [Fact]
+    public void A_zoom_rate_beyond_a_camera_is_refused_and_a_long_stretch_is_bounded()
+    {
+        var plan = new MotionPlan();
+
+        Assert.Throws<ArgumentException>(() => plan.Set([new MotionSegment(PipelineRig.At(0), PipelineRig.At(1), 0f, 0f, ScalePerS: 50f)]));
+
+        plan.Set([new MotionSegment(PipelineRig.At(0), PipelineRig.At(1000), 0f, 0f, ScalePerS: MotionPlan.MaxScalePerS)]);
+        MotionShift shift = plan.Integral(PipelineRig.At(0), PipelineRig.At(1000));
+        Assert.True(float.IsFinite(shift.Scale));
+        Assert.Equal(8f, shift.Scale, 3);
     }
 
     [Fact]
@@ -91,6 +128,53 @@ public class OwnMotionTests
         PipelineRig rig = JumpByOwnPan(withPlan: false);
 
         Assert.Equal(2, rig.TracksMade);
+    }
+
+    [Fact]
+    public void A_zoom_in_keeps_an_off_centre_bystander_on_its_track()
+    {
+        // A person stands left of the middle; our zoom makes the picture 1.5 times larger in 0.2 s, from rest. The box goes out from
+        // the middle of the picture, not about its own centre (worked out here by hand, not with the code under test).
+        PipelineRig rig = Ptz();
+        float logRate = (float)(Math.Log(1.5) / 0.2);
+        var zoom = new MotionSegment(PipelineRig.At(2), PipelineRig.At(2.2), 0f, 0f, logRate);
+        var plan = new MotionPlan();
+        plan.Set([zoom]);
+        Box start = PipelineRig.Walker(0.21);
+        static float Out(float v, float s) => 0.5f + (s * (v - 0.5f));
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Run(0, 2, _ => [start]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true, ownMove: true);
+        rig.Pipeline.SetMotion([zoom]);
+
+        rig.Run(2, 4, s =>
+        {
+            float k = plan.Integral(PipelineRig.At(2), PipelineRig.At(s)).Scale;
+            return [new Box(Out(start.X1, k), Out(start.Y1, k), Out(start.X2, k), Out(start.Y2, k))];
+        });
+        rig.Pipeline.SetPtz(atHome: false, moving: false, ownMove: true);
+
+        Assert.Equal(1, rig.TracksMade);
+        Assert.Equal(1, rig.Pipeline.LiveTracks);
+        Assert.Empty(rig.Phase(TrackReportPhase.Confirmed));
+    }
+
+    [Fact]
+    public void A_move_that_is_not_ours_drops_the_planned_motion()
+    {
+        // Our pan was planned for 0 to 2 s; a person's move ends at 1 s. A person standing still from then on is not shifted, so is
+        // never taken as moved.
+        PipelineRig rig = Ptz();
+        rig.Pipeline.Trigger(PipelineRig.At(60));
+        rig.Pipeline.SetMotion([Pan(0, 2, 0.1f)]);
+        rig.Pipeline.SetPtz(atHome: false, moving: true);
+        rig.Run(0, 1, _ => []);
+        rig.Pipeline.SetPtz(atHome: false, moving: false);
+
+        rig.Run(1, 3, _ => [PipelineRig.Walker(0.3)]);
+
+        Assert.Empty(rig.Phase(TrackReportPhase.Confirmed));
+        Assert.Equal(1, rig.TracksMade);
     }
 
     [Fact]

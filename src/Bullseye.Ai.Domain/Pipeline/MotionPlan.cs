@@ -20,10 +20,18 @@ public readonly record struct MotionShift(float Dx, float Dy, float Scale)
 /// <summary>
 /// The expected image motion of autotrack's own commands (1k D4), from the control host. A new set of segments replaces
 /// what was planned from its first segment's start on (a new command supersedes the rest of the one before), and segments wholly
-/// before a time the pipeline has stepped past are dropped. Not thread-safe: one per camera, on its pipeline's thread.
+/// before a time the pipeline has stepped past are dropped. Segments are expected to start in the future: motion before the last
+/// detector step is not applied. The pipeline clears the plan when its tracks end (a move that is not ours, new settings, the feed's
+/// end). Not thread-safe: one per camera, on its pipeline's thread.
 /// </summary>
 public sealed class MotionPlan
 {
+    /// <summary>The largest zoom rate a segment may have, either way, in the log of the size per second: about 55 times a second, far past any camera.</summary>
+    public const float MaxScalePerS = 4f;
+
+    /// <summary>The largest zoom one stretch can add up to, either way, in the log of the size: 8 times.</summary>
+    private static readonly double MaxLogScale = Math.Log(8);
+
     private readonly List<MotionSegment> _segments = [];
 
     /// <summary>The segments held now, in time order.</summary>
@@ -52,6 +60,11 @@ public sealed class MotionPlan
             if (!float.IsFinite(segment.DxPerS) || !float.IsFinite(segment.DyPerS) || !float.IsFinite(segment.ScalePerS))
             {
                 throw new ArgumentException("A motion segment's speeds must be finite numbers.", nameof(segments));
+            }
+
+            if (Math.Abs(segment.ScalePerS) > MaxScalePerS)
+            {
+                throw new ArgumentException("A motion segment's zoom rate is beyond what a camera can do.", nameof(segments));
             }
 
             from = segment.From < from ? segment.From : from;
@@ -120,6 +133,6 @@ public sealed class MotionPlan
             logScale += segment.ScalePerS * seconds;
         }
 
-        return new MotionShift((float)dx, (float)dy, (float)Math.Exp(logScale));
+        return new MotionShift((float)dx, (float)dy, (float)Math.Exp(Math.Clamp(logScale, -MaxLogScale, MaxLogScale)));
     }
 }

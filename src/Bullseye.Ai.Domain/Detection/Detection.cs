@@ -11,12 +11,13 @@ public readonly record struct Box(float X1, float Y1, float X2, float Y2)
     public (float X, float Y) GroundPoint => ((X1 + X2) / 2f, Y2);
 
     /// <summary>
-    /// The box moved by <paramref name="dx"/> and <paramref name="dy"/> (fractions of the frame) and its size multiplied by
-    /// <paramref name="scale"/> about its own centre: where the camera's own move puts it in the picture.
+    /// Where the camera's own move puts the box in the picture: a zoom by <paramref name="scale"/> about the middle of the
+    /// picture (0.5, 0.5), which moves the centre away from the middle and multiplies the size, then a move by <paramref name="dx"/> and
+    /// <paramref name="dy"/> (fractions of the frame).
     /// </summary>
     public Box Shifted(float dx, float dy, float scale)
     {
-        float cx = ((X1 + X2) / 2f) + dx, cy = ((Y1 + Y2) / 2f) + dy;
+        float cx = 0.5f + (scale * (((X1 + X2) / 2f) - 0.5f)) + dx, cy = 0.5f + (scale * (((Y1 + Y2) / 2f) - 0.5f)) + dy;
         float halfWidth = Width * scale / 2f, halfHeight = Height * scale / 2f;
         return new Box(cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight);
     }

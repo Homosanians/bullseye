@@ -265,6 +265,7 @@ public sealed class CameraPipeline
         {
             if (!ownMove)
             {
+                // EndAll drops the planned motion too: a move that is not ours ended, and what autotrack planned no longer holds.
                 EndAll(remember: false, byPtz: true);
             }
 
@@ -352,6 +353,8 @@ public sealed class CameraPipeline
     /// <param name="byPtz">A PTZ move ended them (D26): the trace says so.</param>
     private void EndAll(bool remember, bool byPtz = false)
     {
+        // 1k D4: no track is left to shift, and a new track must never take motion planned for the boxes before it.
+        _plan.Clear();
         foreach (TrackUpdate update in _tracker.EndAll(_lastFrameAt))
         {
             if (_tracks.Remove(update.Number, out TrackState? track))
