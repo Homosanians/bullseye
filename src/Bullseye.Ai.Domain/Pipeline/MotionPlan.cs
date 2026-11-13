@@ -78,7 +78,20 @@ public sealed class MotionPlan
     public void Clear() => _segments.Clear();
 
     /// <summary>Drops the segments that end at or before <paramref name="at"/>: no later step can need them.</summary>
-    public void DropBefore(DateTimeOffset at) => _segments.RemoveAll(s => s.To <= at);
+    public void DropBefore(DateTimeOffset at)
+    {
+        // A loop, not RemoveAll: a lambda over at would allocate at every detector step.
+        int kept = 0;
+        for (int i = 0; i < _segments.Count; i++)
+        {
+            if (_segments[i].To > at)
+            {
+                _segments[kept++] = _segments[i];
+            }
+        }
+
+        _segments.RemoveRange(kept, _segments.Count - kept);
+    }
 
     /// <summary>
     /// The motion from <paramref name="from"/> to <paramref name="to"/>: each segment's speeds times the seconds it overlaps that stretch,
