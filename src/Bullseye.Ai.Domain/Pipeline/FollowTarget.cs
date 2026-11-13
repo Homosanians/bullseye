@@ -1,0 +1,104 @@
+using Bullseye.Ai.Domain.Detection;
+
+namespace Bullseye.Ai.Domain.Pipeline;
+
+/// <summary>A confirmed track autotrack may follow (1k D2): its number, its label and sub-label, and its last box.</summary>
+public readonly record struct FollowCandidate(long Number, string Label, string? SubLabel, Box Box);
+
+/// <summary>
+/// What a follow request came to: the track picked, with its label and box, or the refusal's code (<see cref="FollowTarget.NothingThere"/>,
+/// <see cref="FollowTarget.NotRunning"/>: worded at display).
+/// </summary>
+public sealed record FollowOutcome(long Number, string Label, string? SubLabel, Box Box, string? Refused)
+{
+    public static FollowOutcome Refuse(string code) => new(0, string.Empty, null, default, code);
+}
+
+/// <summary>
+/// 1k D2: the followed track at one detector step of a followed camera. <see cref="Box"/> is its last matched box, shifted by our own motion
+/// since (D4); <see cref="Vx"/> and <see cref="Vy"/> its tracker's speed, fractions of the frame per second; <see cref="Matched"/> whether
+/// the step's detections fed it; <see cref="Lost"/> that the track ended, which ends the follow (this is then the last one).
+/// </summary>
+public readonly record struct TargetReport(string CameraId, long Number, Box Box, float Vx, float Vy, DateTimeOffset At, bool Matched, bool Lost);
+
+/// <summary>
+/// 1k D2, the pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
+/// (of several, the one whose centre is nearest it), else the one whose box is nearest the point, within <see cref="NearWithin"/>.
+/// </summary>
+public static class FollowTarget
+{
+    /// <summary>How far from a box, a fraction of the picture, a point still picks it: a click beside a person (a constant, D2).</summary>
+    public const float NearWithin = 0.1f;
+
+    /// <summary>No track of the asked labels at or near the point.</summary>
+    public const string NothingThere = "nothing_there";
+
+    /// <summary>The camera's analysis does not run (no detector, no feed, or it did not answer in time).</summary>
+    public const string NotRunning = "not_running";
+
+    /// <summary>
+    /// The index in <paramref name="candidates"/> of the track picked at (<paramref name="x"/>, <paramref name="y"/>), or -1 for none.
+    /// <paramref name="labels"/> are the labels or sub-labels a target may have; empty takes any.
+    /// </summary>
+    public static int Pick(IReadOnlyList<FollowCandidate> candidates, float x, float y, IReadOnlyCollection<string> labels)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(labels);
+        int inside = -1, near = -1;
+        float insideCentre = float.MaxValue, nearDistance = float.MaxValue;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            FollowCandidate candidate = candidates[i];
+            if (!Asked(candidate, labels))
+            {
+                continue;
+            }
+
+            Box box = candidate.Box;
+            float distance = Distance(box, x, y);
+            if (distance == 0f)
+            {
+                float cx = ((box.X1 + box.X2) / 2f) - x, cy = ((box.Y1 + box.Y2) / 2f) - y;
+                float centre = (cx * cx) + (cy * cy);
+                if (centre < insideCentre)
+                {
+                    insideCentre = centre;
+                    inside = i;
+                }
+            }
+            else if (distance <= NearWithin && distance < nearDistance)
+            {
+                nearDistance = distance;
+                near = i;
+            }
+        }
+
+        return inside >= 0 ? inside : near;
+    }
+
+    private static bool Asked(FollowCandidate candidate, IReadOnlyCollection<string> labels)
+    {
+        if (labels.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (string label in labels)
+        {
+            if (string.Equals(label, candidate.Label, StringComparison.Ordinal) || string.Equals(label, candidate.SubLabel, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // From the point to the nearest point of the box; 0 inside it.
+    private static float Distance(Box box, float x, float y)
+    {
+        float dx = Math.Max(Math.Max(box.X1 - x, 0f), x - box.X2);
+        float dy = Math.Max(Math.Max(box.Y1 - y, 0f), y - box.Y2);
+        return MathF.Sqrt((dx * dx) + (dy * dy));
+    }
+}

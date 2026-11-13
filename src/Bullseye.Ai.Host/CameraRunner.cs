@@ -126,7 +126,34 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// </summary>
     public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new DriverCommand.Wake(until, _time.GetUtcNow()));
 
-    public void SetPtz(bool atHome, bool moving) => _inbox.Enqueue(new DriverCommand.Ptz(atHome, moving));
+    /// <param name="ownMove">1k D4: the move is autotrack's own, whose motion <see cref="SetMotion"/> gave: its end keeps the tracks.</param>
+    public void SetPtz(bool atHome, bool moving, bool ownMove = false) => _inbox.Enqueue(new DriverCommand.Ptz(atHome, moving, ownMove));
+
+    /// <summary>1k D4: the image motion autotrack's commands should cause, checked by the caller (<see cref="MotionPlan.Check"/>).</summary>
+    public void SetMotion(IReadOnlyList<MotionSegment> segments) => _inbox.Enqueue(new DriverCommand.Motion(segments));
+
+    /// <summary>
+    /// 1k D2: follow the track at a point. Answered on the camera's thread at its next unit or frame; a runner that has stopped answers
+    /// <see cref="FollowTarget.NotRunning"/> at once. The caller bounds the wait, since a quiet feed takes it late.
+    /// </summary>
+    public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels)
+    {
+        var reply = new TaskCompletionSource<FollowOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_stopped)
+        {
+            reply.SetResult(FollowOutcome.Refuse(FollowTarget.NotRunning));
+            return reply.Task;
+        }
+
+        _inbox.Enqueue(new DriverCommand.Follow(x, y, labels, outcome => reply.TrySetResult(outcome)));
+        return reply.Task;
+    }
+
+    /// <summary>1k D2: follow nothing any more.</summary>
+    public void StopFollow() => _inbox.Enqueue(DriverCommand.StopFollow.Instance);
+
+    /// <summary>D30's id of the camera's track numbered <paramref name="number"/>.</summary>
+    public string TrackId(long number) => _trackPrefix() + ":" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public void Configure(CameraSettings settings) => _inbox.Enqueue(new DriverCommand.Reconfigure(settings));
 
@@ -186,6 +213,23 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     void IPipelineSink.Track(TrackReport report) => _results.Offer(new AnalysisResult { Track = ToWire(report, _trackPrefix()) });
 
     byte[] IPipelineSink.EncodeBestFrame(DecodedFrame frame) => _encoder?.Encode(frame) ?? [];
+
+    void IPipelineSink.Target(TargetReport report) => _results.Offer(new AnalysisResult { Target = ToWire(report, _trackPrefix()) });
+
+    /// <summary>1k D2: a followed track's box at one step, as the control host gets it.</summary>
+    internal static TargetBox ToWire(TargetReport report, string prefix) => new()
+    {
+        CameraId = report.CameraId,
+        TrackId = prefix + ":" + report.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        Box = ToWire(report.Box),
+        Vx = report.Vx,
+        Vy = report.Vy,
+        AtUnixMs = report.At.ToUnixTimeMilliseconds(),
+        Matched = report.Matched,
+        Lost = report.Lost,
+    };
+
+    internal static FrameBox ToWire(Box box) => new() { X1 = box.X1, Y1 = box.Y1, X2 = box.X2, Y2 = box.Y2 };
 
     internal static TrackChange ToWire(TrackReport report, string prefix)
     {

@@ -37,7 +37,7 @@ public sealed class CameraPipelineDriver
     /// <summary>
     /// Before each unit: whether to decode it (null: skip it), and from when a decoder out of step seeks back. With the camera's
     /// own word as its gate (motion source camera, not always), a unit is decoded only while something needs frames: a camera
-    /// event not yet expired (from the event's arrival), a PTZ move, or a live track (the 1 fps floor) until the tracker's
+    /// event not yet expired (from the event's arrival), a PTZ move, a followed track (1k D3), or a live track (the 1 fps floor) until the tracker's
     /// remove-after time past the last of those; then the tracks end. With server motion (server or both), or always, every
     /// unit is.
     /// </summary>
@@ -55,7 +55,8 @@ public sealed class CameraPipelineDriver
             return unitAt;
         }
 
-        if (Pipeline.Ptz is { IsPtz: true, Moving: true })
+        // A PTZ move, or 1k D3: a followed camera, whose target must be seen at every step.
+        if (Pipeline.Ptz is { IsPtz: true, Moving: true } || Pipeline.Followed is not null)
         {
             _wokenUntil = unitAt > _wokenUntil ? unitAt : _wokenUntil;
             return unitAt;
@@ -129,7 +130,16 @@ public sealed class CameraPipelineDriver
                 Pipeline.Trigger(wake.Until);
                 break;
             case DriverCommand.Ptz ptz:
-                Pipeline.SetPtz(ptz.AtHome, ptz.Moving);
+                Pipeline.SetPtz(ptz.AtHome, ptz.Moving, ptz.OwnMove);
+                break;
+            case DriverCommand.Motion motion:
+                Pipeline.SetMotion(motion.Segments);
+                break;
+            case DriverCommand.Follow follow:
+                follow.Reply(Pipeline.Follow(follow.X, follow.Y, follow.Labels));
+                break;
+            case DriverCommand.StopFollow:
+                Pipeline.StopFollow();
                 break;
             case DriverCommand.Reconfigure reconfigure:
                 Pipeline.Configure(reconfigure.Settings);
@@ -154,8 +164,20 @@ public abstract record DriverCommand
     /// <summary>A camera event wakes tier 1 until <see cref="Until"/>; a camera gated by its own motion decodes from <see cref="ArrivedAt"/>.</summary>
     public sealed record Wake(DateTimeOffset Until, DateTimeOffset ArrivedAt) : DriverCommand;
 
-    /// <summary>Where a PTZ camera is (D26).</summary>
-    public sealed record Ptz(bool AtHome, bool Moving) : DriverCommand;
+    /// <summary>Where a PTZ camera is (D26); <see cref="OwnMove"/>: the move is autotrack's own (1k D4).</summary>
+    public sealed record Ptz(bool AtHome, bool Moving, bool OwnMove = false) : DriverCommand;
+
+    /// <summary>1k D4: the image motion autotrack's commands should cause; checked where it entered (<see cref="MotionPlan.Check"/>).</summary>
+    public sealed record Motion(IReadOnlyList<MotionSegment> Segments) : DriverCommand;
+
+    /// <summary>1k D2: follow the track at a point; <see cref="Reply"/> gets what came of it, on the pipeline's thread.</summary>
+    public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, Action<FollowOutcome> Reply) : DriverCommand;
+
+    /// <summary>1k D2: follow nothing any more.</summary>
+    public sealed record StopFollow : DriverCommand
+    {
+        public static StopFollow Instance { get; } = new();
+    }
 
     /// <summary>Changed settings for the camera; its live tracks end.</summary>
     public sealed record Reconfigure(CameraSettings Settings) : DriverCommand;

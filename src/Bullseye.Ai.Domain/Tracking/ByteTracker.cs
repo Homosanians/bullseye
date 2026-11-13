@@ -248,6 +248,27 @@ public sealed class ByteTracker
         }
     }
 
+    /// <summary>
+    /// 1k D2: the Kalman estimate of the confirmed track numbered <paramref name="number"/> now (its box predicted to the last step, and
+    /// its centre's speed), or false when no such track is live.
+    /// </summary>
+    public bool TryEstimate(long number, out Box box, out float vx, out float vy)
+    {
+        foreach (Track track in _tracks)
+        {
+            if (track.IsConfirmed && track.Number == number)
+            {
+                box = track.Kalman.Box;
+                (vx, vy) = track.Kalman.Velocity;
+                return true;
+            }
+        }
+
+        box = default;
+        vx = vy = 0f;
+        return false;
+    }
+
     /// <summary>Ends every live track (camera off, feed ended).</summary>
     public IReadOnlyList<TrackUpdate> EndAll(DateTimeOffset at)
     {
