@@ -281,8 +281,8 @@ public class AutotrackRuleStarterTests
         rig.Walk(2);
         await rig.FiredAsync(2);
 
-        AutotrackRuleFiring second = Assert.Single(rig.FiringsOf(2));
-        Assert.Equal((AutotrackRuleOutcome.Running, rig.TrackId(1)), (second.Outcome, second.FollowedTrackId));
+        // Each of its event's changes on the bus is a firing (its start and its update into Drive), every one keeping the target.
+        Assert.All(rig.FiringsOf(2), second => Assert.Equal((AutotrackRuleOutcome.Running, rig.TrackId(1)), (second.Outcome, second.FollowedTrackId)));
         Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
         Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
         Assert.Contains(rig.Host.Logs.Lines, line => line.ToString().Contains($"already following track {rig.TrackId(1)}", StringComparison.Ordinal));
