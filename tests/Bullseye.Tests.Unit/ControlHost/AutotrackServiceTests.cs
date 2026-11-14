@@ -691,7 +691,8 @@ public class AutotrackServiceTests
             rig.Set(new() { ["ptz.move_mode"] = "absolute", ["ptz.view_pan_share"] = 0.25, ["ptz.view_tilt_share"] = 0.2 }));
 
         rig.Box(0.85, 0.2);
-        await rig.UntilAsync(() => rig.Count("AbsoluteMove") > 0, "an absolute step", TimeSpan.Zero);
+        // The first step is checked by the position (its record is unknown), and its motion is sent once it is back.
+        await rig.UntilAsync(() => rig.Count("AbsoluteMove") > 0 && rig.Ai.Motions.Count > 0, "an absolute step and its motion", TimeSpan.Zero);
 
         Assert.Equal(0, rig.Count("ContinuousMove"));
         Assert.Equal(0, rig.Count("RelativeMove"));
