@@ -179,6 +179,26 @@ public partial class SetupCodeTests
     }
 
     [Fact]
+    public async Task A_short_preset_is_used_with_a_warning_that_does_not_print_it()
+    {
+        const string Preset = "weak-7c1d";
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: false, options: options => options with { SetupCode = Preset });
+
+        CapturedLogs.Line warning = Assert.Single(host.Logs.Lines, line => line.Message.Contains("easier to guess", StringComparison.Ordinal));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, warning.Level);
+        Assert.Equal(HttpStatusCode.OK, (await SetUp(host.Client, new { username = "owner", password = Password, setupCode = Preset })).StatusCode);
+        Assert.DoesNotContain("7c1d", host.Logs.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_preset_as_long_as_a_made_code_gets_no_warning()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: false, options: options => options with { SetupCode = "abcd-efgh-jkmn" });
+
+        Assert.DoesNotContain(host.Logs.Lines, line => line.Message.Contains("easier to guess", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_box_whose_admin_came_from_the_environment_prints_no_code()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options => options with { SetupCode = null });
@@ -194,6 +214,7 @@ public partial class SetupCodeTests
         Assert.False(code.Matches("anything"));
 
         string shown = code.Arm(null)!;
+        Assert.False(code.PresetIsWeak);
         Assert.Matches(MadeCode(), shown);
         Assert.True(code.Required);
         Assert.True(code.Matches(shown));
@@ -214,6 +235,7 @@ public partial class SetupCodeTests
         var code = new SetupCode();
 
         Assert.Null(code.Arm("abc-def"));
+        Assert.True(code.PresetIsWeak);
         Assert.True(code.Matches("ABCDEF"));
         Assert.True(code.Matches("a b c d e f"));
     }

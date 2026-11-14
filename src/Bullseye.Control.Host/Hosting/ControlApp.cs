@@ -1393,6 +1393,10 @@ public static class ControlApp
         else
         {
             ControlLog.SetupCodePreset(logger, SetupCode.Variable);
+            if (code.PresetIsWeak)
+            {
+                ControlLog.SetupCodePresetWeak(logger, SetupCode.Variable, SetupCode.Length);
+            }
         }
     }
 

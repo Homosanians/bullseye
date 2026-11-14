@@ -29,6 +29,12 @@ public sealed class SetupCode
     private readonly Lock _gate = new();
     private byte[]? _hash;
 
+    /// <summary>
+    /// True when the last <see cref="Arm"/> took a preset shorter than a made code (<see cref="Length"/> characters once case,
+    /// spaces and dashes are dropped): easier to guess than the code the box would make. The start warns of it; it still works.
+    /// </summary>
+    public bool PresetIsWeak { get; private set; }
+
     /// <summary>True while setup needs the code: armed, and no first admin made yet.</summary>
     public bool Required
     {
@@ -49,6 +55,7 @@ public sealed class SetupCode
     {
         string? typed = Normalise(preset);
         string code = typed is { Length: > 0 } ? typed : RandomNumberGenerator.GetString(Alphabet, Length);
+        PresetIsWeak = typed is { Length: > 0 } && typed.Length < Length;
         lock (_gate)
         {
             _hash = Hash(code);

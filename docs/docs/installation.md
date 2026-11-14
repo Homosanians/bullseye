@@ -39,10 +39,13 @@ log. The first-run page asks for it with the first account.
   `First-run setup code: ABCD-EFGH-JKMN`. Case, spaces and dashes do not matter when you type it.
 - A restart makes a new code; the old one stops working. Once the first account exists there is no
   code any more, and the page signs in instead.
-- Wrong codes slow down further attempts from the same address, as wrong passwords do.
+- Wrong codes slow down further attempts from the same address, as wrong passwords do. Behind a proxy
+  that is not declared in proxy mode, or a NAT shared with others, every client is that one address,
+  so someone else's wrong tries can make you wait too. A restart of the server clears the wait (and
+  makes a new code), or make the first account with the two admin variables instead.
 - **Automation** that sets up a fresh server (tests, scripts) may set `BULLSEYE_SETUP_CODE` in `.env`
-  to a code of its own. The log then says a preset code is in use and does not print it. Leave it
-  unset on a real installation.
+  to a code of its own. The log then says a preset code is in use and does not print it, and warns
+  when it is shorter than 12 letters and digits. Leave it unset on a real installation.
 
 Then add your cameras under **Devices → Add camera**.
 

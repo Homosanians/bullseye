@@ -38,6 +38,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
     public static partial void SetupCodePreset(ILogger logger, string variable);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The setup code {Variable} sets is shorter than {Length} letters and digits, so it is easier to guess than one the box makes. It is used all the same; set a longer one, or leave {Variable} unset on a real installation")]
+    public static partial void SetupCodePresetWeak(ILogger logger, string variable, int length);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A first-run setup from {Source} was refused: the setup code was missing or wrong. The code is in the line \"First-run setup code\" this log printed at start, or is the one BULLSEYE_SETUP_CODE sets")]
     public static partial void SetupCodeRefused(ILogger logger, IPAddress? source);
 
