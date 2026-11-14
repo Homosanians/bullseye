@@ -16,7 +16,12 @@
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
 import { liveFramesMark } from '../screens/liveEdge';
 import { mockReplay } from '../api/mockReplay';
-import { listenToAutotrack, listenToFollow, runningFollow } from '../api/mockFollow';
+import {
+  listenToAutotrack,
+  listenToFollow,
+  runningFollow,
+  runningFollowStarts,
+} from '../api/mockFollow';
 
 /** The mocked box's description of a stream. It has no clock and no cache, so it says neither `startMs`, `cameraOffsetMs` nor `backlogMs`. */
 type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs' | 'backlogMs'>;
@@ -95,7 +100,12 @@ function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
     }
   });
   setTimeout(() => {
-    if (eventSockets.has(socket)) socket.onopen?.();
+    if (!eventSockets.has(socket)) return;
+    socket.onopen?.();
+    // As the box: each follow under way comes first, as its start, so a page that opens during one shows its badge.
+    for (const change of runningFollowStarts()) {
+      socket.onmessage?.({ data: JSON.stringify({ type: 'autotrack', autotrack: change }) });
+    }
   }, 0);
   return socket;
 }

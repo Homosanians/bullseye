@@ -71,7 +71,7 @@ function RightFallback() {
       </figure>
       <figure className={tile.tile} aria-label="Bakery, in the grid">
         <span
-          className={`${tile.fillBadge} ${tile.fallbackBadge}`}
+          className={`${tile.pictureBadge} ${tile.fillBadge} ${tile.fallbackBadge}`}
           role="img"
           title={REASON}
           aria-label={REASON}

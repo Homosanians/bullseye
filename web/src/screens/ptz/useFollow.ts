@@ -19,16 +19,20 @@ import {
 import { LiveSocketContext } from '../../video/context';
 import type { WebSocketLike } from '../../video/liveStream';
 import { describeError } from '../errors';
-import { followWordOf, noteFollowRead, useFollowWordsVersion } from './followWords';
+import { followWordOf, noteFollowRead, subscribeFollowWords } from './followWords';
 import type { PtzControl } from './usePtz';
 
 /** How long the end of a follow is said on the picture. */
 export const FOLLOW_END_MS = 6000;
 /**
- * How long a take-over's end waits for the events socket's word of who took the camera (the follow socket's end has the
- * reason only), before it is said without a name.
+ * How long a take-over's or a Stop's end waits for the events socket's word of who did it, before it is said without a
+ * name. The box sends the follow socket's end (the reason only) first and that word after it.
  */
 export const TAKEN_OVER_WAIT_MS = 1500;
+/** A word of the events socket heard this much before the follow socket's end still names it (the two sockets race). */
+const WORD_SLACK_MS = 1000;
+/** The ends that name who did them, and wait for the name. */
+const NAMED_ENDS = new Set(['stopped', 'taken_over']);
 /** The box's close code of a socket whose session ended: connecting again would be refused. */
 const CLOSE_SESSION_ENDED = 4401;
 const FIRST_DELAY_MS = 500;
@@ -89,19 +93,28 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
   const [now, setNow] = useState<Pick<FollowControl, 'following' | 'label' | 'target'>>(IDLE);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
-  /** The end the follow socket said, waiting for its words (and who) and its time on screen. */
-  const [end, setEnd] = useState<{
-    reason: string;
-    label: string;
-    atMs: number;
-    id: number;
-  } | null>(null);
+  /** The end the follow socket said, while it waits for the events socket's word of who did it. */
+  const [pending, setPending] = useState<PendingEnd | null>(null);
+  /** The end as it is said: fixed once, so that a name heard later never says it again. */
+  const [said, setSaid] = useState<FollowEnd | null>(null);
   const endId = useRef(0);
   const labelRef = useRef<string | null>(null);
-  /** True from this tab's Stop until the follow's end: that end is no news here. */
+  /** True from this tab's Stop until the follow's end or the next follow's box: that end is no news here. */
   const stoppedHere = useRef(false);
-  const [, setTick] = useState(0);
-  useFollowWordsVersion();
+  /** Grows at every message of the follow socket: a read asked before one is older than what it said. */
+  const heard = useRef(0);
+  /** The signed-in person's name, read by the socket's handler when an end comes. */
+  const me = useRef(myName);
+  useEffect(() => {
+    me.current = myName;
+  }, [myName]);
+
+  /** Fixes how an end is said, with who did it (null: nobody named); this person's own end says nothing. */
+  const settle = useCallback((end: PendingEnd, by: string | null) => {
+    setPending(null);
+    const mine = by !== null && by === me.current;
+    setSaid(mine ? null : { reason: end.reason, label: end.label, by, mine, id: end.id });
+  }, []);
 
   // The follow as the box has it when the view opens (a follow a filter or another person started shows at once), and
   // again each time the socket comes back.
@@ -109,9 +122,11 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
   useEffect(() => {
     if (!enabled) return;
     let current = true;
+    const asked = heard.current;
     api.getPtzFollow(deviceId).then(
       (state: PtzFollowState) => {
-        if (!current) return;
+        // The socket said something since the read was asked: what it said is newer, either way.
+        if (!current || heard.current !== asked) return;
         if (state.state === 'idle' || state.trackId === null) {
           setNow(IDLE);
           noteFollowRead(deviceId, null);
@@ -171,7 +186,10 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
           return;
         }
         if (!isPtzFollowMessage(parsed)) return;
+        heard.current += 1;
         if (parsed.type === 'box') {
+          // A follow under way: a Stop pressed before it (on one already over) is not this one's.
+          stoppedHere.current = false;
           labelRef.current = parsed.label;
           setNow({
             following: true,
@@ -188,14 +206,22 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
           return;
         }
         endId.current += 1;
-        setEnd({
+        const end: PendingEnd = {
           reason: parsed.reason,
           label: labelRef.current ?? '',
           atMs: Date.now(),
           id: endId.current,
-        });
+        };
         labelRef.current = null;
         setNow(IDLE);
+        // Any other end is said at once; a Stop or a take-over waits for who did it, unless the word came first.
+        const by = NAMED_ENDS.has(end.reason) ? nameOf(deviceId, end) : null;
+        if (by === undefined) {
+          setSaid(null);
+          setPending(end);
+        } else {
+          settle(end, by);
+        }
       };
       opened.onclose = ({ code }) => {
         if (stopped) return;
@@ -214,13 +240,14 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
       if (timer !== null) clearTimeout(timer);
       socket?.close();
     };
-  }, [api, createSocket, deviceId, enabled]);
+  }, [api, createSocket, deviceId, enabled, settle]);
 
   // Another camera, or the view closing: nothing of the last follow stays.
   useEffect(
     () => () => {
       setNow(IDLE);
-      setEnd(null);
+      setPending(null);
+      setSaid(null);
       setStarting(false);
       setStopping(false);
       labelRef.current = null;
@@ -228,21 +255,39 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
     [deviceId, enabled],
   );
 
-  // The end is said for FOLLOW_END_MS; a take-over waits a moment for the word of who took the camera.
+  // A Stop or a take-over waits for the events socket's word of who did it, at most TAKEN_OVER_WAIT_MS.
   useEffect(() => {
-    if (end === null) return;
-    const waits = [TAKEN_OVER_WAIT_MS, FOLLOW_END_MS].map((ms) =>
-      setTimeout(
-        () => {
-          setTick((count) => count + 1);
-        },
-        Math.max(0, end.atMs + ms - Date.now()),
-      ),
+    if (pending === null) return;
+    const look = () => {
+      const by = nameOf(deviceId, pending);
+      if (by !== undefined) settle(pending, by);
+    };
+    const unsubscribe = subscribeFollowWords(look);
+    // A word heard between the end and this listening (both sockets spoke at once) is looked at at once too.
+    const now = setTimeout(look, 0);
+    const wait = setTimeout(
+      () => {
+        settle(pending, null);
+      },
+      Math.max(0, pending.atMs + TAKEN_OVER_WAIT_MS - Date.now()),
     );
     return () => {
-      for (const wait of waits) clearTimeout(wait);
+      unsubscribe();
+      clearTimeout(now);
+      clearTimeout(wait);
     };
-  }, [end]);
+  }, [deviceId, pending, settle]);
+
+  // Said for FOLLOW_END_MS, then gone.
+  useEffect(() => {
+    if (said === null) return;
+    const gone = setTimeout(() => {
+      setSaid(null);
+    }, FOLLOW_END_MS);
+    return () => {
+      clearTimeout(gone);
+    };
+  }, [said]);
 
   const start = useCallback(
     (point: { x: number; y: number }, client?: { x: number; y: number }) => {
@@ -254,7 +299,8 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
         (followed) => {
           setStarting(false);
           setNotice(null);
-          setEnd(null);
+          setPending(null);
+          setSaid(null);
           labelRef.current = followed.label;
           setNow((was) => ({
             following: true,
@@ -301,33 +347,31 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
     stopping,
     start,
     stop,
-    ended: end === null ? null : endOf(deviceId, end, myName),
+    ended: said,
   };
 }
 
-/** The end to say now, with who did it where the events socket named someone; null once said for long enough, or while a take-over waits for its name. */
-function endOf(
-  deviceId: string,
-  end: { reason: string; label: string; atMs: number; id: number },
-  myName: string | null,
-): FollowEnd | null {
-  const age = Date.now() - end.atMs;
-  if (age >= FOLLOW_END_MS) return null;
-  // The events socket's word of the same end, heard about now: who stopped it or took the camera.
+/** An end the follow socket said, waiting to be said. */
+interface PendingEnd {
+  reason: string;
+  label: string;
+  atMs: number;
+  id: number;
+}
+
+/**
+ * Who did the end, from the events socket's word of it: a name, null when the word names nobody, undefined while no word
+ * of this end has come.
+ */
+function nameOf(deviceId: string, end: PendingEnd): string | null | undefined {
   const word = followWordOf(deviceId);
-  const named =
-    word !== undefined &&
-    word.change.state === 'ended' &&
-    word.change.reason === end.reason &&
-    Math.abs(word.receivedMs - end.atMs) < FOLLOW_END_MS
-      ? (word.change.by ?? null)
-      : null;
-  if (end.reason === 'taken_over' && named === null && age < TAKEN_OVER_WAIT_MS) return null;
-  return {
-    reason: end.reason,
-    label: end.label,
-    by: named,
-    mine: named !== null && named === myName,
-    id: end.id,
-  };
+  if (
+    word === undefined ||
+    word.change.state !== 'ended' ||
+    word.change.reason !== end.reason ||
+    word.receivedMs < end.atMs - WORD_SLACK_MS
+  ) {
+    return undefined;
+  }
+  return word.change.by ?? null;
 }

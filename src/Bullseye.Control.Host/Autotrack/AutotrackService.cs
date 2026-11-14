@@ -281,6 +281,28 @@ public sealed class AutotrackService : BackgroundService
             new AutotrackBoxModel(box.Left, box.Top, box.Width, box.Height));
     }
 
+    /// <summary>
+    /// Each follow under way as its start, for an events socket that has just opened (1k D12): a viewer who opens Live during a follow
+    /// sees its Following badge. A follow already ending is left out; its end comes as a change.
+    /// </summary>
+    public IReadOnlyList<AutotrackChangeModel> Running()
+    {
+        var running = new List<AutotrackChangeModel>();
+        foreach (Runner runner in _runners.Values)
+        {
+            AutotrackFollow follow = runner.Follow;
+            if (runner.Finishing || follow.Session.State == FollowState.Ended)
+            {
+                continue;
+            }
+
+            running.Add(new AutotrackChangeModel(
+                follow.CameraId, "started", follow.TrackId, follow.SubLabel ?? follow.Label, StartedBy(follow.Starter), null, follow.Starter.UserName, follow.Session.StartedAt));
+        }
+
+        return running;
+    }
+
     /// <summary>Listens to every follow's start and end, for the events socket. Dispose the result to stop.</summary>
     public IDisposable Subscribe(Action<AutotrackChangeModel> listener)
     {

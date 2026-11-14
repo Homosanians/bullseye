@@ -14,8 +14,16 @@ const changeListeners = new Set<(change: AutotrackChange) => void>();
 /** Each mocked box's way to end a follow from outside (a test's lost target, someone else taking the camera). */
 const enders = new Set<(cameraId: string, reason: FollowEndReason, by?: string) => boolean>();
 
-/** The follow under way per camera, for the box messages the follow socket sends while it lasts. */
-const running = new Map<string, { trackId: string; label: string; box: PtzFollowBox }>();
+/** The follow under way per camera, for the box messages the follow socket sends while it lasts, and its start. */
+const running = new Map<
+  string,
+  { trackId: string; label: string; box: PtzFollowBox; started: AutotrackChange }
+>();
+
+/** Each follow under way as its start, for an events socket that has just opened (as the box sends them). */
+export function runningFollowStarts(): AutotrackChange[] {
+  return [...running.values()].map((follow) => follow.started);
+}
 
 /** A follow socket of the camera listens; the returned function stops it. */
 export function listenToFollow(cameraId: string, listener: FollowListener): () => void {
@@ -58,8 +66,7 @@ export function mockFollowStarted(
   follow: { trackId: string; label: string; box: PtzFollowBox },
   by: string | null,
 ): void {
-  running.set(cameraId, follow);
-  emitMockAutotrack({
+  const started: AutotrackChange = {
     cameraId,
     state: 'started',
     trackId: follow.trackId,
@@ -67,7 +74,9 @@ export function mockFollowStarted(
     startedBy: 'person',
     ...(by === null ? {} : { by }),
     at: new Date().toISOString(),
-  });
+  };
+  running.set(cameraId, { ...follow, started });
+  emitMockAutotrack(started);
 }
 
 /**

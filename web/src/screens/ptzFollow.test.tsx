@@ -5,7 +5,13 @@ import { parseRoute } from '../App';
 import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
-import { PERMISSIONS, type AutotrackChange, type Me, type PtzFollowMessage } from '../api/types';
+import {
+  PERMISSIONS,
+  type AutotrackChange,
+  type Me,
+  type PtzFollowMessage,
+  type PtzFollowState,
+} from '../api/types';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { twoCameras } from '../test/twoCameras';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
@@ -13,7 +19,7 @@ import { fakeSockets, fakeSourceClass, type FakeSocket } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
 import { forgetFollowWords } from './ptz/followWords';
-import { FOLLOW_END_MS } from './ptz/useFollow';
+import { FOLLOW_END_MS, TAKEN_OVER_WAIT_MS } from './ptz/useFollow';
 
 /*
  * Follow on Live (1k Task 10, D12): the Follow toggle beside Click to move, a click that starts a follow, the bracket on the
@@ -290,39 +296,224 @@ test('another viewer sees the Following badge on the tile, and no Stop without t
   });
 });
 
-test('a take-over shows who took control, once', async () => {
+/** The events socket's word of the follow's end, as the box sends it after the follow socket's end. */
+function endedWord(reason: string, by?: string) {
+  return {
+    type: 'autotrack' as const,
+    autotrack: {
+      cameraId: 'yard',
+      state: 'ended' as const,
+      trackId: 'track-1',
+      label: 'person',
+      startedBy: 'person' as const,
+      reason,
+      ...(by === undefined ? {} : { by }),
+      at: new Date().toISOString(),
+    } as AutotrackChange,
+  };
+}
+
+/** Every text the follow's polite region read out, in order (its empty states left out). */
+function announcements(): () => string[] {
+  const region = within(screen.getByTestId('follow-badge-group')).getByRole('status', {
+    hidden: true,
+  });
+  const said: string[] = [];
+  const observer = new MutationObserver(() => {
+    const text = region.textContent;
+    if (text !== '' && said.at(-1) !== text) said.push(text);
+  });
+  observer.observe(region, { childList: true, characterData: true, subtree: true });
+  return () => said;
+}
+
+/** A follow under way on fake timers, its two sockets open, the follow's region listened to. */
+async function followingOnFakeTimers() {
   const { client, sockets } = await renderYard();
   const socket = await startFollow(sockets, client);
   const events = await socketOf(sockets, '/events/stream');
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  const said = announcements();
+  return { client, sockets, socket, events, said };
+}
 
-  say(events, {
-    type: 'autotrack',
-    autotrack: {
-      cameraId: 'yard',
-      state: 'ended',
-      trackId: 'track-1',
-      label: 'person',
-      startedBy: 'person',
-      reason: 'taken_over',
-      by: 'Anna',
-      at: new Date().toISOString(),
-    },
+const flush = async (ms = 0) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
   });
-  say(socket, { type: 'end', reason: 'taken_over' });
+};
 
-  expect(await screen.findByTestId('follow-end')).toHaveTextContent('Anna took control');
-  // Read out once by the polite region, as well as shown.
-  expect(
-    screen.getAllByRole('status').some((region) => region.textContent === 'Anna took control'),
-  ).toBe(true);
+test('a take-over waits for who took control, then says it once', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  // As the box sends them: the follow socket's end first, the events socket's word with the name after.
+  say(socket, { type: 'end', reason: 'taken_over' });
+  await flush(200);
+  expect(screen.queryByTestId('follow-end')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   expect(screen.queryByTestId('follow-bracket')).toBeNull();
+  say(events, endedWord('taken_over', 'Anna'));
+  await flush();
 
-  act(() => {
-    vi.advanceTimersByTime(FOLLOW_END_MS + 100);
-  });
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna took control');
+  await flush(FOLLOW_END_MS + 100);
   expect(screen.queryByTestId('follow-end')).toBeNull();
+  expect(said()).toEqual(['Anna took control']);
+});
+
+test('a name that comes in the same moment as the end is not missed', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  // Both sockets speak before the page draws again.
+  act(() => {
+    socket.text({ type: 'end', reason: 'taken_over' });
+    events.text(endedWord('taken_over', 'Anna'));
+  });
+  await flush(100);
+
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna took control');
+  await flush(TAKEN_OVER_WAIT_MS + 100);
+  expect(said()).toEqual(['Anna took control']);
+});
+
+test('another person’s Stop waits for their name, then says it once', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  say(socket, { type: 'end', reason: 'stopped' });
+  await flush(300);
+  expect(screen.queryByTestId('follow-end')).toBeNull();
+  say(events, endedWord('stopped', 'Anna'));
+  await flush();
+
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna stopped following');
+  await flush(FOLLOW_END_MS + 100);
+  expect(said()).toEqual(['Anna stopped following']);
+});
+
+test('this person’s own Stop from another tab says nothing', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  say(socket, { type: 'end', reason: 'stopped' });
+  await flush(300);
+  say(events, endedWord('stopped', ADMIN_ME.name));
+  await flush(FOLLOW_END_MS + 100);
+
+  expect(screen.queryByTestId('follow-end')).toBeNull();
+  expect(screen.queryByTestId('follow-badge')).toBeNull();
+  expect(said()).toEqual([]);
+});
+
+test('this person taking the camera from their own follow says nothing more', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  say(socket, { type: 'end', reason: 'taken_over' });
+  await flush(300);
+  say(events, endedWord('taken_over', ADMIN_ME.name));
+  await flush(FOLLOW_END_MS + 100);
+
+  expect(screen.queryByTestId('follow-end')).toBeNull();
+  expect(said()).toEqual([]);
+});
+
+test('a rule taking the camera says so in plain words', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  say(socket, { type: 'end', reason: 'taken_over' });
+  await flush(300);
+  say(events, endedWord('taken_over', 'a rule'));
+  await flush();
+
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('A rule took control');
+  expect(said()).toEqual(['A rule took control']);
+});
+
+test('a take-over whose name never comes is said without one, once, and a late name changes nothing', async () => {
+  const { socket, events, said } = await followingOnFakeTimers();
+
+  say(socket, { type: 'end', reason: 'taken_over' });
+  await flush(TAKEN_OVER_WAIT_MS + 100);
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Someone else took control');
+  say(events, endedWord('taken_over', 'Anna'));
+  await flush();
+
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Someone else took control');
+  expect(said()).toEqual(['Someone else took control']);
+});
+
+test('a Stop that found the follow over does not hide the end of the next one', async () => {
+  const { client, socket, events } = await followingOnFakeTimers();
+  // The box answers the Stop, but the follow had already ended: no end of its own comes for it.
+  vi.spyOn(client, 'stopPtzFollow').mockResolvedValue(undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  await flush();
+
+  // A filter starts the next follow; someone else stops it.
+  say(socket, boxMessage());
+  await flush();
+  say(socket, { type: 'end', reason: 'stopped' });
+  say(events, endedWord('stopped', 'Anna'));
+  await flush();
+
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna stopped following');
+});
+
+/** The open-time read held until the test answers it. */
+function heldRead(c: ApiClient, held: { answer: (state: PtzFollowState) => void }) {
+  vi.spyOn(c, 'getPtzFollow').mockImplementation(
+    () =>
+      new Promise<PtzFollowState>((resolve) => {
+        held.answer = resolve;
+      }),
+  );
+}
+
+test('the follow read as the view opens is dropped when the socket said something since', async () => {
+  const held: { answer: (state: PtzFollowState) => void } = { answer: () => undefined };
+  const { sockets } = await renderYard(ADMIN_ME, (c) => {
+    heldRead(c, held);
+  });
+  const socket = await socketOf(sockets, '/devices/yard/ptz/follow/stream');
+  say(socket, boxMessage());
+  expect(await screen.findByTestId('follow-bracket')).toBeInTheDocument();
+
+  // The read was asked before the box: its idle answer is older than the socket's word.
+  await act(async () => {
+    held.answer({
+      state: 'idle',
+      trackId: null,
+      label: null,
+      startedBy: null,
+      userName: null,
+      startedAt: null,
+      box: null,
+    });
+    await Promise.resolve();
+  });
+  expect(screen.getByTestId('follow-bracket')).toBeInTheDocument();
+});
+
+test('a follow read as the view opens is dropped when the socket said its end since', async () => {
+  const held: { answer: (state: PtzFollowState) => void } = { answer: () => undefined };
+  const { sockets } = await renderYard(ADMIN_ME, (c) => {
+    heldRead(c, held);
+  });
+  const socket = await socketOf(sockets, '/devices/yard/ptz/follow/stream');
+  say(socket, { type: 'end', reason: 'lost' });
+
+  await act(async () => {
+    held.answer({
+      state: 'following',
+      trackId: 'track-3',
+      label: 'person',
+      startedBy: 'filter',
+      userName: null,
+      startedAt: new Date().toISOString(),
+      box: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+    });
+    await Promise.resolve();
+  });
+  expect(screen.queryByTestId('follow-bracket')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
 });
 
 test('a lost end says the camera is going back', async () => {
@@ -353,53 +544,4 @@ test('a follow already under way when the view opens shows at once', async () =>
   ).toBeInTheDocument();
   expect(read).toHaveBeenCalledWith('yard');
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-});
-
-test('a rule taking the camera says so in plain words', async () => {
-  const { client, sockets } = await renderYard();
-  const socket = await startFollow(sockets, client);
-  const events = await socketOf(sockets, '/events/stream');
-
-  say(events, {
-    type: 'autotrack',
-    autotrack: {
-      cameraId: 'yard',
-      state: 'ended',
-      trackId: 'track-1',
-      label: 'person',
-      startedBy: 'person',
-      reason: 'taken_over',
-      by: 'a rule',
-      at: new Date().toISOString(),
-    },
-  });
-  say(socket, { type: 'end', reason: 'taken_over' });
-
-  expect(await screen.findByTestId('follow-end')).toHaveTextContent('A rule took control');
-});
-
-test('this person taking the camera from their own follow says nothing more', async () => {
-  const { client, sockets } = await renderYard();
-  const socket = await startFollow(sockets, client);
-  const events = await socketOf(sockets, '/events/stream');
-
-  say(events, {
-    type: 'autotrack',
-    autotrack: {
-      cameraId: 'yard',
-      state: 'ended',
-      trackId: 'track-1',
-      label: 'person',
-      startedBy: 'person',
-      reason: 'taken_over',
-      by: ADMIN_ME.name,
-      at: new Date().toISOString(),
-    },
-  });
-  say(socket, { type: 'end', reason: 'taken_over' });
-
-  await waitFor(() => {
-    expect(screen.queryByTestId('follow-badge')).toBeNull();
-  });
-  expect(screen.queryByTestId('follow-end')).toBeNull();
 });

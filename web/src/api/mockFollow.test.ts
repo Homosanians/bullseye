@@ -119,3 +119,26 @@ test('a test ends a follow as the box would for its own reason', async () => {
   follow.socket.close();
   events.socket.close();
 });
+
+test('an events socket that opens during a follow is told it started, and nothing once it ended', async () => {
+  const { client, follow, events, followed } = await followingYard();
+  const later = listen(client.eventsSocketUrl());
+  await wait(0);
+
+  expect(later.said).toEqual([
+    {
+      type: 'autotrack',
+      autotrack: expect.objectContaining({
+        cameraId: 'yard',
+        state: 'started',
+        trackId: followed.trackId,
+        by: 'Admin',
+      }) as unknown,
+    },
+  ]);
+  await client.stopPtzFollow('yard');
+  const after = listen(client.eventsSocketUrl());
+  await wait(0);
+  expect(after.said).toEqual([]);
+  for (const socket of [follow, events, later, after]) socket.socket.close();
+});

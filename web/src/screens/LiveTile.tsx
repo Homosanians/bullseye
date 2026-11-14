@@ -1569,7 +1569,7 @@ export function LiveTile({
         // (the name is at the top left), the reason on its tooltip and in its name; the polite
         // region says it once too, for the tile in use. A zoomed tile's badge says it instead.
         <span
-          className={`${styles.fillBadge} ${styles.fallbackBadge}`}
+          className={`${styles.pictureBadge} ${styles.fillBadge} ${styles.fallbackBadge}`}
           role="img"
           title={fallbackBadge.reason}
           aria-label={fallbackBadge.reason}
@@ -1586,7 +1586,7 @@ export function LiveTile({
         // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar
         // keeps showing the quality asked for; this says what is on the picture.
         <span
-          className={styles.fillBadge}
+          className={`${styles.pictureBadge} ${styles.fillBadge}`}
           role="img"
           title={FILL_WORDS}
           aria-label={FILL_WORDS}

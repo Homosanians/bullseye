@@ -866,30 +866,18 @@
   pointer-events: auto;
 }
 
+/* The badge's look is the tile's picture badge (screens.module.css .pictureBadge); here only its icon beside its word. */
 .followBadge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-control);
-  background: var(--color-thumb-overlay);
-  color: var(--color-text-on-overlay);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
   white-space: nowrap;
   cursor: default;
 }
 
-/* The end of a follow, said once in the badge's place: the PTZ notice's look, one short line that wraps. */
+/* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */
 .followEnd {
   max-width: 40ch;
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
-  color: var(--color-text-on-inverse);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
 }
 
 /* The bracket on the target: four accent corners around its box, in the zoom layer, with the point mark's line and edge. */

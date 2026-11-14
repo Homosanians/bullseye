@@ -2701,7 +2701,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, the tile's badge look; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place, then goes."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
     >
       <FollowSpecimen />
     </Block>

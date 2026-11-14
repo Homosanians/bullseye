@@ -109,7 +109,7 @@ public static class EventsApi
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
-            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact), and {\"type\":\"autotrack\",\"autotrack\":{\"cameraId\",\"state\":\"started\"|\"ended\",\"trackId\",\"label\",\"startedBy\":\"person\"|\"filter\",\"reason\",\"by\",\"at\"}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone; by: the person who started, stopped or took the camera, where one did). A reader ignores a message type it does not know. With ?replay=<replayId> the socket is bound to that analysis replay instead, by the session that started it: it carries only {\"type\":\"replayTrace\",\"replayId\",…} messages, and closing it cancels the replay.")
+            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact), and {\"type\":\"autotrack\",\"autotrack\":{\"cameraId\",\"state\":\"started\"|\"ended\",\"trackId\",\"label\",\"startedBy\":\"person\"|\"filter\",\"reason\",\"by\",\"at\"}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone; by: the person who started, stopped or took the camera, where one did); as the socket opens, each follow already under way on such a camera comes first as its started message. A reader ignores a message type it does not know. With ?replay=<replayId> the socket is bound to that analysis replay instead, by the session that started it: it carries only {\"type\":\"replayTrace\",\"replayId\",…} messages, and closing it cancels the replay.")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -572,7 +572,7 @@ internal sealed class EventStreamFeed : IDisposable
         });
 
         // A follow's start and end (1k D12), for the Following badge: every viewer who may see the camera's live picture hears of it.
-        _autotrackSubscription = autotrack?.Subscribe(change =>
+        void TellFollow(Autotrack.AutotrackChangeModel change)
         {
             if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewLive, change.CameraId).Allowed)
             {
@@ -582,7 +582,16 @@ internal sealed class EventStreamFeed : IDisposable
                     overflowed();
                 }
             }
-        });
+        }
+
+        _autotrackSubscription = autotrack?.Subscribe(TellFollow);
+
+        // Then each follow under way, as its start: a page that opens during one shows its badge. A change heard since
+        // subscribing is newer than the start it follows, and the page keeps the newer word.
+        foreach (Autotrack.AutotrackChangeModel running in autotrack?.Running() ?? [])
+        {
+            TellFollow(running);
+        }
     }
 
     /// <summary>The messages to send, in the order the changes were made.</summary>

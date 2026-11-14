@@ -23,7 +23,8 @@ function publish() {
   for (const listener of listeners) listener();
 }
 
-function subscribe(listener: () => void) {
+/** Listens to every word heard; the returned function stops it. */
+export function subscribeFollowWords(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -85,7 +86,7 @@ export function forgetFollowWords(): void {
 
 /** Grows at every word: what a tile draws its badge again on. */
 export function useFollowWordsVersion(): number {
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(subscribeFollowWords, read, read);
 }
 
 /** True while the camera follows, as the events socket last said; draws again on every word. */

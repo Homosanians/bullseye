@@ -5,6 +5,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { followWordOf, useFollowing } from './followWords';
+import tile from '../screens.module.css';
 import styles from './ptz.module.css';
 import type { FollowControl, FollowEnd, FollowTarget } from './useFollow';
 
@@ -132,7 +133,7 @@ export function FollowBadge({
     >
       {following && (
         <span
-          className={styles.followBadge}
+          className={`${tile.pictureBadge} ${styles.followBadge}`}
           role="img"
           title={t('liveFollow.badgeHint', { label })}
           aria-label={t('liveFollow.badgeHint', { label })}
@@ -153,7 +154,11 @@ export function FollowBadge({
         </Button>
       )}
       {follow !== undefined && !following && endText !== null && (
-        <p className={styles.followEnd} aria-hidden="true" data-testid="follow-end">
+        <p
+          className={`${styles.ptzNotice} ${styles.followEnd}`}
+          aria-hidden="true"
+          data-testid="follow-end"
+        >
           {endText}
         </p>
       )}
