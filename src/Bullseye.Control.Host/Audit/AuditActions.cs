@@ -82,6 +82,9 @@ public static class AuditActions
     /// </summary>
     public const string ModelChanged = "model_changed";
 
+    /// <summary>A person started or stopped a PTZ camera's follow (1k autotrack): who, which camera, and what was followed.</summary>
+    public const string PtzFollow = "ptz_follow";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -89,6 +92,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged, NoticeTested,
-        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged,
+        ModuleDataDeleted, ReadGrantIssued, ListChanged, IdentityChanged, ReindexCancelled, ModelChanged, PtzFollow,
     ];
 }

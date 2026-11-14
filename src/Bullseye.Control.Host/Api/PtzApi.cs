@@ -341,7 +341,7 @@ public static class PtzApi
     /// The person and the tab (PTZ round 2): every control of one tab is one holder. A command without the header (another client, an older page) is the person's
     /// own holder without a tab. The header is no secret and grants nothing: the session decides who may move the camera.
     /// </summary>
-    private static PtzHolder Holder(HttpContext context)
+    internal static PtzHolder Holder(HttpContext context)
     {
         string? client = context.Request.Headers[ClientHeader].ToString();
         // The self-test's own client is reserved: a tab that named it would be the person's test holder.

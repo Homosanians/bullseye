@@ -262,6 +262,31 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ response measurement of device {Id}: {Problem}")]
     public static partial void PtzResponseProblem(ILogger logger, string id, string problem);
 
+    // Autotrack (1k D10): a follow's start and end at Information, with what started it and why it ended.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack started on device {Id}: track {TrackId} ({Label}), started by {StartedBy}, moving in {Mode}")]
+    public static partial void AutotrackStarted(ILogger logger, string id, string trackId, string label, string startedBy, string mode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack ended on device {Id}: track {TrackId}, reason {Reason}, {Retakes} retakes, after {Seconds} s")]
+    public static partial void AutotrackEnded(ILogger logger, string id, string trackId, string reason, int retakes, long seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} took track {TrackId} for the lost track {LostTrackId}")]
+    public static partial void AutotrackRetook(ILogger logger, string id, string lostTrackId, string trackId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Autotrack on device {Id}: a command failed ({Problem}: {Title})")]
+    public static partial void AutotrackCommandFailed(ILogger logger, string id, string problem, string title);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Autotrack on device {Id}: the image motion of a command was not sent to the AI host ({Why})")]
+    public static partial void AutotrackMotionNotSent(ILogger logger, string id, string why);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} stops the camera before it goes back ({Reason})")]
+    public static partial void AutotrackStopping(ILogger logger, string id, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of autotrack on device {Id} failed ({ErrorType})")]
+    public static partial void AutotrackListenerFailed(ILogger logger, string id, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Autotrack's loop on device {Id} failed ({ErrorType}); the follow ends")]
+    public static partial void AutotrackFailed(ILogger logger, string id, string errorType);
+
     // The page's measurement from the picture, so that a refused one can be told from the box's log (2026-10-30: why a Dahua's pan was refused was not): what it measured for a
     // click, and why it refused one. Numbers the API checked and a reason from its fixed list only; nothing else the page writes.
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} measured from the picture: {Axis} stage {Stage}, middle moved dx {Dx} dy {Dy} (whole picture dx {CoarseDx} dy {CoarseDy}), confidence {Confidence}, turned {Direction}")]

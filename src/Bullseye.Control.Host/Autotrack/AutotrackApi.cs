@@ -1,9 +1,17 @@
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 
 namespace Bullseye.Control.Host.Autotrack;
 
@@ -31,8 +39,8 @@ public sealed record AutotrackStateModel(
 
 /// <summary>
 /// Following a target with a PTZ camera (1k D12): a click on Live picks it, Stop ends it, and the follow's state and its boxes can be read. Every route is under
-/// <c>devices/{id}/ptz/follow</c> and needs the Ptz permission on the camera (<see cref="AccessAction.MovePtz"/>), as moving it does. Until the follow itself is
-/// built (1k Task 8) a route that passes its checks answers 503 <c>autotrack-unavailable</c>.
+/// <c>devices/{id}/ptz/follow</c> and needs the Ptz permission on the camera (<see cref="AccessAction.MovePtz"/>), as moving it does. The follow itself is
+/// <see cref="AutotrackService"/>'s (1k Task 8).
 /// </summary>
 public static class AutotrackApi
 {
@@ -83,18 +91,16 @@ public static class AutotrackApi
         api.MapPost("devices/{id}/ptz/follow/stop", StopAsync)
             .WithName("StopDevicePtzFollow").WithTags("PTZ")
             .WithMetadata(PtzApi.ClientHeaderDoc)
-            .WithDescription("Ends the camera's follow; the camera stays where it is. 204 also when nothing was followed. 503 autotrack-unavailable when the camera's analysis is not running.")
+            .WithDescription("Ends the camera's follow; the camera stays where it is. 204 also when nothing was followed, or the follow is already ending.")
             .RequireAccess(AccessAction.MovePtz)
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("devices/{id}/ptz/follow", StateAsync)
             .WithName("GetDevicePtzFollow").WithTags("PTZ")
             .RequireAccess(AccessAction.MovePtz)
             .Produces<AutotrackStateModel>()
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("devices/{id}/ptz/follow/stream", StreamAsync)
             .WithName("WatchDevicePtzFollow").WithTags("PTZ")
@@ -102,8 +108,7 @@ public static class AutotrackApi
             .RequireAccess(AccessAction.MovePtz)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. Not in the document: OpenAPI has no CONNECT.
         api.MapMethods("devices/{id}/ptz/follow/stream", ["CONNECT"], StreamAsync)
@@ -111,7 +116,13 @@ public static class AutotrackApi
             .ExcludeFromDescription();
     }
 
-    private static async Task<IResult> FollowAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, PtzStore ptz)
+    /// <summary>How many messages a follow socket keeps for a browser that reads slowly; past it the socket is closed as too slow.</summary>
+    private const int StreamQueueLength = 64;
+
+    /// <summary>The close code of a follow socket whose browser did not keep up (as the events socket's).</summary>
+    private const int TooSlowCode = 4008;
+
+    private static async Task<IResult> FollowAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, PtzStore ptz, AutotrackService autotrack)
     {
         if (cameras.Find(id) is not { } camera)
         {
@@ -146,17 +157,141 @@ public static class AutotrackApi
             return off;
         }
 
-        return Unavailable();
+        try
+        {
+            AutotrackFollowModel followed = await autotrack.StartAsync(id, request.X, request.Y, Person(context), PtzApi.Holder(context), context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(followed);
+        }
+        catch (PtzProblemException problem)
+        {
+            return Problems.Of(problem.Status, problem.Type, problem.Title, problem.Detail, errors: problem.Errors, extensions: problem.Extensions);
+        }
     }
 
-    private static IResult StopAsync(string id, CameraStore cameras) =>
-        cameras.Find(id) is null ? Problems.Missing("The device") : Unavailable();
+    private static async Task<IResult> StopAsync(string id, HttpContext context, CameraStore cameras, AutotrackService autotrack)
+    {
+        if (cameras.Find(id) is null)
+        {
+            return Problems.Missing("The device");
+        }
 
-    private static IResult StateAsync(string id, CameraStore cameras) =>
-        cameras.Find(id) is null ? Problems.Missing("The device") : Unavailable();
+        await autotrack.StopAsync(id, Person(context), context.RequestAborted).ConfigureAwait(false);
+        return Results.NoContent();
+    }
 
-    private static IResult StreamAsync(string id, CameraStore cameras) =>
-        cameras.Find(id) is null ? Problems.Missing("The device") : Unavailable();
+    private static IResult StateAsync(string id, CameraStore cameras, AutotrackService autotrack) =>
+        cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(autotrack.State(id));
+
+    /// <summary>
+    /// The follow socket: the followed target's boxes and the follow's end, for as long as the browser keeps it open and its session lives. Nothing is sent while
+    /// nothing is followed; the socket stays open for the next follow.
+    /// </summary>
+    private static async Task<IResult> StreamAsync(
+        string id, HttpContext context, CameraStore cameras, AutotrackService autotrack, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, IOptions<JsonOptions> json)
+    {
+        if (cameras.Find(id) is null)
+        {
+            return Problems.Missing("The device");
+        }
+
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
+        }
+
+        using var session = new SessionWatch(accounts, SessionMiddleware.SessionToken(context), time);
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
+        var outbox = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(StreamQueueLength) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
+        int tooSlow = 0;
+        JsonSerializerOptions options = json.Value.SerializerOptions;
+
+        // Listening begins before the upgrade is answered, so that a box sent once the browser has its socket is never missed.
+        using IDisposable watching = autotrack.Watch(id, message =>
+        {
+            byte[] text = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message, message.GetType(), options));
+            if (!outbox.Writer.TryWrite(text) && Interlocked.Exchange(ref tooSlow, 1) == 0)
+            {
+                done.Cancel();
+            }
+        });
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        Task listening = ListenAsync(socket, done);
+        try
+        {
+            while (await outbox.Reader.WaitToReadAsync(done.Token).ConfigureAwait(false))
+            {
+                while (outbox.Reader.TryRead(out byte[]? message))
+                {
+                    await socket.SendAsync(message, WebSocketMessageType.Text, true, done.Token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ended: the session, the host, the browser, or a queue that filled.
+        }
+        catch (WebSocketException)
+        {
+            // The browser went away.
+        }
+
+        (int code, string reason) = Volatile.Read(ref tooSlow) != 0
+            ? (TooSlowCode, "too slow")
+            : session.Ended.IsCancellationRequested
+                ? (VideoRelay.SessionEndedCode, "session ended")
+                : lifetime.ApplicationStopping.IsCancellationRequested ? (VideoRelay.GoingAway, "going away") : ((int)WebSocketCloseStatus.NormalClosure, string.Empty);
+        if (!context.RequestAborted.IsCancellationRequested && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+        {
+            try
+            {
+                await socket.CloseOutputAsync((WebSocketCloseStatus)code, reason, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (WebSocketException)
+            {
+                // Gone already.
+            }
+        }
+
+        await Task.WhenAny(listening, Task.Delay(TimeSpan.FromSeconds(2), time)).ConfigureAwait(false);
+        return Results.Empty;
+    }
+
+    /// <summary>Reads the browser's side until it closes; nothing it sends means anything.</summary>
+    private static async Task ListenAsync(WebSocket socket, CancellationTokenSource done)
+    {
+        byte[] buffer = new byte[256];
+        try
+        {
+            while (socket.State is WebSocketState.Open)
+            {
+                WebSocketReceiveResult received = await socket.ReceiveAsync(buffer, done.Token).ConfigureAwait(false);
+                if (received.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception error) when (error is OperationCanceledException or WebSocketException)
+        {
+            // Ended from either side.
+        }
+
+        try
+        {
+            await done.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The stream is over already.
+        }
+    }
+
+    /// <summary>The signed-in person, as the starter or the stopper of a follow.</summary>
+    private static AutotrackStarter Person(HttpContext context)
+    {
+        UserRecord user = context.SignedInUser()!;
+        return AutotrackStarter.Person(user.Id, user.Name);
+    }
 
     /// <summary>
     /// Why the camera may not follow, as 409 <c>autotrack-off</c> with a machine <c>reason</c> and plain words; null when it may. The setting is said first: it is
@@ -198,10 +333,4 @@ public static class AutotrackApi
             _ => null,
         };
     }
-
-    private static IResult Unavailable() => Problems.Of(
-        StatusCodes.Status503ServiceUnavailable,
-        Problems.AutotrackUnavailable,
-        "Autotrack can't run now",
-        "Following is not available on this box yet.");
 }

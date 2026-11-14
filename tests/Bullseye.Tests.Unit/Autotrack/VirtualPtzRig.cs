@@ -1,5 +1,7 @@
+using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Autotrack;
 using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.Autotrack;
@@ -231,6 +233,80 @@ internal sealed class VirtualPtzRig
 
         return new RigRun(frameCount, inPicture, middle, signChanges, diagonal, commands, session ?? throw new InvalidOperationException("The target was never seen."));
     }
+
+    /// <summary>
+    /// The same walk followed by <see cref="AutotrackFollow"/>, the service's per-camera core, not the whole service with its camera calls (1k Task 8): each frame goes to it as the AI host's wire
+    /// <see cref="TargetBox"/> (a frame without the target is a tick), and each command it decides comes back with the image motion the service sends the AI host,
+    /// collected in <paramref name="motions"/> with the command.
+    /// </summary>
+    public RigRun RunThroughFollow(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(motions);
+        DateTimeOffset start = Now;
+        AutotrackFollow? follow = null;
+        var commands = new List<(DateTimeOffset, AutotrackCommand)>();
+        var frames = new Queue<(DateTimeOffset At, TargetBox? Box)>();
+        int frameCount = 0;
+        int inPicture = 0;
+        int middle = 0;
+        DateTimeOffset nextFrame = start;
+        while (Now - start < TimeSpan.FromSeconds(seconds))
+        {
+            Physics();
+            if (Now >= nextFrame)
+            {
+                double t = (Now - start).TotalSeconds;
+                TargetSighting truth = Sight(target, t, noisy: false);
+                (double ax, double ay) = MotionPredictor.Aim(truth);
+                frameCount++;
+                inPicture += ax is >= 0 and <= 1 && ay is >= 0 and <= 1 ? 1 : 0;
+                middle += Math.Abs(ax - 0.5) <= 1.0 / 6 && Math.Abs(ay - 0.5) <= 1.0 / 6 ? 1 : 0;
+                frames.Enqueue((Now, InPicture(truth) ? Wire(Sight(target, t, noisy: true)) : null));
+                nextFrame += FrameEvery;
+            }
+
+            while (frames.Count > 0 && Now - frames.Peek().At >= _camera.Latency)
+            {
+                TargetBox? box = frames.Dequeue().Box;
+                if (follow is null)
+                {
+                    if (box is not null)
+                    {
+                        follow = new AutotrackFollow("rig", new FollowReply { TrackId = box.TrackId, Label = target.Label, Box = box.Box }, Now, tuning, FollowLimits.Default, AutotrackStarter.Filter("rig"));
+                    }
+
+                    continue;
+                }
+
+                AutotrackDecision decision = box is null ? follow.Tick(Now) : follow.Target(box, Now);
+                if (decision.Command is not { } command)
+                {
+                    continue;
+                }
+
+                commands.Add((Now, command));
+                motions.Add((command, decision.Motion!));
+                Send(command);
+            }
+
+            _time.Advance(Tick);
+        }
+
+        return new RigRun(frameCount, inPicture, middle, 0, 0, commands, follow?.Session ?? throw new InvalidOperationException("The target was never seen."));
+    }
+
+    /// <summary>A sighting as the AI host sends it: the box by its corners, the time in Unix milliseconds.</summary>
+    private static TargetBox Wire(TargetSighting sighting) => new()
+    {
+        CameraId = "rig",
+        TrackId = "rig:" + sighting.TrackId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        Box = new FrameBox { X1 = (float)sighting.Box.Left, Y1 = (float)sighting.Box.Top, X2 = (float)(sighting.Box.Left + sighting.Box.Width), Y2 = (float)(sighting.Box.Top + sighting.Box.Height) },
+        Vx = (float)sighting.Vx,
+        Vy = (float)sighting.Vy,
+        AtUnixMs = sighting.At.ToUnixTimeMilliseconds(),
+        Matched = true,
+    };
 
     private static bool InPicture(TargetSighting sighting)
     {

@@ -20,6 +20,9 @@ public sealed record PtzActionResult(bool Ok, bool Verified, string Note, PtzPre
 /// </summary>
 public sealed record PtzTiming(TimeSpan Prepare, TimeSpan Queue, TimeSpan Send);
 
+/// <summary>Where a camera points (<paramref name="Position"/>) on its absolute pan and tilt ranges.</summary>
+public sealed record PtzPlace(PtzPoint Position, PtzSpan Pan, PtzSpan Tilt);
+
 /// <summary>A preset as the API shows it.</summary>
 public sealed record PtzPresetView(string Key, string Name, string Kind, string? Token, bool Missing, string? CameraName, PtzPoint? Position, DateTimeOffset? LastSeen, bool IsHome);
 
@@ -1215,6 +1218,45 @@ public sealed partial class PtzService(
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Where the camera points now and its absolute ranges (1k Task 8: autotrack tells the end of a range from them). A read, so no lease. Null when the camera
+    /// does not say where it points, has no absolute ranges, or did not answer.
+    /// </summary>
+    public async Task<PtzPlace?> ReadPlaceAsync(string cameraId, CancellationToken cancellationToken)
+    {
+        if (cameras.Find(cameraId) is not { } camera || store.Capabilities(cameraId) is { Tested: true, CanReportPosition: false })
+        {
+            return null;
+        }
+
+        try
+        {
+            IPtz? ptz = await OpenOrNullAsync(camera, PtzOperation.ReadStatus, cancellationToken).ConfigureAwait(false);
+            if (ptz?.Node is not { AbsolutePan: { } pan, AbsoluteTilt: { } tilt }
+                || await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false) is not { Position: { } position })
+            {
+                return null;
+            }
+
+            return new PtzPlace(Point(position), new PtzSpan(pan.Min, pan.Max), new PtzSpan(tilt.Min, tilt.Max));
+        }
+        catch (PtzProblemException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Takes or renews the lease of <paramref name="holder"/> at <paramref name="priority"/> without sending the camera anything: autotrack holds the camera so
+    /// from the start of a follow and between its commands (1k D5), as its lease is short. The box's own move home it takes over is stopped, as for any command.
+    /// </summary>
+    /// <exception cref="PtzProblemException">409 <c>ptz-busy</c> while a person or a rule holds the camera.</exception>
+    public async Task HoldAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken)
+    {
+        _ = Camera(cameraId);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
     }
 
     // ---- plumbing

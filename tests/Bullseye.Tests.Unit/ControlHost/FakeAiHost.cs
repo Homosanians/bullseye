@@ -374,5 +374,120 @@ internal sealed class FakeAiHost : IAiHost
         return Task.CompletedTask;
     }
 
+    /// <summary>The own-move flag of each PTZ state sent through the 1k overload, in order, with the state (1k D4).</summary>
+    public IReadOnlyList<(string CameraId, bool AtHome, bool Moving, bool OwnMove)> OwnMoves
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _ownMoves];
+            }
+        }
+    }
+
+    private readonly List<(string, bool, bool, bool)> _ownMoves = [];
+
+    public async Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, bool ownMove, CancellationToken cancellation)
+    {
+        await SetPtzStateAsync(cameraId, atHome, moving, cancellation);
+        lock (_gate)
+        {
+            _ownMoves.Add((cameraId, atHome, moving, ownMove));
+        }
+    }
+
+    /// <summary>A result as the AI host's watch sends it (1k: a followed target's box).</summary>
+    public void Send(AnalysisResult result) => _results.Writer.TryWrite(result);
+
+    /// <summary>What <see cref="FollowAsync"/> answers (1k D2); null throws as an AI host that does not answer.</summary>
+    public Func<FollowRequest, FollowReply>? FollowReply { get; set; }
+
+    /// <summary>Every follow asked for, stops too, in order.</summary>
+    public IReadOnlyList<FollowRequest> Follows
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _follows];
+            }
+        }
+    }
+
+    private readonly List<FollowRequest> _follows = [];
+
+    /// <summary>When set, answers a pick (not a stop) in its own time: a slow AI host, or one that fails after a while. It comes before <see cref="FollowReply"/>.</summary>
+    public Func<FollowRequest, CancellationToken, Task<FollowReply>>? FollowAnswer { get; set; }
+
+    public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
+    {
+        lock (_gate)
+        {
+            _follows.Add(request.Clone());
+        }
+
+        if (request.Stop)
+        {
+            return new FollowReply();
+        }
+
+        if (FollowAnswer is { } answer)
+        {
+            return await answer(request, cancellation);
+        }
+
+        if (FollowReply is { } reply)
+        {
+            return reply(request);
+        }
+
+        throw new AiHostUnavailableException("The fake AI host does not answer.");
+    }
+
+    /// <summary>Every image motion sent (1k D2, D4), in order.</summary>
+    public IReadOnlyList<PtzMotion> Motions
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _motions];
+            }
+        }
+    }
+
+    private readonly List<PtzMotion> _motions = [];
+
+    /// <summary>Every image motion asked for, failed ones too.</summary>
+    public int MotionAttempts => Volatile.Read(ref _motionAttempts);
+
+    private int _motionAttempts;
+
+    /// <summary>While set, a motion fails as by an AI host that is not reached.</summary>
+    public bool MotionUnavailable { get; set; }
+
+    /// <summary>While set, a motion waits for this, whatever its caller's cancellation says: an AI host that hangs.</summary>
+    public Task? MotionGate { get; set; }
+
+    public async Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation)
+    {
+        Interlocked.Increment(ref _motionAttempts);
+        if (MotionGate is { } gate)
+        {
+            await gate;
+        }
+
+        if (MotionUnavailable)
+        {
+            throw new AiHostUnavailableException("The fake AI host is not reached.");
+        }
+
+        lock (_gate)
+        {
+            _motions.Add(motion.Clone());
+        }
+    }
+
     private static TaskCompletionSource<AnalysisConfiguration> NewNext() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

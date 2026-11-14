@@ -634,7 +634,10 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory),
             services.GetRequiredService<ModuleRegistry>(),
-            services.GetRequiredService<Library.ModelLibrary>().Catalogue));
+            services.GetRequiredService<Library.ModelLibrary>().Catalogue)
+        {
+            Autotrack = services.GetRequiredService<Autotrack.AutotrackSignals>(),
+        });
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 
         // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.
@@ -681,6 +684,22 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzHomeTracker>());
+
+        // 1k Task 8: autotrack, one loop per followed camera, fed the AI host's target boxes by the pusher's watch through its signals.
+        builder.Services.AddSingleton<Autotrack.AutotrackSignals>();
+        builder.Services.AddSingleton(services => new Autotrack.AutotrackService(
+            services.GetRequiredService<PtzService>(),
+            services.GetRequiredService<PtzLeases>(),
+            services.GetRequiredService<PtzStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<Autotrack.AutotrackSignals>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<IAuditLog>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackService>());
 
         // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
         builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));

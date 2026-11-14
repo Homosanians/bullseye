@@ -108,6 +108,134 @@ public sealed record AutotrackTuning
     public double Gain { get; init; } = AutotrackFigures.Gain;
 }
 
+/// <summary>
+/// The directions of the picture the camera cannot turn any further: it sits at the end of its range there, as its reported position shows (1k Task 8). A
+/// move that way would turn nothing, so the controller neither sends it nor counts it as the camera's own motion: a phantom motion would shift every box in
+/// the tracker and throw the lost target's search off.
+/// </summary>
+public readonly record struct AxisBlocks(bool Right, bool Left, bool Up, bool Down)
+{
+    public static AxisBlocks None => default;
+
+    /// <summary>True when the camera cannot turn the way of <paramref name="pan"/> (right positive).</summary>
+    public bool Pan(double pan) => (pan > 0 && Right) || (pan < 0 && Left);
+
+    /// <summary>True when the camera cannot turn the way of <paramref name="tilt"/> (up positive).</summary>
+    public bool Tilt(double tilt) => (tilt > 0 && Up) || (tilt < 0 && Down);
+
+    /// <summary>How near an end of its range, as a share of the range, a camera's axis counts as at that end (a plain constant).</summary>
+    public const double EndMargin = 0.005;
+
+    /// <summary>
+    /// The directions of the picture blocked by where the camera reports it points (<paramref name="now"/>) on its absolute ranges. An axis is held at an end
+    /// when it sits within <see cref="EndMargin"/> of it and has not moved since the read before (<paramref name="before"/>, null for none): a pan that turns all
+    /// the way round passes its seam instead, so it changes between reads. The person's axis corrections (<paramref name="axes"/>) turn the camera's axes into
+    /// the picture's: with the axes swapped, the camera's pan moves the picture up and down.
+    /// </summary>
+    public static AxisBlocks At(PtzPoint now, PtzPoint? before, PtzSpan pan, PtzSpan tilt, PtzAxes axes)
+    {
+        int panEnd = End(now.Pan, before?.Pan, pan);
+        int tiltEnd = End(now.Tilt, before?.Tilt, tilt);
+        if (panEnd == 0 && tiltEnd == 0)
+        {
+            return None;
+        }
+
+        bool Blocked(double right, double up)
+        {
+            (double cameraPan, double cameraTilt) = axes.Apply(right, up);
+            return (cameraPan != 0 && Math.Sign(cameraPan) == panEnd) || (cameraTilt != 0 && Math.Sign(cameraTilt) == tiltEnd);
+        }
+
+        return new AxisBlocks(Blocked(1, 0), Blocked(-1, 0), Blocked(0, 1), Blocked(0, -1));
+    }
+
+    /// <summary>1 at the top of the range, -1 at its bottom, 0 elsewhere or when the axis moved since the read before.</summary>
+    public static int End(double? at, double? before, PtzSpan span)
+    {
+        if (at is not { } value || span.Width <= 0)
+        {
+            return 0;
+        }
+
+        double margin = span.Width * EndMargin;
+        if (before is { } then && Math.Abs(value - then) > margin)
+        {
+            return 0;
+        }
+
+        return value >= span.Max - margin ? 1 : value <= span.Min + margin ? -1 : 0;
+    }
+}
+
+/// <summary>
+/// How far the camera can still turn each way of the picture before the end of its range, in shares of the widest picture (1k Task 8): the motion planned for
+/// a move is never more than this, as the camera stops at the end whatever it was sent. Unknown is no limit.
+/// </summary>
+public readonly record struct AxisRoom(double Right, double Left, double Up, double Down)
+{
+    public static AxisRoom None { get; } = new(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+
+    /// <summary>The room the way of <paramref name="pan"/> (right positive).</summary>
+    public double Pan(double pan) => pan >= 0 ? Right : Left;
+
+    /// <summary>The room the way of <paramref name="tilt"/> (up positive).</summary>
+    public double Tilt(double tilt) => tilt >= 0 ? Up : Down;
+
+    /// <summary>
+    /// The room from where the camera points (<paramref name="now"/>) on its absolute ranges. A camera axis spans <paramref name="panShare"/> (or
+    /// <paramref name="tiltShare"/>) of its range across the widest picture (<c>ptz.view_*_share</c>); the person's axis corrections (<paramref name="axes"/>)
+    /// say which picture way each camera axis turns. Only an axis whose range is known to end (<paramref name="panEnds"/>, <paramref name="tiltEnds"/>: a read
+    /// showed it held at an end) has room: a pan that turns all the way round goes on past its seam. Zoomed in, the picture is narrower and the room in it
+    /// larger: the widest picture's is the smaller, safe figure.
+    /// </summary>
+    public static AxisRoom At(PtzPoint now, PtzSpan pan, PtzSpan tilt, double panShare, double tiltShare, PtzAxes axes, bool panEnds, bool tiltEnds)
+    {
+        double Room(double right, double up)
+        {
+            (double cameraPan, double cameraTilt) = axes.Apply(right, up);
+            if (cameraPan != 0)
+            {
+                return !panEnds || now.Pan is not { } at || pan.Width <= 0 || panShare <= 0
+                    ? double.PositiveInfinity
+                    : Math.Max(0, cameraPan > 0 ? pan.Max - at : at - pan.Min) / (panShare * pan.Width);
+            }
+
+            return !tiltEnds || now.Tilt is not { } atTilt || tilt.Width <= 0 || tiltShare <= 0
+                ? double.PositiveInfinity
+                : Math.Max(0, cameraTilt > 0 ? tilt.Max - atTilt : atTilt - tilt.Min) / (tiltShare * tilt.Width);
+        }
+
+        return new AxisRoom(Room(1, 0), Room(-1, 0), Room(0, 1), Room(0, -1));
+    }
+}
+
+/// <summary>
+/// What the camera's reported positions say of the ends of its range (1k Task 8), read after each command: the directions it is held at an end
+/// (<see cref="Blocked"/>), and how far it can still turn each way (<see cref="Room"/>). An axis has room only once a read showed it held at one of its ends:
+/// until then it may be a pan that turns all the way round, which passes its seam instead, and must not be held back near it.
+/// </summary>
+public sealed class PtzRangeWatch
+{
+    private PtzPoint? _last;
+    private bool _panEnds;
+    private bool _tiltEnds;
+
+    public AxisBlocks Blocked { get; private set; }
+
+    public AxisRoom Room { get; private set; } = AxisRoom.None;
+
+    /// <summary>One read: where the camera points on its ranges, with the person's axis corrections and the view shares in use (<c>ptz.view_*_share</c>).</summary>
+    public void Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare)
+    {
+        _panEnds |= AxisBlocks.End(now.Pan, _last?.Pan, pan) != 0 && _last?.Pan is not null;
+        _tiltEnds |= AxisBlocks.End(now.Tilt, _last?.Tilt, tilt) != 0 && _last?.Tilt is not null;
+        Blocked = _last is { } before ? AxisBlocks.At(now, before, pan, tilt, axes) : AxisBlocks.None;
+        Room = AxisRoom.At(now, pan, tilt, panShare, tiltShare, axes, _panEnds, _tiltEnds);
+        _last = now;
+    }
+}
+
 /// <summary>A move the controller asks for.</summary>
 public abstract record AutotrackCommand;
 
@@ -157,15 +285,49 @@ public sealed class AutotrackController
     /// <summary>The camera's own motion the controller has commanded (steps and continuous moves), for the prediction, the lost target's search and the tracker's shift.</summary>
     public IReadOnlyList<ImageMotion> OwnMotion => _own;
 
+    /// <summary>The directions the camera cannot turn now (the end of its range); the caller sets them from the camera's reported position.</summary>
+    public AxisBlocks Blocked { get; set; }
+
+    /// <summary>How far the camera can still turn each way; a step goes no further and the motion planned for a move is no more (set from its reported position).</summary>
+    public AxisRoom Room { get; set; } = AxisRoom.None;
+
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
     public AutotrackCommand? Next(TargetSighting target, DateTimeOffset now)
     {
+        Save();
         ArgumentNullException.ThrowIfNull(target);
         return _tuning.Mode == AutotrackMoveKind.Steps ? NextStep(target, now) : NextVelocity(target, now);
     }
 
     /// <summary>The target is lost: the camera stops and holds. A stop for a continuous move under way, else nothing.</summary>
-    public AutotrackCommand? Hold(DateTimeOffset now) => Moving(now) ? Stop(now) : null;
+    public AutotrackCommand? Hold(DateTimeOffset now)
+    {
+        Save();
+        return Moving(now) ? Stop(now) : null;
+    }
+
+    /// <summary>
+    /// The command the last <see cref="Next"/> or <see cref="Hold"/> asked for never reached the camera: the controller forgets it, its own motion included, as if
+    /// it had not been asked (a refused step is no step to wait for, and no motion to take away from the target).
+    /// </summary>
+    public void Revert()
+    {
+        if (_saved is not { } saved)
+        {
+            return;
+        }
+
+        _own.Clear();
+        _own.AddRange(saved.Own);
+        _lastStep = saved.LastStep;
+        _sent = saved.Sent;
+        _sentAt = saved.SentAt;
+        _saved = null;
+    }
+
+    private (ImageMotion[] Own, DateTimeOffset? LastStep, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt)? _saved;
+
+    private void Save() => _saved = ([.. _own], _lastStep, _sent, _sentAt);
 
     private AutotrackStep? NextStep(TargetSighting target, DateTimeOffset now)
     {
@@ -175,21 +337,28 @@ public sealed class AutotrackController
         }
 
         (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay, _own);
-        bool panOut = Math.Abs(x - 0.5) > _tuning.DeadZone;
-        bool tiltOut = Math.Abs(y - 0.5) > _tuning.DeadZone;
+        bool panOut = Math.Abs(x - 0.5) > _tuning.DeadZone && !Blocked.Pan(x - 0.5);
+        bool tiltOut = Math.Abs(y - 0.5) > _tuning.DeadZone && !Blocked.Tilt(0.5 - y);
         if (!panOut && !tiltOut)
         {
             return null;
         }
 
         _lastStep = now;
+
         var step = new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
+
+        // The step is sent whole (the camera stops at the end of its range by itself); the motion planned for it is no more than the room left there.
+        double right = step.X - 0.5;
+        double up = 0.5 - step.Y;
+        right = Math.Sign(right) * Math.Min(Math.Abs(right), Room.Pan(right));
+        up = Math.Sign(up) * Math.Min(Math.Abs(up), Room.Tilt(up));
 
         // The picture moves by the step between the first motion and the camera settled.
         DateTimeOffset from = now + _tuning.CommandDelay;
         DateTimeOffset to = now + _tuning.StepTime > from + MinStepMotion ? now + _tuning.StepTime : from + MinStepMotion;
         double seconds = (to - from).TotalSeconds;
-        Record(new ImageMotion(from, to, (step.X - 0.5) / seconds, (0.5 - step.Y) / seconds), now);
+        Record(new ImageMotion(from, to, right / seconds, up / seconds), now);
         return step;
     }
 
@@ -201,6 +370,8 @@ public sealed class AutotrackController
         (double? movedRight, double? movedUp) = Moved(target);
         double pan = Axis(right, target.Vx, movedRight, _tuning.PanSpeeds);
         double tilt = Axis(up, -target.Vy, movedUp, _tuning.TiltSpeeds);
+        pan = Blocked.Pan(pan) ? 0 : pan;
+        tilt = Blocked.Tilt(tilt) ? 0 : tilt;
         if (!_tuning.CanMoveDiagonally)
         {
             (pan, tilt) = PtzGeometry.OneAxis(pan, tilt);
@@ -219,7 +390,11 @@ public sealed class AutotrackController
         _sent = (pan, tilt);
         _sentAt = now;
         DateTimeOffset from = now + _tuning.CommandDelay;
-        Record(new ImageMotion(from, from + AutotrackFigures.ContinuousTimeout, Math.Sign(pan) * ImageSpeed(pan, _tuning.PanSpeeds), Math.Sign(tilt) * ImageSpeed(tilt, _tuning.TiltSpeeds)), now);
+        // The picture turns no further than the camera can: near the end of its range the speed planned is what that room allows over the move.
+        double seconds = AutotrackFigures.ContinuousTimeout.TotalSeconds;
+        double panSpeed = Math.Min(ImageSpeed(pan, _tuning.PanSpeeds), Room.Pan(pan) / seconds);
+        double tiltSpeed = Math.Min(ImageSpeed(tilt, _tuning.TiltSpeeds), Room.Tilt(tilt) / seconds);
+        Record(new ImageMotion(from, from + AutotrackFigures.ContinuousTimeout, Math.Sign(pan) * panSpeed, Math.Sign(tilt) * tiltSpeed), now);
         return new AutotrackVelocity(pan, tilt, AutotrackFigures.ContinuousTimeout);
     }
 
