@@ -119,12 +119,12 @@ public class AutotrackFollowTests
     [Theory]
     [InlineData(AutotrackMoveKind.Steps)]
     [InlineData(AutotrackMoveKind.Continuous)]
-    public void The_rig_holds_a_walker_through_the_services_loop(AutotrackMoveKind mode)
+    public void The_rig_holds_a_walker_driving_AutotrackFollow_with_the_wire_in_and_out(AutotrackMoveKind mode)
     {
         var walker = new Walker(1, DetectorLabels.Person, 0.46, 0.4, 0.08, 0.3, [new WalkLeg(10, Walker.WalkingSpeed, 0), new WalkLeg(4, 0, 0), new WalkLeg(10, -Walker.WalkingSpeed, 0.02), new WalkLeg(10, 0, 0)]);
         var motions = new List<(AutotrackCommand Command, PtzMotion Motion)>();
 
-        RigRun run = new VirtualPtzRig(new RigCamera()).RunThroughService(walker, 32, new AutotrackTuning { Mode = mode }, motions);
+        RigRun run = new VirtualPtzRig(new RigCamera()).RunThroughFollow(walker, 32, new AutotrackTuning { Mode = mode }, motions);
 
         Assert.True(run.MiddleThirdShare >= 0.7, $"middle third {run.MiddleThirdShare:P1}, in the picture {run.InPictureShare:P1}");
         Assert.True(run.InPictureShare >= 0.95, $"in the picture {run.InPictureShare:P1}");
@@ -183,6 +183,32 @@ public class AutotrackFollowTests
         Assert.Equal(TimeSpan.FromMilliseconds(500), uncalibrated.CommandDelay);
         Assert.Equal(TimeSpan.FromMilliseconds(900), uncalibrated.StepTime);
         Assert.Equal(AutotrackMoveKind.Steps, steps.Mode);
+    }
+
+    [Fact]
+    public void Near_the_end_of_its_range_the_planned_motion_is_no_more_than_the_room_left()
+    {
+        // Pan at 0.95 of -1..1, a quarter of the range across the picture: 0.05 / 0.5 = 0.1 of the picture left to the right; plenty to the left; none known
+        // for a pan that turns all the way round.
+        AxisRoom room = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panWraps: false);
+        AxisRoom wraps = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panWraps: true);
+        AutotrackFollow continuous = Follow(Continuous);
+        continuous.Controller.Room = room;
+        AutotrackFollow steps = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
+        steps.Controller.Room = room;
+
+        AutotrackDecision velocity = continuous.Target(Box(0.95, 0.5, T0), T0);
+        AutotrackDecision step = steps.Target(Box(0.95, 0.5, T0), T0);
+
+        Assert.Equal(0.1, room.Right, 6);
+        Assert.Equal(1.95 / 0.5, room.Left, 6);
+        Assert.Equal(double.PositiveInfinity, wraps.Right);
+        AutotrackVelocity sent = Assert.IsType<AutotrackVelocity>(velocity.Command);
+        Assert.True(sent.Pan > 0, "the camera is still sent the move; it stops at its end by itself");
+        PtzMotionSegment planned = Assert.Single(velocity.Motion!.Segments);
+        double seconds = (planned.ToUnixMs - planned.FromUnixMs) / 1000.0;
+        Assert.True(-planned.DxPerS * seconds <= 0.1 + 1e-6, $"planned {-planned.DxPerS * seconds}");
+        Assert.Equal(0.6, Assert.IsType<AutotrackStep>(step.Command).X, 6);
     }
 
     [Fact]

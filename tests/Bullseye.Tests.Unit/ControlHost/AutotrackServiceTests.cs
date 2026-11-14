@@ -43,9 +43,22 @@ public class AutotrackServiceTests
         SessionIdle = TimeSpan.FromSeconds(5),
     };
 
-    /// <summary>The ONVIF calls that reached the camera, by name, in order.</summary>
+    /// <summary>A camera's fault for a call it refuses, as an ONVIF camera answers one.</summary>
+    private const string Refusal =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:ter=\"http://www.onvif.org/ver10/error\"><s:Body><s:Fault>"
+        + "<s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:InvalidArgVal</s:Value></s:Subcode></s:Code>"
+        + "<s:Reason><s:Text xml:lang=\"en\">Refused</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>";
+
+    /// <summary>
+    /// The ONVIF calls that reached the camera, by name, in order. A call named in <see cref="Slow"/> is answered that much later (real time, given up when its
+    /// caller gives up); one named in <see cref="Refused"/> is refused.
+    /// </summary>
     private sealed class Tape(ConcurrentQueue<string> calls, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
+        public ConcurrentDictionary<string, TimeSpan> Slow { get; } = new(StringComparer.Ordinal);
+
+        public ConcurrentDictionary<string, byte> Refused { get; } = new(StringComparer.Ordinal);
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -53,7 +66,17 @@ public class AutotrackServiceTests
             if (start >= 0)
             {
                 start += "<s:Body>".Length + 1;
-                calls.Enqueue(body[start..body.IndexOfAny([' ', '>', '/'], start)]);
+                string call = body[start..body.IndexOfAny([' ', '>', '/'], start)];
+                calls.Enqueue(call);
+                if (Slow.TryGetValue(call, out TimeSpan slow))
+                {
+                    await Task.Delay(slow, cancellationToken);
+                }
+
+                if (Refused.ContainsKey(call))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(Refusal, System.Text.Encoding.UTF8, "application/soap+xml") };
+                }
             }
 
             return await base.SendAsync(request, cancellationToken);
@@ -69,7 +92,7 @@ public class AutotrackServiceTests
         public void Write(AuditEntry entry) => _entries.Enqueue(entry);
     }
 
-    private sealed record Rig(ControlHostFixture Host, ConcurrentQueue<string> Calls, KeptAudit Audit) : IAsyncDisposable
+    private sealed record Rig(ControlHostFixture Host, ConcurrentQueue<string> Calls, KeptAudit Audit, Tape Camera) : IAsyncDisposable
     {
         public HttpClient Client => Host.Client;
 
@@ -135,10 +158,12 @@ public class AutotrackServiceTests
         var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz ?? new SimulatedPtz() }, TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
         var audit = new KeptAudit();
+        Tape? tape = null;
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new Tape(calls, new SimulatedCameraHandler(responder)));
+            tape = new Tape(calls, new SimulatedCameraHandler(responder));
+            services.AddSingleton<OnvifConnector>(_ => _ => tape);
             services.RemoveAll<PtzOptions>();
             services.AddSingleton(FastOptions);
             services.AddSingleton<IAuditLog>(audit);
@@ -160,7 +185,7 @@ public class AutotrackServiceTests
             CanMoveDiagonally = diagonal,
             TestedAt = host.Time.GetUtcNow(),
         });
-        var rig = new Rig(host, calls, audit);
+        var rig = new Rig(host, calls, audit, tape!);
         rig.Set(new() { ["autotrack.enabled"] = true, ["detection.enabled"] = true });
         rig.Ai.FollowReply = request => new FollowReply
         {
@@ -367,14 +392,19 @@ public class AutotrackServiceTests
         int stopsBefore = rig.Count("Stop");
         DateTimeOffset started = rig.Host.Time.GetUtcNow();
 
-        // The AI host stops answering: no box comes, and the picks that look for the lost target go unanswered (its client reconnects its watch by
-        // itself, so that is where the follow hears it). Well within the lost-target timeout of 10 s.
+        // The AI host goes quiet: no box comes, and the picks that look for the lost target hang until the follow gives up on them (its client reconnects its
+        // watch by itself, so that is where the follow hears it). Well within the lost-target timeout of 10 s.
         rig.Ai.FollowReply = null;
+        rig.Ai.FollowHangs = true;
         await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0 && Ended(rig) is not null, "the return home");
 
         Assert.Equal("ai_gone", Ended(rig)!.Reason);
+
+        // The follow stopped the camera itself before it went back, not only the go-home's own script; and it asked the gone AI host nothing more.
+        Assert.Contains(rig.Host.Logs.Lines, line => line.ToString().Contains("stops the camera before it goes back", StringComparison.Ordinal));
         Assert.True(rig.Count("Stop") > stopsBefore, string.Join(", ", rig.Calls));
-        Assert.True(rig.Calls.ToList().LastIndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
+        Assert.True(rig.Calls.ToList().IndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.Stop);
         Assert.True(Ended(rig)!.At - started < TimeSpan.FromSeconds(5), $"ended after {(Ended(rig)!.At - started).TotalSeconds} s");
     }
 
@@ -393,13 +423,22 @@ public class AutotrackServiceTests
     public async Task A_restart_resumes_nothing()
     {
         await using Rig rig = await FollowingAsync();
-        int sent = rig.Calls.Count;
         IServiceProvider services = rig.Host.Services;
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Ai.Motions.Count > 0, "a move", TimeSpan.Zero);
+
+        // The box stops: its autotrack ends where it is.
+        await rig.Autotrack.StopAsync(CancellationToken.None);
+        for (int i = 0; i < 70; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
 
         // The box as it comes back: the stores as they were, a new autotrack.
         using var restarted = new AutotrackService(
             services.GetRequiredService<PtzService>(),
-            new PtzLeases(rig.Host.Time),
+            rig.Leases,
             services.GetRequiredService<PtzStore>(),
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -408,9 +447,136 @@ public class AutotrackServiceTests
             rig.Host.Time,
             NullLoggerFactory.Instance);
 
+        Assert.Empty(rig.Autotrack.Following);
         Assert.Empty(restarted.Following);
         Assert.Equal("idle", restarted.State("gate").State);
-        Assert.Equal(sent, rig.Calls.Count);
+
+        // No return, no end announced: the follow just stopped with the box.
+        Assert.Equal(0, rig.Count("GotoHomePosition") + rig.Count("GotoPreset"));
+        Assert.Null(Ended(rig));
+
+        // Nothing renews autotrack's 5 s lease any more: it lapsed, and the AI host was told to follow nothing.
+        Assert.Null(rig.Leases.Current("gate"));
+        Assert.Contains(rig.Ai.Follows, request => request.Stop);
+    }
+
+    [Fact]
+    public async Task A_click_during_the_return_cancels_it_and_the_new_follow_keeps_the_camera()
+    {
+        await using Rig rig = await FollowingAsync(before: rig => rig.Set(new() { ["autotrack.lost_after"] = 1 }));
+        rig.Camera.Slow["GotoHomePosition"] = TimeSpan.FromSeconds(20);
+        await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0, "the return under way");
+        int picksBefore = rig.Ai.Follows.Count;
+
+        using HttpResponseMessage started = await rig.FollowAsync(0.3, 0.5);
+
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        List<AutotrackChangeModel> changes;
+        lock (rig.Changes)
+        {
+            changes = [.. rig.Changes];
+        }
+
+        Assert.Equal(["started", "ended", "started"], changes.Select(change => change.State));
+        Assert.Equal("lost", changes[1].Reason);
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+        Assert.Equal(PtzHolder.Autotrack("gate"), rig.Leases.Current("gate")!.Holder);
+
+        // The old follow's end told the AI host nothing after the new pick: the new follow is still the AI host's.
+        Assert.DoesNotContain(rig.Ai.Follows.Skip(picksBefore), request => request.Stop);
+
+        // And it keeps the camera past the 5 s of one lease.
+        for (int i = 0; i < 80; i++)
+        {
+            rig.Box(0.5, 0.5);
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+
+        await rig.Autotrack.SettledAsync();
+        Assert.Equal(PtzHolder.Autotrack("gate"), rig.Leases.Current("gate")!.Holder);
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+    }
+
+    [Fact]
+    public async Task A_return_longer_than_the_lease_keeps_it()
+    {
+        await using Rig rig = await FollowingAsync(before: rig => rig.Set(new() { ["autotrack.lost_after"] = 1 }));
+        rig.Camera.Slow["GotoHomePosition"] = TimeSpan.FromSeconds(20);
+        await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0, "the return under way");
+
+        for (int i = 0; i < 80; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+
+        Assert.Null(Ended(rig));
+        Assert.Equal(PtzHolder.Autotrack("gate"), rig.Leases.Current("gate")?.Holder);
+    }
+
+    [Fact]
+    public async Task A_hanging_AI_host_does_not_let_the_lease_lapse()
+    {
+        await using Rig rig = await FollowingAsync();
+        var hang = new TaskCompletionSource();
+        rig.Ai.MotionGate = hang.Task;
+
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Ai.MotionAttempts > 0, "a motion sent", TimeSpan.Zero);
+        for (int i = 0; i < 80; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+
+        PtzLease? lease = rig.Leases.Current("gate");
+        hang.SetResult();
+
+        Assert.Equal(PtzHolder.Autotrack("gate"), lease?.Holder);
+    }
+
+    [Fact]
+    public async Task Boxes_keep_the_AI_host_alive_while_its_motion_calls_fail()
+    {
+        await using Rig rig = await FollowingAsync();
+        rig.Ai.MotionUnavailable = true;
+
+        for (int i = 0; i < 50; i++)
+        {
+            rig.Box(i % 2 == 0 ? 0.85 : 0.15, 0.5);
+            await rig.Autotrack.SettledAsync();
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(5);
+        }
+
+        await rig.Autotrack.SettledAsync();
+        Assert.True(rig.Ai.MotionAttempts >= 3, $"{rig.Ai.MotionAttempts} motions tried");
+        Assert.Null(Ended(rig));
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+    }
+
+    [Fact]
+    public async Task One_refused_command_does_not_end_the_follow_three_in_a_row_do()
+    {
+        await using Rig rig = await FollowingAsync();
+        rig.Camera.Refused["RelativeMove"] = 0;
+
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Count("RelativeMove") == 1, "a refused step", TimeSpan.Zero);
+        await rig.Autotrack.SettledAsync();
+        bool goneAfterOne = Ended(rig) is not null;
+        await rig.UntilAsync(
+            () =>
+            {
+                rig.Box(0.85, 0.5);
+                return Ended(rig) is not null;
+            },
+            "the follow's end");
+
+        Assert.False(goneAfterOne);
+        Assert.Equal("camera_gone", Ended(rig)!.Reason);
+        Assert.Equal(3, rig.Count("RelativeMove"));
     }
 
     [Fact]

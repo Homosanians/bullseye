@@ -235,11 +235,11 @@ internal sealed class VirtualPtzRig
     }
 
     /// <summary>
-    /// The same walk followed through the service's own loop core (1k Task 8): each frame goes to <see cref="AutotrackFollow"/> as the AI host's wire
+    /// The same walk followed by <see cref="AutotrackFollow"/>, the service's per-camera core, not the whole service with its camera calls (1k Task 8): each frame goes to it as the AI host's wire
     /// <see cref="TargetBox"/> (a frame without the target is a tick), and each command it decides comes back with the image motion the service sends the AI host,
     /// collected in <paramref name="motions"/> with the command.
     /// </summary>
-    public RigRun RunThroughService(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions)
+    public RigRun RunThroughFollow(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(motions);

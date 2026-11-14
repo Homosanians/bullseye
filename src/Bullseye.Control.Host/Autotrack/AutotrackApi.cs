@@ -91,18 +91,16 @@ public static class AutotrackApi
         api.MapPost("devices/{id}/ptz/follow/stop", StopAsync)
             .WithName("StopDevicePtzFollow").WithTags("PTZ")
             .WithMetadata(PtzApi.ClientHeaderDoc)
-            .WithDescription("Ends the camera's follow; the camera stays where it is. 204 also when nothing was followed. 503 autotrack-unavailable when the camera's analysis is not running.")
+            .WithDescription("Ends the camera's follow; the camera stays where it is. 204 also when nothing was followed, or the follow is already ending.")
             .RequireAccess(AccessAction.MovePtz)
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("devices/{id}/ptz/follow", StateAsync)
             .WithName("GetDevicePtzFollow").WithTags("PTZ")
             .RequireAccess(AccessAction.MovePtz)
             .Produces<AutotrackStateModel>()
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("devices/{id}/ptz/follow/stream", StreamAsync)
             .WithName("WatchDevicePtzFollow").WithTags("PTZ")
@@ -110,8 +108,7 @@ public static class AutotrackApi
             .RequireAccess(AccessAction.MovePtz)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // The same socket over HTTP/2, where a WebSocket is an extended CONNECT. Not in the document: OpenAPI has no CONNECT.
         api.MapMethods("devices/{id}/ptz/follow/stream", ["CONNECT"], StreamAsync)

@@ -40,10 +40,15 @@ public sealed record AutotrackEndMessage(string Type, string Reason);
 /// move through <see cref="PtzService"/> at autotrack's priority, and tells the AI host the image motion the move should cause, so its tracker keeps the
 /// track across our own moves. A tick between boxes runs the lost window and the longest follow on.
 /// <para>
-/// Leases (D5): autotrack holds the camera below a person and a rule, renewed at every box and tick (its lease is short); a person's command takes the camera
-/// at once, and the follow ends as taken over, with the camera left where the person has it. Ends (D9): lost for <c>autotrack.lost_after</c>, the longest
-/// follow, detection off and the AI host gone bring the camera back to <c>autotrack.return_preset</c> (home when unset or gone); Stop and a take-over leave it
-/// where it is; a camera gone lets it go. In memory (D10): a restart ends every follow and resumes none.
+/// Leases (D5): autotrack holds the camera below a person and a rule. Its lease is short, so a timer of the follow renews it every second for the follow's
+/// whole life, the return included, whatever its loop is waiting on; the loop also renews it at each box and tick, which is where a take-over shows first. A
+/// person's command takes the camera at once, and the follow ends as taken over, with the camera left where the person has it.
+/// </para>
+/// <para>
+/// Ends (D9): lost for <c>autotrack.lost_after</c>, the longest follow, detection off and the AI host gone bring the camera back to
+/// <c>autotrack.return_preset</c> (home when unset or gone); Stop and a take-over leave it where it is; a camera gone lets it go. The camera is dealt with
+/// first and the AI host told after, so a slow AI host never holds the camera up. A follow is the camera's until its end is wholly done: a new click during
+/// the return cancels the return (a person wins) and starts once the old follow has ended. In memory (D10): a restart ends every follow and resumes none.
 /// </para>
 /// </summary>
 public sealed class AutotrackService : BackgroundService
@@ -51,13 +56,25 @@ public sealed class AutotrackService : BackgroundService
     /// <summary>How often each follow's loop runs with no box (a plain constant): the detector's step at 5 fps.</summary>
     public static readonly TimeSpan TickEvery = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>How often the lease is renewed while the camera goes back to its return point, a script of up to 10 s (a plain constant).</summary>
-    private static readonly TimeSpan RenewDuringReturn = TimeSpan.FromSeconds(1);
+    /// <summary>How often the follow's timer renews its lease (a plain constant): well inside the lease's 5 s, so a slow call or a long return never lets it lapse.</summary>
+    private static readonly TimeSpan RenewEvery = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The longest a call of the follow waits for the AI host (a plain constant): a motion sent late is of no use, and the loop must get back to the camera. An
+    /// unanswered call counts toward the AI host gone.
+    /// </summary>
+    private static readonly TimeSpan AiCallLimit = TimeSpan.FromMilliseconds(500);
 
     /// <summary>How many calls of a follow in a row the AI host may leave unanswered before it counts as gone (a plain constant; one may be a timeout).</summary>
     private const int AiGoneAfter = 2;
 
-    /// <summary>How many inputs a follow's loop keeps waiting; past it the oldest go (a newer box says more).</summary>
+    /// <summary>
+    /// How many commands in a row the camera may refuse or fail before the follow ends as the camera gone (a plain constant). One or two are a reply lost, or a
+    /// position read that failed once before an absolute step; three in a row, over at least two step times, is a camera that does not take commands.
+    /// </summary>
+    private const int CommandFailuresToEnd = 3;
+
+    /// <summary>How many inputs a follow's loop keeps waiting; past it the oldest go (a newer box says more). Ends and settings checks are kept beside it, never dropped.</summary>
     private const int InboxLength = 16;
 
     private readonly PtzService _ptz;
@@ -72,7 +89,7 @@ public sealed class AutotrackService : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, Runner> _runners = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _starting = new(1, 1);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _cameraLocks = new(StringComparer.Ordinal);
     private readonly Lock _listenersGate = new();
     private readonly List<Action<AutotrackChangeModel>> _changes = [];
     private readonly Dictionary<string, List<Action<object>>> _streams = new(StringComparer.Ordinal);
@@ -110,25 +127,32 @@ public sealed class AutotrackService : BackgroundService
         _cameras.Changed += Recheck;
     }
 
-    /// <summary>The cameras followed now.</summary>
+    /// <summary>The cameras followed now, or whose follow is still ending.</summary>
     public IReadOnlyCollection<string> Following => [.. _runners.Keys];
 
     /// <summary>
-    /// Starts following the target at (<paramref name="x"/>, <paramref name="y"/>) of the camera's picture. A follow already running on the camera is ended
-    /// first (a person's click replaces the target). <paramref name="released"/>, the starter's own hold of the camera (their tab), is let go first, so that it
-    /// does not block autotrack, which holds the camera below a person.
+    /// Starts following the target at (<paramref name="x"/>, <paramref name="y"/>) of the camera's picture. <paramref name="released"/>, the starter's own hold of
+    /// the camera (their tab), is let go first, so that it does not block autotrack, which holds the camera below a person. A follow still running on the camera
+    /// is replaced only once the new pick succeeded (a person's click replaces the target); one that is ending has its return cancelled and is waited for first.
     /// </summary>
     /// <exception cref="PtzProblemException">409 <c>ptz-busy</c> while a person or a rule holds the camera; 422 <c>autotrack-nothing-there</c>; 503 <c>autotrack-unavailable</c>.</exception>
     public async Task<AutotrackFollowModel> StartAsync(string cameraId, double x, double y, AutotrackStarter starter, PtzHolder? released, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentNullException.ThrowIfNull(starter);
-        await _starting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        SemaphoreSlim gate = _cameraLocks.GetOrAdd(cameraId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Runner? old = null;
+        bool oldEnded = false;
+        PtzHolder holder = PtzHolder.Autotrack(cameraId);
         try
         {
-            if (_runners.TryGetValue(cameraId, out Runner? running))
+            if (_runners.TryGetValue(cameraId, out old) && old.Finishing)
             {
-                await EndAsync(running, FollowEnd.Stopped, starter.UserName, quiet: true).ConfigureAwait(false);
+                // Ending (going back to its return point): the person who clicks wins over the return, and the new follow waits for the old one to be done.
+                old.Replace();
+                await old.Ended.Task.ConfigureAwait(false);
+                oldEnded = true;
             }
 
             if (released is { } own)
@@ -136,7 +160,6 @@ public sealed class AutotrackService : BackgroundService
                 _leases.Release(cameraId, own);
             }
 
-            PtzHolder holder = PtzHolder.Autotrack(cameraId);
             await _ptz.HoldAsync(cameraId, holder, PtzLeases.AutotrackPriority, cancellationToken).ConfigureAwait(false);
             EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
             FollowReply reply;
@@ -148,20 +171,28 @@ public sealed class AutotrackService : BackgroundService
             }
             catch (AiHostUnavailableException)
             {
-                _leases.Release(cameraId, holder);
                 throw Unavailable();
             }
 
             if (reply.Refused.Length > 0 || reply.TrackId.Length == 0)
             {
-                _leases.Release(cameraId, holder);
                 throw reply.Refused == "nothing_there" ? NothingThere() : Unavailable();
+            }
+
+            if (old is not null && !oldEnded)
+            {
+                // The new pick took the AI host's follow: the old one, replaced, neither stops that follow nor lets the lease go; both are the new one's now.
+                old.Replace();
+                old.RequestEnd(new Input.End(FollowEnd.Stopped, starter.UserName, null));
+                await old.Ended.Task.ConfigureAwait(false);
+                oldEnded = true;
             }
 
             DateTimeOffset now = _time.GetUtcNow();
             var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId)), AutotrackFollow.LimitsFor(settings), starter);
             var runner = new Runner(follow, holder, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
             _runners[cameraId] = runner;
+            runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
             runner.Loop = Task.Run(() => LoopAsync(runner), CancellationToken.None);
             string label = follow.SubLabel ?? follow.Label;
             string startedBy = StartedBy(starter);
@@ -169,15 +200,21 @@ public sealed class AutotrackService : BackgroundService
             ControlLog.AutotrackStarted(_logger, cameraId, reply.TrackId, label, startedBy, mode);
             if (starter.ByPerson)
             {
-                Audit(cameraId, starter, $"{starter.UserName} started a follow of a {follow.SubLabel ?? follow.Label} on {CameraName(cameraId)}.");
+                Audit(cameraId, starter, $"{starter.UserName} started a follow of a {label} on {CameraName(cameraId)}.");
             }
 
-            Publish(new AutotrackChangeModel(cameraId, "started", reply.TrackId, follow.SubLabel ?? follow.Label, StartedBy(starter), null, starter.UserName, now));
-            return new AutotrackFollowModel(reply.TrackId, follow.SubLabel ?? follow.Label);
+            Publish(new AutotrackChangeModel(cameraId, "started", reply.TrackId, label, startedBy, null, starter.UserName, now));
+            return new AutotrackFollowModel(reply.TrackId, label);
+        }
+        catch when (old is null || oldEnded)
+        {
+            // No follow is left to hold the camera: whatever this start took is let go (a person's or a rule's lease is not ours to release).
+            _leases.Release(cameraId, holder);
+            throw;
         }
         finally
         {
-            _starting.Release();
+            gate.Release();
         }
     }
 
@@ -185,27 +222,29 @@ public sealed class AutotrackService : BackgroundService
     public async Task<bool> StopAsync(string cameraId, AutotrackStarter? by, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
-        await _starting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        SemaphoreSlim gate = _cameraLocks.GetOrAdd(cameraId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_runners.TryGetValue(cameraId, out Runner? runner))
+            if (!_runners.TryGetValue(cameraId, out Runner? runner) || runner.Finishing)
             {
                 return false;
             }
 
-            await EndAsync(runner, FollowEnd.Stopped, by?.UserName, quiet: false, stopper: by).ConfigureAwait(false);
+            runner.RequestEnd(new Input.End(FollowEnd.Stopped, by?.UserName, by));
+            await runner.Ended.Task.ConfigureAwait(false);
             return true;
         }
         finally
         {
-            _starting.Release();
+            gate.Release();
         }
     }
 
     /// <summary>The camera's follow now: <c>idle</c>, <c>following</c> or <c>lost</c>.</summary>
     public AutotrackStateModel State(string cameraId)
     {
-        if (!_runners.TryGetValue(cameraId, out Runner? runner) || runner.Follow.Session.State == FollowState.Ended)
+        if (!_runners.TryGetValue(cameraId, out Runner? runner) || runner.Finishing || runner.Follow.Session.State == FollowState.Ended)
         {
             return new AutotrackStateModel("idle", null, null, null, null, null, null);
         }
@@ -267,7 +306,10 @@ public sealed class AutotrackService : BackgroundService
         });
     }
 
-    /// <summary>Waits until every follow's loop has taken what it was given so far; for tests, which move a clock of their own.</summary>
+    /// <summary>
+    /// Waits, up to a second of real time, until every follow's loop has taken what it was given so far; for tests, which move a clock of their own (a loop that
+    /// waits on that clock, as for an AI host's answer, needs the test to move it on).
+    /// </summary>
     internal async Task SettledAsync()
     {
         foreach (Runner runner in _runners.Values)
@@ -275,7 +317,7 @@ public sealed class AutotrackService : BackgroundService
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (runner.Inbox.Writer.TryWrite(new Input.Mark(done)))
             {
-                await Task.WhenAny(done.Task, runner.Ended.Task).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+                await Task.WhenAny(done.Task, runner.Ended.Task, Task.Delay(TimeSpan.FromSeconds(1), TimeProvider.System)).ConfigureAwait(false);
             }
         }
     }
@@ -317,16 +359,26 @@ public sealed class AutotrackService : BackgroundService
         }
     }
 
+    /// <summary>
+    /// A restart ends every follow and resumes none (D10): the loops and their renewals end where they are, with no return, so autotrack's short lease lets the
+    /// camera go within 5 s (and an expired lease stops it). The AI host is asked, briefly, to follow nothing.
+    /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        // A restart ends every follow and resumes none (D10): the loops end, and autotrack's short lease lets the camera go.
+        Runner[] running = [.. _runners.Values];
         await _stopping.CancelAsync().ConfigureAwait(false);
-        foreach (Runner runner in _runners.Values)
+        foreach (Runner runner in running)
         {
             runner.Inbox.Writer.TryComplete();
         }
 
+        foreach (Runner runner in running)
+        {
+            await AiQuietlyAsync(runner.Follow.CameraId, token => _ai.FollowAsync(new FollowRequest { CameraId = runner.Follow.CameraId, Stop = true }, token), cancellationToken).ConfigureAwait(false);
+        }
+
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
+        await Task.WhenAll(running.Select(runner => runner.Ended.Task)).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public override void Dispose()
@@ -343,7 +395,11 @@ public sealed class AutotrackService : BackgroundService
         _cameras.Changed -= Recheck;
         _stopping.Cancel();
         _stopping.Dispose();
-        _starting.Dispose();
+        foreach (SemaphoreSlim gate in _cameraLocks.Values)
+        {
+            gate.Dispose();
+        }
+
         base.Dispose();
     }
 
@@ -351,7 +407,7 @@ public sealed class AutotrackService : BackgroundService
     {
         foreach (Runner runner in _runners.Values)
         {
-            runner.Inbox.Writer.TryWrite(Input.Check.Instance);
+            runner.RequestCheck();
         }
     }
 
@@ -367,31 +423,53 @@ public sealed class AutotrackService : BackgroundService
                     continue;
                 }
 
-                if ((runner.PendingEnd ?? await StepAsync(runner, input).ConfigureAwait(false)) is { } end)
+                Input.End? end = runner.PendingEnd ?? (runner.TakeCheck() ? Check(runner) : null) ?? await StepAsync(runner, input).ConfigureAwait(false);
+                if (end is not null)
                 {
-                    await FinishAsync(runner, end.Reason, end.By, end.Stopper).ConfigureAwait(false);
+                    await FinishAsync(runner, end).ConfigureAwait(false);
                     break;
                 }
             }
         }
         catch (OperationCanceledException) when (runner.Cancel.IsCancellationRequested)
         {
-            // The box is stopping.
+            // The box is stopping: nothing more is sent, and nothing is resumed (D10).
         }
         catch (Exception error)
         {
-            // Anything else ends the follow, so that no camera is left marked as followed by a loop that is gone.
+            // Anything else ends the follow, so that no camera is left marked as followed by a loop that is gone. Only once: an end that failed is not run again.
             ControlLog.AutotrackFailed(_logger, runner.Follow.CameraId, error.GetType().Name);
-            await FinishAsync(runner, FollowEnd.CameraGone, null, null).ConfigureAwait(false);
+            await FinishAsync(runner, new Input.End(FollowEnd.CameraGone, null, null)).ConfigureAwait(false);
         }
         finally
         {
+            await runner.StopRenewingAsync().ConfigureAwait(false);
+
+            // Last: until here the camera is this follow's, and a new start waits for it.
+            _runners.TryRemove(new KeyValuePair<string, Runner>(runner.Follow.CameraId, runner));
             runner.Ended.TrySetResult();
             while (runner.Inbox.Reader.TryRead(out Input? left))
             {
                 (left as Input.Mark)?.Done.TrySetResult();
             }
+
+            runner.Dispose();
         }
+    }
+
+    /// <summary>The settings or the cameras changed: the end it comes to (the camera deleted, detection off, autotrack off), or null.</summary>
+    private Input.End? Check(Runner runner)
+    {
+        string cameraId = runner.Follow.CameraId;
+        if (_cameras.Find(cameraId) is null)
+        {
+            return new Input.End(FollowEnd.CameraGone, null, null);
+        }
+
+        EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+        return !settings.DetectionEnabled ? new Input.End(FollowEnd.DetectionOff, null, null)
+            : !settings.AutotrackEnabled ? new Input.End(FollowEnd.Stopped, null, null)
+            : null;
     }
 
     /// <summary>One input of a follow's loop; the end it comes to, or null to go on.</summary>
@@ -399,32 +477,21 @@ public sealed class AutotrackService : BackgroundService
     {
         AutotrackFollow follow = runner.Follow;
         string cameraId = follow.CameraId;
-        if (input is Input.End end)
+        if (input is Input.Box)
         {
-            return end;
+            // A box is the AI host alive, whatever its other calls did.
+            runner.Unreached = 0;
         }
 
-        if (input is Input.Check)
-        {
-            if (_cameras.Find(cameraId) is null)
-            {
-                return new Input.End(FollowEnd.CameraGone, null, null);
-            }
-
-            EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
-            return !settings.DetectionEnabled ? new Input.End(FollowEnd.DetectionOff, null, null)
-                : !settings.AutotrackEnabled ? new Input.End(FollowEnd.Stopped, null, null)
-                : null;
-        }
-
-        // The heartbeat: autotrack's lease is short, and a follow whose target sits in the middle sends nothing for a while.
-        if (await HoldAsync(runner).ConfigureAwait(false) is { } lostTo)
+        // The heartbeat: where a take-over shows first.
+        if (await HeartbeatAsync(runner).ConfigureAwait(false) is { } lostTo)
         {
             return lostTo;
         }
 
         DateTimeOffset now = _time.GetUtcNow();
         follow.Controller.Blocked = runner.Blocked;
+        follow.Controller.Room = runner.Room;
         AutotrackDecision decision = input is Input.Box box ? follow.Target(box.Target, now) : follow.Tick(now);
         if (decision.AiEnded)
         {
@@ -450,8 +517,8 @@ public sealed class AutotrackService : BackgroundService
         return decision.Retake ? await RetakeAsync(runner, now).ConfigureAwait(false) : null;
     }
 
-    /// <summary>Renews autotrack's lease; the end as taken over when a person or a rule has the camera.</summary>
-    private async Task<Input.End?> HoldAsync(Runner runner)
+    /// <summary>Renews autotrack's lease from the loop; the end as taken over when a person or a rule has the camera.</summary>
+    private async Task<Input.End?> HeartbeatAsync(Runner runner)
     {
         string cameraId = runner.Follow.CameraId;
         try
@@ -463,9 +530,44 @@ public sealed class AutotrackService : BackgroundService
         {
             return new Input.End(FollowEnd.TakenOver, HolderName(cameraId), null);
         }
-        catch (PtzProblemException)
+        catch (PtzProblemException problem) when (problem.Status == StatusCodes.Status404NotFound)
         {
             return new Input.End(FollowEnd.CameraGone, null, null);
+        }
+    }
+
+    /// <summary>
+    /// The follow's own renewal of its lease, every <see cref="RenewEvery"/> for its whole life, the return included: a loop that waits on a slow call never lets
+    /// the 5 s lease lapse. It stops once the follow lets the camera go, or when a person or a rule has taken it (which ends the follow).
+    /// </summary>
+    private async Task RenewAsync(Runner runner)
+    {
+        string cameraId = runner.Follow.CameraId;
+        CancellationToken token = runner.Renewal;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(RenewEvery, _time, token).ConfigureAwait(false);
+                try
+                {
+                    await _ptz.HoldAsync(cameraId, runner.Holder, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                }
+                catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)
+                {
+                    // Taken: the follow ends, and a return under way was stopped by the person's own command.
+                    runner.RequestEnd(new Input.End(FollowEnd.TakenOver, HolderName(cameraId), null));
+                    return;
+                }
+                catch (PtzProblemException)
+                {
+                    // The camera is being deleted: the loop's check ends the follow.
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The follow let the camera go, or the box is stopping.
         }
     }
 
@@ -488,20 +590,28 @@ public sealed class AutotrackService : BackgroundService
                     await _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
                     break;
             }
+
+            runner.CommandFailures = 0;
         }
         catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)
         {
             // A person's take-over shows here as a 409 on our next command (1k): the follow ends, and the camera stays theirs.
             return new Input.End(FollowEnd.TakenOver, HolderName(cameraId), null);
         }
+        catch (PtzProblemException problem) when (problem.Status == StatusCodes.Status404NotFound)
+        {
+            return new Input.End(FollowEnd.CameraGone, null, null);
+        }
         catch (PtzProblemException problem)
         {
             ControlLog.AutotrackCommandFailed(_logger, cameraId, problem.Type, problem.Title);
-            return new Input.End(FollowEnd.CameraGone, null, null);
+            return Failed(runner);
         }
         catch (PtzActorDeadException)
         {
-            return new Input.End(FollowEnd.CameraGone, null, null);
+            // The camera's PTZ loop ended; the service makes it again at the next command unless the camera is gone.
+            ControlLog.AutotrackCommandFailed(_logger, cameraId, nameof(PtzActorDeadException), "The camera's PTZ loop ended");
+            return Failed(runner);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -522,16 +632,35 @@ public sealed class AutotrackService : BackgroundService
         // Where the camera points now, for the end of its range: a move that way would turn nothing (own motion comes from the reported position there).
         if (await _ptz.ReadPlaceAsync(cameraId, token).ConfigureAwait(false) is { } place)
         {
-            runner.Blocked = AxisBlocks.At(place.Position, runner.LastPosition, place.Pan, place.Tilt, Axes(cameraId));
+            EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+            var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
+            if (runner.LastPosition is { Pan: { } before } && place.Position.Pan is { } pan && Math.Abs(pan - before) > place.Pan.Width / 2)
+            {
+                // It passed the seam of a pan that turns all the way round: that pan has no end.
+                runner.PanWraps = true;
+            }
+
+            runner.Blocked = runner.PanWraps
+                ? AxisBlocks.At(place.Position with { Pan = null }, runner.LastPosition, place.Pan, place.Tilt, axes)
+                : AxisBlocks.At(place.Position, runner.LastPosition, place.Pan, place.Tilt, axes);
+            runner.Room = AxisRoom.At(
+                place.Position, place.Pan, place.Tilt, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare, axes, runner.PanWraps);
             runner.LastPosition = place.Position;
         }
 
         return null;
     }
 
+    /// <summary>A command the camera did not take: counted, and <see cref="CommandFailuresToEnd"/> in a row end the follow as the camera gone.</summary>
+    private static Input.End? Failed(Runner runner)
+    {
+        runner.CommandFailures++;
+        return runner.CommandFailures >= CommandFailuresToEnd ? new Input.End(FollowEnd.CameraGone, null, null) : null;
+    }
+
     /// <summary>
-    /// Tells the AI host the image motion of a command; its segments are checked first, since a refusal comes back as the AI host unavailable. False when the
-    /// AI host could not be reached; one motion lost only leaves its tracker unshifted for a moment.
+    /// Tells the AI host the image motion of a command, waiting no longer than <see cref="AiCallLimit"/>; its segments are checked first, since a refusal comes
+    /// back as the AI host unavailable. False when the AI host did not answer; one motion lost only leaves its tracker unshifted for a moment.
     /// </summary>
     private async Task<bool> SendMotionAsync(PtzMotion motion, CancellationToken cancellationToken)
     {
@@ -541,22 +670,31 @@ public sealed class AutotrackService : BackgroundService
             return true;
         }
 
+        return await AiQuietlyAsync(motion.CameraId, token => _ai.SetPtzMotionAsync(motion, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A call to the AI host of at most <see cref="AiCallLimit"/>; false when it did not answer in that time or could not be reached.</summary>
+    private async Task<bool> AiQuietlyAsync(string cameraId, Func<CancellationToken, Task> call, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(AiCallLimit, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         try
         {
-            await _ai.SetPtzMotionAsync(motion, cancellationToken).ConfigureAwait(false);
+            // Waited for no longer than the limit, even by a link that does not heed its cancellation.
+            await call(linked.Token).WaitAsync(linked.Token).ConfigureAwait(false);
             return true;
         }
-        catch (AiHostUnavailableException error)
+        catch (Exception error) when (error is AiHostUnavailableException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             string why = (error.InnerException ?? error).GetType().Name;
-            ControlLog.AutotrackMotionNotSent(_logger, motion.CameraId, why);
+            ControlLog.AutotrackMotionNotSent(_logger, cameraId, why);
             return false;
         }
     }
 
     /// <summary>
     /// Counts the AI host not answering a call of this follow: <see cref="AiGoneAfter"/> in a row is the AI host gone (the client reconnects its watch by itself,
-    /// so a link that dropped shows here first). An answer starts the count again.
+    /// so a link that dropped shows here first). An answer, or a box, starts the count again.
     /// </summary>
     private static Input.End? Reached(Runner runner, bool reached)
     {
@@ -564,178 +702,167 @@ public sealed class AutotrackService : BackgroundService
         return runner.Unreached >= AiGoneAfter ? new Input.End(FollowEnd.AiGone, null, null) : null;
     }
 
-    /// <summary>A new pick where the lost target's path leads: a track the session takes there becomes the target. The end it comes to, or null.</summary>
+    /// <summary>
+    /// A new pick where the lost target's path leads: a track the session takes there becomes the target. A pick of another track that the session does not
+    /// take would leave the AI host following it, so the AI host is sent back to where the target was last seen. The end it comes to, or null.
+    /// </summary>
     private async Task<Input.End?> RetakeAsync(Runner runner, DateTimeOffset now)
     {
         AutotrackFollow follow = runner.Follow;
         (double x, double y) = follow.RetakePoint(now);
-        try
-        {
-            FollowReply reply = await _ai.FollowAsync(
-                new FollowRequest { CameraId = follow.CameraId, X = (float)x, Y = (float)y, AtUnixMs = now.ToUnixTimeMilliseconds(), Labels = { follow.Label } },
-                runner.Cancel.Token).ConfigureAwait(false);
-            string before = follow.TrackId;
-            if (follow.Offer(reply, _time.GetUtcNow()) && !string.Equals(before, follow.TrackId, StringComparison.Ordinal))
-            {
-                ControlLog.AutotrackRetook(_logger, follow.CameraId, before, follow.TrackId);
-            }
-
-            return Reached(runner, reached: true);
-        }
-        catch (AiHostUnavailableException)
+        FollowReply? reply = await PickAsync(runner, x, y, now).ConfigureAwait(false);
+        if (reply is null)
         {
             // Tried again at the next retake, a second later; not reached twice in a row, the AI host is gone.
             return Reached(runner, reached: false);
         }
+
+        string before = follow.TrackId;
+        if (follow.Offer(reply, _time.GetUtcNow()))
+        {
+            if (!string.Equals(before, follow.TrackId, StringComparison.Ordinal))
+            {
+                ControlLog.AutotrackRetook(_logger, follow.CameraId, before, follow.TrackId);
+            }
+        }
+        else if (reply.Refused.Length == 0 && reply.TrackId.Length > 0)
+        {
+            (double seenX, double seenY) = follow.SeenPoint(now);
+            reply = await PickAsync(runner, seenX, seenY, now).ConfigureAwait(false);
+        }
+
+        return Reached(runner, reached: reply is not null);
     }
 
-    /// <summary>Ends a follow from outside its loop (Stop, a new start) and waits for its end to be done.</summary>
-    private static async Task EndAsync(Runner runner, FollowEnd reason, string? by, bool quiet, AutotrackStarter? stopper = null)
-    {
-        runner.Quiet = quiet;
-
-        // Kept beside the inbox, which drops its oldest input when full: an end is never dropped. A loop that ended meanwhile has ended.
-        runner.RequestEnd(new Input.End(reason, by, stopper));
-        await runner.Ended.Task.ConfigureAwait(false);
-    }
-
-    /// <summary>The end of a follow: the camera dealt with as the reason says, the AI host told, the end heard, logged and audited. Never throws.</summary>
-    private async Task FinishAsync(Runner runner, FollowEnd reason, string? by, AutotrackStarter? stopper)
+    /// <summary>A pick of the target's label at a point, of at most <see cref="AiCallLimit"/>; null when the AI host did not answer.</summary>
+    private async Task<FollowReply?> PickAsync(Runner runner, double x, double y, DateTimeOffset now)
     {
         AutotrackFollow follow = runner.Follow;
+        FollowReply? reply = null;
+        bool answered = await AiQuietlyAsync(
+            follow.CameraId,
+            async token => reply = await _ai.FollowAsync(
+                new FollowRequest { CameraId = follow.CameraId, X = (float)x, Y = (float)y, AtUnixMs = now.ToUnixTimeMilliseconds(), Labels = { follow.Label } }, token).ConfigureAwait(false),
+            runner.Cancel.Token).ConfigureAwait(false);
+        return answered ? reply : null;
+    }
+
+    /// <summary>
+    /// The end of a follow, once: the camera dealt with first as the reason says (a new start cancels a return), then the lease let go, then the AI host told
+    /// briefly (not when it is gone, nor when a new pick replaced this follow there), then the end heard, logged and audited. Never throws.
+    /// </summary>
+    private async Task FinishAsync(Runner runner, Input.End end)
+    {
+        if (!runner.BeginFinish())
+        {
+            return;
+        }
+
+        AutotrackFollow follow = runner.Follow;
         string cameraId = follow.CameraId;
+        FollowEnd reason = end.Reason;
         DateTimeOffset now = _time.GetUtcNow();
         follow.Session.Stop(reason, now);
-        _runners.TryRemove(new KeyValuePair<string, Runner>(cameraId, runner));
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30), _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, _stopping.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, _stopping.Token, runner.ReturnToken);
         CancellationToken token = linked.Token;
         try
         {
-            // The AI host stops shifting boxes and following the track; it may be gone already.
-            await SendMotionAsync(AutotrackFollow.Cut(cameraId, now), token).ConfigureAwait(false);
-            try
+            if (!runner.Replaced)
             {
-                await _ai.FollowAsync(new FollowRequest { CameraId = cameraId, Stop = true }, token).ConfigureAwait(false);
-            }
-            catch (AiHostUnavailableException)
-            {
-                // Gone: it follows nothing.
-            }
-
-            switch (reason)
-            {
-                case FollowEnd.TakenOver:
-                    // The camera is the person's or the rule's now: nothing is sent, and the lease is no longer ours to let go.
-                    break;
-                case FollowEnd.Stopped:
-                    await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
-                    _leases.Release(cameraId, runner.Holder);
-                    break;
-                case FollowEnd.CameraGone:
-                    _leases.Release(cameraId, runner.Holder);
-                    break;
-                default:
-                    if (reason == FollowEnd.AiGone)
-                    {
-                        // Nothing steers the camera any more: it stops at once, then goes back.
+                switch (reason)
+                {
+                    case FollowEnd.TakenOver:
+                    case FollowEnd.CameraGone:
+                        // The camera is the person's or the rule's, or is gone: nothing is sent.
+                        break;
+                    case FollowEnd.Stopped:
                         await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
-                    }
+                        break;
+                    default:
+                        if (reason == FollowEnd.AiGone)
+                        {
+                            // Nothing steers the camera any more: it stops at once, then goes back.
+                            ControlLog.AutotrackStopping(_logger, cameraId, "ai_gone");
+                            await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
+                        }
 
-                    await ReturnAsync(runner, token).ConfigureAwait(false);
-                    _leases.Release(cameraId, runner.Holder);
-                    break;
+                        await ReturnAsync(runner, token).ConfigureAwait(false);
+                        break;
+                }
             }
         }
         catch (OperationCanceledException)
         {
-            // The box is stopping, or the return ran past its limit: autotrack's short lease lets the camera go.
+            // A new start cancelled the return, the box is stopping, or the return ran past its limit.
+        }
+
+        await runner.StopRenewingAsync().ConfigureAwait(false);
+        if (!runner.Replaced && reason != FollowEnd.TakenOver)
+        {
+            _leases.Release(cameraId, runner.Holder);
+        }
+
+        if (!runner.Replaced && reason != FollowEnd.AiGone && !_stopping.IsCancellationRequested)
+        {
+            // The AI host stops shifting boxes and following the track, after the camera, and briefly.
+            await SendMotionAsync(AutotrackFollow.Cut(cameraId, now), CancellationToken.None).ConfigureAwait(false);
+            await AiQuietlyAsync(cameraId, call => _ai.FollowAsync(new FollowRequest { CameraId = cameraId, Stop = true }, call), CancellationToken.None).ConfigureAwait(false);
         }
 
         string wire = Reason(reason);
         ControlLog.AutotrackEnded(_logger, cameraId, follow.TrackId, wire, follow.Session.Retakes, (long)(now - follow.Session.StartedAt).TotalSeconds);
-        if (stopper is { ByPerson: true })
+        if (end.Stopper is { ByPerson: true } stopper)
         {
             Audit(cameraId, stopper, $"{stopper.UserName} stopped the follow on {CameraName(cameraId)}.");
         }
 
-        if (!runner.Quiet)
+        if (!runner.Replaced)
         {
             Stream(cameraId, new AutotrackEndMessage("end", wire));
         }
 
-        Publish(new AutotrackChangeModel(cameraId, "ended", follow.TrackId, follow.SubLabel ?? follow.Label, StartedBy(follow.Starter), wire, by, now));
+        Publish(new AutotrackChangeModel(cameraId, "ended", follow.TrackId, follow.SubLabel ?? follow.Label, StartedBy(follow.Starter), wire, end.By, now));
     }
 
     /// <summary>
-    /// Brings the camera back to <c>autotrack.return_preset</c> at autotrack's priority, or home when it is unset or no longer a preset of the camera, renewing
-    /// the lease while the script runs. A person who takes the camera meanwhile stops it.
+    /// Brings the camera back to <c>autotrack.return_preset</c> at autotrack's priority, or home when it is unset or no longer a preset of the camera. The
+    /// follow's timer renews the lease meanwhile; a person who takes the camera stops the return.
     /// </summary>
     private async Task ReturnAsync(Runner runner, CancellationToken cancellationToken)
     {
         string cameraId = runner.Follow.CameraId;
         string? preset = _settings.Resolve(cameraId).Settings.AutotrackReturnPreset;
-        using var returned = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task renewing = RenewAsync(runner, returned.Token);
-        try
+        bool there = false;
+        if (preset is not null && _store.Find(cameraId, preset) is { Missing: false })
         {
-            bool there = false;
-            if (preset is not null && _store.Find(cameraId, preset) is { Missing: false })
-            {
-                there = await Quietly(cameraId, async () => (await _ptz.GoToPresetAsync(cameraId, runner.Holder, preset, cancellationToken).ConfigureAwait(false)).Ok).ConfigureAwait(false);
-            }
-
-            if (!there)
-            {
-                // Unset, or the preset is gone: home.
-                await Quietly(cameraId, () => _ptz.GoHomeAsync(cameraId, runner.Holder, PtzLeases.AutotrackPriority, cancellationToken)).ConfigureAwait(false);
-            }
+            there = await Quietly(cameraId, async () => (await _ptz.GoToPresetAsync(cameraId, runner.Holder, preset, cancellationToken).ConfigureAwait(false)).Ok).ConfigureAwait(false);
         }
-        finally
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!there)
         {
-            await returned.CancelAsync().ConfigureAwait(false);
-            await renewing.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            // Unset, or the preset is gone: home.
+            await Quietly(cameraId, () => _ptz.GoHomeAsync(cameraId, runner.Holder, PtzLeases.AutotrackPriority, cancellationToken)).ConfigureAwait(false);
         }
     }
 
-    private async Task RenewAsync(Runner runner, CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            await Task.Delay(RenewDuringReturn, _time, cancellationToken).ConfigureAwait(false);
-            try
-            {
-                await _ptz.HoldAsync(runner.Follow.CameraId, runner.Holder, PtzLeases.AutotrackPriority, cancellationToken).ConfigureAwait(false);
-            }
-            catch (PtzProblemException)
-            {
-                // Taken: the person's command has stopped the return.
-                return;
-            }
-        }
-    }
-
-    /// <summary>Runs a PTZ call whose failure changes nothing for the end: logged, not thrown.</summary>
+    /// <summary>Runs a PTZ call whose failure changes nothing for the end: logged, not thrown. A cancellation of the end itself goes through.</summary>
     private async Task<bool> Quietly(string cameraId, Func<Task<bool>> call)
     {
         try
         {
             return await call().ConfigureAwait(false);
         }
-        catch (Exception error) when (error is PtzProblemException or PtzActorDeadException || error is OperationCanceledException && !_stopping.IsCancellationRequested)
+        catch (Exception error) when (error is PtzProblemException or PtzActorDeadException)
         {
-            ControlLog.AutotrackCommandFailed(_logger, cameraId, error.GetType().Name, error is PtzProblemException problem ? problem.Title : error.Message);
+            string title = error is PtzProblemException problem ? problem.Title : error.Message;
+            ControlLog.AutotrackCommandFailed(_logger, cameraId, error.GetType().Name, title);
             return false;
         }
     }
 
     private Task<bool> Quietly(string cameraId, Func<Task<PtzActionResult>> call) => Quietly(cameraId, async () => (await call().ConfigureAwait(false)).Ok);
-
-    private PtzAxes Axes(string cameraId)
-    {
-        EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
-        return new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
-    }
 
     /// <summary>Who holds the camera now, in words for an end: the person's name, or "a rule".</summary>
     private string? HolderName(string cameraId) => _leases.Current(cameraId)?.Holder switch
@@ -822,42 +949,133 @@ public sealed class AutotrackService : BackgroundService
         "No person or vehicle is at that point of the picture. Click on one.");
 
     /// <summary>One follow's loop and what it keeps between inputs.</summary>
-    private sealed class Runner(AutotrackFollow follow, PtzHolder holder, CancellationTokenSource cancel)
+    private sealed class Runner : IDisposable
     {
-        public AutotrackFollow Follow { get; } = follow;
+        private readonly CancellationTokenSource _return = new();
+        private readonly CancellationTokenSource _renewal;
+        private Input.End? _pendingEnd;
+        private int _check;
+        private int _finishing;
+        private int _replaced;
+        private int _disposed;
 
-        public PtzHolder Holder { get; } = holder;
+        public Runner(AutotrackFollow follow, PtzHolder holder, CancellationTokenSource cancel)
+        {
+            Follow = follow;
+            Holder = holder;
+            Cancel = cancel;
+            _renewal = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+        }
 
-        public CancellationTokenSource Cancel { get; } = cancel;
+        public AutotrackFollow Follow { get; }
+
+        public PtzHolder Holder { get; }
+
+        /// <summary>The loop's own: cancelled when the box stops.</summary>
+        public CancellationTokenSource Cancel { get; }
 
         public Channel<Input> Inbox { get; } = Channel.CreateBounded<Input>(new BoundedChannelOptions(InboxLength) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
         public Task? Loop { get; set; }
 
+        public Task? Renewing { get; set; }
+
+        /// <summary>Done once the follow's end is wholly done and it no longer holds the camera's place.</summary>
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>The directions the camera cannot turn, from its last reported position.</summary>
         public AxisBlocks Blocked { get; set; }
 
+        /// <summary>How far the camera can still turn each way, from its last reported position.</summary>
+        public AxisRoom Room { get; set; } = AxisRoom.None;
+
         public PtzPoint? LastPosition { get; set; }
+
+        /// <summary>The pan was seen passing its seam: it turns all the way round, and has no end.</summary>
+        public bool PanWraps { get; set; }
 
         /// <summary>How many of the follow's calls in a row the AI host left unanswered.</summary>
         public int Unreached { get; set; }
 
-        /// <summary>The end sends nothing on the follow socket: a new start replaced it.</summary>
-        public bool Quiet { get; set; }
+        /// <summary>How many commands in a row the camera did not take.</summary>
+        public int CommandFailures { get; set; }
 
-        private Input.End? _pendingEnd;
+        /// <summary>The end has begun.</summary>
+        public bool Finishing => Volatile.Read(ref _finishing) != 0;
+
+        /// <summary>A new start took this follow's place: its end leaves the camera, the lease and the AI host's follow to the new one.</summary>
+        public bool Replaced => Volatile.Read(ref _replaced) != 0;
+
+        /// <summary>Cancelled when a new start replaces the follow during its return.</summary>
+        public CancellationToken ReturnToken => _return.Token;
+
+        /// <summary>The renewal's: cancelled when the follow lets the camera go, or the box stops.</summary>
+        public CancellationToken Renewal => _renewal.Token;
 
         /// <summary>An end asked for from outside, taken before the next input; the first one asked wins.</summary>
         public Input.End? PendingEnd => Volatile.Read(ref _pendingEnd);
+
+        /// <summary>True for the one caller that may run the end.</summary>
+        public bool BeginFinish() => Interlocked.Exchange(ref _finishing, 1) == 0;
 
         public void RequestEnd(Input.End end)
         {
             Interlocked.CompareExchange(ref _pendingEnd, end, null);
 
-            // Wakes the loop; with a full inbox the oldest input goes, never the end.
-            Inbox.Writer.TryWrite(Input.Check.Instance);
+            // Wakes the loop; with a full inbox the oldest input goes, never the end, which is kept here.
+            Inbox.Writer.TryWrite(Input.Tick.Instance);
+        }
+
+        /// <summary>The settings or the cameras changed: checked before the next input, kept here so a full inbox cannot drop it.</summary>
+        public void RequestCheck()
+        {
+            Volatile.Write(ref _check, 1);
+            Inbox.Writer.TryWrite(Input.Tick.Instance);
+        }
+
+        public bool TakeCheck() => Interlocked.Exchange(ref _check, 0) != 0;
+
+        /// <summary>A new start takes this follow's place: a return under way is cancelled (a person's click wins).</summary>
+        public void Replace()
+        {
+            Volatile.Write(ref _replaced, 1);
+            try
+            {
+                _return.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ended already.
+            }
+        }
+
+        public async Task StopRenewingAsync()
+        {
+            try
+            {
+                await _renewal.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            if (Renewing is { } renewing)
+            {
+                await renewing.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            _renewal.Dispose();
+            _return.Dispose();
+            Cancel.Dispose();
         }
     }
 
@@ -871,13 +1089,7 @@ public sealed class AutotrackService : BackgroundService
             public static Tick Instance { get; } = new();
         }
 
-        /// <summary>The settings or the cameras changed: detection may be off, the camera gone.</summary>
-        public sealed record Check : Input
-        {
-            public static Check Instance { get; } = new();
-        }
-
-        /// <summary>An end from outside the loop: Stop, a new start, the AI host gone (kept on the runner, never in the inbox).</summary>
+        /// <summary>An end: from outside the loop (Stop, a new start, the AI host gone; kept on the runner, never in the inbox), or the loop's own.</summary>
         public sealed record End(FollowEnd Reason, string? By, AutotrackStarter? Stopper) : Input;
 
         /// <summary>A test's mark: done once everything before it was taken.</summary>

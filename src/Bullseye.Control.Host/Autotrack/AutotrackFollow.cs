@@ -151,6 +151,13 @@ public sealed class AutotrackFollow
         return (Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
     }
 
+    /// <summary>Where the lost target was last seen, in the picture as it is now: a pick there takes the AI host back to it when a new pick was not taken.</summary>
+    public (double X, double Y) SeenPoint(DateTimeOffset now)
+    {
+        ((double x, double y), _) = Session.Path(now, Controller.OwnMotion);
+        return (Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
+    }
+
     /// <summary>
     /// The AI host's answer to a new pick for the lost target: the track it picked is taken as the target when the session takes it (the same label, near the
     /// lost target's path, D9). True when taken; the AI host then streams the new track's boxes.

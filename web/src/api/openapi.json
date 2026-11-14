@@ -7091,16 +7091,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           }
         }
       }
@@ -7110,7 +7100,7 @@
         "tags": [
           "PTZ"
         ],
-        "description": "Ends the camera\u0027s follow; the camera stays where it is. 204 also when nothing was followed. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
+        "description": "Ends the camera\u0027s follow; the camera stays where it is. 204 also when nothing was followed, or the follow is already ending.",
         "operationId": "StopDevicePtzFollow",
         "parameters": [
           {
@@ -7156,16 +7146,6 @@
           },
           "404": {
             "description": "Not Found",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -7230,16 +7210,6 @@
           },
           "404": {
             "description": "Not Found",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {

@@ -417,7 +417,10 @@ internal sealed class FakeAiHost : IAiHost
 
     private readonly List<FollowRequest> _follows = [];
 
-    public Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
+    /// <summary>While set, a pick (not a stop) with no <see cref="FollowReply"/> waits until its caller gives up, as an AI host that went quiet, instead of failing at once.</summary>
+    public bool FollowHangs { get; set; }
+
+    public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
     {
         lock (_gate)
         {
@@ -426,10 +429,20 @@ internal sealed class FakeAiHost : IAiHost
 
         if (request.Stop)
         {
-            return Task.FromResult(new FollowReply());
+            return new FollowReply();
         }
 
-        return FollowReply is { } reply ? Task.FromResult(reply(request)) : Task.FromException<FollowReply>(new AiHostUnavailableException("The fake AI host does not answer."));
+        if (FollowReply is { } reply)
+        {
+            return reply(request);
+        }
+
+        if (FollowHangs)
+        {
+            await Task.Delay(Timeout.Infinite, cancellation);
+        }
+
+        throw new AiHostUnavailableException("The fake AI host does not answer.");
     }
 
     /// <summary>Every image motion sent (1k D2, D4), in order.</summary>
@@ -446,14 +459,34 @@ internal sealed class FakeAiHost : IAiHost
 
     private readonly List<PtzMotion> _motions = [];
 
-    public Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation)
+    /// <summary>Every image motion asked for, failed ones too.</summary>
+    public int MotionAttempts => Volatile.Read(ref _motionAttempts);
+
+    private int _motionAttempts;
+
+    /// <summary>While set, a motion fails as by an AI host that is not reached.</summary>
+    public bool MotionUnavailable { get; set; }
+
+    /// <summary>While set, a motion waits for this, whatever its caller's cancellation says: an AI host that hangs.</summary>
+    public Task? MotionGate { get; set; }
+
+    public async Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation)
     {
+        Interlocked.Increment(ref _motionAttempts);
+        if (MotionGate is { } gate)
+        {
+            await gate;
+        }
+
+        if (MotionUnavailable)
+        {
+            throw new AiHostUnavailableException("The fake AI host is not reached.");
+        }
+
         lock (_gate)
         {
             _motions.Add(motion.Clone());
         }
-
-        return Task.CompletedTask;
     }
 
     private static TaskCompletionSource<AnalysisConfiguration> NewNext() => new(TaskCreationOptions.RunContinuationsAsynchronously);
