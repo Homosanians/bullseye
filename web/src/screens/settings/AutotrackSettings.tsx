@@ -7,6 +7,7 @@ import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
@@ -311,6 +312,8 @@ export function AutotrackGroup({
   const { t } = useTranslation('core');
   const api = useApi();
   const [measuring, setMeasuring] = useState(false);
+  // Measure response asks first: the camera moves for a while, seen by everyone watching and in its recording.
+  const [asking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [presets, setPresets] = useState<readonly PtzPreset[] | null>(null);
   // Detection's rows are drawn only while detection is on somewhere; otherwise it is switched on in Settings › Modules.
@@ -416,12 +419,36 @@ export function AutotrackGroup({
           info={t('autotrackSettings.responseInfo')}
           note={refusal ?? undefined}
         >
-          <Button id={measureId} waiting={measuring} onClick={measure}>
+          <Button
+            id={measureId}
+            waiting={measuring}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAsking(true);
+            }}
+          >
             {response === null
               ? t('autotrackSettings.measure')
               : t('autotrackSettings.measureAgain')}
           </Button>
         </SettingRow>
+      )}
+      {asking && (
+        // The dialog closes on Start; the Measure button carries the wait (README rule 23).
+        <ConfirmDialog
+          title={t('autotrackSettings.measureConfirmTitle')}
+          confirmLabel={t('autotrackSettings.measureStart')}
+          cancelLabel={t('autotrackSettings.measureCancel')}
+          onCancel={() => {
+            setAsking(false);
+          }}
+          onConfirm={() => {
+            setAsking(false);
+            measure();
+          }}
+        >
+          {t('autotrackSettings.measureConfirm')}
+        </ConfirmDialog>
       )}
       {response !== null && <ResponseFigures response={response} />}
       <ChoiceSetting
