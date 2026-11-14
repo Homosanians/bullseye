@@ -2103,6 +2103,15 @@ a.cardStorage:hover {
   display: none;
 }
 
+/* A follow's badge (1k D12, ptz/FollowLayer.tsx) shares the top right corner: the LQ badge stands under it, and it under a zoom's badge. */
+.tile:has([data-follow-group][data-following]) .fallbackBadge {
+  top: calc(2 * var(--space-1) + var(--line-height-sm));
+}
+
+.tile:has(.zoomBadge) [data-follow-group] {
+  top: calc(2 * var(--space-1) + var(--size-control));
+}
+
 /* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */
 .fillBadge {
   position: absolute;

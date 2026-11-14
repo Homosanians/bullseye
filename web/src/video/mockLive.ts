@@ -16,6 +16,7 @@
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
 import { liveFramesMark } from '../screens/liveEdge';
 import { mockReplay } from '../api/mockReplay';
+import { listenToAutotrack, listenToFollow, runningFollow } from '../api/mockFollow';
 
 /** The mocked box's description of a stream. It has no clock and no cache, so it says neither `startMs`, `cameraOffsetMs` nor `backlogMs`. */
 type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs' | 'backlogMs'>;
@@ -83,11 +84,69 @@ function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
     onerror: null,
     close() {
       eventSockets.delete(socket);
+      unlisten();
     },
   };
   eventSockets.add(socket);
+  // A follow's start and end (1k D12), as the box says them to every viewer of the camera.
+  const unlisten = listenToAutotrack((change) => {
+    if (eventSockets.has(socket)) {
+      socket.onmessage?.({ data: JSON.stringify({ type: 'autotrack', autotrack: change }) });
+    }
+  });
   setTimeout(() => {
     if (eventSockets.has(socket)) socket.onopen?.();
+  }, 0);
+  return socket;
+}
+
+/** How often the mocked follow socket says the followed person's box: the box's detector steps at 5 fps, the mock at 2. */
+export const MOCK_FOLLOW_STEP_MS = 500;
+
+/**
+ * A camera's follow socket (`devices/{id}/ptz/follow/stream`, 1k Task 10): it opens and stays open, says the box of the
+ * person followed at every step while a follow runs (swaying a little, as a person standing does), and the follow's
+ * end. Nothing while nothing is followed, as on the box.
+ */
+function createMockFollowSocket(cameraId: string): WebSocketLike & { readonly label: string } {
+  let closed = false;
+  let step = 0;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const socket: WebSocketLike & { readonly label: string } = {
+    label: MOCK_LIVE_MARK,
+    binaryType: '',
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    close() {
+      closed = true;
+      unlisten();
+      if (timer !== null) clearInterval(timer);
+    },
+  };
+  const unlisten = listenToFollow(cameraId, (message) => {
+    if (!closed) socket.onmessage?.({ data: JSON.stringify(message) });
+  });
+  setTimeout(() => {
+    if (closed) return;
+    socket.onopen?.();
+    timer = setInterval(() => {
+      const follow = runningFollow(cameraId);
+      if (closed || follow === undefined) return;
+      step += 1;
+      const sway = Math.sin(step / 2) * 0.01;
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'box',
+          trackId: follow.trackId,
+          label: follow.label,
+          box: { ...follow.box, x: follow.box.x + sway },
+          matched: true,
+          at: new Date().toISOString(),
+        }),
+      });
+    }, MOCK_FOLLOW_STEP_MS);
   }, 0);
   return socket;
 }
@@ -167,6 +226,10 @@ export function createMockLiveSocket(
   }
   if (script === undefined && /\/events\/stream(?:\?.*)?$/.test(url)) {
     return createMockEventsSocket();
+  }
+  const follow = /\/devices\/([^/]+)\/ptz\/follow\/stream$/.exec(url);
+  if (script === undefined && follow) {
+    return createMockFollowSocket(decodeURIComponent(follow[1] ?? ''));
   }
   script ??= mockLiveScript(url);
   const timers = new Set<ReturnType<typeof setTimeout>>();

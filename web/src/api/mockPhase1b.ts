@@ -867,6 +867,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin downloaded the model yolo11n: done.',
   );
+  addAudit(
+    119,
+    'ptz_follow',
+    'user',
+    'Admin',
+    'yard',
+    'Admin started a follow of a person on Yard.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');

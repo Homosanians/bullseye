@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { sessionLost } from '../api/sessionLost';
-import { isBoxEvent } from '../api/shapes';
+import { isAutotrackChange, isBoxEvent } from '../api/shapes';
 import type { BoxEventModel, RecordingChange } from '../api/types';
 import { LiveSocketContext } from '../video/context';
+import { forgetFollowWords, noteAutotrack } from './ptz/followWords';
 import { noteRecording } from './recordingWords';
 import type { WebSocketLike } from '../video/liveStream';
 
@@ -228,6 +229,8 @@ export function useEventStream(
         failures = 0;
         if (dropped) {
           dropped = false;
+          // A follow's end said while the socket was down would leave its badge on: what was said is forgotten.
+          forgetFollowWords();
           latest.current.onResync();
         }
       };
@@ -259,6 +262,16 @@ export function useEventStream(
           // Every socket keeps the page's word of each camera's recording (recordingWords.ts).
           noteRecording(parsed.recording);
           latest.current.onRecording?.(parsed.recording);
+        } else if (
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          'type' in parsed &&
+          parsed.type === 'autotrack' &&
+          'autotrack' in parsed &&
+          isAutotrackChange(parsed.autotrack)
+        ) {
+          // Every socket keeps the page's word of each camera's follow, for the Following badge (ptz/followWords.ts).
+          noteAutotrack(parsed.autotrack);
         }
       };
       opened.onclose = ({ code }) => {

@@ -47,6 +47,7 @@ import {
   type PtzSelfTest,
   type PtzZoomRequest,
 } from './types';
+import { mockFollowEnded, mockFollowStarted, registerFollowEnder } from './mockFollow';
 
 /** An answer: the body, or a problem to be sent as one. */
 export type PtzOutcome<Body> =
@@ -323,10 +324,22 @@ export const MOCK_PTZ_CAMERAS: Readonly<Record<string, Behaviour>> = {
   orchard: 'slots',
 };
 
-export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
+export function createMockPtz(
+  now: () => number = () => Date.now(),
+  /** The signed-in person's name, for who started a follow and who took the camera from one. */
+  person: () => string | null = () => null,
+): MockPtz {
   const cameras = new Map<string, State>(
     Object.entries(MOCK_PTZ_CAMERAS).map(([id, behaviour]) => [id, seed(behaviour)]),
   );
+  // A browser test ends a follow as the box would for a reason of its own (src/api/mockFollow.ts).
+  registerFollowEnder((cameraId, reason, by) => {
+    const state = cameras.get(cameraId);
+    if (state?.follow == null) return false;
+    state.follow = null;
+    mockFollowEnded(cameraId, reason, by ?? null);
+    return true;
+  });
 
   const busy = (state: State): PtzOutcome<never> | null => {
     if (state.held === null) return null;
@@ -478,7 +491,10 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       const held = busy(state);
       if (held) return held;
       // A person's command takes the camera: a follow under way ends, and the camera stays where they move it.
-      state.follow = null;
+      if (state.follow !== null) {
+        state.follow = null;
+        mockFollowEnded(deviceId, 'taken_over', person());
+      }
     }
     return run(state);
   }
@@ -545,41 +561,46 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       return !state || state.responseMeasuredAt === null ? null : true;
     },
     follow: (deviceId, request) =>
-      withCamera(
-        deviceId,
-        (state) => {
-          const errors: FieldError[] = [];
-          if (!(request.x >= 0 && request.x <= 1)) {
-            errors.push({
-              path: 'x',
-              message: 'x is a point of the picture, 0 to 1 from the left.',
-            });
-          }
-          if (!(request.y >= 0 && request.y <= 1)) {
-            errors.push({
-              path: 'y',
-              message: 'y is a point of the picture, 0 to 1 from the top.',
-            });
-          }
-          if (errors.length > 0) return invalidFields(errors);
-          if (offTarget(request.x, request.y) > 0.1) {
-            return refuse(
-              422,
-              PROBLEM_AUTOTRACK_NOTHING_THERE,
-              'Nothing to follow there',
-              'Click on a person or a vehicle in the picture.',
-            );
-          }
-          const { label, ...box } = MOCK_FOLLOW_TARGET;
-          const trackId = `track-${state.nextTrack++}`;
-          state.follow = { trackId, label, startedAt: new Date(now()).toISOString(), box };
-          return done({ trackId, label });
-        },
-        true,
-      ),
+      withCamera(deviceId, (state) => {
+        const errors: FieldError[] = [];
+        if (!(request.x >= 0 && request.x <= 1)) {
+          errors.push({
+            path: 'x',
+            message: 'x is a point of the picture, 0 to 1 from the left.',
+          });
+        }
+        if (!(request.y >= 0 && request.y <= 1)) {
+          errors.push({
+            path: 'y',
+            message: 'y is a point of the picture, 0 to 1 from the top.',
+          });
+        }
+        if (errors.length > 0) return invalidFields(errors);
+        const held = busy(state);
+        if (held) return held;
+        if (offTarget(request.x, request.y) > 0.1) {
+          return refuse(
+            422,
+            PROBLEM_AUTOTRACK_NOTHING_THERE,
+            'Nothing to follow there',
+            'Click on a person or a vehicle in the picture.',
+          );
+        }
+        const { label, ...box } = MOCK_FOLLOW_TARGET;
+        const trackId = `track-${state.nextTrack++}`;
+        // The pick first, as on the box: a follow under way is left as it is when the pick fails, and replaced by this one
+        // when it succeeds (its follow socket goes on with the new target, with no end between).
+        if (state.follow !== null) mockFollowEnded(deviceId, 'stopped', person(), true);
+        state.follow = { trackId, label, startedAt: new Date(now()).toISOString(), box };
+        mockFollowStarted(deviceId, { trackId, label, box }, person());
+        return done({ trackId, label });
+      }),
     stopFollow: (deviceId) =>
       withCamera(deviceId, (state) => {
-        state.follow = null;
+        if (state.follow !== null) {
+          state.follow = null;
+          mockFollowEnded(deviceId, 'stopped', person());
+        }
         return done(undefined);
       }),
     followState: (deviceId) =>

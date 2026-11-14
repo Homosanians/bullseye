@@ -327,11 +327,11 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  /** Click to move as it is now, for the fade's timer. */
-  const clickToMoveRef = useRef(control.clickToMove);
+  /** Click to move or Follow as it is now, for the fade's timer. */
+  const clickToMoveRef = useRef(control.clickToMove || control.followMode);
   useEffect(() => {
-    clickToMoveRef.current = control.clickToMove;
-  }, [control.clickToMove]);
+    clickToMoveRef.current = control.clickToMove || control.followMode;
+  }, [control.clickToMove, control.followMode]);
   /** The picture is short (a phone, a stage that is mostly bar): a smaller pad. */
   const [short, setShort] = useState(false);
   useEffect(() => {
@@ -372,8 +372,8 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
     if (!phone) return;
     timer.current = setTimeout(() => {
       timer.current = null;
-      // Never while a move is held, nor while Click to move is on: a tap on the picture then moves the camera, and the
-      // controls that say so stay in sight.
+      // Never while a move is held, nor while Click to move or Follow is on: a tap on the picture then moves the camera,
+      // and the controls that say so stay in sight.
       if (control.hold.active || clickToMoveRef.current) wake();
       else setAwake(false);
     }, PHONE_HIDE_MS);

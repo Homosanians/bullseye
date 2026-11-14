@@ -59,8 +59,10 @@ import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
+import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
+import { useFollow } from './ptz/useFollow';
 import { usePtz } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
@@ -669,6 +671,8 @@ export function LiveTile({
   // The PTZ controls only for a user who may move the camera: nothing is read or shown for anyone else.
   const mayMovePtz = usePermissions().has('ptz');
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
+  // Follow (1k D12): the follow of the camera shown large, for a user who may move it, on a camera that may follow.
+  const follow = useFollow(ptz, ptz.followable);
   // The camera's zone editor, open in its panel: its canvas is drawn over this big picture.
   const zoneStage = stage?.zones;
   const zonesHere = staged && zoneStage?.editing === true;
@@ -696,6 +700,12 @@ export function LiveTile({
     if (calibrating) {
       // While calibrating, a click of the picture (single or double) is the calibration's only: never a move, never a zoom.
       centering.current = calibration.pick;
+      singleClick.current = true;
+      return;
+    }
+    // Follow on: a click (or a tap) of the picture follows what is there, never a move or a zoom.
+    if (ptz.followMode && !ptz.blocked) {
+      centering.current = follow.start;
       singleClick.current = true;
       return;
     }
@@ -1415,7 +1425,11 @@ export function LiveTile({
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
         // PTZ click to move: the pointer says that a click moves the camera.
-        style={ptz.clickToMove || calibration.picking ? { cursor: 'crosshair' } : undefined}
+        style={
+          ptz.clickToMove || ptz.followMode || calibration.picking
+            ? { cursor: 'crosshair' }
+            : undefined
+        }
         data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
@@ -1479,6 +1493,13 @@ export function LiveTile({
               className={styles.stageHold}
               data-held={stage.pause?.at != null ? '' : undefined}
               aria-hidden="true"
+            />
+          )}
+          {follow.following && follow.target !== null && !recording && (
+            <FollowBracket
+              target={follow.target}
+              label={follow.label ?? ''}
+              place={(point) => zoomStore.boxAt(point)}
             />
           )}
           {calibrating && calibration.mark !== null && (
@@ -1556,6 +1577,10 @@ export function LiveTile({
         >
           {fallbackBadge.text}
         </span>
+      )}
+      {!recording && (
+        // Following (1k D12): every viewer of the camera sees it; Stop and the end only a user who may move it, shown large.
+        <FollowBadge deviceId={deviceId} follow={ptz.followable ? follow : undefined} />
       )}
       {stagedRecording && playback.view.filling && (
         // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar

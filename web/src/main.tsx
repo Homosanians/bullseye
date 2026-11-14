@@ -99,6 +99,14 @@ async function start() {
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
     // so the Devices screen and the health indicator show that case.
     box.raiseCameraAlert('workshop', 'camera-needs-login');
+    // ?autotrack=on starts with autotrack on for every camera (and detection), so Live offers Follow on the PTZ cameras (1k).
+    if (new URLSearchParams(window.location.search).get('autotrack') === 'on') {
+      await box.fetch('api/v1/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: { 'autotrack.enabled': true, 'detection.enabled': true } }),
+      });
+    }
     // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
     // scroller's skeleton.
     // ?writeDelay=<ms> makes it slow to answer a change, to see a busy Save (README rule 23).
@@ -214,6 +222,13 @@ async function start() {
     // A browser test says an event to the open log screen as the server's events socket would (`window.__emitBoxEvent`).
     (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
       mockLive.emitMockBoxEvent;
+    // A browser test ends a camera's follow as the box would for a reason of its own (`window.__mockFollowEnd('yard',
+    // 'lost')`, or `'taken_over', 'Anna'`), and says another viewer's follow on the events socket (`window.__emitAutotrack`).
+    const mockFollow = await import('./api/mockFollow');
+    Object.assign(window, {
+      __mockFollowEnd: mockFollow.endMockFollow,
+      __emitAutotrack: mockFollow.emitMockAutotrack,
+    });
     // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
     // said on the socket, unless its kind is switched off for the camera in the settings.
     (window as unknown as { __cameraSays: (event: BoxEventModel) => boolean }).__cameraSays = (

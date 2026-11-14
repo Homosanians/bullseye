@@ -132,15 +132,19 @@ const BUSY_NOTICES = new Set(
 export interface PtzPrefs {
   pad: 'joystick' | 'buttons';
   buttonSpeed: number;
+  /** The camera may follow (1k): `autotrack.enabled` and `detection.enabled` both on. */
+  autotrack: boolean;
 }
 
-export const DEFAULT_PREFS: PtzPrefs = { pad: 'joystick', buttonSpeed: 0.5 };
+export const DEFAULT_PREFS: PtzPrefs = { pad: 'joystick', buttonSpeed: 0.5, autotrack: false };
 
 /** The camera's two settings as the box merged them (its own, else the global, else the default); a reading that fails is the default. */
 export function prefsOf(settings: Settings): PtzPrefs {
   const pad = settings.values.find((entry) => entry.path === 'ptz.pad')?.value;
   const speed = settings.values.find((entry) => entry.path === 'ptz.button_speed')?.value;
+  const on = (path: string) => settings.values.find((entry) => entry.path === path)?.value === true;
   return {
+    autotrack: on('autotrack.enabled') && on('detection.enabled'),
     pad: pad === 'buttons' ? 'buttons' : 'joystick',
     buttonSpeed:
       typeof speed === 'number' && Number.isFinite(speed)
@@ -182,6 +186,13 @@ export interface PtzControl {
   setClickToMove: (on: boolean) => void;
   /** The ring shown for a moment where the picture was clicked to move the camera (screen coordinates); null when there is none. */
   target: { x: number; y: number; id: number } | null;
+  /** Shows the ring at a point of the screen, as a click to move does (a click to follow shows it too). */
+  showTarget: (client: { x: number; y: number }) => void;
+  /** The camera may follow (1k): autotrack and detection are on for it. The Follow toggle is offered only then. */
+  followable: boolean;
+  /** Follow (1k D12): while on, a single click or tap of the picture follows what is there. It turns Click to move off, and back. */
+  followMode: boolean;
+  setFollowMode: (on: boolean) => void;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
   goHome: () => void;
   /** The capabilities again (after a self-test). */
@@ -374,7 +385,17 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     [phone],
   );
 
-  const [clickToMove, setClickToMove] = useState(false);
+  const [clickToMove, setClickToMoveState] = useState(false);
+  const [followMode, setFollowModeState] = useState(false);
+  // The two picture modes exclude each other: turning one on turns the other off.
+  const setClickToMove = useCallback((on: boolean) => {
+    setClickToMoveState(on);
+    if (on) setFollowModeState(false);
+  }, []);
+  const setFollowMode = useCallback((on: boolean) => {
+    setFollowModeState(on);
+    if (on) setClickToMoveState(false);
+  }, []);
   const [target, setTarget] = useState<{ x: number; y: number; id: number } | null>(null);
   const targetId = useRef(0);
   useEffect(() => {
@@ -389,18 +410,20 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   // Another camera, or the view closing: click to move is off again.
   useEffect(
     () => () => {
-      setClickToMove(false);
+      setClickToMoveState(false);
+      setFollowModeState(false);
       setTarget(null);
     },
     [deviceId, enabled],
   );
+  const showTarget = useCallback((client: { x: number; y: number }) => {
+    targetId.current += 1;
+    setTarget({ ...client, id: targetId.current });
+  }, []);
 
   const centerAt = useCallback(
     (point: { x: number; y: number }, client?: { x: number; y: number }) => {
-      if (client) {
-        targetId.current += 1;
-        setTarget({ ...client, id: targetId.current });
-      }
+      if (client) showTarget(client);
       api.centerPtz(deviceId, point).then(
         (result) => {
           setUnreachable(false);
@@ -412,7 +435,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         },
       );
     },
-    [api, deviceId],
+    [api, deviceId, showTarget],
   );
 
   const nudge = useCallback(
@@ -467,6 +490,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     clickToMove: clickToMove && enabled && usable && caps.offer.center && shown,
     setClickToMove,
     target,
+    showTarget,
+    followable: enabled && usable && prefs.autotrack,
+    followMode: followMode && enabled && usable && prefs.autotrack && shown,
+    setFollowMode,
     goHome,
     reload: () => {
       setAttempt((count) => count + 1);
