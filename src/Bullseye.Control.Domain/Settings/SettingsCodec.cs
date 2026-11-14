@@ -139,6 +139,14 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.DetectionKeepWeak, layer => layer.DetectionKeepWeak, (layer, value) => layer with { DetectionKeepWeak = value }, Kinds.Boolean, settings => settings.DetectionKeepWeak),
         new Plain<double>(SettingPaths.DetectionWeakFloor, layer => layer.DetectionWeakFloor, (layer, value) => layer with { DetectionWeakFloor = value }, Kinds.Number, settings => settings.DetectionWeakFloor),
         new Plain<int>(SettingPaths.DetectionWeakDays, layer => layer.DetectionWeakDays, (layer, value) => layer with { DetectionWeakDays = value }, Kinds.Int, settings => settings.DetectionWeakDays),
+        new Plain<bool>(SettingPaths.AutotrackEnabled, layer => layer.AutotrackEnabled, (layer, value) => layer with { AutotrackEnabled = value }, Kinds.Boolean, settings => settings.AutotrackEnabled),
+        new Plain<AutotrackMoveMode>(SettingPaths.AutotrackMoveMode, layer => layer.AutotrackMoveMode, (layer, value) => layer with { AutotrackMoveMode = value }, Kinds.AutotrackMoveMode, settings => settings.AutotrackMoveMode),
+        new Plain<double>(SettingPaths.AutotrackDeadZone, layer => layer.AutotrackDeadZone, (layer, value) => layer with { AutotrackDeadZone = value }, Kinds.Number, settings => settings.AutotrackDeadZone),
+        new Plain<TimeSpan>(SettingPaths.AutotrackLostAfter, layer => layer.AutotrackLostAfter, (layer, value) => layer with { AutotrackLostAfter = value }, Kinds.Seconds, settings => settings.AutotrackLostAfter),
+        new Plain<TimeSpan>(SettingPaths.AutotrackCooldown, layer => layer.AutotrackCooldown, (layer, value) => layer with { AutotrackCooldown = value }, Kinds.Seconds, settings => settings.AutotrackCooldown),
+        new Plain<TimeSpan>(SettingPaths.AutotrackMaxDuration, layer => layer.AutotrackMaxDuration, (layer, value) => layer with { AutotrackMaxDuration = value }, Kinds.Seconds, settings => settings.AutotrackMaxDuration),
+        new Reference<string>(SettingPaths.AutotrackReturnPreset, layer => layer.AutotrackReturnPreset, (layer, value) => layer with { AutotrackReturnPreset = value }, Kinds.Text, settings => settings.AutotrackReturnPreset),
+        new Plain<bool>(SettingPaths.AutotrackZoom, layer => layer.AutotrackZoom, (layer, value) => layer with { AutotrackZoom = value }, Kinds.Boolean, settings => settings.AutotrackZoom),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -484,6 +492,11 @@ public static class SettingsCodec
             ("auto", Settings.PtzMoveMode.Auto),
             ("fov", Settings.PtzMoveMode.Fov),
             ("absolute", Settings.PtzMoveMode.Absolute));
+
+        public static readonly Codec<AutotrackMoveMode> AutotrackMoveMode = Names(
+            ("auto", Settings.AutotrackMoveMode.Auto),
+            ("steps", Settings.AutotrackMoveMode.Steps),
+            ("continuous", Settings.AutotrackMoveMode.Continuous));
 
         public static readonly Codec<CameraTimestamps> Timestamps = Names(
             ("auto", CameraTimestamps.Auto),

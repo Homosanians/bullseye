@@ -119,6 +119,14 @@ public static class SettingPaths
     public const string DetectionKeepWeak = "detection.keep_weak";
     public const string DetectionWeakFloor = "detection.weak_floor";
     public const string DetectionWeakDays = "detection.weak_days";
+    public const string AutotrackEnabled = "autotrack.enabled";
+    public const string AutotrackMoveMode = "autotrack.move_mode";
+    public const string AutotrackDeadZone = "autotrack.dead_zone";
+    public const string AutotrackLostAfter = "autotrack.lost_after";
+    public const string AutotrackCooldown = "autotrack.cooldown";
+    public const string AutotrackMaxDuration = "autotrack.max_duration";
+    public const string AutotrackReturnPreset = "autotrack.return_preset";
+    public const string AutotrackZoom = "autotrack.zoom";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -467,6 +475,31 @@ public static class SettingCatalog
     public static SettingInfo DetectionWeakDays { get; } = new(
         SettingPaths.DetectionWeakDays, GlobalOnly, "days", "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.");
 
+    // Autotrack (1k): a PTZ camera follows a person or a vehicle by itself, driven by its detector's box.
+    public static SettingInfo AutotrackEnabled { get; } = new(
+        SettingPaths.AutotrackEnabled, GlobalAndCamera, "on/off", "Lets a PTZ camera follow a person or a vehicle by itself, from a click on its live picture or from a filter. It also needs detection on for the camera, and a PTZ that moves by steps or continuously. Off unless switched on.");
+
+    public static SettingInfo AutotrackMoveMode { get; } = new(
+        SettingPaths.AutotrackMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How autotrack moves the camera: auto (continuous where the camera's response measurement found continuous moves with a table of speeds, else steps), steps (moves by an amount through the camera's move mode) or continuous (velocity moves; refused until the measurement found them).");
+
+    public static SettingInfo AutotrackDeadZone { get; } = new(
+        SettingPaths.AutotrackDeadZone, GlobalAndCamera, "share", "How far from the middle of the picture, as a share of it, a followed target may be before the camera moves, 0.05 to 0.4.");
+
+    public static SettingInfo AutotrackLostAfter { get; } = new(
+        SettingPaths.AutotrackLostAfter, GlobalAndCamera, "seconds", "Seconds a followed target may be out of sight before the follow ends and the camera goes back to its return point, 1 to 60.");
+
+    public static SettingInfo AutotrackCooldown { get; } = new(
+        SettingPaths.AutotrackCooldown, GlobalAndCamera, "seconds", "After a follow ends, seconds before a filter may start the next one on the camera, counted once it is back at its return point, 0 to 600. A click to follow never waits for it.");
+
+    public static SettingInfo AutotrackMaxDuration { get; } = new(
+        SettingPaths.AutotrackMaxDuration, GlobalAndCamera, "seconds", "The longest a follow lasts before the camera goes back to its return point, 0 to 3600 seconds; 0 means no limit.");
+
+    public static SettingInfo AutotrackReturnPreset { get; } = new(
+        SettingPaths.AutotrackReturnPreset, CameraOnly, "preset", "Set per camera only. The preset the camera goes back to when a followed target is lost, a follow reaches its longest or detection stops; unset is the camera's home. After Stop or when a person takes the camera, it stays where it is.");
+
+    public static SettingInfo AutotrackZoom { get; } = new(
+        SettingPaths.AutotrackZoom, GlobalAndCamera, "on/off", "While following, zoom to keep the target's size in the picture. Off unless switched on.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -576,6 +609,14 @@ public static class SettingCatalog
         DetectionKeepWeak,
         DetectionWeakFloor,
         DetectionWeakDays,
+        AutotrackEnabled,
+        AutotrackMoveMode,
+        AutotrackDeadZone,
+        AutotrackLostAfter,
+        AutotrackCooldown,
+        AutotrackMaxDuration,
+        AutotrackReturnPreset,
+        AutotrackZoom,
     ];
 }
 

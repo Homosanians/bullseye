@@ -6886,6 +6886,371 @@
         }
       }
     },
+    "/api/v1/devices/{id}/ptz/follow": {
+      "post": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. The person\u0027s own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. 200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) or no_ptz (the camera has no PTZ that moves). 409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
+        "operationId": "FollowDevicePtzTarget",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bullseye-Ptz-Client",
+            "in": "header",
+            "description": "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\u0022ptz-test\u0022 is reserved). Every control of one tab is one holder of the camera\u0027s PTZ lease.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "format": "double"
+                  },
+                  "y": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                    "type": [
+                      "number",
+                      "string"
+                    ],
+                    "format": "double"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutotrackFollowModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "PTZ"
+        ],
+        "operationId": "GetDevicePtzFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutotrackStateModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/ptz/follow/stop": {
+      "post": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "Ends the camera\u0027s follow; the camera stays where it is. 204 also when nothing was followed. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
+        "operationId": "StopDevicePtzFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bullseye-Ptz-Client",
+            "in": "header",
+            "description": "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\u0022ptz-test\u0022 is reserved). Every control of one tab is one holder of the camera\u0027s PTZ lease.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/ptz/follow/stream": {
+      "get": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "A WebSocket of text messages for one camera\u0027s follow: {\u0022type\u0022:\u0022box\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022box\u0022:{\u0022x\u0022,\u0022y\u0022,\u0022width\u0022,\u0022height\u0022},\u0022matched\u0022,\u0022at\u0022} at every detector step of the followed target (matched false while it is not seen; the box is then where it is predicted), and {\u0022type\u0022:\u0022end\u0022,\u0022reason\u0022} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone. Nothing is sent while nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.",
+        "operationId": "WatchDevicePtzFollow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "101": {
+            "description": "Switching Protocols"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "tags": [
@@ -15585,7 +15950,7 @@
         "tags": [
           "Events"
         ],
-        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact). A reader ignores a message type it does not know. With ?replay=\u003CreplayId\u003E the socket is bound to that analysis replay instead, by the session that started it: it carries only {\u0022type\u0022:\u0022replayTrace\u0022,\u0022replayId\u0022,\u2026} messages, and closing it cancels the replay.",
+        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact), and {\u0022type\u0022:\u0022autotrack\u0022,\u0022autotrack\u0022:{\u0022cameraId\u0022,\u0022state\u0022:\u0022started\u0022|\u0022ended\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022startedBy\u0022:\u0022person\u0022|\u0022filter\u0022,\u0022reason\u0022,\u0022by\u0022,\u0022at\u0022}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone; by: the person who started, stopped or took the camera, where one did). A reader ignores a message type it does not know. With ?replay=\u003CreplayId\u003E the socket is bound to that analysis replay instead, by the session that started it: it carries only {\u0022type\u0022:\u0022replayTrace\u0022,\u0022replayId\u0022,\u2026} messages, and closing it cancels the replay.",
         "operationId": "WatchEvents",
         "responses": {
           "401": {
@@ -21513,6 +21878,122 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "AutotrackBoxModel": {
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "x": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "y": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AutotrackFollowModel": {
+        "required": [
+          "trackId",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "AutotrackStateModel": {
+        "required": [
+          "state",
+          "trackId",
+          "label",
+          "startedBy",
+          "userName",
+          "startedAt",
+          "box"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "trackId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "box": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutotrackBoxModel"
+              }
+            ]
           }
         }
       },

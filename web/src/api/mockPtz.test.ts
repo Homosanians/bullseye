@@ -3,6 +3,8 @@ import { ApiError, createApiClient } from './client';
 import { createMockControlPlane } from './mock';
 import { BUILT_IN_SHARES, MOCK_TRUE_SHARES, applyAxes, calibrationLanding } from './mockPtz';
 import {
+  PROBLEM_AUTOTRACK_NOTHING_THERE,
+  PROBLEM_AUTOTRACK_OFF,
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_INVERTED,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
@@ -447,4 +449,85 @@ test('the response measurement is kept with the capabilities, and its speeds fol
   expect(calibrated?.panSpeeds.at(-1)?.imageSpeed).toBe(1);
   expect(calibrated?.missing).toEqual({});
   expect(calibrated?.panContinuous).toBe(true);
+});
+
+test('a follow is refused with the reason until autotrack and detection are on, then follows the person clicked', async () => {
+  const { client } = box();
+  const reasonOf = async (deviceId: string) => {
+    const problem = await problemOf(client.followPtz(deviceId, 0.5, 0.5));
+    expect(problem).toMatchObject({ status: 409, type: PROBLEM_AUTOTRACK_OFF });
+    return (problem as { reason?: string }).reason;
+  };
+
+  expect(await reasonOf('yard')).toBe('autotrack_off');
+  await client.updateSettings({ values: { 'autotrack.enabled': true } });
+  expect(await reasonOf('yard')).toBe('detection_off');
+  await client.updateSettings({ values: { 'detection.enabled': true } });
+  expect(await reasonOf('gate')).toBe('no_ptz');
+
+  expect(await problemOf(client.followPtz('yard', 0.05, 0.05))).toMatchObject({
+    status: 422,
+    type: PROBLEM_AUTOTRACK_NOTHING_THERE,
+  });
+  expect(await problemOf(client.followPtz('yard', 1.5, 0.5))).toMatchObject({
+    status: 422,
+    type: PROBLEM_VALIDATION,
+  });
+  expect((await client.getPtzFollow('yard')).state).toBe('idle');
+
+  const followed = await client.followPtz('yard', 0.5, 0.5);
+  expect(followed.label).toBe('person');
+  expect(await client.getPtzFollow('yard')).toMatchObject({
+    state: 'following',
+    trackId: followed.trackId,
+    startedBy: 'person',
+  });
+  await client.stopPtzFollow('yard');
+  expect((await client.getPtzFollow('yard')).state).toBe('idle');
+  expect(client.ptzFollowSocketUrl('yard')).toMatch(
+    /^wss?:.*\/devices\/yard\/ptz\/follow\/stream$/,
+  );
+});
+
+test('a person pressing a control takes the camera from a follow', async () => {
+  const { client } = box();
+  await client.updateSettings({ values: { 'autotrack.enabled': true, 'detection.enabled': true } });
+  await client.followPtz('yard', 0.5, 0.5);
+
+  await client.movePtz('yard', { pan: 0.5 });
+
+  expect((await client.getPtzFollow('yard')).state).toBe('idle');
+});
+
+test('continuous autotrack moves wait for a measurement that found them', async () => {
+  const { client } = box();
+  const continuous = { values: { 'autotrack.move_mode': 'continuous' } };
+
+  const unmeasured = await problemOf(client.updateCameraSettings('yard', continuous));
+  expect(unmeasured).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
+  expect(unmeasured.errors?.[0]?.message).toContain('has not been measured');
+
+  // Measured before the calibration: no table of speeds, so no continuous moves were found to drive.
+  await client.measurePtzResponse('yard');
+  expect(
+    (await problemOf(client.updateCameraSettings('yard', continuous))).errors?.[0]?.message,
+  ).toContain('found no continuous moves');
+  await client.updateCameraSettings('yard', {
+    values: { 'ptz.view_pan_share': 0.25, 'ptz.view_tilt_share': 0.25 },
+  });
+  await client.updateCameraSettings('yard', continuous);
+  const settings = await client.getCameraSettings('yard');
+  expect(settings.values.find((value) => value.path === 'autotrack.move_mode')?.value).toBe(
+    'continuous',
+  );
+});
+
+test('the return preset is a use of its preset', async () => {
+  const { client } = box();
+  await client.updateCameraSettings('yard', { values: { 'autotrack.return_preset': 'slot:1' } });
+
+  const used = await problemOf(client.deletePtzPreset('yard', 'slot:1'));
+
+  expect(used).toMatchObject({ status: 409, type: PROBLEM_PTZ_PRESET_IN_USE });
+  expect(used.uses?.map((use) => use.kind)).toEqual(['autotrack-return']);
 });

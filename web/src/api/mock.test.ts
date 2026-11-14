@@ -619,8 +619,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 92 box-wide settings (with the detection group and its motion lookback, the plates module's four, the analysis budget's four, the event lead-in, face recognition's four and F7's three weaker-detection settings, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(92);
+  // The catalog's 98 box-wide settings (with the detection group and its motion lookback, the plates module's four, the analysis budget's four, the event lead-in, face recognition's four, F7's three weaker-detection settings and autotrack's six that are not per camera only, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(98);
   expect(paths(global)).not.toContain('events.counted');
   // The plate formats, an ordered list, are a box's setting a camera can override.
   expect(paths(global)).toContain('plates.formats');
@@ -628,6 +628,13 @@ test('each scope lists only what may be set there, and a camera inherits until i
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');
+  // So do autotrack's move mode and its return point (1k); its other settings are a box's a camera can override.
+  for (const path of ['autotrack.move_mode', 'autotrack.return_preset']) {
+    expect(paths(global)).not.toContain(path);
+    expect(paths(camera)).toContain(path);
+  }
+  expect(paths(global)).toContain('autotrack.enabled');
+  expect(paths(camera)).toContain('autotrack.enabled');
   // So do the shares its click-to-move calibration measures.
   for (const path of ['ptz.view_pan_share', 'ptz.view_tilt_share']) {
     expect(paths(global)).not.toContain(path);

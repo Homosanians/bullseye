@@ -41,11 +41,13 @@ import {
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_VALIDATION,
+  PROBLEM_AUTOTRACK_OFF,
   ROUTES,
   COVERAGE_MAX_RANGE_MS,
   FOOTAGE_MAX_COUNT,
   STREAM_ROLES,
   type Adoption,
+  type AutotrackOffReason,
   type BoxEventModel,
   type CountedType,
   type ApiRoutes,
@@ -878,6 +880,33 @@ export function createMockControlPlane(
     query.get('role') === 'sub' ? 'sub' : 'main';
   /** The cameras' PTZ (Task 65). The router puts a route's `{key}` in the query. */
   const ptz = createMockPtz();
+  /** Why the camera may not follow, as the box says it (409 with `reason`); null when it may. The setting is said first. */
+  const autotrackOff = (cameraId: string): Answer<never> | null => {
+    const off = (reason: AutotrackOffReason, title: string, detail: string) =>
+      problem(409, title, { type: PROBLEM_AUTOTRACK_OFF, detail, reason });
+    if (settingsStore.cameraValue(cameraId, 'autotrack.enabled') !== true) {
+      return off(
+        'autotrack_off',
+        'Autotrack is off for this camera',
+        "Switch on Autotrack in the camera's PTZ settings to follow with it.",
+      );
+    }
+    if (settingsStore.cameraValue(cameraId, 'detection.enabled') !== true) {
+      return off(
+        'detection_off',
+        'Detection is off for this camera',
+        'Autotrack follows what the detector finds. Switch on detection for the camera first.',
+      );
+    }
+    if (!ptz.capabilities(cameraId).hasPtz) {
+      return off(
+        'no_ptz',
+        'This camera has no PTZ that moves',
+        'Autotrack needs a camera that turns by steps or continuously.',
+      );
+    }
+    return null;
+  };
   const ptzAnswer = <Body>(outcome: PtzOutcome<Body>): Answer<Body> =>
     outcome.kind === 'ok'
       ? ok(200, outcome.body)
@@ -1849,11 +1878,34 @@ export function createMockControlPlane(
     'GET devices/{id}/settings': (_request, id) => settingsAnswer(settingsStore.getCamera(id)),
 
     'PATCH devices/{id}/settings': (request, id) => {
+      // As the box: continuous autotrack moves only on a camera whose response measurement found them (a fact, not a setting).
+      if (request.values?.['autotrack.move_mode'] === 'continuous' && findDevice(id)) {
+        const found = ptz.continuousMeasured(id);
+        if (found !== true) {
+          return invalid('The request cannot be used as it is', [
+            {
+              path: 'autotrack.move_mode',
+              message:
+                found === null
+                  ? "This camera's response has not been measured. Measure it in the camera's PTZ settings first; until then autotrack moves it in steps."
+                  : 'The response measurement found no continuous moves on this camera, so autotrack moves it in steps.',
+            },
+          ]);
+        }
+      }
       const result = settingsStore.updateCamera(id, request);
       // The idle time a PTZ camera goes home after is what the uses of its home position tell.
       const after = request.values?.['ptz.return_home_after'];
       if (result.status === 200 && typeof after === 'number') {
         ptz.setReturnHomeAfter(id, after);
+      }
+      // Autotrack's return point is a use of its preset.
+      const returnPreset = request.values?.['autotrack.return_preset'];
+      if (result.status === 200 && (typeof returnPreset === 'string' || returnPreset === null)) {
+        ptz.setReturnPreset(id, returnPreset);
+      }
+      if (result.status === 200 && request.inherit?.includes('autotrack.return_preset') === true) {
+        ptz.setReturnPreset(id, null);
       }
       // The axes are applied by the box, so the mock camera follows what is saved for it.
       if (result.status === 200) {
@@ -1982,6 +2034,21 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/response/measure': (_request, id) =>
       findDevice(id) ? ptzAnswer(ptz.measureResponse(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/follow': (request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const off = autotrackOff(id);
+      return off ?? ptzAnswer(ptz.follow(id, request));
+    },
+
+    'POST devices/{id}/ptz/follow/stop': (_request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const stopped = ptz.stopFollow(id);
+      return stopped.kind === 'ok' ? noContent : ptzAnswer(stopped);
+    },
+
+    'GET devices/{id}/ptz/follow': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.followState(id)) : deviceMissing(),
 
     'POST devices/{id}/ptz/calibration/end': (_request, id) => {
       if (!findDevice(id)) return deviceMissing();

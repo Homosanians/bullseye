@@ -134,6 +134,11 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzFollow,
+  type PtzFollowBox,
+  type PtzFollowMessage,
+  type PtzFollowState,
+  type AutotrackChange,
   type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
@@ -981,6 +986,59 @@ export function isPtzResponse(value: unknown): value is PtzResponse {
     isBoolean(value.tiltContinuous) &&
     isRecord(value.missing) &&
     Object.values(value.missing).every(isString)
+  );
+}
+
+export function isPtzFollow(value: unknown): value is PtzFollow {
+  return isRecord(value) && isString(value.trackId) && isString(value.label);
+}
+
+const isPtzFollowBox = (value: unknown): value is PtzFollowBox =>
+  isRecord(value) &&
+  isNumber(value.x) &&
+  isNumber(value.y) &&
+  isNumber(value.width) &&
+  isNumber(value.height);
+
+export function isPtzFollowState(value: unknown): value is PtzFollowState {
+  return (
+    isRecord(value) &&
+    isOneOf(['idle', 'following', 'lost'] as const, value.state) &&
+    isNullable(isString)(value.trackId) &&
+    isNullable(isString)(value.label) &&
+    (value.startedBy === null || isOneOf(['person', 'filter'] as const, value.startedBy)) &&
+    isNullable(isString)(value.userName) &&
+    isNullable(isIso)(value.startedAt) &&
+    isNullable(isPtzFollowBox)(value.box)
+  );
+}
+
+/** A message of a camera's follow socket; a type this app does not know is not one (ignore it). */
+export function isPtzFollowMessage(value: unknown): value is PtzFollowMessage {
+  if (!isRecord(value)) return false;
+  if (value.type === 'end') return isString(value.reason);
+  return (
+    value.type === 'box' &&
+    isString(value.trackId) &&
+    isString(value.label) &&
+    isPtzFollowBox(value.box) &&
+    isBoolean(value.matched) &&
+    isIso(value.at)
+  );
+}
+
+/** The `autotrack` member of an events socket message. */
+export function isAutotrackChange(value: unknown): value is AutotrackChange {
+  return (
+    isRecord(value) &&
+    isString(value.cameraId) &&
+    isOneOf(['started', 'ended'] as const, value.state) &&
+    isString(value.trackId) &&
+    isString(value.label) &&
+    isOneOf(['person', 'filter'] as const, value.startedBy) &&
+    (value.reason === undefined || isString(value.reason)) &&
+    (value.by === undefined || isString(value.by)) &&
+    isIso(value.at)
   );
 }
 

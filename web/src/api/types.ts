@@ -237,6 +237,15 @@ export const PROBLEM_PTZ_CALIBRATION_INVERTED = 'urn:bullseye:problem:ptz-calibr
 export const PROBLEM_PTZ_CALIBRATION_UNCLEAR = 'urn:bullseye:problem:ptz-calibration-unclear';
 /** 422 on a calibration step with a direction: the camera is at the end of its turn that way. Nothing moved; turn the other way. */
 export const PROBLEM_PTZ_CALIBRATION_NO_ROOM = 'urn:bullseye:problem:ptz-calibration-no-room';
+/**
+ * 409 on a follow: the camera may not follow. `reason` (`AutotrackOffReason`) says why: autotrack is off for it, detection is off
+ * for it, or it has no PTZ that moves. The detail says what to do.
+ */
+export const PROBLEM_AUTOTRACK_OFF = 'urn:bullseye:problem:autotrack-off';
+/** 422 on a follow: no person or vehicle at the point clicked, nor near it. Nothing moved. */
+export const PROBLEM_AUTOTRACK_NOTHING_THERE = 'urn:bullseye:problem:autotrack-nothing-there';
+/** 503 on the follow routes: the camera's follow cannot run now (its analysis is not running). Nothing moved. */
+export const PROBLEM_AUTOTRACK_UNAVAILABLE = 'urn:bullseye:problem:autotrack-unavailable';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -830,6 +839,83 @@ export interface PtzResponse {
   panContinuous: boolean;
   tiltContinuous: boolean;
   missing: Record<string, string>;
+}
+
+/** Why a camera may not follow (`reason` of `PROBLEM_AUTOTRACK_OFF`). */
+export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz';
+
+/**
+ * Why a follow ended: the target was lost for `autotrack.lost_after`, `autotrack.max_duration` passed, someone pressed Stop, a person
+ * or a rule took the camera, detection went off, the AI host went away, or the camera went offline. A box that does not know a reason
+ * sends one of its own: show it as an end.
+ */
+export type FollowEndReason =
+  'lost' | 'timeout' | 'stopped' | 'taken_over' | 'detection_off' | 'ai_gone' | 'camera_gone';
+
+/** A click to follow: a point of the picture, 0 to 1 from the left and from the top. */
+export interface PtzFollowRequest {
+  x: number;
+  y: number;
+}
+
+/** The follow that started: the tracker's track and its label (`person`, `vehicle` or one of their sub-labels). */
+export interface PtzFollow {
+  trackId: string;
+  label: string;
+}
+
+/** A box in the picture, in shares of it from the left and the top. */
+export interface PtzFollowBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * A camera's follow now. `idle`: nothing is followed (the other members are null); `following`; `lost`: the target has not been
+ * seen for a moment and the camera holds. `startedBy` is `person` (a click on Live) or `filter`; `userName` names the person.
+ */
+export interface PtzFollowState {
+  state: 'idle' | 'following' | 'lost';
+  trackId: string | null;
+  label: string | null;
+  startedBy: 'person' | 'filter' | null;
+  userName: string | null;
+  startedAt: string | null;
+  box: PtzFollowBox | null;
+}
+
+/**
+ * A message of a camera's follow socket (`devices/{id}/ptz/follow/stream`): the followed target's box at every detector step
+ * (`matched` false while it is not seen: the box is then where it is predicted), and the end of the follow. Nothing comes while
+ * nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.
+ */
+export type PtzFollowMessage =
+  | {
+      type: 'box';
+      trackId: string;
+      label: string;
+      box: PtzFollowBox;
+      matched: boolean;
+      at: string;
+    }
+  | { type: 'end'; reason: FollowEndReason };
+
+/**
+ * The events socket's word of a follow (`{"type":"autotrack","autotrack":…}`): a PTZ camera the user may see started or ended one,
+ * for the Following badge on its tile. `reason` is set on an end; `by` names the person who started it, stopped it or took the
+ * camera, where one did.
+ */
+export interface AutotrackChange {
+  cameraId: string;
+  state: 'started' | 'ended';
+  trackId: string;
+  label: string;
+  startedBy: 'person' | 'filter';
+  reason?: FollowEndReason;
+  by?: string;
+  at: string;
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -2458,6 +2544,19 @@ export interface ApiRoutes {
    */
   'POST devices/{id}/ptz/response/measure': Route<undefined, PtzResponse>;
 
+  // ---------- Phase 1k: autotrack ----------
+
+  /**
+   * Starts following the person or vehicle at the point (needs the Ptz permission). 409 `PROBLEM_AUTOTRACK_OFF` with its reason;
+   * 409 `PROBLEM_PTZ_BUSY` when a person or a rule holds the camera; 422 `PROBLEM_AUTOTRACK_NOTHING_THERE`; 503
+   * `PROBLEM_AUTOTRACK_UNAVAILABLE` when the camera's analysis is not running.
+   */
+  'POST devices/{id}/ptz/follow': Route<PtzFollowRequest, PtzFollow>;
+  /** Ends the camera's follow (204, also when nothing was followed); the camera stays where it is. */
+  'POST devices/{id}/ptz/follow/stop': Route<undefined, undefined>;
+  /** The camera's follow now. */
+  'GET devices/{id}/ptz/follow': Route<undefined, PtzFollowState>;
+
   // ---------- Phase 1b ----------
 
   /** Changes the signed-in user's password (204). 422 `PROBLEM_VALIDATION` or `PROBLEM_SIGN_IN_REFUSED`; 429 with `Retry-After`. */
@@ -3359,6 +3458,13 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/response/measure',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1k adds: following a target with a PTZ camera (its socket is a media route, below). */
+export const PHASE_1K_ROUTES = [
+  'POST devices/{id}/ptz/follow',
+  'POST devices/{id}/ptz/follow/stop',
+  'GET devices/{id}/ptz/follow',
+] as const satisfies readonly RouteKey[];
+
 /** The routes Phase 1b adds. */
 export const PHASE_1B_ROUTES = [
   'PUT session/password',
@@ -4035,6 +4141,7 @@ export const ROUTES = [
   ...PHASE_1H_ROUTES,
   ...FILTERS_ROUTES,
   ...REPLAY_ROUTES,
+  ...PHASE_1K_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -4066,9 +4173,12 @@ export const MEDIA_ROUTES = [
   // Phase 1e: the talk socket (D15): first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
   'GET devices/{id}/talk',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
-  // The socket sends {"type":"event","event":BoxEventModel} and {"type":"recording","recording":RecordingChange}.
+  // The socket sends {"type":"event","event":BoxEventModel}, {"type":"recording","recording":RecordingChange} and
+  // {"type":"autotrack","autotrack":AutotrackChange}.
   // With `?replay=<replayId>` it is bound to that analysis replay and sends only `ReplayTraceMessage`s.
   'GET events/stream',
+  // Phase 1k: one camera's follow socket: `PtzFollowMessage`s (its target's box at every detector step, and the end).
+  'GET devices/{id}/ptz/follow/stream',
   'GET cases/{caseId}/download',
   // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
   'GET devices/{id}/clip',

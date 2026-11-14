@@ -298,7 +298,7 @@ public static class PtzApi
     }
 
     /// <summary>The PTZ client header as the API document shows it.</summary>
-    private static readonly OptionalHeaderMetadata ClientHeaderDoc = new(
+    internal static readonly OptionalHeaderMetadata ClientHeaderDoc = new(
         ClientHeader,
         "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\"ptz-test\" is reserved). Every control of one tab is one holder of the camera's PTZ lease.");
 

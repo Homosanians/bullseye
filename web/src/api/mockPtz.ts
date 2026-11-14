@@ -9,6 +9,7 @@
  * a lease held by someone else is a 409, and every action says what was seen.
  */
 import {
+  PROBLEM_AUTOTRACK_NOTHING_THERE,
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_CALIBRATION_INVERTED,
   PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
@@ -37,6 +38,10 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzFollow,
+  type PtzFollowBox,
+  type PtzFollowRequest,
+  type PtzFollowState,
   type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
@@ -108,7 +113,25 @@ interface State {
   } | null;
   /** When the response measurement ran; null until it has. Its speeds are read with the shares of the moment, as the box does. */
   responseMeasuredAt: string | null;
+  /** The preset a follow goes back to (`autotrack.return_preset`); null is home. Shown in the uses of the preset. */
+  returnPreset: string | null;
+  /** The follow under way; null when nothing is followed. A person's command ends it, as a take-over does on the box. */
+  follow: (PtzFollow & { startedAt: string; box: PtzFollowBox }) | null;
+  /** The next track id the mocked tracker gives. */
+  nextTrack: number;
 }
+
+/**
+ * Where the mocked picture of a PTZ camera has someone to follow: a person standing in the middle. A click in the box, or within a
+ * tenth of the picture of it (as the box picks the nearest), follows them; anywhere else is nothing there.
+ */
+export const MOCK_FOLLOW_TARGET: Readonly<PtzFollowBox & { label: string }> = {
+  x: 0.42,
+  y: 0.3,
+  width: 0.16,
+  height: 0.6,
+  label: 'person',
+};
 
 /** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
 export const BUILT_IN_SHARES: Readonly<Record<PtzCalibrationAxis, number>> = {
@@ -220,6 +243,9 @@ function seed(behaviour: Behaviour): State {
     shares: { pan: null, tilt: null },
     calibration: null,
     responseMeasuredAt: null,
+    returnPreset: null,
+    follow: null,
+    nextTrack: 1,
   };
 }
 
@@ -280,6 +306,15 @@ export interface MockPtz {
   calibrationEnd: (deviceId: string) => PtzOutcome<undefined>;
   /** Measures how the camera answers (autotrack): a camera that does not report where it points is refused; an uncalibrated axis gets no speeds. */
   measureResponse: (deviceId: string) => PtzOutcome<PtzResponse>;
+  /** Sets the preset a follow goes back to, as `autotrack.return_preset` would (null: home). */
+  setReturnPreset: (deviceId: string, key: string | null) => void;
+  /** What the response measurement found of continuous moves: null when it has not run (or the camera has no PTZ). */
+  continuousMeasured: (deviceId: string) => boolean | null;
+  /** Follows the person at the point (`MOCK_FOLLOW_TARGET`); 422 nothing there elsewhere. Someone else's hold is a 409. */
+  follow: (deviceId: string, request: PtzFollowRequest) => PtzOutcome<PtzFollow>;
+  /** Ends the follow; the camera stays where it is. */
+  stopFollow: (deviceId: string) => PtzOutcome<undefined>;
+  followState: (deviceId: string) => PtzOutcome<PtzFollowState>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
@@ -442,6 +477,8 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
     if (lock) {
       const held = busy(state);
       if (held) return held;
+      // A person's command takes the camera: a follow under way ends, and the camera stays where they move it.
+      state.follow = null;
     }
     return run(state);
   }
@@ -464,15 +501,32 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
   const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
   const uses = (state: State, key: string) => {
-    if (key !== 'pos:home') return [];
-    const list = [{ kind: 'home', description: "It is this camera's home position." }];
-    if (state.returnHomeAfter > 0) {
+    const list: { kind: string; description: string }[] = [];
+    if (key === 'pos:home') {
+      list.push({ kind: 'home', description: "It is this camera's home position." });
+      if (state.returnHomeAfter > 0) {
+        list.push({
+          kind: 'return-home',
+          description: `The camera goes home after ${state.returnHomeAfter} seconds without control, and goes here.`,
+        });
+      }
+    }
+    if (state.returnPreset === key) {
       list.push({
-        kind: 'return-home',
-        description: `The camera goes home after ${state.returnHomeAfter} seconds without control, and goes here.`,
+        kind: 'autotrack-return',
+        description:
+          'Autotrack brings the camera back here when a followed target is lost or a follow ends.',
       });
     }
     return list;
+  };
+
+  /** How far the point is from the mocked person's box, in shares of the picture (0 inside it). */
+  const offTarget = (x: number, y: number) => {
+    const target = MOCK_FOLLOW_TARGET;
+    const dx = Math.max(target.x - x, 0, x - (target.x + target.width));
+    const dy = Math.max(target.y - y, 0, y - (target.y + target.height));
+    return Math.hypot(dx, dy);
   };
 
   return {
@@ -480,6 +534,78 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       const state = cameras.get(deviceId);
       if (state) state.held = { by, untilMs: now() + seconds * 1000 };
     },
+    setReturnPreset: (deviceId, key) => {
+      const state = cameras.get(deviceId);
+      if (state) state.returnPreset = key;
+    },
+    continuousMeasured: (deviceId) => {
+      const state = cameras.get(deviceId);
+      if (!state || state.responseMeasuredAt === null) return null;
+      const response = responseAt(state, state.responseMeasuredAt);
+      return response.panContinuous || response.tiltContinuous;
+    },
+    follow: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const errors: FieldError[] = [];
+          if (!(request.x >= 0 && request.x <= 1)) {
+            errors.push({
+              path: 'x',
+              message: 'x is a point of the picture, 0 to 1 from the left.',
+            });
+          }
+          if (!(request.y >= 0 && request.y <= 1)) {
+            errors.push({
+              path: 'y',
+              message: 'y is a point of the picture, 0 to 1 from the top.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          if (offTarget(request.x, request.y) > 0.1) {
+            return refuse(
+              422,
+              PROBLEM_AUTOTRACK_NOTHING_THERE,
+              'Nothing to follow there',
+              'Click on a person or a vehicle in the picture.',
+            );
+          }
+          const { label, ...box } = MOCK_FOLLOW_TARGET;
+          const trackId = `track-${state.nextTrack++}`;
+          state.follow = { trackId, label, startedAt: new Date(now()).toISOString(), box };
+          return done({ trackId, label });
+        },
+        true,
+      ),
+    stopFollow: (deviceId) =>
+      withCamera(deviceId, (state) => {
+        state.follow = null;
+        return done(undefined);
+      }),
+    followState: (deviceId) =>
+      withCamera(deviceId, (state) =>
+        done(
+          state.follow === null
+            ? {
+                state: 'idle',
+                trackId: null,
+                label: null,
+                startedBy: null,
+                userName: null,
+                startedAt: null,
+                box: null,
+              }
+            : {
+                state: 'following',
+                trackId: state.follow.trackId,
+                label: state.follow.label,
+                startedBy: 'person',
+                userName: null,
+                startedAt: state.follow.startedAt,
+                box: state.follow.box,
+              },
+        ),
+      ),
     setReturnHomeAfter: (deviceId, seconds) => {
       const state = cameras.get(deviceId);
       if (state) state.returnHomeAfter = seconds;

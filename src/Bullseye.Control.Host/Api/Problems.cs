@@ -94,6 +94,18 @@ public static class Problems
     /// <summary>422: a calibration step asked to turn one way, and the camera is at the end of its range that way. Nothing moved; turn the other way.</summary>
     public const string PtzCalibrationNoRoom = "urn:bullseye:problem:ptz-calibration-no-room";
 
+    /// <summary>
+    /// 409 (1k): the camera may not follow a target. The <c>reason</c> extension says why: <c>autotrack_off</c> (<c>autotrack.enabled</c> is off),
+    /// <c>detection_off</c> (<c>detection.enabled</c> is off) or <c>no_ptz</c> (the camera has no PTZ that moves).
+    /// </summary>
+    public const string AutotrackOff = "urn:bullseye:problem:autotrack-off";
+
+    /// <summary>422 (1k): a click to follow found no person or vehicle at the point, nor near it. Nothing moved.</summary>
+    public const string AutotrackNothingThere = "urn:bullseye:problem:autotrack-nothing-there";
+
+    /// <summary>503 (1k): the camera's follow cannot run now (its analysis is not running, or the box cannot follow yet). Nothing moved.</summary>
+    public const string AutotrackUnavailable = "urn:bullseye:problem:autotrack-unavailable";
+
     /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
     public const string LastAdmin = "urn:bullseye:problem:last-admin";
 

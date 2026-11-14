@@ -659,6 +659,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
         builder.Services.AddSingleton(_ => new BoxMemory(BoxMemory.Read));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
+        builder.Services.AddSingleton<IPtzPresetUsers>(services => new Autotrack.AutotrackPresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
         builder.Services.AddSingleton<PtzService>();
         builder.Services.AddSingleton<IPtzSessionEnds>(services => services.GetRequiredService<PtzService>());
@@ -1203,6 +1204,7 @@ public static class ControlApp
         StreamTuneApi.Map(api);
         AudioEncoderApi.Map(api);
         PtzApi.Map(api);
+        Autotrack.AutotrackApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
         Talk.TalkApi.Map(api);
