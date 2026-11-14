@@ -507,14 +507,8 @@ test('continuous autotrack moves wait for a measurement that found them', async 
   expect(unmeasured).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
   expect(unmeasured.errors?.[0]?.message).toContain('has not been measured');
 
-  // Measured before the calibration: no table of speeds, so no continuous moves were found to drive.
+  // What the measurement found counts, whatever the calibration (the speeds' table comes with it).
   await client.measurePtzResponse('yard');
-  expect(
-    (await problemOf(client.updateCameraSettings('yard', continuous))).errors?.[0]?.message,
-  ).toContain('found no continuous moves');
-  await client.updateCameraSettings('yard', {
-    values: { 'ptz.view_pan_share': 0.25, 'ptz.view_tilt_share': 0.25 },
-  });
   await client.updateCameraSettings('yard', continuous);
   const settings = await client.getCameraSettings('yard');
   expect(settings.values.find((value) => value.path === 'autotrack.move_mode')?.value).toBe(

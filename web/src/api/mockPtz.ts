@@ -539,10 +539,10 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       if (state) state.returnPreset = key;
     },
     continuousMeasured: (deviceId) => {
+      // What the measurement found, whatever the calibration (as the box reads it): the mocked camera that can be measured takes
+      // continuous moves at distinct speeds on both axes.
       const state = cameras.get(deviceId);
-      if (!state || state.responseMeasuredAt === null) return null;
-      const response = responseAt(state, state.responseMeasuredAt);
-      return response.panContinuous || response.tiltContinuous;
+      return !state || state.responseMeasuredAt === null ? null : true;
     },
     follow: (deviceId, request) =>
       withCamera(
