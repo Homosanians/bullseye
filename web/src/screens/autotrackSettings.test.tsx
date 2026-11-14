@@ -97,18 +97,18 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
     const fixes = await within(group).findAllByRole('button', {
-      name: /turn on detection|calibrate click to move|measure the response/,
+      name: /Turn on detection|Calibrate click to move|Measure the response/,
     });
     expect(fixes.map((fix) => fix.textContent)).toEqual([
-      'turn on detection',
-      'calibrate click to move',
-      'measure the response',
+      'Turn on detection',
+      'Calibrate click to move',
+      'Measure the response',
     ]);
 
-    await user.click(within(group).getByRole('button', { name: 'measure the response' }));
+    await user.click(within(group).getByRole('button', { name: 'Measure the response' }));
     expect(within(group).getByRole('button', { name: 'Measure response' })).toHaveFocus();
 
-    await user.click(within(group).getByRole('button', { name: 'turn on detection' }));
+    await user.click(within(group).getByRole('button', { name: 'Turn on detection' }));
     await waitFor(() => {
       expect(form.querySelector('[data-setting-path="detection.enabled"]')).toContainElement(
         document.activeElement as HTMLElement,
@@ -117,11 +117,11 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
 
     // Detection switched on in the same panel: its need goes before any save.
     await user.click(within(form).getByRole('switch', { name: 'Object detection' }));
-    expect(within(group).queryByRole('button', { name: 'turn on detection' })).toBeNull();
+    expect(within(group).queryByRole('button', { name: 'Turn on detection' })).toBeNull();
 
     // Back as it was, so that leaving the panel asks nothing.
     await user.click(within(form).getByRole('switch', { name: 'Object detection' }));
-    await user.click(within(group).getByRole('button', { name: 'calibrate click to move' }));
+    await user.click(within(group).getByRole('button', { name: 'Calibrate click to move' }));
     expect(window.location.hash).toBe(calibrateHref('yard'));
   });
 
@@ -185,7 +185,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(modes).getByRole('radio', { name: 'Continuous' })).toBeEnabled();
     expect(within(group).getByRole('button', { name: 'Measure again' })).toBeInTheDocument();
     // Measured: that need is met.
-    expect(within(group).queryByRole('button', { name: 'measure the response' })).toBeNull();
+    expect(within(group).queryByRole('button', { name: 'Measure the response' })).toBeNull();
   });
 
   test('no sideways scroll at 375 px: the rows wrap, nothing is set wider than the panel', async () => {
@@ -214,9 +214,9 @@ test('a camera that does not report where it points is not offered the measureme
   });
   const group = await within(form).findByRole('region', { name: 'Autotrack' });
   expect(within(group).queryByRole('button', { name: /Measure/ })).toBeNull();
-  expect(within(group).queryByRole('button', { name: 'measure the response' })).toBeNull();
+  expect(within(group).queryByRole('button', { name: 'Measure the response' })).toBeNull();
   // Orchard detects already (the mock box's last camera): nothing is left to do.
-  expect(within(group).queryByText(/Still to do/)).toBeNull();
+  expect(within(group).queryByText(/left to do/)).toBeNull();
 });
 
 test('Return to is Home until a preset is chosen, and Home again unsets it', async () => {

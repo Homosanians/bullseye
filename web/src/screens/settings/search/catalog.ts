@@ -51,13 +51,6 @@ import {
   MODEL_PATH,
   RATE_INFO,
 } from '../DetectionSettings';
-import {
-  AUTOTRACK_COOLDOWN_INFO,
-  AUTOTRACK_DEAD_ZONE_INFO,
-  AUTOTRACK_ENABLED_INFO,
-  AUTOTRACK_LOST_AFTER_INFO,
-  AUTOTRACK_MAX_DURATION_INFO,
-} from '../AutotrackSettings';
 import { english } from '../../../i18n/generated/english';
 import type { ModuleInfo } from '../../../api/types';
 import { moduleSearch, type ModuleCardId } from '../../../modules/search';
@@ -211,7 +204,7 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
   'cameras.autotrack': {
     id: 'cameras.autotrack',
     page: ['Cameras'],
-    title: 'Autotrack',
+    title: english.core.autotrackSettings.title,
     href: `${settings}/cameras`,
   },
   'cameras.wanted': {
@@ -950,8 +943,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'autotrack.enabled',
     card: 'cameras.autotrack',
-    label: 'Autotrack',
-    help: AUTOTRACK_ENABLED_INFO,
+    label: english.core.autotrackSettings.enabled,
+    help: english.core.autotrackSettings.enabledInfo,
     keywords: [
       'ptz',
       'autotrack',
@@ -966,29 +959,29 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'autotrack.lost_after',
     card: 'cameras.autotrack',
-    label: 'Give up after',
-    help: AUTOTRACK_LOST_AFTER_INFO,
+    label: english.core.autotrackSettings.lostAfter,
+    help: english.core.autotrackSettings.lostAfterInfo,
     keywords: ['ptz', 'autotrack', 'follow', 'lost', 'target lost', 'timeout', 'return'],
   },
   {
     key: 'autotrack.max_duration',
     card: 'cameras.autotrack',
-    label: 'Longest follow',
-    help: AUTOTRACK_MAX_DURATION_INFO,
+    label: english.core.autotrackSettings.maxDuration,
+    help: english.core.autotrackSettings.maxDurationInfo,
     keywords: ['ptz', 'autotrack', 'follow', 'duration', 'limit', 'maximum', 'timeout'],
   },
   {
     key: 'autotrack.dead_zone',
     card: 'cameras.autotrack',
-    label: 'Dead zone',
-    help: AUTOTRACK_DEAD_ZONE_INFO,
+    label: english.core.autotrackSettings.deadZone,
+    help: english.core.autotrackSettings.deadZoneInfo,
     keywords: ['ptz', 'autotrack', 'follow', 'middle', 'centre', 'center', 'jitter', 'calm'],
   },
   {
     key: 'autotrack.cooldown',
     card: 'cameras.autotrack',
-    label: 'Pause after',
-    help: AUTOTRACK_COOLDOWN_INFO,
+    label: english.core.autotrackSettings.cooldown,
+    help: english.core.autotrackSettings.cooldownInfo,
     keywords: ['ptz', 'autotrack', 'follow', 'cooldown', 'pause', 'filter', 'again'],
   },
   {

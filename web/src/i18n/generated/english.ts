@@ -740,5 +740,57 @@ export const english = {
         manage: "Every case: see, change and delete anyone's.",
       },
     },
+    autotrackSettings: {
+      title: 'Autotrack',
+      info: 'A PTZ camera follows a person or a vehicle by itself, from a click on its live picture or from a filter. A person who takes the camera always wins, and the follow ends.',
+      enabled: 'Autotrack',
+      enabledInfo:
+        'Lets a PTZ camera follow a person or a vehicle by itself. It also needs detection on for the camera. Off unless switched on.',
+      needs:
+        '{count, plural, one {One thing is left to do before this camera follows well.} other {# things are left to do before this camera follows well.}}',
+      needsLinks: 'What is left to do',
+      fixDetection: 'Turn on detection',
+      fixCalibration: 'Calibrate click to move',
+      fixResponse: 'Measure the response',
+      response: 'Response',
+      responseInfo:
+        'Times how the camera answers: how long before it starts to move, how long a step takes, and how fast the picture moves at each speed. The camera moves for about twenty seconds; pressing any of its controls ends it. Without it, autotrack moves the camera in steps with standard timings.',
+      measure: 'Measure response',
+      measureAgain: 'Measure again',
+      unreachable: 'The camera could not be reached. Try again.',
+      measured: 'Measured',
+      stepDelay: 'Delay before a step',
+      stepTime: 'Step time',
+      continuousDelay: 'Delay before turning',
+      panSpeeds: 'Left and right',
+      tiltSpeeds: 'Up and down',
+      notMeasured: 'Not measured',
+      seconds: '{seconds, number} s',
+      oneSpeed: '{speed, number} pictures a second',
+      speeds:
+        '{slowest, number} to {fastest, number} pictures a second, {count, plural, one {# speed} other {# speeds}}',
+      moveMode: 'How it moves',
+      moveModeInfo:
+        'How autotrack moves the camera. Auto turns it at a speed where the response measurement found that works, and moves it in steps otherwise. Steps moves it by an amount, as click to move does. Continuous turns it at a speed; it is offered once the measurement found it works. Set per camera only.',
+      returnTo: 'Return to',
+      returnInfo:
+        'Where the camera goes when a followed target is lost, a follow reaches its longest, or detection stops. After Stop, or when a person takes the camera, it stays where it is.',
+      home: 'Home',
+      presetGone: 'A preset that is gone (goes home)',
+      lostAfter: 'Give up after',
+      lostAfterInfo:
+        'How long a followed target may be out of sight before the follow ends and the camera goes back, 1 to 60 seconds.',
+      maxDuration: 'Longest follow',
+      maxDurationInfo:
+        'The longest a follow lasts before the camera goes back, up to an hour. 0 means no limit.',
+      advanced: 'Advanced',
+      deadZone: 'Dead zone',
+      deadZoneInfo:
+        'How far from the middle of the picture a followed target may be before the camera moves, as a share of the picture, 0.05 to 0.4. More is calmer; less keeps the target nearer the middle.',
+      deadZoneUnit: '0.05 to 0.4',
+      cooldown: 'Pause after',
+      cooldownInfo:
+        'After a follow ends and the camera is back, how long before a filter may start the next one, 0 to 600 seconds. A click to follow never waits for it.',
+    },
   },
 } as const;
