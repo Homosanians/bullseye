@@ -25,6 +25,9 @@ public sealed class Tier2Executor
     /// <summary>The media core's longest wait for fragments still being written.</summary>
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
+    /// <summary>The most figures of its own a module sends with one job (its manifest declares at most as many).</summary>
+    public const int MaxFigures = 8;
+
     /// <summary>How many units up to a moment are decoded whole (the rest for their references only), so that one which gives no frame leaves the one before it.</summary>
     private const int WholeAtMoment = 2;
 
@@ -154,8 +157,10 @@ public sealed class Tier2Executor
 
         TimeSpan wall = _time.GetElapsedTime(started);
         lease.Spent(outcome.InModels, wall - outcome.InModels);
+        lease.Finished(outcome.State, wall, outcome.InModels, run.Progress.Waited);
         Tier2Reply reply = Answer(job, outcome.State, outcome.Reason);
         reply.Enrichments.AddRange(outcome.Enrichments);
+        reply.Figures.AddRange(run.Figures());
         reply.AcceleratorSeconds = outcome.InModels.TotalSeconds;
         reply.WallSeconds = wall.TotalSeconds;
         _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
@@ -293,6 +298,7 @@ public sealed class Tier2Executor
 
     private Tier2Reply Refuse(Tier2Job job, string reason)
     {
+        _pool.Refused(job.Module);
         _metrics?.Job(job.Module, Tier2States.Refused, 0, 0);
         return Answer(job, Tier2States.Refused, reason);
     }
@@ -336,6 +342,25 @@ public sealed class Tier2Executor
                 Volatile.Read(ref _frames), TimeSpan.FromTicks(Interlocked.Read(ref _modelTicks)));
 
         private static void AddTicks(ref long total, TimeSpan more) => Interlocked.Add(ref total, more.Ticks);
+
+        /// <summary>
+        /// The module's own figures after the job, at most <see cref="MaxFigures"/> (the wire's bound; the control host checks them
+        /// against the manifest). A module whose figures throw, or that has no models, sends none.
+        /// </summary>
+        public IEnumerable<ModuleFigure> Figures()
+        {
+            IReadOnlyList<Tier2Figure> figures;
+            try
+            {
+                figures = _models?.Figures ?? [];
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                return [];
+            }
+
+            return [.. figures.Take(MaxFigures).Select(figure => new ModuleFigure { Id = figure.Id ?? string.Empty, Value = figure.Value })];
+        }
 
         private void InModels(TimeSpan spent)
         {

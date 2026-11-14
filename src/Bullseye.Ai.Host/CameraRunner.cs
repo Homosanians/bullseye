@@ -47,6 +47,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private readonly ILogger _logger;
     private long _frames;
     private long _delivered;
+    private long _rateSkipped;
+    private double _inferenceMsTotal;
     private long _lastRateWarning = long.MinValue;
     private readonly HourlyCount _shedHour;
 
@@ -260,6 +262,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 ShedFramesHour = _shedHour.Over(shed),
                 ShedFramesTotal = shed,
                 LookbackFramesTotal = _slot.Lookbacks,
+                AnalysedFramesTotal = Interlocked.Read(ref _delivered),
+                RateSkippedFramesTotal = Interlocked.Read(ref _rateSkipped),
+                DecodeMsTotal = _decoding.DecodeMsTotal,
+                InferenceMsTotal = _inferenceMsTotal,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
@@ -377,6 +383,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         {
             _slot.Offer(frame, verdict.Priority, _order());
         }
+        else if (verdict.RateCapped)
+        {
+            Interlocked.Increment(ref _rateSkipped);
+        }
 
         if (verdict.Due || lookback.Count > 0)
         {
@@ -468,6 +478,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 lock (_gate)
                 {
                     _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);
+                    _inferenceMsTotal += frame.Elapsed.TotalMilliseconds;
                 }
 
                 _slot.Return(frame);

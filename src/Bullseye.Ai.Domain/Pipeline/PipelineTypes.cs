@@ -61,10 +61,17 @@ public enum DetectionPriority
     AlertZoneTrack = 2,
 }
 
-/// <summary>Whether a decoded frame is due for the detector, and its place in the worker's order.</summary>
+/// <summary>
+/// Whether a decoded frame is due for the detector, and its place in the worker's order. <see cref="RateCapped"/>: not due only
+/// because the camera's rate cap is not due yet (AI load counts these as skipped); a sleeping camera's frames are not.
+/// </summary>
 public readonly record struct FrameVerdict(bool Due, DetectionPriority Priority)
 {
     public static FrameVerdict NotDue { get; } = new(false, DetectionPriority.TierZero);
+
+    public static FrameVerdict Capped { get; } = new(false, DetectionPriority.TierZero) { RateCapped = true };
+
+    public bool RateCapped { get; init; }
 }
 
 /// <summary>The phases a reported track goes through. A tentative or unmoved track is never reported.</summary>

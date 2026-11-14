@@ -44,7 +44,17 @@ public interface ITier2Models : IDisposable
         ArgumentNullException.ThrowIfNull(found);
         return [.. found.Select((finding, index) => new Tier2Conclusion(index, finding.ValueJson, finding.Confidence))];
     }
+
+    /// <summary>
+    /// The module's own figures now (AI load, 2026-11-15), read after each job: values of the metrics its manifest declares, by id
+    /// (a counter as its running total, a gauge as its value). The host passes on at most 8 and the control host keeps only the
+    /// declared ids with finite values. None by default.
+    /// </summary>
+    IReadOnlyList<Tier2Figure> Figures => [];
 }
+
+/// <summary>One of a module's own figures (<see cref="ITier2Models.Figures"/>).</summary>
+public readonly record struct Tier2Figure(string Id, double Value);
 
 /// <summary>One thing a job answers with (<see cref="ITier2Models.Conclude"/>).</summary>
 /// <param name="Finding">The index, in the job's findings, of the one whose kind, picture and moment it keeps.</param>

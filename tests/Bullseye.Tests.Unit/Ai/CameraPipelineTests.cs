@@ -81,6 +81,25 @@ public class CameraPipelineTests
     }
 
     [Fact]
+    public void Only_frames_the_awake_cameras_rate_cap_passes_over_are_marked_rate_capped()
+    {
+        // AI load: an awake camera at 2 a second of 10 frames a second skips 8 of each 10 for its cap; a sleeping one skips none.
+        var awake = new PipelineRig(PipelineRig.Settings(rateFps: 2, always: true));
+        var asleep = new PipelineRig(PipelineRig.Settings(rateFps: 2));
+        int capped = 0, cappedAsleep = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            double seconds = i / 10.0;
+            capped += awake.Step(seconds, PipelineRig.Walker(0.4)).RateCapped ? 1 : 0;
+            cappedAsleep += asleep.Step(seconds, PipelineRig.Walker(0.4)).RateCapped ? 1 : 0;
+        }
+
+        Assert.Equal(100 - awake.DetectorCalls.Count, capped);
+        Assert.InRange(capped, 78, 82);
+        Assert.Equal(0, cappedAsleep);
+    }
+
+    [Fact]
     public void Motion_calls_the_detector_at_the_camera_cap()
     {
         var rig = new PipelineRig(PipelineRig.Settings(rateFps: 2));
