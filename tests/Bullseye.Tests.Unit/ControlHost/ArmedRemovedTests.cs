@@ -29,6 +29,7 @@ public class ArmedRemovedTests
         IServiceCollection? registered = null;
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => registered = services);
 
+        await host.SignInAsync();
         JsonNode document = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!;
         IEnumerable<string> paths = document["paths"]!.AsObject().Select(path => path.Key);
         IEnumerable<string> schemas = document["components"]!["schemas"]!.AsObject().Select(schema => schema.Key);

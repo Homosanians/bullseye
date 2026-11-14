@@ -16,15 +16,17 @@ namespace Bullseye.Control.Host.Hosting;
 /// <see cref="ServingCertificate"/>, and on <see cref="ControlOptions.HttpPort"/> plain HTTP that
 /// only redirects to HTTPS on <see cref="ControlOptions.PublicHttpsPort"/>. No session, cookie or
 /// body is ever handled over plain HTTP, but for one: a camera's Basic Notification
-/// (<see cref="CameraNotifyApi"/>), taken with no session and its cookies dropped. No HSTS: a self-signed certificate under HSTS can no
-/// longer be clicked through, so a renewed or changed certificate would lock the owner out.</item>
+/// (<see cref="CameraNotifyApi"/>), taken with no session and its cookies dropped. No HSTS with the box's own certificate: one from its
+/// local CA under HSTS can no longer be clicked through, so a renewed or changed certificate would lock the owner out. With the
+/// user's own (<c>BULLSEYE_TLS_CERT</c>) HTTPS answers carry it (<see cref="SecurityHeaders.SendsHsts"/>).</item>
 /// <item>Behind a reverse proxy (<see cref="ControlOptions.ProxyMode"/>): plain HTTP on
 /// <see cref="ControlOptions.HttpPort"/> only; the proxy ends TLS. Its <c>X-Forwarded-For</c>,
 /// <c>-Proto</c> and <c>-Host</c> are believed when the connection comes from one of
 /// <see cref="ControlOptions.TrustedProxies"/> and from nobody else, and for one hop only (the
 /// entry the listed proxy added). With them the session cookie's <c>Secure</c>, the cross-site
 /// check and <see cref="ClientAddress"/> all see the browser's scheme, host and address.
-/// Under a <see cref="ControlOptions.BasePath"/> only paths below it are served.</item>
+/// Under a <see cref="ControlOptions.BasePath"/> only paths below it are served. HSTS is sent when a listed proxy forwards
+/// <c>https</c>.</item>
 /// </list>
 /// In proxy mode the plain port serves the listed proxies and loopback (the box's own health
 /// check) only; any other connection gets 403 <see cref="Problems.NotThroughProxy"/>, judged on

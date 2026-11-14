@@ -9,8 +9,10 @@ namespace Bullseye.Control.Host.Api;
 /// Where the access decision is applied to the API.
 /// <list type="bullet">
 /// <item>Every request under <c>/api</c> needs a session (<see cref="UseSessionGate"/>), unless its route is marked with
-/// <see cref="AllowWithoutSession"/>; only <c>GET session</c>, <c>POST session</c>,
-/// <c>POST setup</c> and the container's health check <c>GET health/ready</c> are. A route that forgets to say what it does still needs a session.</item>
+/// <see cref="AllowWithoutSession"/>. Fourteen are, each with its reason in <c>AccessTests.Open</c>: sign-in and first-run setup,
+/// the container's health check, the invite and share-link routes (a token is the proof), the sign-in form's words, the local
+/// CA's public certificate and a camera's event notifications. A route that forgets to say what it does still needs a session.
+/// The OpenAPI document, the one route outside <c>/api</c>, states <see cref="AccessAction.ChangeSystemSettings"/>: admins only.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a
 /// camera, the route's <c>id</c>. In Phase 1 the one user is an admin and the answer is yes, but
@@ -46,7 +48,7 @@ public static class Access
 
         await next(context).ConfigureAwait(false);
     });
-    /// <summary>Marks one of the four routes that answer without a session.</summary>
+    /// <summary>Marks one of the fourteen routes that answer without a session (<c>AccessTests.Open</c>).</summary>
     public static RouteHandlerBuilder AllowWithoutSession(this RouteHandlerBuilder route) =>
         route.WithMetadata(new OpenRouteMetadata());
 

@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Localization;
@@ -1124,10 +1125,7 @@ public static class ControlApp
         // stripped yet here, so an API path under it is looked for below it.
         app.Use((context, next) =>
         {
-            IHeaderDictionary headers = context.Response.Headers;
-            headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = "DENY";
-            headers["Referrer-Policy"] = "same-origin";
+            SecurityHeaders.Add(context, options);
             PathString path = context.Request.Path;
             if (options.BasePath.Length > 0 && path.StartsWithSegments(options.BasePath, StringComparison.Ordinal, out PathString below))
             {
@@ -1136,7 +1134,7 @@ public static class ControlApp
 
             if (path.StartsWithSegments("/api"))
             {
-                headers.CacheControl = "no-store";
+                context.Response.Headers.CacheControl = "no-store";
             }
 
             return next(context);
@@ -1188,7 +1186,13 @@ public static class ControlApp
         app.UseModuleGate();
         if (options.ExposeOpenApi)
         {
-            app.MapOpenApi("openapi/{documentName}.json");
+            // The whole route map, admin and share routes included: for an admin only, refused and audited like any route.
+            if (app.MapOpenApi("openapi/{documentName}.json") is not RouteHandlerBuilder document)
+            {
+                throw new InvalidOperationException("The OpenAPI document is no longer a route handler: its access filter would not run.");
+            }
+
+            document.RequireAccess(AccessAction.ChangeSystemSettings);
         }
 
         RouteGroupBuilder api = app.MapApi();

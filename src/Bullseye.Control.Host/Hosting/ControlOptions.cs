@@ -41,8 +41,18 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_LOG_LEVEL</c>: the default log level, a name of <see cref="Microsoft.Extensions.Logging.LogLevel"/>. Default Information.</summary>
     public LogLevel LogLevel { get; init; } = LogLevel.Information;
 
-    /// <summary><c>BULLSEYE_OPENAPI=1</c>: serve the OpenAPI document at <c>/openapi/v1.json</c>. Off by default; <c>0</c> is off too.</summary>
+    /// <summary>
+    /// <c>BULLSEYE_OPENAPI=1</c>: serve the OpenAPI document at <c>/openapi/v1.json</c>, to a signed-in admin only (it maps every
+    /// route). Off by default; <c>0</c> is off too.
+    /// </summary>
     public bool ExposeOpenApi { get; init; }
+
+    /// <summary>
+    /// <c>BULLSEYE_CSP</c>: <c>report</c> (the default) sends the Content-Security-Policy as
+    /// <c>Content-Security-Policy-Report-Only</c>, so a browser only says in its console what it would block; <c>enforce</c> sends it
+    /// as <c>Content-Security-Policy</c> (<see cref="SecurityHeaders"/>).
+    /// </summary>
+    public bool EnforceContentSecurityPolicy { get; init; }
 
     /// <summary>
     /// <c>BULLSEYE_HOSTNAMES</c>: the DNS names the box is reached by, comma-separated, beside its
@@ -172,6 +182,19 @@ public sealed record ControlOptions
                 break;
             default:
                 problems.Add("BULLSEYE_OPENAPI must be 1 or 0.");
+                break;
+        }
+
+        bool enforceCsp = false;
+        switch (Value("BULLSEYE_CSP"))
+        {
+            case null or "report":
+                break;
+            case "enforce":
+                enforceCsp = true;
+                break;
+            default:
+                problems.Add("BULLSEYE_CSP must be report or enforce.");
                 break;
         }
 
@@ -332,6 +355,7 @@ public sealed record ControlOptions
             AdminPassword = Value(FirstAdminFromEnvironment.PasswordVariable),
             LogLevel = level,
             ExposeOpenApi = openApi,
+            EnforceContentSecurityPolicy = enforceCsp,
             Hostnames = hostnames,
         };
     }
@@ -355,7 +379,7 @@ public sealed record ControlOptions
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, RecordingsDirectory = {RecordingsDirectory}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath}, AiSocket = {AiSocket}, AiAddress = {AiAddress}, AiPidFile = {AiPidFile}, AiMarker = {AiMarker} }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, RecordingsDirectory = {RecordingsDirectory}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, EnforceContentSecurityPolicy = {EnforceContentSecurityPolicy}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath}, AiSocket = {AiSocket}, AiAddress = {AiAddress}, AiPidFile = {AiPidFile}, AiMarker = {AiMarker} }}");
 }
 
 /// <summary>
