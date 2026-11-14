@@ -25,6 +25,7 @@ public class ControlOptionsTests
         Assert.Null(options.AdminPassword);
         Assert.Equal(LogLevel.Information, options.LogLevel);
         Assert.False(options.ExposeOpenApi);
+        Assert.False(options.EnforceContentSecurityPolicy);
     }
 
     [Fact]
@@ -39,7 +40,8 @@ public class ControlOptionsTests
             ("BULLSEYE_ADMIN_USER", "admin"),
             ("BULLSEYE_ADMIN_PASSWORD", ""),
             ("BULLSEYE_LOG_LEVEL", "debug"),
-            ("BULLSEYE_OPENAPI", "1"));
+            ("BULLSEYE_OPENAPI", "1"),
+            ("BULLSEYE_CSP", "enforce"));
 
         Assert.Equal(("/srv/data", "/srv/keys", "/srv/web"), (options.DataDirectory, options.Keys, options.WebRoot));
         Assert.Equal("/srv/recordings", options.RecordingsDirectory);
@@ -47,6 +49,7 @@ public class ControlOptionsTests
         Assert.Equal(("admin", (string?)null), (options.AdminUser, options.AdminPassword));
         Assert.Equal(LogLevel.Debug, options.LogLevel);
         Assert.True(options.ExposeOpenApi);
+        Assert.True(options.EnforceContentSecurityPolicy);
     }
 
     [Theory]
@@ -59,6 +62,7 @@ public class ControlOptionsTests
     [InlineData("BULLSEYE_MEDIA_URL", "https://media.example:7443")]
     [InlineData("BULLSEYE_MEDIA_URL", "https://127.0.0.1:7443/some/path")]
     [InlineData("BULLSEYE_OPENAPI", "yes")]
+    [InlineData("BULLSEYE_CSP", "on")]
     public void A_value_that_cannot_be_used_stops_the_start_and_names_the_variable(string name, string value)
     {
         ControlStartException refused = Assert.Throws<ControlStartException>(() => From((name, value)));

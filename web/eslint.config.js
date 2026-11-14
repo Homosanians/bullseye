@@ -31,6 +31,68 @@ export default defineConfig(
     files: ['*.js', '*.ts', 'scripts/**', 'e2e/**', 'e2e-full/**'],
     languageOptions: { globals: { ...globals.node } },
   },
+  // No HTML sink in the app (security audit 2026-11-14, finding 6): i18next runs with escapeValue false, safe only while every
+  // string is a React text node. A translator's string, a camera name or an ONVIF field must never become markup.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+        },
+        {
+          selector: "Property[key.name='dangerouslySetInnerHTML']",
+          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+        },
+        {
+          selector: "Property[key.value='dangerouslySetInnerHTML']",
+          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]',
+          message:
+            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.value=/^(innerHTML|outerHTML)$/]',
+          message:
+            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
+          message: 'No HTML sink: insert elements, not markup (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+          message: 'No document.write (security audit 2026-11-14).',
+        },
+        {
+          selector: "JSXOpeningElement[name.name='Trans']",
+          message:
+            'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-i18next',
+              importNames: ['Trans'],
+              message:
+                'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Plain JavaScript files (this config, the scripts) import packages that ship no types.
   { files: ['**/*.js', '**/*.mjs'], extends: [tseslint.configs.disableTypeChecked] },
   prettier,

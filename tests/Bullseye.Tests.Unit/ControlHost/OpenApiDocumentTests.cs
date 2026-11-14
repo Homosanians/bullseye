@@ -29,6 +29,7 @@ public class OpenApiDocumentTests
     public async Task The_checked_in_document_is_what_the_server_generates()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
         string generated = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!.ToJsonString(Indented).ReplaceLineEndings("\n") + "\n";
         string path = CheckedInPath();
 
@@ -48,6 +49,7 @@ public class OpenApiDocumentTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: true);
 
+        await host.SignInAsync();
         string document = await host.Client.GetStringAsync("openapi/v1.json");
 
         Assert.DoesNotContain("bullseye.test", document, StringComparison.Ordinal);
@@ -59,6 +61,7 @@ public class OpenApiDocumentTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
+        await host.SignInAsync();
         string document = await host.Client.GetStringAsync("openapi/v1.json");
 
         Assert.DoesNotContain(ControlHostFixture.AdminPassword, document, StringComparison.Ordinal);
@@ -71,6 +74,7 @@ public class OpenApiDocumentTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
+        await host.SignInAsync();
         JsonNode document = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!;
         JsonObject paths = document["paths"]!.AsObject();
 
@@ -87,6 +91,7 @@ public class OpenApiDocumentTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
+        await host.SignInAsync();
         JsonNode document = JsonNode.Parse(await host.Client.GetStringAsync("openapi/v1.json"))!;
         JsonObject paths = document["paths"]!.AsObject();
 

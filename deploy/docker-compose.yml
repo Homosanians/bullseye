@@ -38,6 +38,8 @@ services:
       BULLSEYE_PROXY: ${BULLSEYE_PROXY:-}
       BULLSEYE_TRUSTED_PROXIES: ${BULLSEYE_TRUSTED_PROXIES:-}
       BULLSEYE_BASE_PATH: ${BULLSEYE_BASE_PATH:-}
+      # The Content-Security-Policy: report (the default, browsers only log what it would block) or enforce.
+      BULLSEYE_CSP: ${BULLSEYE_CSP:-}
       # The container's own ports (8443 and 8080 unless set).
       BULLSEYE_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-}
       BULLSEYE_HTTP_PORT: ${BULLSEYE_HTTP_PORT:-}

@@ -84,6 +84,7 @@ public sealed class ZonesApiTests
     {
         await using ControlHostFixture host = await HostAsync();
 
+        await host.SignInAsync();
         JsonElement document = JsonDocument.Parse(await host.Client.GetStringAsync("openapi/v1.json")).RootElement;
         JsonElement items = document.GetProperty("paths").GetProperty("/api/v1/devices/{id}/zones").GetProperty("put")
             .GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("items");
