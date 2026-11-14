@@ -1326,9 +1326,10 @@ export type SettingScalar = number | boolean | string;
 /**
  * One entry of a list setting: a plain string (`alerts.disabled_rules`) or a record of members
  * such as `{ source: 'onvif_profile_m', kind: 'person' }` (`events.counted`). A list replaces as
- * a whole: to change one entry, send the entire list.
+ * a whole: to change one entry, send the entire list. A member may itself be a list of such
+ * records (`plates.own_formats`: a format's `sets`).
  */
-export type SettingItem = string | Record<string, SettingScalar>;
+export type SettingItem = string | { [member: string]: SettingScalar | SettingItem[] };
 export type SettingData = SettingScalar | SettingItem[];
 
 /**
@@ -4462,6 +4463,11 @@ export interface PlateRead {
   format?: string | null;
   /** Add-only: the format's country, ISO 3166-1 alpha-2 (`RU`). Null or absent for `unknown` and older reads. */
   country?: string | null;
+  /**
+   * Add-only (2026-11-15): the format's script when it is not Latin (`cyrillic`, `greek`), so the
+   * text, kept as the reader gave it, is shown in it. Null or absent for Latin and older reads.
+   */
+  script?: string | null;
 }
 
 /** How a plate read matched the text searched for (1f D9, Q4). */

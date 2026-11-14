@@ -15,22 +15,64 @@ public sealed class EnrichmentTextTests
         Assert.Equal("0", EnrichmentText.Fold("O"));
         Assert.Equal("5", EnrichmentText.Fold("S"));
         Assert.Equal("0001125586", EnrichmentText.Fold("ODQILZSSBG"));
-        Assert.Equal(EnrichmentText.Fold("A123BC45"), EnrichmentText.Fold("A123BC4S"));
+        Assert.Equal(EnrichmentText.Fold("A123QW45"), EnrichmentText.Fold("A123QW4S"));
     }
 
     [Fact]
     public void A_russian_plate_in_cyrillic_and_in_latin_is_one_text_and_one_key()
     {
         // Synthetic, in the Russian shape: letter, three digits, two letters, region.
-        const string Cyrillic = "А123ВЕ77";
-        const string Latin = "A123BE77";
+        const string Cyrillic = "А123ВЕ00";
+        const string Latin = "A123BE00";
 
         Assert.Equal(Latin, EnrichmentText.Normalize(Cyrillic));
         Assert.Equal(EnrichmentText.Fold(Latin), EnrichmentText.Fold(Cyrillic));
         Assert.Equal("KMHOPCTYX", EnrichmentText.Normalize("кмнорстух"));
-        Assert.True(EnrichmentText.Matches("а12?ве77", Latin));
-        Assert.True(EnrichmentText.Matches("A12?BE77", Cyrillic));
-        Assert.Equal("A1***77", EnrichmentText.Redact(Cyrillic));
+        Assert.True(EnrichmentText.Matches("а12?ве00", Latin));
+        Assert.True(EnrichmentText.Matches("A12?BE00", Cyrillic));
+        Assert.Equal("A1***00", EnrichmentText.Redact(Cyrillic));
+    }
+
+    [Fact]
+    public void Look_alikes_of_cyrillic_beyond_russian_and_of_greek_are_their_latin_twins()
+    {
+        // Invented texts: Ukrainian and Belarusian І, Serbian Ј, Macedonian Ѕ; Greek capitals and small letters.
+        Assert.Equal("IJS", EnrichmentText.Normalize("ІЈЅ"));
+        Assert.Equal("ABEZHIKMNOPTYX", EnrichmentText.Normalize("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"));
+        Assert.Equal("ABE", EnrichmentText.Normalize("αβε"));
+        Assert.True(EnrichmentText.Matches("ΑΒΕ01", "ABE01"));
+        Assert.True(EnrichmentText.Matches("AІ1ВС", "AI1BC"));
+
+        // A letter with no Latin twin stays itself: typed in its script, it finds only itself.
+        Assert.Equal("Ж1Ө2Λ", EnrichmentText.Normalize("ж1ө2λ"));
+    }
+
+    [Fact]
+    public void A_key_stored_before_the_scripts_still_matches_and_is_the_same_key()
+    {
+        // An existing-style row: the text as the reader gave it (Latin), its search key as stored then: Fold of the Latin text.
+        const string StoredText = "A123BE00";
+        const string StoredKey = "A1238E00";
+
+        Assert.Equal(StoredKey, EnrichmentText.Fold(StoredText));
+        Assert.Equal(StoredKey, EnrichmentText.Fold("А123ВЕ00"));
+        Assert.Equal(StoredKey, EnrichmentText.FoldPattern("а123ве00"));
+        Assert.True(EnrichmentText.Matches("А123ВЕ00", StoredText));
+        Assert.True(EnrichmentText.Matches("A12?BE00", StoredText));
+    }
+
+    [Fact]
+    public void Each_script_s_look_alikes_land_on_distinct_latin_capitals()
+    {
+        foreach ((string script, IReadOnlyDictionary<char, char> table) in EnrichmentText.LookAlikes)
+        {
+            Assert.All(table, pair => Assert.True(char.IsAsciiLetterUpper(pair.Value), $"{script}: {pair.Key} lands on {pair.Value}"));
+            Assert.Equal(table.Count, table.Values.Distinct().Count());
+        }
+
+        // No character is in two scripts' tables, so the fold over every script is one map.
+        Assert.Equal(EnrichmentText.LookAlikes.Sum(script => script.Value.Count), EnrichmentText.LookAlikes.SelectMany(script => script.Value.Keys).Distinct().Count());
+        Assert.Equal(["latin", "cyrillic", "greek", "kana", "other"], EnrichmentText.LookAlikes.Keys);
     }
 
     [Fact]
@@ -42,21 +84,21 @@ public sealed class EnrichmentTextTests
     }
 
     [Fact]
-    public void A12_question_mark_BC45_finds_A123BC45()
+    public void A12_question_mark_QW45_finds_A123QW45()
     {
-        Assert.True(EnrichmentText.Matches("A12?BC45", "A123BC45"));
-        Assert.True(EnrichmentText.Matches("a12?bc4s", "A123BC45"));
-        Assert.False(EnrichmentText.Matches("A12?BC45", "A1234BC45"));
-        Assert.True(EnrichmentText.Matches("A1*45", "A1234BC45"));
-        Assert.True(EnrichmentText.Matches("*BC45", "A123BC45"));
-        Assert.False(EnrichmentText.Matches("*BC46", "A123BC45"));
+        Assert.True(EnrichmentText.Matches("A12?QW45", "A123QW45"));
+        Assert.True(EnrichmentText.Matches("a12?qw4s", "A123QW45"));
+        Assert.False(EnrichmentText.Matches("A12?QW45", "A1234QW45"));
+        Assert.True(EnrichmentText.Matches("A1*45", "A1234QW45"));
+        Assert.True(EnrichmentText.Matches("*QW45", "A123QW45"));
+        Assert.False(EnrichmentText.Matches("*QW46", "A123QW45"));
     }
 
     [Fact]
     public void An_entry_without_a_wildcard_matches_only_its_folded_text()
     {
-        Assert.True(EnrichmentText.Matches("A123BC45", "A123BC4S"));
-        Assert.False(EnrichmentText.Matches("A123BC45", "A123BC46"));
+        Assert.True(EnrichmentText.Matches("A123QW45", "A123QW4S"));
+        Assert.False(EnrichmentText.Matches("A123QW45", "A123QW46"));
         Assert.False(EnrichmentText.Matches(string.Empty, string.Empty));
     }
 
@@ -66,24 +108,24 @@ public sealed class EnrichmentTextTests
         DateTimeOffset at = new(2026, 11, 9, 8, 0, 0, TimeSpan.Zero);
         (string Text, DateTimeOffset At)[] reads =
         [
-            ("A123BC46", at.AddMinutes(5)),   // one change
-            ("A123BC45", at),                 // exact
-            ("A123BC4", at.AddMinutes(3)),    // one deletion
-            ("A123BC4S", at.AddMinutes(1)),   // exact once folded
+            ("A123QW46", at.AddMinutes(5)),   // one change
+            ("A123QW45", at),                 // exact
+            ("A123QW4", at.AddMinutes(3)),    // one deletion
+            ("A123QW4S", at.AddMinutes(1)),   // exact once folded
             ("X99", at.AddMinutes(9)),        // far
         ];
 
-        IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("A123BC45", reads, read => read.Text, read => read.At);
+        IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("A123QW45", reads, read => read.Text, read => read.At);
 
-        Assert.Equal(["A123BC4S", "A123BC45", "A123BC46", "A123BC4"], ranked.Select(read => read.Text));
-        Assert.Null(EnrichmentText.Distance("A12?BC45", "A124BC46"));
-        Assert.Equal(1, EnrichmentText.Distance("A123BC45", "A1238C451"));
+        Assert.Equal(["A123QW4S", "A123QW45", "A123QW46", "A123QW4"], ranked.Select(read => read.Text));
+        Assert.Null(EnrichmentText.Distance("A12?QW45", "A124QW46"));
+        Assert.Equal(1, EnrichmentText.Distance("A123QW45", "A1230W451"));
     }
 
     [Fact]
     public void A_plate_in_a_log_line_keeps_two_characters_each_end()
     {
-        Assert.Equal("A1***45", EnrichmentText.Redact("A1 23 BC45"));
+        Assert.Equal("A1***45", EnrichmentText.Redact("A1 23 QW45"));
         Assert.Equal("***", EnrichmentText.Redact("AB12"));
         Assert.Equal("***", EnrichmentText.Redact(null));
     }

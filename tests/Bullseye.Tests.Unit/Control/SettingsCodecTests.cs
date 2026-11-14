@@ -98,6 +98,7 @@ public class SettingsCodecTests
         [SettingPaths.PlateMinConfidence] = "0.8",
         [SettingPaths.PlateMinHeight] = "30",
         [SettingPaths.PlateFormats] = """["zz-car","zy-car"]""",
+        [SettingPaths.PlateOwnFormats] = """[{"id":"own-a","name":"Depot","country":"ZZ","script":"cyrillic","mask":"W 99","region":"99?","sets":[{"name":"W","characters":"ж"}]}]""",
         [SettingPaths.Tier2HourlySeconds] = "300",
         [SettingPaths.OvernightFrom] = "\"02:30\"",
         [SettingPaths.OvernightTo] = "\"05:00\"",

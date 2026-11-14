@@ -135,6 +135,7 @@ public static class SettingsResolver
             PlateMinConfidence = pass.Value(SettingCatalog.PlateMinConfidence, layer => layer.PlateMinConfidence, defaults.PlateMinConfidence),
             PlateMinHeight = pass.Value(SettingCatalog.PlateMinHeight, layer => layer.PlateMinHeight, defaults.PlateMinHeight),
             PlateFormats = pass.Reference(SettingCatalog.PlateFormats, layer => layer.PlateFormats, defaults.PlateFormats) ?? defaults.PlateFormats,
+            PlateOwnFormats = pass.Reference(SettingCatalog.PlateOwnFormats, layer => layer.PlateOwnFormats, defaults.PlateOwnFormats) ?? [],
             Tier2HourlySeconds = pass.Value(SettingCatalog.Tier2HourlySeconds, layer => layer.Tier2HourlySeconds, defaults.Tier2HourlySeconds),
             OvernightFrom = pass.Reference(SettingCatalog.OvernightFrom, layer => layer.OvernightFrom, defaults.OvernightFrom) ?? defaults.OvernightFrom,
             OvernightTo = pass.Reference(SettingCatalog.OvernightTo, layer => layer.OvernightTo, defaults.OvernightTo) ?? defaults.OvernightTo,

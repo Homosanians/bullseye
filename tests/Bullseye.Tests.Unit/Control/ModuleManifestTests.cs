@@ -105,7 +105,7 @@ public class ModuleManifestTests
         Assert.Equal("Licence plates", plates.Name);
         Assert.Equal(SettingPaths.Plates, plates.Switch.Setting);
         Assert.True(plates.Switch.PerCamera);
-        Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats], plates.Settings);
+        Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats, SettingPaths.PlateOwnFormats], plates.Settings);
         Assert.Equal("/api/v1/plates", plates.ApiPrefix);
         Assert.Equal(["plate_detect", "plate_ocr"], plates.Models);
         Assert.All(plates.Tables, table => Assert.True(table.Shared));
@@ -166,7 +166,7 @@ public class ModuleManifestTests
         IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(new SettingsLayer { PlateFormats = ["zz-car", "ZZ-car", "zz-car", "zz", "zz-"] }, SettingLayer.Global);
         Assert.Equal(["plates.formats[1]", "plates.formats[2]", "plates.formats[3]", "plates.formats[4]"], refused.Select(problem => problem.Path));
         Assert.Contains("once", refused[1].Message, StringComparison.Ordinal);
-        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [.. Enumerable.Range(0, 33).Select(i => $"zz-car{i}")] }, SettingLayer.Global));
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [.. Enumerable.Range(0, SettingLimits.MaxPlateFormats + 1).Select(i => $"zz-car{i}")] }, SettingLayer.Global));
     }
 
     [Fact]
@@ -174,10 +174,10 @@ public class ModuleManifestTests
     {
         // Not the default on purpose: a value the AI side could not read would fall back to the default and pass unseen.
         IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateFormat> catalogue = Bullseye.Ai.Domain.Plates.PlateFormats.Parse("""
-            {"version": 1, "formats": [
-              {"id": "zz-car", "country": "ZZ", "kind": "car", "enabledByDefault": true, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
+            {"version": 2, "formats": [
+              {"id": "zz-car", "country": "ZZ", "kind": "car", "script": "latin", "source": "invented", "enabledByDefault": true, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
                "sets": [{"name": "N", "characters": "123"}], "fold": [], "fields": [{"name": "main", "pattern": ["N"]}]},
-              {"id": "zy-car", "country": "ZY", "kind": "car", "enabledByDefault": false, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
+              {"id": "zy-car", "country": "ZY", "kind": "car", "script": "latin", "source": "invented", "enabledByDefault": false, "layout": {"lines": 1, "aspect": 4, "regionBox": "none"},
                "sets": [{"name": "N", "characters": "123"}], "fold": [], "fields": [{"name": "main", "pattern": ["N"]}]}
             ]}
             """);
@@ -186,6 +186,78 @@ public class ModuleManifestTests
 
         Assert.Empty(Bullseye.Ai.Domain.Plates.PlateFormats.Enabled(catalogue, Sent([])));
         Assert.Equal(["zy-car", "zz-car"], Bullseye.Ai.Domain.Plates.PlateFormats.Enabled(catalogue, Sent(["zy-car", "zz-car"])).Select(format => format.Id));
+    }
+
+    [Fact]
+    public void The_own_formats_an_admin_defines_reach_the_decoder_as_defined()
+    {
+        // Through the codec as the API takes them, the effective settings, and the job's settings, to the AI side's compiler.
+        var problems = new List<SettingProblem>();
+        SettingsLayer layer = SettingsCodec.Parse("""
+            {"plates.own_formats": [{"id": "own-depot", "name": "Depot", "script": "cyrillic", "mask": "W 99", "region": "99?",
+                                     "sets": [{"name": "W", "characters": "ав"}]}],
+             "plates.formats": ["own-depot"]}
+            """, problems);
+        Assert.Empty(problems);
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
+        EffectiveSettings settings = BuiltInDefaults.Settings with { PlateOwnFormats = layer.PlateOwnFormats!, PlateFormats = layer.PlateFormats! };
+        IReadOnlyDictionary<string, string> sent = ModuleSettingValues.For(PlatesManifest(), settings);
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.PlateFormat> enabled = Bullseye.Ai.Domain.Plates.PlateTier2Family.Enabled(Bullseye.Ai.Domain.Plates.PlateFormats.Builtin, sent);
+
+        Bullseye.Ai.Domain.Plates.PlateFormat own = Assert.Single(enabled);
+        Assert.Equal(("own-depot", "Depot", "cyrillic"), (own.Id, own.Name, own.Script));
+        Assert.Equal(["AB", "0123456789", "0123456789", "0123456789"], own.Templates[0]);
+        Assert.True(own.Fits("A123"));
+        Assert.True(own.Fits("B1234"));
+        Assert.False(own.Fits("AB012"));
+    }
+
+    [Theory]
+    [InlineData("""{"id": "zz-car"}""", "plates.own_formats[0].id")]
+    [InlineData("""{"id": "own-b"}""", "plates.own_formats[1].id")]
+    [InlineData("""{"name": " "}""", "plates.own_formats[0].name")]
+    [InlineData("""{"name": "depot"}""", "plates.own_formats[1].name")]
+    [InlineData("""{"country": "zz"}""", "plates.own_formats[0].country")]
+    [InlineData("""{"script": "runic"}""", "plates.own_formats[0].script")]
+    [InlineData("""{"sets": []}""", "plates.own_formats[0].sets")]
+    [InlineData("""{"sets": [{"name": "w", "characters": "Q"}]}""", "plates.own_formats[0].sets[0].name")]
+    [InlineData("""{"sets": [{"name": "W", "characters": "Q_"}]}""", "plates.own_formats[0].sets[0].characters")]
+    [InlineData("""{"mask": "V9"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"mask": "?W9"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"mask": "W?"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"mask": "W_9"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"mask": "W999999999", "region": "9"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"mask": "W9?9?9?", "region": "99?9?"}""", "plates.own_formats[0].mask")]
+    [InlineData("""{"region": "X"}""", "plates.own_formats[0].region")]
+    public void An_own_format_that_cannot_be_decoded_is_refused_where_it_is_wrong(string change, string path)
+    {
+        // Two invented formats; the change is made to the first, whose name the second takes for a "taken" case.
+        JsonObject first = JsonNode.Parse("""{"id": "own-a", "name": "Depot", "script": "latin", "mask": "W 99", "sets": [{"name": "W", "characters": "QWZ"}]}""")!.AsObject();
+        JsonObject second = JsonNode.Parse("""{"id": "own-b", "name": "Yard", "script": "cyrillic", "mask": "9 W", "sets": [{"name": "W", "characters": "ж"}]}""")!.AsObject();
+        JsonObject target = path.Contains("[1]", StringComparison.Ordinal) ? second : first;
+        foreach ((string key, JsonNode? value) in JsonNode.Parse(change)!.AsObject())
+        {
+            target[key] = key == "id" && path.Contains("[1]", StringComparison.Ordinal) ? "own-a" : key == "name" && path.Contains("[1]", StringComparison.Ordinal) ? "depot" : value?.DeepClone();
+        }
+
+        var problems = new List<SettingProblem>();
+        SettingsLayer layer = SettingsCodec.Parse($$"""{"plates.own_formats": [{{first.ToJsonString()}}, {{second.ToJsonString()}}]}""", problems);
+        Assert.Empty(problems);
+
+        // The first problem is where it is wrong; a mask naming a set the change took away is refused too.
+        Assert.Equal(path, SettingsValidator.Validate(layer, SettingLayer.Global)[0].Path);
+    }
+
+    [Fact]
+    public void Own_formats_are_global_and_a_letter_the_reader_cannot_give_is_kept()
+    {
+        var own = new OwnPlateFormat("own-a", "Yard", null, "cyrillic", "W9", null, [new OwnPlateSet("W", "ж")]);
+
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PlateOwnFormats = [own] }, SettingLayer.Global));
+        Assert.NotEmpty(SettingsValidator.Validate(new SettingsLayer { PlateOwnFormats = [own] }, SettingLayer.Camera));
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateOwnFormats = [.. Enumerable.Range(0, 17).Select(i => own with { Id = $"own-{i}", Name = $"N{i}" })] }, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PlateFormats = ["own-a", "zz-car"] }, SettingLayer.Camera));
     }
 
     [Fact]

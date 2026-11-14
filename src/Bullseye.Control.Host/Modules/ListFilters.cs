@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -180,4 +181,37 @@ public sealed class ListFilterBackfill(ControlDatabase database, ILogger logger)
 
     /// <summary>Gives every list without a filter its filter; how many.</summary>
     public int Run() => database.Write(ListFilters.Backfill);
+}
+
+/// <summary>
+/// At start, every watch-list entry's search key is made again with today's fold (<see cref="EnrichmentText.FoldPattern"/>): an entry saved
+/// before the script look-alikes (2026-11-15) with a Cyrillic І, Ј or Ѕ or a Greek capital kept the key of the letter itself, so the
+/// duplicate check and "Add to list" would miss it. Idempotent: an entry whose key is already today's is not written.
+/// </summary>
+public sealed class MemberKeyRefresh(IdentityStore identities, ILogger logger) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            int changed = Run();
+            if (changed > 0)
+            {
+                ControlLog.MemberKeysRekeyed(logger, changed);
+            }
+        }
+#pragma warning disable CA1031 // A failed refresh writes nothing and is tried again at the next start; it must never stop the host.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.MemberKeysRekeyFailed(logger, error.GetType().Name);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Gives every entry today's key; how many changed.</summary>
+    public int Run() => identities.Rekey(EnrichmentText.FoldPattern);
 }

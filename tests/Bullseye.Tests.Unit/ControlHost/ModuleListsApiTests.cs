@@ -42,7 +42,7 @@ public sealed class ModuleListsApiTests
 
     /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
     private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true, bool low = false,
-        string? format = null, string? country = null)
+        string? format = null, string? country = null, string? script = null)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
         var objects = host.Services.GetRequiredService<ObjectStore>();
@@ -53,7 +53,7 @@ public sealed class ModuleListsApiTests
         string id = enrichments.NewId();
         string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
         string normal = EnrichmentText.Normalize(text);
-        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low, format, country }),
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low, format, country, script }),
             confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start)));
         return id;
     }
@@ -289,18 +289,41 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task An_entry_saved_before_the_script_look_alikes_gets_today_s_key_once_at_start()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var people = host.Services.GetRequiredService<IdentityStore>();
+        Identity vehicle = people.Create("plates", "plate", null, "admin");
+
+        // Invented, in no format: saved before 2026-11-15, when the Ukrainian І was kept as itself and keyed so (Q folds to 0).
+        const string Saved = "AІ1QW";
+        people.AddMember("plates", vehicle.Id, "plate_text", Saved, "AІ10W");
+        Assert.Empty(people.FindByKey("plates", EnrichmentText.FoldPattern("AI1QW")));
+
+        var refresh = host.Services.GetRequiredService<MemberKeyRefresh>();
+
+        // The same entry typed today, in Latin or with the Ukrainian letter, now finds it; a second run changes nothing.
+        Assert.Equal(1, refresh.Run());
+        Assert.Equal([vehicle.Id], people.FindByKey("plates", EnrichmentText.FoldPattern("AI1QW")).Select(identity => identity.Id));
+        Assert.Equal("A110W", Assert.Single(people.Members(vehicle.Id)).SearchKey);
+        Assert.Equal(0, refresh.Run());
+    }
+
+    [Fact]
     public async Task A_read_says_the_format_it_was_fitted_to_and_its_country()
     {
         await using ControlHostFixture host = await StartAsync();
         string older = Read(host, "gate", "QX7KZ93", 0.9, 30);
         string unknown = Read(host, "gate", "WW1234", 0.4, 20, format: "unknown");
-        string fitted = Read(host, "gate", "ZQ1234", 0.9, 10, format: "zz-car", country: "ZZ");
+        string fitted = Read(host, "gate", "ZQ1234", 0.9, 10, format: "zz-car", country: "ZZ", script: "cyrillic");
 
         JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray()];
 
         Assert.Equal([fitted, unknown, older], items.Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(["zz-car", "unknown", null], items.Select(item => item.GetProperty("format").GetString()));
         Assert.Equal(["ZZ", null, null], items.Select(item => item.GetProperty("country").GetString()));
+        // The script a read is shown in (2026-11-15); Latin and older reads state none.
+        Assert.Equal(["cyrillic", null, null], items.Select(item => item.GetProperty("script").GetString()));
     }
 
     [Fact]

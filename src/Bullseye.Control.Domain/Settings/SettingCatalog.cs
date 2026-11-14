@@ -104,6 +104,7 @@ public static class SettingPaths
     public const string PlateMinConfidence = "plates.min_confidence";
     public const string PlateMinHeight = "plates.min_height";
     public const string PlateFormats = "plates.formats";
+    public const string PlateOwnFormats = "plates.own_formats";
     public const string Tier2HourlySeconds = "analysis.tier2_hourly_seconds";
     public const string OvernightFrom = "analysis.overnight_from";
     public const string OvernightTo = "analysis.overnight_to";
@@ -413,6 +414,9 @@ public static class SettingCatalog
     public static SettingInfo PlateFormats { get; } = new(
         SettingPaths.PlateFormats, GlobalAndCamera, "plate formats", "The plate formats reads are fitted to, first preferred: each read takes the one it fits best, and the order settles only near-ties, so a foreign plate is never forced into the first. A read that fits none is kept as unknown format and never alerts. Empty fits none.");
 
+    public static SettingInfo PlateOwnFormats { get; } = new(
+        SettingPaths.PlateOwnFormats, GlobalOnly, "own plate formats", "Plate formats of your own, for plates no listed country has: each a name, its letters in its script and a mask (a set's letter for one of its letters, 9 for a digit, ? after either when it may be left out, spaces and dashes as on the plate). Each joins the plate formats list, where it is switched on and ranked.");
+
     // The tier-2 budget (1f D6, D6b, Q3): one cap shared by every tier-2 module, counted in whole-job wall time (decoding included).
     public static SettingInfo Tier2HourlySeconds { get; } = new(
         SettingPaths.Tier2HourlySeconds, GlobalAndCamera, "seconds", "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally the box's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.");
@@ -594,6 +598,7 @@ public static class SettingCatalog
         PlateMinConfidence,
         PlateMinHeight,
         PlateFormats,
+        PlateOwnFormats,
         Tier2HourlySeconds,
         OvernightFrom,
         OvernightTo,

@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { ModuleSettingsContribution } from '../api/types';
 import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
-import { NumberSetting, OnOffSetting, RankedListSetting } from '../screens/settings/fields';
+import {
+  current,
+  NumberSetting,
+  OnOffSetting,
+  RankedListSetting,
+} from '../screens/settings/fields';
 import settingsStyles from '../screens/settings/settings.module.css';
 import type { SettingsScope } from '../screens/settings/useSettingsScope';
 import { contributionsAt, drawnRows } from './contributions';
@@ -28,7 +33,15 @@ function ContributedRows({
   layer: 'global' | 'camera';
 }) {
   const { t, i18n } = useTranslation('core');
-  const words = { t, language: i18n.language };
+  const words = {
+    t,
+    language: i18n.language,
+    // A setting this layer does not list (a global-only one, on a camera's panel) reads as it inherits.
+    value: (setting: string) =>
+      scope.stored(setting) === undefined
+        ? (scope.inherited(setting) ?? null)
+        : current(scope, setting),
+  };
   return drawnRows(module, contribution).map((path) => {
     const field = fieldOf(module, path);
     if (!field) return null;
@@ -59,6 +72,8 @@ function ContributedRows({
             empty={field.empty(words)}
           />
         );
+      case 'custom':
+        return <field.Row key={path} scope={scope} layer={layer} path={path} label={field.label} />;
       case 'onoff':
         return (
           <OnOffSetting key={path} scope={scope} layer={layer} path={path} label={field.label} />

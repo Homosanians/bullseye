@@ -60,7 +60,8 @@ public sealed record SaveModuleIdentityRequest(string? Name, IReadOnlyList<strin
 /// asked for, <paramref name="Match"/> says how the read matched it: <c>exact</c> as written, <c>similar</c> only with characters an OCR
 /// confuses folded alike (Q4), <c>near</c> one character off (D9); null without a text. <paramref name="Format"/> is the format the module
 /// fitted the text to, <c>unknown</c> when it fitted none, and <paramref name="Country"/> that format's country (ISO 3166-1 alpha-2); both
-/// null for a read stored before formats (add-only, 2026-11-10).
+/// null for a read stored before formats (add-only, 2026-11-10). <paramref name="Script"/> is its format's script when not Latin, so the
+/// text, kept as the reader gave it, is shown in it (add-only, 2026-11-15).
 /// </summary>
 public sealed record ModuleReadModel(
     string Id,
@@ -78,7 +79,8 @@ public sealed record ModuleReadModel(
     bool Low,
     string? Match,
     string? Format = null,
-    string? Country = null);
+    string? Country = null,
+    string? Script = null);
 
 /// <summary>A page of reads, newest first; <paramref name="Next"/> is the cursor of the next page, null on the last.</summary>
 public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, string? Next);
@@ -654,7 +656,7 @@ public static class ModuleListsApi
         bool contextKept = EnrichmentCropStore.IsCrop(row.CropRef) && crops.PathOf(EnrichmentCropStore.ContextOf(row.CropRef!)) is not null;
         ModuleNamedRef? vehicle = identity is null ? null : new ModuleNamedRef(identity.Identity.Id, identity.Identity.Name ?? (identity.Texts.Count > 0 ? identity.Texts[0] : string.Empty));
         return new ModuleReadModel(row.Id, row.ObjectId, row.CameraId, row.At, row.Text, row.Confidence, lists, vehicle, CropPath(module, row.Id), url + "/context",
-            cropKept, contextKept, row.Low, null, row.Format, row.Country);
+            cropKept, contextKept, row.Low, null, row.Format, row.Country, row.Script);
     }
 
     /// <summary>How a read matched the text asked for: <c>exact</c>, <c>similar</c> or <c>near</c>; null without a text.</summary>

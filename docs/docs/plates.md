@@ -63,6 +63,7 @@ the module starts reading.
 | Minimum confidence | `plates.min_confidence` | 60 % | 50 to 99 % |
 | Minimum plate height | `plates.min_height` | 38 pixels | 8 to 200 pixels |
 | Plate formats | `plates.formats` | Russia, car | see [Plate formats](#plate-formats) |
+| Own plate formats | `plates.own_formats` | None | for the box only; see [Own formats](#own-formats) |
 
 **Minimum confidence** is how sure the reader must be of a read before it can notify. A read below
 it is still kept and shown, marked **Unsure**, and never notifies.
@@ -159,11 +160,29 @@ back. To delete them, use **Data** in the module's panel on **Settings › Modul
 The plate reader sees one character per place and is often torn between look-alikes: 0 and O, 8 and B. A plate format says which characters a country's plate allows at each place, so the reader's doubt is settled the way the plate itself allows.
 
 - **A format is data.** Each one lists its places (a Russian car plate: a letter, three digits, two letters, then a region of two or three digits), its layout, and the letters of other alphabets that stand for its own (the twelve Cyrillic letters that look Latin). A new country is a new entry in the module's formats file, never new code.
-- **Only the Russian car format ships now**, and it is on by default.
+- **Formats of many countries ship**: Europe, the CIS, North America and others, each with where it is stated (a regulation or a public page), so it can be checked. Only the Russian car format is on by default; add the others to the list.
+- **Alphabets.** Each format names its script (Latin, Cyrillic, Greek, kana). The reader reads Latin letters and digits, so a Cyrillic or Greek letter that looks like a Latin one is read as its twin, and the read is shown back in its script (a Russian plate in Cyrillic). Search takes either script: А123ВЕ00 and A123BE00 find the same reads.
+- **A format whose letters the reader cannot read** (Mongolian Ө, Japanese kana) is listed, but cannot be added: it says it needs a reader of its script. A format that leaves a few of its country's letters out says which (Germany's Ä, Ö, Ü): a plate with one is kept as unknown format. One whose longest forms are longer than the reader reads (10 characters) stops short of them and says so (India, car (longest forms not read)).
 - **Settings › Intelligence › Licence plates › Plate formats** lists the formats tried, first preferred. A camera can have its own list in its panel's Detection group.
 - **The best fit wins, not the first.** Each read is fitted to every listed format, and the format the reader had to be pushed least to fit is kept. The order only settles near-ties, so a foreign car is never forced into the first format.
 - **Not a replacement of characters afterwards.** The read is decoded from the reader's own confidence in every character, place by place: a sure character costs much to change, a doubtful one little.
 - **The frames of one vehicle vote within one format.** The format most of the frames fit, most surely, is the vehicle's; its characters are then voted.
+
+## Own formats
+
+For plates no listed country has (a site's own passes, a country not listed yet), an administrator
+defines formats of their own under **Settings › Intelligence › Licence plates › Own plate formats**:
+a name, a country if there is one, the script its letters are in, its sets of letters (typed in that
+script), and a mask:
+
+- a set's letter (L) stands for one of that set's letters, 9 for a digit;
+- ? after either marks one that may be left out;
+- spaces, dashes, dots and slashes are as on the plate, and never read.
+
+So `L 999 LL` is a letter, three digits and two letters, and a region mask `99 9?` two or three
+digits. A format may have at most 10 characters with its region, and at most 4 marked ?. A new
+format joins the plate formats list at its end, where it is ranked like any other; one whose letters
+the reader cannot read is kept, but no read is fitted to it.
 
 ## Unknown format
 

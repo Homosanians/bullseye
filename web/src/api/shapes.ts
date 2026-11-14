@@ -552,8 +552,13 @@ export function isStreamTest(value: unknown): value is StreamTest {
 const isSettingScalar = (value: unknown): value is SettingScalar =>
   isNumber(value) || isString(value) || typeof value === 'boolean';
 
+// A member of a record may itself be a list of items (`plates.own_formats`: a format's `sets`).
 const isSettingItem = (value: unknown): value is SettingItem =>
-  isString(value) || (isRecord(value) && Object.values(value).every(isSettingScalar));
+  isString(value) ||
+  (isRecord(value) &&
+    Object.values(value).every(
+      (member) => isSettingScalar(member) || (Array.isArray(member) && member.every(isSettingItem)),
+    ));
 
 const isSettingData = (value: unknown): value is SettingData | null =>
   value === null || isSettingScalar(value) || (Array.isArray(value) && value.every(isSettingItem));

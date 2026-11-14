@@ -1,4 +1,7 @@
 import type { TFunction } from 'i18next';
+import type { ComponentType } from 'react';
+import type { SettingData } from '../api/types';
+import type { SettingsScope } from '../screens/settings/useSettingsScope';
 
 /*
  * How a module's setting draws, by its path: a field spec. Each module keeps its own in its folder,
@@ -37,19 +40,43 @@ export interface OnOffFieldSpec extends FieldBase {
  */
 export interface RankedFieldSpec extends FieldBase {
   control: 'ranked';
-  /** The values, said in the UI's language (its catalog and `language` for `Intl`). */
-  choices: (words: FieldWords) => readonly { value: string; label: string }[];
+  /**
+   * The values, said in the UI's language (its catalog and `language` for `Intl`). A value that
+   * cannot be picked is `disabled`, its words saying why ("Mongolia, car (needs a Cyrillic reader)").
+   */
+  choices: (words: FieldWords) => readonly { value: string; label: string; disabled?: boolean }[];
   /** What an empty list means, in the UI's language, said on the control's line, never an error. */
   empty: (words: FieldWords) => string;
 }
 
-/** What a spec's words are made with: the `core` catalog's `t` and the UI's language. */
+/**
+ * A setting no core control draws (a list of a module's own records, such as the plates module's
+ * own formats): the module's own row, drawn at the place the manifest gives, with the same scope,
+ * layer and path as any other. It is a `SettingRow` like every setting, and edits the draft the
+ * page's Save bar saves.
+ */
+export interface CustomFieldSpec extends FieldBase {
+  control: 'custom';
+  Row: ComponentType<{
+    scope: SettingsScope;
+    layer: 'global' | 'camera';
+    path: string;
+    label: string;
+  }>;
+}
+
+/**
+ * What a spec's words are made with: the `core` catalog's `t`, the UI's language, and the value a
+ * setting holds on the page (its edit, else what the box sent), so one row's choices can follow
+ * another's (the plate formats offer the own formats being written).
+ */
 export interface FieldWords {
   t: TFunction;
   language: string;
+  value?: (path: string) => SettingData | null;
 }
 
-export type FieldSpec = NumberFieldSpec | OnOffFieldSpec | RankedFieldSpec;
+export type FieldSpec = NumberFieldSpec | OnOffFieldSpec | RankedFieldSpec | CustomFieldSpec;
 
 /** What a module's `fields.ts` exports. */
 export interface FieldsModule {

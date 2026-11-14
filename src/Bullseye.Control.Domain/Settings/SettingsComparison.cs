@@ -140,6 +140,7 @@ public static class SettingsComparison
         Live(SettingPaths.PlateMinConfidence, before.PlateMinConfidence == after.PlateMinConfidence);
         Live(SettingPaths.PlateMinHeight, before.PlateMinHeight == after.PlateMinHeight);
         Live(SettingPaths.PlateFormats, before.PlateFormats.SequenceEqual(after.PlateFormats, StringComparer.Ordinal));
+        Live(SettingPaths.PlateOwnFormats, before.PlateOwnFormats.SequenceEqual(after.PlateOwnFormats));
         Live(SettingPaths.Tier2HourlySeconds, before.Tier2HourlySeconds == after.Tier2HourlySeconds);
         Live(SettingPaths.OvernightFrom, before.OvernightFrom == after.OvernightFrom);
         Live(SettingPaths.OvernightTo, before.OvernightTo == after.OvernightTo);

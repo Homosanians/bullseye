@@ -65,11 +65,17 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double UnknownFormatConfidence = 0.49;
 
-    /// <summary>The formats <c>plates.formats</c> enables among <paramref name="formats"/>, in the admin's order (<see cref="PlateFormats.Enabled"/>).</summary>
+    /// <summary>
+    /// The formats <c>plates.formats</c> enables among <paramref name="formats"/> and the admin's own (<c>plates.own_formats</c>,
+    /// <see cref="PlateFormats.Own"/>), in the admin's order (<see cref="PlateFormats.Enabled"/>).
+    /// </summary>
     public static IReadOnlyList<PlateFormat> Enabled(IReadOnlyList<PlateFormat> formats, IReadOnlyDictionary<string, string> settings)
     {
+        ArgumentNullException.ThrowIfNull(formats);
         ArgumentNullException.ThrowIfNull(settings);
-        return PlateFormats.Enabled(formats, settings.TryGetValue(PlateModule.FormatsSetting, out string? text) ? text : null);
+        IReadOnlyList<PlateFormat> own = PlateFormats.Own(settings.TryGetValue(PlateModule.OwnFormatsSetting, out string? defined) ? defined : null);
+        IReadOnlyList<PlateFormat> catalogue = own.Count == 0 ? formats : [.. formats, .. own.Where(format => formats.All(other => other.Id != format.Id))];
+        return PlateFormats.Enabled(catalogue, settings.TryGetValue(PlateModule.FormatsSetting, out string? text) ? text : null);
     }
 
     /// <summary>
@@ -147,9 +153,15 @@ public sealed class PlateTier2Family : ITier2Family
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
-        if (format is not null)
+        if (format is { Country.Length: > 0 })
         {
             value["country"] = format.Country;
+        }
+
+        // The format's script, so a read is shown in it (the text stays as the reader wrote it); Latin says nothing.
+        if (format is not null && format.Script != "latin")
+        {
+            value["script"] = format.Script;
         }
 
         return JsonSerializer.Serialize(value);

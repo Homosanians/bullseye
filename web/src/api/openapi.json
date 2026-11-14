@@ -26016,6 +26016,12 @@
               "null",
               "string"
             ]
+          },
+          "script": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

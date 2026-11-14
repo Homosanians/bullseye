@@ -8,7 +8,7 @@ import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
 import { regionNames } from './fields';
-import { formatWords } from './readWords';
+import { formatWords, readText } from './readWords';
 import styles from './plates.module.css';
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
@@ -61,7 +61,7 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
           />
         )}
         <span className={styles.what}>
-          <span className={styles.plateText}>{read.text}</span>
+          <span className={styles.plateText}>{readText(read)}</span>
           <span className={styles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
           {format !== null && <span className={styles.meta}>{format}</span>}
           {match !== null && <span className={styles.meta}>{match}</span>}

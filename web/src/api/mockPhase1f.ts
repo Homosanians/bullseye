@@ -18,6 +18,7 @@ import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
 import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
 import platesManifest from '../modules/plates/manifest.json';
+import { latinOf } from '../modules/plates/formatRules';
 import type { MockModuleSearch } from './mockPhase1c';
 import {
   PHASE_1F_ROUTES,
@@ -214,6 +215,7 @@ export const MOCK_PLATE_READS: readonly {
   low: boolean;
   format?: string;
   country?: string;
+  script?: string;
 }[] = [
   { id: 'read-1', camera: 'gate', minutesAgo: 5, text: 'ZZ1001', confidence: 0.96, low: false },
   {
@@ -236,11 +238,12 @@ export const MOCK_PLATE_READS: readonly {
     low: false,
     format: 'ru-car',
     country: 'RU',
+    script: 'cyrillic',
   },
 ];
 
 /** Upper case, letters and digits only (`?` and `*` kept in a pattern): how plate texts are written (1f Q4, simplified). */
-const normal = (text: string) => text.toUpperCase().replace(/[^A-Z0-9?*]/g, '');
+const normal = (text: string) => latinOf(text).replace(/[^A-Z0-9?*]/g, '');
 /** The characters an OCR confuses, folded to one (1f Q4): what alerts and the search match on. */
 const folded = (text: string) =>
   normal(text)
@@ -274,7 +277,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       text: read.text,
       confidence: read.confidence,
       low: read.low,
-      ...(read.format === undefined ? {} : { format: read.format, country: read.country ?? null }),
+      ...(read.format === undefined
+        ? {}
+        : { format: read.format, country: read.country ?? null, script: read.script ?? null }),
     }));
   const jobs = new Map<string, ReindexJob>();
 

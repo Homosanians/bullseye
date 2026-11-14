@@ -15,6 +15,12 @@ import {
 import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import {
+  LIMITS as OWN_LIMITS,
+  SCRIPTS,
+  ownFormatsOf,
+  problemsOf,
+} from '../modules/plates/formatRules';
+import {
   AUDIO_CODEC_PATH,
   AUDIO_CODECS,
   codecListProblem,
@@ -105,16 +111,46 @@ const detectorLabels = (value: SettingData) =>
     : 'Must be a list of person, vehicle and animal.';
 
 /** A plate format's id (the server's `SettingsValidator.FormatIds`): two lower-case letters, then hyphenated parts. */
-const FORMAT_ID = /^[a-z]{2}(-[a-z0-9]+)+$/;
+const FORMAT_ID = /^([a-z]{2}|own)(-[a-z0-9]+)+$/;
 
-/** `plates.formats`: at most 32 format ids, each once and at most 32 long; empty is allowed (every read is of unknown format). */
+/**
+ * `plates.formats`: at most 64 format ids (every one the formats file may hold and every own one), each once and at most 32 long;
+ * empty is allowed (every read is of unknown format).
+ */
 const plateFormats = (value: SettingData) => {
   if (!Array.isArray(value)) return 'Must be a list of format ids.';
-  if (value.length > 32) return 'At most 32 formats.';
+  if (value.length > OWN_LIMITS.ranked) return `At most ${OWN_LIMITS.ranked} formats.`;
   if (!value.every((id) => typeof id === 'string' && id.length <= 32 && FORMAT_ID.test(id))) {
     return 'Must be a format id, such as ru-car.';
   }
   return new Set(value).size === value.length ? null : 'Each format may be listed once.';
+};
+
+/**
+ * `plates.own_formats` (the server's `SettingsValidator.OwnPlateFormats`): at most 16, each an own
+ * id and a name once, a script, sets and masks in the one syntax. The first thing wrong is said.
+ */
+const ownPlateFormats = (value: SettingData) => {
+  if (!Array.isArray(value)) return 'Must be a list of plate formats.';
+  if (value.length > OWN_LIMITS.formats)
+    return `At most ${OWN_LIMITS.formats} formats of your own.`;
+  const formats = ownFormatsOf(value);
+  if (formats.length !== value.length)
+    return 'Each format needs an id, a name, a script, a mask and sets.';
+  const ids = new Set<string>();
+  for (const format of formats) {
+    if (!/^own(-[a-z0-9]+)+$/.test(format.id) || format.id.length > 32)
+      return 'Must be an own format id: own-, then lower-case letters and digits.';
+    if (ids.has(format.id)) return 'Each format may be listed once.';
+    ids.add(format.id);
+    if (!(SCRIPTS as readonly string[]).includes(format.script))
+      return `Must be one of ${SCRIPTS.join(', ')}.`;
+    const problems = problemsOf(format, formats);
+    if (problems.name === 'taken') return 'Another format of your own has this name.';
+    if (Object.keys(problems).length > 0)
+      return `${format.name}: not a plate format the reader can use.`;
+  }
+  return null;
 };
 
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'];
@@ -918,6 +954,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description:
       'The plate formats reads are fitted to, first preferred: each read takes the one it fits best, and the order settles only near-ties, so a foreign plate is never forced into the first. A read that fits none is kept as unknown format and never alerts. Empty fits none.',
     check: plateFormats,
+  },
+  {
+    path: 'plates.own_formats',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['plates.own_formats'] ?? null,
+    unit: 'own plate formats',
+    description:
+      "Plate formats of your own, for plates no listed country has: each a name, its letters in its script and a mask (a set's letter for one of its letters, 9 for a digit, ? after either when it may be left out, spaces and dashes as on the plate). Each joins the plate formats list, where it is switched on and ranked.",
+    check: ownPlateFormats,
   },
   {
     path: 'playback.event_lead_in',

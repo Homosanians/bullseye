@@ -8,6 +8,11 @@ import { Select } from './Select';
 export interface RankedChoice {
   value: string;
   label: string;
+  /**
+   * Listed in Add… but cannot be picked: its label says why ("Mongolia, car (needs a Cyrillic
+   * reader)"). One already in the list stays there, with its words, until removed.
+   */
+  disabled?: boolean;
 }
 
 export interface RankedListProps {
