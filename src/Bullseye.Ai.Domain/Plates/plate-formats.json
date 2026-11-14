@@ -846,7 +846,6 @@
       "script": "latin",
       "enabledByDefault": false,
       "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Norway",
-      "lettersLeftOut": "ÆØÅ",
       "layout": {
         "lines": 1,
         "aspect": 4.7,
@@ -1049,7 +1048,6 @@
       "script": "latin",
       "enabledByDefault": false,
       "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Turkey",
-      "lettersLeftOut": "ÇĞİÖŞÜ",
       "layout": {
         "lines": 1,
         "aspect": 4.7,

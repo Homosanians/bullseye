@@ -42,7 +42,7 @@ public sealed class ModuleListsApiTests
 
     /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
     private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true, bool low = false,
-        string? format = null, string? country = null)
+        string? format = null, string? country = null, string? script = null)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
         var objects = host.Services.GetRequiredService<ObjectStore>();
@@ -53,7 +53,7 @@ public sealed class ModuleListsApiTests
         string id = enrichments.NewId();
         string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
         string normal = EnrichmentText.Normalize(text);
-        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low, format, country }),
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low, format, country, script }),
             confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start)));
         return id;
     }
@@ -294,13 +294,15 @@ public sealed class ModuleListsApiTests
         await using ControlHostFixture host = await StartAsync();
         string older = Read(host, "gate", "QX7KZ93", 0.9, 30);
         string unknown = Read(host, "gate", "WW1234", 0.4, 20, format: "unknown");
-        string fitted = Read(host, "gate", "ZQ1234", 0.9, 10, format: "zz-car", country: "ZZ");
+        string fitted = Read(host, "gate", "ZQ1234", 0.9, 10, format: "zz-car", country: "ZZ", script: "cyrillic");
 
         JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray()];
 
         Assert.Equal([fitted, unknown, older], items.Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(["zz-car", "unknown", null], items.Select(item => item.GetProperty("format").GetString()));
         Assert.Equal(["ZZ", null, null], items.Select(item => item.GetProperty("country").GetString()));
+        // The script a read is shown in (2026-11-15); Latin and older reads state none.
+        Assert.Equal(["cyrillic", null, null], items.Select(item => item.GetProperty("script").GetString()));
     }
 
     [Fact]

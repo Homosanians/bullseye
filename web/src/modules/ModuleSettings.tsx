@@ -36,7 +36,11 @@ function ContributedRows({
   const words = {
     t,
     language: i18n.language,
-    value: (setting: string) => current(scope, setting),
+    // A setting this layer does not list (a global-only one, on a camera's panel) reads as it inherits.
+    value: (setting: string) =>
+      scope.stored(setting) === undefined
+        ? (scope.inherited(setting) ?? null)
+        : current(scope, setting),
   };
   return drawnRows(module, contribution).map((path) => {
     const field = fieldOf(module, path);
