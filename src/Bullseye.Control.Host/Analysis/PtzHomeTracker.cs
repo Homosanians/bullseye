@@ -134,8 +134,9 @@ public sealed class PtzHomeTracker : BackgroundService
         LastMove(cameraId) is { Holder.Kind: PtzHolderKind.Autotrack, Operation: PtzOperation.Move or PtzOperation.Center or PtzOperation.Stop };
 
     /// <summary>
-    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, not being read already, and neither
-    /// moving nor held by anyone (a read in the middle of an operator's moves would only compete with them).
+    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, and neither moving nor held by anyone
+    /// (a read in the middle of an operator's moves would only compete with them). A camera whose last read has yet to answer stays one: the poll itself
+    /// starts no second read of it, so that which cameras qualify never depends on a read in flight.
     /// </summary>
     public IReadOnlyList<string> PollTargets()
     {
@@ -150,7 +151,7 @@ public sealed class PtzHomeTracker : BackgroundService
 
             lock (_gate)
             {
-                if (_reading.Contains(camera) || (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving))
+                if (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving)
                 {
                     continue;
                 }
@@ -196,18 +197,26 @@ public sealed class PtzHomeTracker : BackgroundService
             }
 
             // A pass that failed waits for the next poll or change, never runs again at once.
-            TimeSpan wait = (failed ? NextPoll() : NextDue()) - _time.GetUtcNow();
-            if (failed && wait <= TimeSpan.Zero)
+            DateTimeOffset deadline = failed ? NextPoll() : NextDue();
+            if (failed && deadline <= _time.GetUtcNow())
             {
-                wait = PollEvery;
+                deadline = _time.GetUtcNow() + PollEvery;
             }
 
+            TimeSpan wait = deadline - _time.GetUtcNow();
             if (wait <= TimeSpan.Zero)
             {
                 continue;
             }
 
+            // The timer counts from when it is armed, not from the read above: a clock that passed the deadline in between would make it fire a whole wait
+            // late, so the deadline is checked again once it is armed.
             using var due = new CancellationTokenSource(wait, _time);
+            if (_time.GetUtcNow() >= deadline)
+            {
+                continue;
+            }
+
             using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, stoppingToken);
             try
             {
