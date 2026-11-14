@@ -917,6 +917,13 @@ export function createMockControlPlane(
         'Autotrack needs a camera that turns by steps or continuously.',
       );
     }
+    if (ptz.capabilities(cameraId).offer.follow === false) {
+      return off(
+        'cannot_turn',
+        "This camera can't turn, so it can't follow",
+        'It has no pan or tilt move that turns it.',
+      );
+    }
     return null;
   };
   const ptzAnswer = <Body>(outcome: PtzOutcome<Body>): Answer<Body> =>
@@ -2046,6 +2053,9 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/response/measure': (_request, id) =>
       findDevice(id) ? ptzAnswer(ptz.measureResponse(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/steps/reset': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.resetSteps(id)) : deviceMissing(),
 
     'POST devices/{id}/ptz/follow': (request, id) => {
       if (!findDevice(id)) return deviceMissing();

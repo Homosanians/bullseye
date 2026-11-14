@@ -59,6 +59,13 @@ public interface IAiHost
         throw new AiHostUnavailableException("This AI host link sends no motion.");
 
     /// <summary>
+    /// The camera's last picture, small and grey, for click to move's check that a command turned it (2026-11-15); null when there is none (the camera's
+    /// analysis is not running, the AI host is not dialled or does not answer). Never throws for an AI host that is away.
+    /// </summary>
+    Task<Bullseye.Control.Domain.Ptz.PictureSample?> PictureAsync(string cameraId, CancellationToken cancellation) =>
+        Task.FromResult<Bullseye.Control.Domain.Ptz.PictureSample?>(null);
+
+    /// <summary>
     /// Sends one model of the library (1d Task 18b): <paramref name="first"/> carries its entry and size, <paramref name="file"/> its bytes
     /// (null for an entry without a file). The AI host keeps it only when the hash is the entry's.
     /// </summary>

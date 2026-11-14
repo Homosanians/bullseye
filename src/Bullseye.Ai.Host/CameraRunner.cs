@@ -127,6 +127,74 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new DriverCommand.Wake(until, _time.GetUtcNow()));
 
     /// <param name="ownMove">1k D4: the move is autotrack's own, whose motion <see cref="SetMotion"/> gave: its end keeps the tracks.</param>
+    /// <summary>
+    /// The camera's last picture as a small grey copy (<see cref="PictureWidth"/> wide), for the box's check that a PTZ command turned it (2026-11-15); a
+    /// reply without one before the first frame. Read from any thread.
+    /// </summary>
+    public PictureReply Picture()
+    {
+        lock (_pictureGate)
+        {
+            return _picture ?? new PictureReply();
+        }
+    }
+
+    /// <summary>The width of <see cref="Picture"/>: about 64 pixels, enough to see a turn, a few kilobytes a call.</summary>
+    public const int PictureWidth = 64;
+
+    private readonly Lock _pictureGate = new();
+    private PictureReply? _picture;
+    private long _pictureMs;
+
+    /// <summary>The camera's thread: a copy of the frame's grey plane at <see cref="PictureWidth"/>, at most five a second.</summary>
+    private void KeepPicture(DecodedFrame frame)
+    {
+        long ms = frame.At.ToUnixTimeMilliseconds();
+        if (ms - _pictureMs < 200 && ms >= _pictureMs)
+        {
+            return;
+        }
+
+        Bullseye.Ai.Domain.Frames.GreyPlane grey = frame.Grey;
+        if (grey.Width <= 0 || grey.Height <= 0 || grey.Pixels.Length < grey.Width * grey.Height)
+        {
+            return;
+        }
+
+        int width = Math.Min(PictureWidth, grey.Width);
+        int height = Math.Max(1, grey.Height * width / grey.Width);
+        byte[] small = new byte[width * height];
+        ReadOnlySpan<byte> pixels = grey.Pixels.Span;
+        for (int y = 0; y < height; y++)
+        {
+            int y0 = y * grey.Height / height;
+            int y1 = Math.Max(y0 + 1, (y + 1) * grey.Height / height);
+            for (int x = 0; x < width; x++)
+            {
+                int x0 = x * grey.Width / width;
+                int x1 = Math.Max(x0 + 1, (x + 1) * grey.Width / width);
+                int sum = 0;
+                for (int yy = y0; yy < y1; yy++)
+                {
+                    int row = yy * grey.Width;
+                    for (int xx = x0; xx < x1; xx++)
+                    {
+                        sum += pixels[row + xx];
+                    }
+                }
+
+                small[(y * width) + x] = (byte)(sum / ((y1 - y0) * (x1 - x0)));
+            }
+        }
+
+        _pictureMs = ms;
+        var reply = new PictureReply { Has = true, Width = width, Height = height, Grey = ByteString.CopyFrom(small), AtUnixMs = ms };
+        lock (_pictureGate)
+        {
+            _picture = reply;
+        }
+    }
+
     public void SetPtz(bool atHome, bool moving, bool ownMove = false) => _inbox.Enqueue(new DriverCommand.Ptz(atHome, moving, ownMove));
 
     /// <summary>1k D4: the image motion autotrack's commands should cause, checked by the caller (<see cref="MotionPlan.Check"/>).</summary>
@@ -294,6 +362,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return;
         }
 
+        KeepPicture(frame);
         Drain();
         FrameVerdict verdict = _driver.OnFrame(frame);
 

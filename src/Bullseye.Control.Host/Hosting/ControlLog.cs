@@ -242,6 +242,13 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
     public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
 
+    // Click to move's fallback chain (2026-11-15): a pulse sent, and what a checked move was seen to do and by what.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ pulse for device {Id}: pan {Pan} tilt {Tilt} for {Milliseconds} ms")]
+    public static partial void PtzPulseSent(ILogger logger, string id, double pan, double tilt, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move of device {Id} checked by its {SeenBy}: {Verdict}")]
+    public static partial void PtzStepChecked(ILogger logger, string id, string kind, string seenBy, string verdict);
+
     // The PTZ view calibration: the step sent on one axis (the position and the amount after clamping), and the share measured and kept.
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration step for device {Id}: {Axis} to {Target}, sent {Amount}")]
     public static partial void PtzCalibrationStepSent(ILogger logger, string id, string axis, double target, double amount);
@@ -265,6 +272,9 @@ internal static partial class ControlLog
     // Autotrack (1k D10): a follow's start and end at Information, with what started it and why it ended.
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack started on device {Id}: track {TrackId} ({Label}), started by {StartedBy}, moving in {Mode}")]
     public static partial void AutotrackStarted(ILogger logger, string id, string trackId, string label, string startedBy, string mode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} moves in pulses from now: its steps were seen not to turn it")]
+    public static partial void AutotrackPulses(ILogger logger, string id);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack ended on device {Id}: track {TrackId}, reason {Reason}, {Retakes} retakes, after {Seconds} s")]
     public static partial void AutotrackEnded(ILogger logger, string id, string trackId, string reason, int retakes, long seconds);

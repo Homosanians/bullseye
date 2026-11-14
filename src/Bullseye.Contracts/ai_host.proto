@@ -36,6 +36,9 @@ service AiHostControl {
   rpc Follow(FollowRequest) returns (FollowReply);
   // 1k D2, D4: the image motion autotrack's commands should cause. The pipeline shifts every live box by it before each tracker step.
   rpc SetPtzMotion(PtzMotion) returns (PtzMotionReply);
+  // Click to move's check (2026-11-15): a small grey copy of the camera's last decoded frame, so the box can see whether a command turned it when
+  // its reported position does not change. has is false while the camera's analysis is not running or no frame came yet.
+  rpc GetPicture(PictureRequest) returns (PictureReply);
 }
 
 message AnalysisConfiguration {
@@ -122,6 +125,10 @@ message TargetBox {
 message PtzMotion { string camera_id = 1; repeated PtzMotionSegment segments = 2; }
 message PtzMotionSegment { int64 from_unix_ms = 1; int64 to_unix_ms = 2; float dx_per_s = 3; float dy_per_s = 4; float scale_per_s = 5; }
 message PtzMotionReply {}
+
+message PictureRequest { string camera_id = 1; }
+// width x height bytes of grey, row by row; at_unix_ms is when its frame was decoded.
+message PictureReply { bool has = 1; int32 width = 2; int32 height = 3; bytes grey = 4; int64 at_unix_ms = 5; }
 
 message WatchResultsRequest {}
 message AnalysisResult {

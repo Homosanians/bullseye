@@ -318,6 +318,33 @@ test('a camera that may not follow is refused on the Follow automatically picker
   expect(picker).toHaveTextContent('Off');
 });
 
+test('a filter edited so that it leaves the camera out says so on Follow automatically, with the way to make one', async () => {
+  viewport(1440);
+  const { form } = await openCamera('yard', 'Yard', async (box) => {
+    await box.updateCameraSettings('yard', {
+      values: { 'autotrack.enabled': true, 'detection.enabled': true },
+    });
+    await yardPeople(box);
+    const made = (await box.getCameraFollowRule('yard')).filters.find(
+      (choice) => choice.name === 'Yard people',
+    );
+    await box.setCameraFollowRule('yard', made?.filterId ?? null);
+    await box.updateFilter(made?.filterId ?? '', {
+      name: 'Yard people',
+      conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
+    });
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  expect(
+    await within(group).findByText(
+      /Yard people no longer covers this camera, so it starts nothing here/,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(group).getByRole('button', { name: 'Make a filter for this camera' }),
+  ).toBeInTheDocument();
+});
+
 test('Make a filter for this camera opens the search of its people, to save as a filter', async () => {
   viewport(1440);
   const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
@@ -340,6 +367,30 @@ test('a camera that does not report where it points is not offered the measureme
   expect(within(group).queryByRole('button', { name: 'Measure the response' })).toBeNull();
   // Orchard detects already (the mock box's last camera): nothing is left to do.
   expect(within(group).queryByText(/left to do/)).toBeNull();
+});
+
+test('a camera nothing turns says so as the one need, with no fix; a camera turned in short turns says it follows more roughly', async () => {
+  viewport(1440);
+  const fixed = await openCamera('dune', 'Dune', async (client) => {
+    await client.updateCameraSettings('dune', {
+      values: { 'autotrack.enabled': true, 'detection.enabled': false },
+    });
+  });
+  const group = await within(fixed.form).findByRole('region', { name: 'Autotrack' });
+  expect(
+    await within(group).findByText("This camera can't turn, so it can't follow."),
+  ).toBeTruthy();
+  // Not the switch's usual needs, and nothing to press.
+  expect(within(group).queryByText(/left to do/)).toBeNull();
+  expect(within(group).queryByRole('button', { name: 'Turn on detection' })).toBeNull();
+  cleanup();
+
+  const pulsed = await openCamera('gantry', 'Gantry', async (client) => {
+    await client.updateCameraSettings('gantry', { values: { 'autotrack.enabled': true } });
+  });
+  const rough = await within(pulsed.form).findByRole('region', { name: 'Autotrack' });
+  expect(await within(rough).findByText(/Following is rougher on this camera/)).toBeTruthy();
+  expect(within(rough).queryByText(/can't turn/)).toBeNull();
 });
 
 test('Return to is Home until a preset is chosen, and Home again unsets it', async () => {

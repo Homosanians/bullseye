@@ -35,6 +35,11 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, AutotrackRuleOutcome> _logged = new(StringComparer.Ordinal);
     private readonly List<AutotrackRuleFiring> _firings = [];
+    private readonly HashSet<string> _starting = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _nothing = new(StringComparer.Ordinal);
+    private readonly List<Task> _running = [];
+    private readonly CancellationTokenSource _stopping = new();
+    private int _disposed;
     private IDisposable? _subscription;
 
     public AutotrackRuleStarter(FilterCache cache, ObjectStore? objects, ZoneStore? zones, SettingsStore settings, AutotrackService autotrack, IEventBus? bus, TimeProvider time, ILoggerFactory loggers)
@@ -49,6 +54,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.ApiCategory);
     }
+
+    /// <summary>How many matches were dropped because a start was already under way on their camera (a test's look).</summary>
+    public int Dropped { get; private set; }
 
     /// <summary>The latest firings, oldest first.</summary>
     public IReadOnlyList<AutotrackRuleFiring> Firings
@@ -68,23 +76,35 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
         _subscription?.Dispose();
         _subscription = null;
-        return Task.CompletedTask;
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        await SettledAsync().WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    public void Dispose() => _subscription?.Dispose();
+    public void Dispose()
+    {
+        // Registered as itself and as a hosted service: disposed twice.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _subscription?.Dispose();
+        _stopping.Cancel();
+        _stopping.Dispose();
+    }
 
     /// <summary>One change of an event: a detection of ours on a camera a follow rule names, checked against that rule's filter.</summary>
-    public async ValueTask HandleAsync(EventChange change, CancellationToken cancellationToken)
+    public ValueTask HandleAsync(EventChange change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
         if (e.Source != AnalysisSources.ServerAnalytics || e.CameraId is not { } cameraId)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         DateTimeOffset now = _time.GetUtcNow();
@@ -97,31 +117,136 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         ];
         if (rules.Length == 0 || _objects?.FullByEvent(e.Id) is not { TrackId: { } trackId } row)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         if (change.Phase == EventPhase.Ended || row.End is not null)
         {
             Forget(cameraId, trackId);
-            return;
+            return ValueTask.CompletedTask;
+        }
+
+        lock (_gate)
+        {
+            // A track the AI host no longer has stays gone: it is not asked for again at each update of its event.
+            if (_nothing.Contains(Key(cameraId, trackId)))
+            {
+                return ValueTask.CompletedTask;
+            }
         }
 
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
-        foreach (FilterRule rule in rules)
+        Filter[] matched =
+        [
+            .. rules
+                .Select(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId))
+                .OfType<Filter>()
+                .Where(filter => filter.Passes(read, FilterReader.Admin, context)),
+        ];
+        if (matched.Length == 0)
         {
-            if (!snapshot.Filters.TryGetValue(rule.FilterId, out Filter? filter) || !filter.Passes(read, FilterReader.Admin, context))
-            {
-                continue;
-            }
+            return ValueTask.CompletedTask;
+        }
 
-            AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, AutotrackStarter.Filter(filter.Id, filter.Name), cancellationToken).ConfigureAwait(false);
-            Note(new AutotrackRuleFiring(cameraId, filter.Id, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), row.SubLabel ?? row.Label);
-            if (start.Outcome is AutotrackRuleOutcome.Started or AutotrackRuleOutcome.Running)
+        // The start runs off the bus's one pump, so a slow pick on one camera holds back no other camera's events. One start per camera at a time: a match
+        // while one is under way is dropped, never queued (the next update of the track comes again).
+        lock (_gate)
+        {
+            if (!_starting.Add(cameraId))
             {
-                // One follow per camera: a second filter's rule has nothing more to start.
-                break;
+                Dropped++;
+                return ValueTask.CompletedTask;
             }
         }
+
+        (double x, double y) = LastCentre(row.BoxPath);
+        string label = row.SubLabel ?? row.Label;
+        Task run = Task.Run(() => StartAsync(cameraId, trackId, x, y, label, matched, _stopping.Token), CancellationToken.None);
+        lock (_gate)
+        {
+            _running.Add(run);
+            _running.RemoveAll(task => task.IsCompleted);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Asks for the follow through each matching filter in turn, until one starts it or finds the camera following already.</summary>
+    private async Task StartAsync(string cameraId, string trackId, double x, double y, string label, Filter[] matched, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (Filter filter in matched)
+            {
+                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, x, y, AutotrackStarter.Filter(filter.Id, filter.Name), cancellationToken).ConfigureAwait(false);
+                Note(new AutotrackRuleFiring(cameraId, filter.Id, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), label);
+                if (start.Outcome == AutotrackRuleOutcome.NothingThere)
+                {
+                    lock (_gate)
+                    {
+                        _nothing.Add(Key(cameraId, trackId));
+                    }
+
+                    break;
+                }
+
+                if (start.Outcome is AutotrackRuleOutcome.Started or AutotrackRuleOutcome.Running)
+                {
+                    // One follow per camera: a second filter's rule has nothing more to start.
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The box is stopping.
+        }
+#pragma warning disable CA1031 // A start that failed is the next match's to try; it never stops the starter.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.AutotrackFailed(_logger, cameraId, error.GetType().Name);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _starting.Remove(cameraId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The centre of the last box of a D8 box path (a version byte, then records of int32 ms and four uint16 fractions × 65535), the middle of the picture
+    /// when there is none: sent with the track's id for an AI host that picks by the point alone.
+    /// </summary>
+    internal static (double X, double Y) LastCentre(byte[]? path)
+    {
+        const int Record = 12;
+        if (path is not { Length: >= 1 + Record } || path[0] != 1)
+        {
+            return (0.5, 0.5);
+        }
+
+        int last = 1 + ((((path.Length - 1) / Record) - 1) * Record);
+        ReadOnlySpan<byte> span = path.AsSpan(last);
+        double x1 = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span[4..]) / 65535.0;
+        double y1 = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span[6..]) / 65535.0;
+        double x2 = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span[8..]) / 65535.0;
+        double y2 = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span[10..]) / 65535.0;
+        return ((x1 + x2) / 2, (y1 + y2) / 2);
+    }
+
+    /// <summary>Waits for the starts under way (a test's way to know a match has come to its outcome).</summary>
+    internal async Task SettledAsync()
+    {
+        Task[] running;
+        lock (_gate)
+        {
+            running = [.. _running];
+        }
+
+        await Task.WhenAll(running).ConfigureAwait(false);
     }
 
     /// <summary>The wire's word of an outcome, as the log says it.</summary>
@@ -178,6 +303,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         lock (_gate)
         {
             _logged.Remove(Key(cameraId, trackId));
+            _nothing.Remove(Key(cameraId, trackId));
         }
     }
 

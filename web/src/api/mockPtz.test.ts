@@ -534,3 +534,21 @@ test('a follow checks the point before why the camera may not follow, as the box
   expect(problem).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
   expect(problem.errors?.map((error) => error.path)).toEqual(['x']);
 });
+
+test('a camera whose steps do not turn it is clicked by short turns, approximate, until Try steps again; one nothing turns cannot follow', async () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+
+  const gantry = await client.getPtzCapabilities('gantry');
+  const clicked = await client.centerPtz('gantry', { x: 0.8, y: 0.5 });
+  const reset = await client.resetPtzSteps('gantry');
+  const dune = await client.getPtzCapabilities('dune');
+
+  expect(gantry.offer.center).toBe(true);
+  expect(gantry.offer.centerApproximate).toBe(true);
+  expect(gantry.steps).toMatchObject({ route: 'pulses', steps: 'ignored', pulses: 'works' });
+  expect(clicked.method).toBe('pulse');
+  expect(reset.steps).toMatchObject({ route: 'steps', steps: 'unknown' });
+  expect(reset.offer.centerApproximate).toBe(false);
+  expect(dune.offer).toMatchObject({ center: false, follow: false, move: false });
+  expect(dune.steps?.route).toBe('none');
+});

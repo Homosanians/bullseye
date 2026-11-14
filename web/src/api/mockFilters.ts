@@ -459,6 +459,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       filterName: filter?.name ?? null,
       ruleId: rule?.id ?? null,
       on: rule?.on ?? false,
+      covers: filter === undefined || mockCovers(filter, cameraId),
+      // The mock has no follow that ends on its own rule: it never waits.
+      waitingForReturn: false,
       filters: all()
         .filter(
           (one) =>

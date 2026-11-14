@@ -8,6 +8,12 @@ public sealed record PtzCapabilities
 {
     public bool CanMove { get; init; }
 
+    /// <summary>
+    /// The test could not tell whether the camera moved: it took the move, its reported position did not change, and its picture could not be had. Offered as
+    /// "try"; <see cref="Reasons"/>' <c>canMove</c> says why it was not checked (never "did not move" from a position that may be frozen).
+    /// </summary>
+    public bool MoveUnchecked { get; init; }
+
     public bool CanReportPosition { get; init; }
 
     public bool CanAbsolute { get; init; }
@@ -50,6 +56,12 @@ public sealed record PtzCapabilities
     /// of it (<c>PtzStore.SaveCapabilities</c>).
     /// </summary>
     public Autotrack.PtzResponse? Response { get; init; }
+
+    /// <summary>
+    /// What click to move's moves were seen to do: steps ignored, pulses instead, or nothing turns it; null until a move was checked. Kept
+    /// through a self-test, which writes its own check of it after (<c>PtzStore.SaveCapabilities</c>).
+    /// </summary>
+    public PtzStepsRecord? Steps { get; init; }
 
     public bool Tested => TestedAt is not null;
 
@@ -118,6 +130,12 @@ public sealed record PtzSelfTestFacts
     public bool? PositionChangedAfterNudge { get; init; }
 
     /// <summary>
+    /// The live picture turned with the nudge (<see cref="PictureShift"/>: a camera can report a position that never changes). Null where
+    /// the picture could not be had (its analysis is not running).
+    /// </summary>
+    public bool? PictureMovedAfterNudge { get; init; }
+
+    /// <summary>
     /// A continuous move with pan and tilt both changed both. False when one of them, or neither, changed (or the camera refused the move); null where it was not
     /// tried (a camera not seen to move, or one that does not report where it points).
     /// </summary>
@@ -166,12 +184,27 @@ public static class PtzSelfTestDecision
         ArgumentNullException.ThrowIfNull(facts);
         var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        bool canMove = facts.ContinuousAccepted == true && facts.PositionChangedAfterNudge != false;
+        // A position that did not change says the camera did not move only where the picture does not say otherwise; with no picture it says nothing either way
+        // (a camera whose joystick works reported the same position after every move). Unknown is "try", as for a diagonal.
+        bool? moved = facts.PositionChangedAfterNudge == true ? true : facts.PictureMovedAfterNudge;
+        bool canMove = facts.ContinuousAccepted == true && moved != false;
+        bool notChecked = canMove && moved is null && facts.PositionChangedAfterNudge == false;
         if (!canMove)
         {
             reasons["canMove"] = facts.ContinuousAccepted != true
                 ? "The camera did not take a move."
-                : "The camera took a move but did not move.";
+                : facts.PositionChangedAfterNudge == false
+                    ? "The camera took a move, but neither its reported position nor its picture changed."
+                    : "The camera took a move, but its picture did not change.";
+        }
+        else if (notChecked)
+        {
+            // Said with the check, never as "did not move": the only evidence is a position that may be frozen.
+            reasons["canMove"] = "It could not be checked from the camera's reported position, which did not change, and its picture was not available (turn on detection for the camera and test again).";
+        }
+        else if (facts.PositionChangedAfterNudge == false && moved == true)
+        {
+            reasons["canMove"] = "Seen in its picture; its reported position did not change.";
         }
 
         bool canReport = facts.StatusReadable == true && facts.PositionChangedAfterNudge == true;
@@ -180,7 +213,11 @@ public static class PtzSelfTestDecision
             reasons["canReportPosition"] = facts.StatusReadable != true
                 ? "The camera does not tell where it points."
                 : facts.PositionChangedAfterNudge == false
-                    ? "The camera reports a position that does not change when it moves."
+                    ? facts.PictureMovedAfterNudge == true
+                        ? "The camera reports a position that does not change when it moves: its picture moved and the position stayed."
+                        : facts.PictureMovedAfterNudge == false
+                            ? "The position could not be checked, because the camera did not move."
+                            : "The camera's reported position did not change after a move, and its picture could not be checked, so whether it moved could not be told from the position."
                     : "The position could not be checked, because the camera could not be moved.";
         }
 
@@ -201,7 +238,10 @@ public static class PtzSelfTestDecision
                     : "The camera did not arrive at the position it was sent to.";
         }
 
-        bool saved = facts.SetPresetAccepted == true && facts.SavedPresetListed == true && facts.SaveOverwroteExisting != true && facts.GotoPresetReached != false;
+        // Arrivals are judged by the position only where it was seen to change: a frozen one says nothing of where the camera went.
+        bool? gotoReached = canReport ? facts.GotoPresetReached : null;
+        bool? homeReached = canReport ? facts.HomeReached : null;
+        bool saved = facts.SetPresetAccepted == true && facts.SavedPresetListed == true && facts.SaveOverwroteExisting != true && gotoReached != false;
         if (!saved)
         {
             reasons["canSavePreset"] = facts.FreeSlotAvailable == false
@@ -229,12 +269,12 @@ public static class PtzSelfTestDecision
         }
 
         // The claim of the node does not decide whether home is tried, nor whether it works: only what was seen does.
-        bool homeWorks = facts.HomeAccepted == true && facts.HomeReached == true;
+        bool homeWorks = facts.HomeAccepted == true && homeReached == true;
         if (!homeWorks)
         {
             reasons["homeWorks"] = facts.HomeAccepted != true
                 ? facts.HomeClaimed ? "The camera did not go home." : "The camera has no home position."
-                : facts.HomeReached == null
+                : homeReached == null
                     ? "Going home can only be checked on a camera that reports where it points."
                     : "The camera says it went home but did not move.";
         }
@@ -247,6 +287,7 @@ public static class PtzSelfTestDecision
         return new PtzCapabilities
         {
             CanMove = canMove,
+            MoveUnchecked = notChecked,
             CanReportPosition = canReport,
             CanAbsolute = canAbsolute,
             CanSavePreset = saved,

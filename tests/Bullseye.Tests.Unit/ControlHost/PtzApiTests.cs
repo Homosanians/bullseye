@@ -253,8 +253,9 @@ public partial class PtzApiTests
         string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream"];
 
         // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement (1k), and the follow's
-        // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2), and the camera's follow rule, read and set, an admin's (1k D13).
-        Assert.Equal(27, routes.Length);
+        // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2). And "Try steps again" (2026-11-15), a change to the camera's setup, and
+        // the camera's follow rule, read and set, an admin's (1k D13).
+        Assert.Equal(28, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {
@@ -523,19 +524,25 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_with_only_continuous_moves_keeps_its_pad_and_taps_and_is_not_offered_click_to_move()
+    public async Task A_camera_with_only_continuous_moves_keeps_its_pad_and_taps_and_is_clicked_to_move_by_pulses()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false } });
+        PtzPosition before = await PositionAsync(rig.Responder);
 
         JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
-        JsonElement refused = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
+        JsonElement clicked = await PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
+        PtzPosition after = await PositionAsync(rig.Responder);
 
+        // 2026-11-15: a timed continuous move and a stop, approximate, the last fallback of click to move.
         JsonElement offer = caps.GetProperty("offer");
         Assert.True(offer.GetProperty("move").GetBoolean());
         Assert.True(offer.GetProperty("nudge").GetBoolean());
-        Assert.False(offer.GetProperty("center").GetBoolean());
+        Assert.True(offer.GetProperty("center").GetBoolean());
+        Assert.True(offer.GetProperty("centerApproximate").GetBoolean());
+        Assert.True(offer.GetProperty("follow").GetBoolean());
         Assert.Empty(caps.GetProperty("moveModes").EnumerateArray());
-        Assert.Equal("urn:bullseye:problem:ptz-unsupported", refused.GetProperty("type").GetString());
+        Assert.Equal("pulse", clicked.GetProperty("method").GetString());
+        Assert.True(after.Pan > before.Pan + 0.01, "the pulse turned it right");
     }
 
     [Fact]

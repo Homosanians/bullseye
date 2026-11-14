@@ -6903,12 +6903,141 @@
         }
       }
     },
+    "/api/v1/devices/{id}/ptz/steps/reset": {
+      "post": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "A PTZ command through the camera\u0027s lease. The holder is the signed-in person and the tab named in X-Bullseye-Ptz-Client; a manual lease lasts 15 s without a command. 409 ptz-busy: someone of equal or higher priority holds the camera, or an action that must not be cut short runs; heldBy is person, rule, autotrack (a follow), test (a PTZ self-test), action (another action of the box) or system, sameUser is true for the same person, retryAfterSeconds the longest to wait. A command that a stop or a newer command of the same person took over answers 200 with superseded true; one that ran past its own limit is 504 camera-unreachable. 503 ptz-unavailable: the camera\u0027s PTZ loop is being made again.",
+        "operationId": "ResetDevicePtzSteps",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Bullseye-Ptz-Client",
+            "in": "header",
+            "description": "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\u0022ptz-test\u0022 is reserved). Every control of one tab is one holder of the camera\u0027s PTZ lease.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PtzCapabilitiesModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/ptz/follow": {
       "post": {
         "tags": [
           "PTZ"
         ],
-        "description": "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. The person\u0027s own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. 200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) or no_ptz (the camera has no PTZ that moves). 409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
+        "description": "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. The person\u0027s own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. 200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) or cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to). 409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
         "operationId": "FollowDevicePtzTarget",
         "parameters": [
           {
@@ -7179,7 +7308,7 @@
         "tags": [
           "PTZ"
         ],
-        "description": "A WebSocket of text messages for one camera\u0027s follow: {\u0022type\u0022:\u0022box\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022box\u0022:{\u0022x\u0022,\u0022y\u0022,\u0022width\u0022,\u0022height\u0022},\u0022matched\u0022,\u0022at\u0022} at every detector step of the followed target (matched false while it is not seen; the box is then where it is predicted), and {\u0022type\u0022:\u0022end\u0022,\u0022reason\u0022} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone. Nothing is sent while nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.",
+        "description": "A WebSocket of text messages for one camera\u0027s follow: {\u0022type\u0022:\u0022box\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022box\u0022:{\u0022x\u0022,\u0022y\u0022,\u0022width\u0022,\u0022height\u0022},\u0022matched\u0022,\u0022at\u0022} at every detector step of the followed target (matched false while it is not seen; the box is then where it is predicted), and {\u0022type\u0022:\u0022end\u0022,\u0022reason\u0022} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn (nothing turns the camera). Nothing is sent while nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.",
         "operationId": "WatchDevicePtzFollow",
         "parameters": [
           {
@@ -16128,7 +16257,7 @@
         "tags": [
           "Events"
         ],
-        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact), and {\u0022type\u0022:\u0022autotrack\u0022,\u0022autotrack\u0022:{\u0022cameraId\u0022,\u0022state\u0022:\u0022started\u0022|\u0022ended\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022startedBy\u0022:\u0022person\u0022|\u0022filter\u0022,\u0022reason\u0022,\u0022by\u0022,\u0022at\u0022}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone; by: the person who started, stopped or took the camera, where one did); as the socket opens, each follow already under way on such a camera comes first as its started message. A reader ignores a message type it does not know. With ?replay=\u003CreplayId\u003E the socket is bound to that analysis replay instead, by the session that started it: it carries only {\u0022type\u0022:\u0022replayTrace\u0022,\u0022replayId\u0022,\u2026} messages, and closing it cancels the replay.",
+        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact), and {\u0022type\u0022:\u0022autotrack\u0022,\u0022autotrack\u0022:{\u0022cameraId\u0022,\u0022state\u0022:\u0022started\u0022|\u0022ended\u0022,\u0022trackId\u0022,\u0022label\u0022,\u0022startedBy\u0022:\u0022person\u0022|\u0022filter\u0022,\u0022reason\u0022,\u0022by\u0022,\u0022at\u0022}} when a PTZ camera the user may see starts or ends a follow (reason, on an end: lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn; by: the person who started, stopped or took the camera, where one did); as the socket opens, each follow already under way on such a camera comes first as its started message. A reader ignores a message type it does not know. With ?replay=\u003CreplayId\u003E the socket is bound to that analysis replay instead, by the session that started it: it carries only {\u0022type\u0022:\u0022replayTrace\u0022,\u0022replayId\u0022,\u2026} messages, and closing it cancels the replay.",
         "operationId": "WatchEvents",
         "responses": {
           "401": {
@@ -22658,6 +22787,12 @@
             "items": {
               "$ref": "#/components/schemas/AutotrackRuleChoice"
             }
+          },
+          "covers": {
+            "type": "boolean"
+          },
+          "waitingForReturn": {
+            "type": "boolean"
           }
         }
       },
@@ -27079,6 +27214,20 @@
                 "$ref": "#/components/schemas/PtzResponseModel"
               }
             ]
+          },
+          "steps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PtzStepsModel"
+              }
+            ]
+          },
+          "moveUnchecked": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -27172,7 +27321,9 @@
           "setHome",
           "homeKind",
           "selfTest",
-          "nudge"
+          "nudge",
+          "centerApproximate",
+          "follow"
         ],
         "type": "object",
         "properties": {
@@ -27216,6 +27367,12 @@
             "type": "boolean"
           },
           "nudge": {
+            "type": "boolean"
+          },
+          "centerApproximate": {
+            "type": "boolean"
+          },
+          "follow": {
             "type": "boolean"
           }
         }
@@ -27474,6 +27631,47 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "PtzStepsModel": {
+        "required": [
+          "route",
+          "steps",
+          "pulses",
+          "seenBy",
+          "at",
+          "learnedFrom"
+        ],
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "string"
+          },
+          "pulses": {
+            "type": "string"
+          },
+          "seenBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "learnedFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

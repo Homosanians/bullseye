@@ -781,6 +781,32 @@ export interface PtzOffer {
   selfTest: boolean;
   /** The buttons can tap-nudge the camera: it takes a relative step or a continuous move. A camera that takes steps only has `move` false and `nudge` true. */
   nudge: boolean;
+  /**
+   * Click to move turns the camera by short timed turns, approximate: its own steps were seen not to turn it, or it has none (2026-11-15). Older boxes
+   * leave it out.
+   */
+  centerApproximate?: boolean;
+  /** Something turns the camera, so it can follow; false: nothing does, and Follow is not offered. Older boxes leave it out (true). */
+  follow?: boolean;
+}
+
+/** How a click to move and an autotrack step turn the camera now: its own steps, short timed turns, or nothing. */
+export const PTZ_STEP_ROUTES = ['steps', 'pulses', 'none'] as const;
+
+/** What a kind of move was seen to do. */
+export const PTZ_STEP_VERDICTS = ['unknown', 'works', 'ignored'] as const;
+
+/**
+ * What click to move's moves were seen to do (2026-11-15), and how they go now. `seenBy` is `position` or `picture`; `learnedFrom` names another
+ * camera of the same model this one starts from. "Try steps again" (`resetPtzSteps`) clears it.
+ */
+export interface PtzSteps {
+  route: (typeof PTZ_STEP_ROUTES)[number];
+  steps: (typeof PTZ_STEP_VERDICTS)[number];
+  pulses: (typeof PTZ_STEP_VERDICTS)[number];
+  seenBy: string | null;
+  at: string | null;
+  learnedFrom: string | null;
 }
 
 /**
@@ -830,6 +856,10 @@ export interface PtzCapabilities {
   moveModes?: string[];
   /** How the camera answers its commands, as the response measurement found; null until it has run. Older boxes leave it out. */
   response?: PtzResponse | null;
+  /** What click to move's moves were seen to do; null without PTZ. Older boxes leave it out. */
+  steps?: PtzSteps | null;
+  /** The test could not tell whether the camera moved (its position did not change and its picture was not available): `canMove` is "try". */
+  moveUnchecked?: boolean;
 }
 
 /** One speed of a camera's axis: the velocity sent (0..1) and the picture's speed it makes, in shares of the widest picture a second. */
@@ -856,7 +886,7 @@ export interface PtzResponse {
 }
 
 /** Why a camera may not follow (`reason` of `PROBLEM_AUTOTRACK_OFF`). */
-export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz';
+export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz' | 'cannot_turn';
 
 /**
  * Why a follow ended: the target was lost for `autotrack.lost_after`, `autotrack.max_duration` passed, someone pressed Stop, a person
@@ -864,7 +894,14 @@ export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz';
  * sends one of its own: show it as an end.
  */
 export type FollowEndReason =
-  'lost' | 'timeout' | 'stopped' | 'taken_over' | 'detection_off' | 'ai_gone' | 'camera_gone';
+  | 'lost'
+  | 'timeout'
+  | 'stopped'
+  | 'taken_over'
+  | 'detection_off'
+  | 'ai_gone'
+  | 'camera_gone'
+  | 'cannot_turn';
 
 /** A click to follow: a point of the picture, 0 to 1 from the left and from the top. */
 export interface PtzFollowRequest {
@@ -954,6 +991,10 @@ export interface CameraFollowRule {
   ruleId: string | null;
   on: boolean;
   filters: AutotrackRuleChoice[];
+  /** False when the rule's filter was edited so that it leaves the camera out: it starts nothing here. */
+  covers: boolean;
+  /** A follow ended and the camera is not back home or at its return preset yet: the rule waits for it. */
+  waitingForReturn: boolean;
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -2584,6 +2625,8 @@ export interface ApiRoutes {
    * `PROBLEM_PTZ_UNSUPPORTED` for a camera that does not report where it points; 409 `PROBLEM_PTZ_STOPPED` when a person pressed a control meanwhile.
    */
   'POST devices/{id}/ptz/response/measure': Route<undefined, PtzResponse>;
+  /** "Try steps again": forgets what click to move's moves were seen to do; answers the capabilities. Nothing moves. */
+  'POST devices/{id}/ptz/steps/reset': Route<undefined, PtzCapabilities>;
 
   // ---------- Phase 1k: autotrack ----------
 
@@ -3505,6 +3548,7 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/calibration/point',
   'POST devices/{id}/ptz/calibration/end',
   'POST devices/{id}/ptz/response/measure',
+  'POST devices/{id}/ptz/steps/reset',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1k adds: following a target with a PTZ camera (its socket is a media route, below). */

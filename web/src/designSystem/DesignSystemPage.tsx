@@ -128,6 +128,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
+import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { FollowSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
@@ -765,6 +766,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <AnalysisBudgetPattern />
         <AutotrackPattern />
+        <PtzStepsPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -2745,6 +2747,18 @@ function AutotrackPattern() {
       rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced. Follow automatically (1k D13), for an admin, is a picker of the filters that cover the camera, saved at once as the filter's rule (patterns/settings.md, A choice that is a rule on a filter)."
     >
       <AutotrackSpecimen />
+    </Block>
+  );
+}
+
+function PtzStepsPattern() {
+  return (
+    <Block
+      id="ptz-steps"
+      title="Click to move that the camera ignores"
+      rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): the box checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as the box saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Follow, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Follow offered for it."
+    >
+      <PtzStepsSpecimen />
     </Block>
   );
 }

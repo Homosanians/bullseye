@@ -114,8 +114,13 @@ export function FilterRules({
     const ids = coveredKey === '' ? [] : coveredKey.split('\n');
     void Promise.all(
       ids.map((id) =>
-        api.getPtzCapabilities(id).then(
-          (caps) => (caps.hasPtz ? id : null),
+        // A camera that turns and may follow: one with autotrack off is not offered (the box would refuse it).
+        Promise.all([api.getPtzCapabilities(id), api.getCameraSettings(id)]).then(
+          ([caps, settings]) =>
+            caps.hasPtz &&
+            settings.values.find((one) => one.path === 'autotrack.enabled')?.value === true
+              ? id
+              : null,
           () => null,
         ),
       ),

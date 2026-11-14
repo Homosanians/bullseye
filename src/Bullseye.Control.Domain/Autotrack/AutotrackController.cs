@@ -79,6 +79,12 @@ public enum AutotrackMoveKind
 
     /// <summary>Velocity moves with a timeout.</summary>
     Continuous,
+
+    /// <summary>
+    /// Steps as timed continuous pulses (<see cref="PtzPulse"/>, 2026-11-15): the camera's own steps do not turn it, or it has none. The last fallback, kept
+    /// apart so it can be taken out.
+    /// </summary>
+    Pulses,
 }
 
 /// <summary>
@@ -245,6 +251,9 @@ public abstract record AutotrackCommand;
 /// </summary>
 public sealed record AutotrackStep(double X, double Y) : AutotrackCommand;
 
+/// <summary>A step as a pulse (<see cref="AutotrackMoveKind.Pulses"/>): the plan sent as it is, so the camera's own motion recorded is the pulse as it runs.</summary>
+public sealed record AutotrackPulse(PtzPulsePlan Plan) : AutotrackCommand;
+
 /// <summary>A continuous move: pan right and tilt up positive, each one of the camera's speed steps, running for <paramref name="Timeout"/> unless sent again.</summary>
 public sealed record AutotrackVelocity(double Pan, double Tilt, TimeSpan Timeout) : AutotrackCommand;
 
@@ -269,14 +278,29 @@ public sealed record AutotrackStop : AutotrackCommand
 /// </summary>
 public sealed class AutotrackController
 {
-    private readonly AutotrackTuning _tuning;
+    private AutotrackTuning _tuning;
     private readonly List<ImageMotion> _own = [];
     private readonly Queue<TargetSighting> _recent = new();
-    private DateTimeOffset? _lastStep;
+
+    /// <summary>When the last step is over: its step time for a step, the end of its turn for a pulse.</summary>
+    private DateTimeOffset? _stepDone;
     private (double Pan, double Tilt)? _sent;
     private DateTimeOffset _sentAt;
 
     public AutotrackController(AutotrackTuning tuning)
+    {
+        ArgumentNullException.ThrowIfNull(tuning);
+        _tuning = tuning;
+    }
+
+    /// <summary>The tuning the controller moves by.</summary>
+    public AutotrackTuning Tuning => _tuning;
+
+    /// <summary>
+    /// Another tuning from the next command on, its own motion kept: a follow whose first step fell back to pulses (the camera's steps were seen not to turn
+    /// it) goes on with pulses.
+    /// </summary>
+    public void Retune(AutotrackTuning tuning)
     {
         ArgumentNullException.ThrowIfNull(tuning);
         _tuning = tuning;
@@ -296,7 +320,7 @@ public sealed class AutotrackController
     {
         Save();
         ArgumentNullException.ThrowIfNull(target);
-        return _tuning.Mode == AutotrackMoveKind.Steps ? NextStep(target, now) : NextVelocity(target, now);
+        return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
 
     /// <summary>The target is lost: the camera stops and holds. A stop for a continuous move under way, else nothing.</summary>
@@ -319,19 +343,19 @@ public sealed class AutotrackController
 
         _own.Clear();
         _own.AddRange(saved.Own);
-        _lastStep = saved.LastStep;
+        _stepDone = saved.StepDone;
         _sent = saved.Sent;
         _sentAt = saved.SentAt;
         _saved = null;
     }
 
-    private (ImageMotion[] Own, DateTimeOffset? LastStep, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt)? _saved;
+    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt)? _saved;
 
-    private void Save() => _saved = ([.. _own], _lastStep, _sent, _sentAt);
+    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt);
 
-    private AutotrackStep? NextStep(TargetSighting target, DateTimeOffset now)
+    private AutotrackCommand? NextStep(TargetSighting target, DateTimeOffset now)
     {
-        if (_lastStep is { } last && (now < last + _tuning.StepTime || target.At < last + _tuning.StepTime))
+        if (_stepDone is { } done && (now < done || target.At < done))
         {
             return null;
         }
@@ -344,9 +368,13 @@ public sealed class AutotrackController
             return null;
         }
 
-        _lastStep = now;
-
         var step = new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
+        if (_tuning.Mode == AutotrackMoveKind.Pulses)
+        {
+            return NextPulse(step, now);
+        }
+
+        _stepDone = now + _tuning.StepTime;
 
         // The step is sent whole (the camera stops at the end of its range by itself); the motion planned for it is no more than the room left there.
         double right = step.X - 0.5;
@@ -360,6 +388,28 @@ public sealed class AutotrackController
         double seconds = (to - from).TotalSeconds;
         Record(new ImageMotion(from, to, right / seconds, up / seconds), now);
         return step;
+    }
+
+    /// <summary>
+    /// The step as a pulse: planned by the tuning's speeds (<see cref="PtzPulse.Plan"/>), its motion what the plan turns from the command delay on for the
+    /// pulse's length (no more than the room left at the end of the range), and the next step not before the turn is over.
+    /// </summary>
+    private AutotrackPulse? NextPulse(AutotrackStep step, DateTimeOffset now)
+    {
+        PtzPulsePlan? plan = PtzPulse.Plan(step.X - 0.5, 0.5 - step.Y, _tuning.PanSpeeds, _tuning.TiltSpeeds, _tuning.CanMoveDiagonally);
+        if (plan is null)
+        {
+            return null;
+        }
+
+        DateTimeOffset from = now + _tuning.CommandDelay;
+        DateTimeOffset to = from + plan.Length;
+        double seconds = plan.Length.TotalSeconds;
+        double panSpeed = Math.Sign(plan.PanImageSpeed) * Math.Min(Math.Abs(plan.PanImageSpeed), Room.Pan(plan.PanImageSpeed) / seconds);
+        double tiltSpeed = Math.Sign(plan.TiltImageSpeed) * Math.Min(Math.Abs(plan.TiltImageSpeed), Room.Tilt(plan.TiltImageSpeed) / seconds);
+        Record(new ImageMotion(from, to, panSpeed, tiltSpeed), now);
+        _stepDone = to;
+        return new AutotrackPulse(plan);
     }
 
     private AutotrackCommand? NextVelocity(TargetSighting target, DateTimeOffset now)

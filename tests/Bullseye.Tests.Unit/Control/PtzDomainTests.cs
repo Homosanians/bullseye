@@ -299,14 +299,43 @@ public class PtzDomainTests
     }
 
     [Fact]
-    public void A_camera_that_reports_a_position_that_never_changes_is_not_trusted_to_report_it()
+    public void A_position_that_never_changes_with_no_picture_is_not_trusted_and_never_says_the_camera_did_not_move()
     {
         PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { PositionChangedAfterNudge = false }, Now);
 
-        Assert.False(result.CanMove);
+        // 2026-11-15: a camera whose joystick works reported the same position after every move.
+        Assert.True(result.CanMove);
+        Assert.True(result.MoveUnchecked);
         Assert.False(result.CanReportPosition);
         Assert.False(result.CanAbsolute);
-        Assert.Equal("The camera took a move but did not move.", result.Reasons["canMove"]);
+        Assert.Contains("could not be checked", result.Reasons["canMove"], StringComparison.Ordinal);
+        Assert.DoesNotContain("did not move", result.Reasons["canMove"], StringComparison.Ordinal);
+
+        // Arrivals judged by the frozen position are not taken either way.
+        Assert.True(result.CanSavePreset);
+        Assert.False(result.HomeWorks);
+        Assert.Contains("reports where it points", result.Reasons["homeWorks"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_frozen_position_with_a_picture_that_moved_is_a_camera_that_moves_and_does_not_report_where()
+    {
+        PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { PositionChangedAfterNudge = false, PictureMovedAfterNudge = true }, Now);
+
+        Assert.True(result.CanMove);
+        Assert.False(result.MoveUnchecked);
+        Assert.False(result.CanReportPosition);
+        Assert.Contains("does not change when it moves", result.Reasons["canReportPosition"], StringComparison.Ordinal);
+        Assert.Contains("picture", result.Reasons["canMove"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_position_and_a_picture_that_both_stayed_are_a_camera_that_did_not_move()
+    {
+        PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { PositionChangedAfterNudge = false, PictureMovedAfterNudge = false }, Now);
+
+        Assert.False(result.CanMove);
+        Assert.Equal("The camera took a move, but neither its reported position nor its picture changed.", result.Reasons["canMove"]);
     }
 
     [Fact]

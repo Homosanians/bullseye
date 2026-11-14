@@ -187,6 +187,41 @@ test('Follow is not offered on a camera with autotrack off', async () => {
   expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull();
 });
 
+test('Follow is not offered on a camera nothing turns, and Click to move says approximate where the box turns it in short turns', async () => {
+  const offered = async (offer: {
+    follow: boolean;
+    center: boolean;
+    centerApproximate: boolean;
+  }) => {
+    await renderYard(ADMIN_ME, (client) => {
+      void client.getPtzCapabilities('yard').then((real) => {
+        vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
+          ...real,
+          offer: { ...real.offer, move: true, ...offer },
+        });
+      });
+    });
+    const ptz = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);
+    fireEvent.click(ptz);
+  };
+
+  await offered({ follow: true, center: true, centerApproximate: true });
+  const approximate = await screen.findByRole(
+    'button',
+    { name: 'Click to move, approximate' },
+    LATE,
+  );
+  expect(approximate.getAttribute('title')).toMatch(/approximate/);
+  expect(await screen.findByRole('button', { name: 'Follow' }, LATE)).toBeTruthy();
+  cleanup();
+
+  await offered({ follow: false, center: false, centerApproximate: false });
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: /^Click to move/ })).toBeNull();
+  });
+  expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull();
+});
+
 test('a click with Follow on starts a follow and shows the bracket on the target', async () => {
   const { client, sockets } = await renderYard();
   const center = vi.spyOn(client, 'centerPtz');

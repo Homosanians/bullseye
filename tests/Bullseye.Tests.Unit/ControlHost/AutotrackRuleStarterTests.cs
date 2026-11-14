@@ -82,7 +82,7 @@ public class AutotrackRuleStarterTests
                 MaxScore = 0.8,
                 StartUnixMs = Start.ToUnixTimeMilliseconds(),
                 EndUnixMs = ended ? now.ToUnixTimeMilliseconds() : 0,
-                BoxPath = ByteString.CopyFrom([(byte)n]),
+                BoxPath = ByteString.CopyFrom(BoxPathAt(0.6, 0.4, 0.7, 0.8)),
                 GroundPointPath = ByteString.CopyFrom([9]),
                 BestFrameAtUnixMs = Start.AddSeconds(1).ToUnixTimeMilliseconds(),
                 BestFrameJpeg = phase == "confirmed" ? ByteString.CopyFrom([0xff, 0xd8, 0xff, 0xe0, (byte)n]) : ByteString.Empty,
@@ -141,6 +141,18 @@ public class AutotrackRuleStarterTests
                 return Changes.LastOrDefault(change => change.State == state);
             }
         }
+    }
+
+    /// <summary>A D8 box path of one record: version 1, then int32 ms and the box's corners as uint16 fractions × 65535.</summary>
+    private static byte[] BoxPathAt(double x1, double y1, double x2, double y2)
+    {
+        byte[] bytes = new byte[13];
+        bytes[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(5), (ushort)Math.Round(x1 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(7), (ushort)Math.Round(y1 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(9), (ushort)Math.Round(x2 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(11), (ushort)Math.Round(y2 * 65535));
+        return bytes;
     }
 
     private static async Task<Rig> RigAsync(bool withRule = true)
@@ -491,7 +503,171 @@ public class AutotrackRuleStarterTests
         Assert.DoesNotContain(rules.All(), one => one.Kind == FilterRuleKinds.PtzAutotrack);
     }
 
-    private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters);
+    [Fact]
+    public async Task Two_admins_choosing_two_filters_for_one_camera_at_once_leave_one_filter_starting_it()
+    {
+        await using Rig rig = await RigAsync(withRule: false);
+        FilterStore filters = rig.Host.Services.GetRequiredService<FilterStore>();
+        FilterRuleStore rules = rig.Host.Services.GetRequiredService<FilterRuleStore>();
+        var gatePeople = new FilterConditions([new CameraCondition(Pick.Only("gate")), new LabelCondition(Pick.Only("person"), null)]);
+        string[] made = [.. Enumerable.Range(0, 6).Select(i => filters.AddPublic("admin", $"Gate people {i}", gatePeople).Filter!.Id)];
+
+        for (int round = 0; round < 3; round++)
+        {
+            // The camera card's route and the filters' own route, all at once.
+            HttpResponseMessage[] answers = await Task.WhenAll(made.Select((id, i) => i % 2 == 0
+                ? rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = id })
+                : rig.AddRuleAsync(id)));
+            foreach (HttpResponseMessage answer in answers)
+            {
+                Assert.True(answer.IsSuccessStatusCode || answer.StatusCode == HttpStatusCode.Conflict, $"{answer.StatusCode}: {await answer.Content.ReadAsStringAsync()}");
+                answer.Dispose();
+            }
+
+            Assert.Single(rules.All(), rule => rule.Params is PtzAutotrackParams { CameraId: "gate" });
+        }
+    }
+
+    [Fact]
+    public async Task A_slow_pick_does_not_hold_the_bus_and_a_match_meanwhile_is_dropped_not_queued()
+    {
+        await using Rig rig = await RigAsync();
+        var release = new TaskCompletionSource<FollowReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Ai.FollowAnswer = (request, token) => request.TrackId == rig.TrackId(1) ? release.Task.WaitAsync(token) : Task.FromResult(new FollowReply { TrackId = request.TrackId, Label = "person" });
+
+        rig.Walk(1);
+        await rig.UntilAsync(() => rig.Ai.Follows.Any(request => request.TrackId == rig.TrackId(1)), "the first pick asked");
+
+        // The bus goes on while the pick waits: the second match is handled, and dropped, since a start is under way on the camera.
+        rig.Walk(2);
+        await rig.UntilAsync(() => rig.Starter.Dropped > 0, "the second match handled while the first pick waits");
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
+
+        release.SetResult(new FollowReply { TrackId = rig.TrackId(1), Label = "person" });
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the first follow started");
+        Assert.Equal(rig.TrackId(1), rig.Last("started")!.TrackId);
+    }
+
+    [Fact]
+    public async Task A_track_the_AI_host_no_longer_has_is_not_asked_for_again()
+    {
+        await using Rig rig = await RigAsync();
+        rig.Ai.FollowReply = _ => new FollowReply { Refused = "nothing_there" };
+
+        rig.Walk(1);
+        await rig.FiredAsync(1);
+        Assert.Equal(AutotrackRuleOutcome.NothingThere, rig.FiringsOf(1)[^1].Outcome);
+        int asked = rig.Ai.Follows.Count(request => request.TrackId == rig.TrackId(1));
+
+        rig.Track("updated", 1, entered: Lawn);
+        rig.Track("updated", 1, entered: Drive);
+        rig.Walk(2);
+        await rig.FiredAsync(2);
+        Assert.Equal(asked, rig.Ai.Follows.Count(request => request.TrackId == rig.TrackId(1)));
+    }
+
+    [Fact]
+    public async Task A_rule_start_sends_the_tracks_place_and_an_older_AI_host_picking_another_object_is_told_to_stop()
+    {
+        await using Rig rig = await RigAsync();
+
+        // An AI host that does not know track_id picks by the point: here, another object.
+        rig.Ai.FollowReply = request => request.Stop ? new FollowReply() : new FollowReply { TrackId = "gate:someone-else", Label = "person" };
+        rig.Walk(1);
+        await rig.FiredAsync(1);
+
+        FollowRequest asked = rig.Ai.Follows.First(request => request.TrackId == rig.TrackId(1));
+        Assert.Equal((0.65, 0.6), (Math.Round(asked.X, 2), Math.Round(asked.Y, 2)));
+        Assert.Equal(AutotrackRuleOutcome.NothingThere, rig.FiringsOf(1)[^1].Outcome);
+        Assert.True(rig.Ai.Follows[^1].Stop, "the AI host is told to follow nothing");
+        Assert.Null(rig.Last("started"));
+        Assert.Null(rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate"));
+    }
+
+    [Fact]
+    public async Task A_rule_start_on_a_camera_that_turns_by_pulses_follows_by_pulses()
+    {
+        await using Rig rig = await RigAsync();
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { Steps = PtzStepVerdict.Ignored, Pulses = PtzStepVerdict.Works });
+
+        rig.Walk(1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the follow started");
+
+        Assert.Contains(rig.Host.Logs.Lines, line => line.ToString().Contains("moving in pulses", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_rule_start_on_a_camera_nothing_turns_is_refused_and_its_rule_cannot_be_made()
+    {
+        await using Rig rig = await RigAsync();
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { Steps = PtzStepVerdict.Ignored, Pulses = PtzStepVerdict.Ignored });
+
+        rig.Walk(1);
+        await rig.FiredAsync(1);
+
+        Assert.Equal(AutotrackRuleOutcome.Off, rig.FiringsOf(1)[^1].Outcome);
+        Assert.DoesNotContain(rig.Ai.Follows, request => !request.Stop);
+        Assert.Null(rig.Last("started"));
+
+        FilterStore filters = rig.Host.Services.GetRequiredService<FilterStore>();
+        Filter other = filters.AddPublic("admin", "Anyone at the gate", new FilterConditions([new CameraCondition(Pick.Only("gate"))])).Filter!;
+        using HttpResponseMessage refused = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = other.Id });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains("has no PTZ move that turns it", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task After_a_Stop_the_camera_sent_to_its_return_preset_is_back_and_the_card_said_it_waited()
+    {
+        await using Rig rig = await RigAsync();
+        (await rig.Client.GetAsync("api/v1/devices/gate/ptz/presets")).Dispose();
+        rig.Set(new() { ["autotrack.return_preset"] = "slot:1", ["autotrack.cooldown"] = 0 });
+        rig.Walk(1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the first follow started");
+        using (HttpResponseMessage stopped = await rig.Client.PostAsync("api/v1/devices/gate/ptz/follow/stop", null))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+        }
+
+        // Left where it was: the rule waits, and the camera's card says so.
+        CameraFollowRuleRead waiting = (await rig.Client.GetFromJsonAsync<CameraFollowRuleRead>("api/v1/devices/gate/ptz/follow/rule"))!;
+        Assert.True(waiting.WaitingForReturn);
+        rig.Walk(2);
+        await rig.FiredAsync(2);
+        Assert.Equal(AutotrackRuleOutcome.Cooldown, rig.FiringsOf(2)[^1].Outcome);
+
+        // Sent to the return preset by a person: back.
+        using (var go = new HttpRequestMessage(HttpMethod.Post, "api/v1/devices/gate/ptz/presets/slot:1/go"))
+        {
+            go.Headers.Add("X-Bullseye-Ptz-Client", "tab-1");
+            using HttpResponseMessage went = await rig.Client.SendAsync(go);
+            Assert.True(went.IsSuccessStatusCode, await went.Content.ReadAsStringAsync());
+        }
+
+        CameraFollowRuleRead back = (await rig.Client.GetFromJsonAsync<CameraFollowRuleRead>("api/v1/devices/gate/ptz/follow/rule"))!;
+        Assert.False(back.WaitingForReturn);
+
+        // Once the person's own hold has run out, the next match starts.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(16));
+        rig.Walk(3);
+        await rig.UntilAsync(() => rig.Last("started")!.TrackId == rig.TrackId(3), "back at the return preset: started");
+    }
+
+    [Fact]
+    public async Task A_filter_edited_to_leave_the_camera_out_is_flagged_on_the_cameras_card()
+    {
+        await using Rig rig = await RigAsync();
+        FilterStore filters = rig.Host.Services.GetRequiredService<FilterStore>();
+        Filter filter = filters.Find(rig.Filter)!;
+        filters.Change(filter.Id, filter.Name, new FilterConditions([new CameraCondition(Pick.Only("yard"))]), filter.Visibility);
+
+        CameraFollowRuleRead read = (await rig.Client.GetFromJsonAsync<CameraFollowRuleRead>("api/v1/devices/gate/ptz/follow/rule"))!;
+
+        Assert.Equal(rig.Filter, read.FilterId);
+        Assert.False(read.Covers);
+    }
+
+    private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters, bool Covers = true, bool WaitingForReturn = false);
 
     private sealed record Choice(string FilterId, string Name);
 }

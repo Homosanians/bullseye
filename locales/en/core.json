@@ -823,12 +823,31 @@
     "autoStartOff": "Off",
     "autoStartMake": "Make a filter for this camera",
     "autoStartNone": "There is no public filter for this camera to pick. Make one with the camera and a person already chosen, save it as a public filter, then pick it here.",
-    "autoStartRuleOff": "The rule is off on the filter for now. Pick the filter again to turn it on."
+    "autoStartRuleOff": "The rule is off on the filter for now. Pick the filter again to turn it on.",
+    "autoStartWaiting": "Waiting for the camera to return: after a follow, the filter starts the next one once the camera is back home or at its return preset.",
+    "autoStartUncovered": "{filter} no longer covers this camera, so it starts nothing here. Pick another filter, or add this camera to it.",
+    "cannotTurn": "This camera can't turn, so it can't follow.",
+    "pulsesNote": "Following is rougher on this camera: click to move does not work on it, so it turns in short timed turns. Measure response makes them closer."
   },
   "filterFollow": {
     "label": "Follow with a PTZ camera",
     "info": "A PTZ camera follows what this filter matches on it, by itself, with nobody at Live. One filter per camera; the camera's Autotrack settings show the same choice.",
     "off": "Off"
+  },
+  "ptzSteps": {
+    "clickToMoveApprox": "Click to move, approximate",
+    "clickToMoveApproxHint": "Click to move: while on, a click or a tap on the picture turns the camera toward that point. This camera does not turn on its own steps, so it turns for a moment instead, and where it stops is approximate. Turn it off to zoom the picture or show its controls with a tap.",
+    "row": "Click to move",
+    "rowInfo": "How a click on the picture, and autotrack, turn this camera. Bullseye checks that the camera really turned, by where it says it points or by its picture, and keeps what it saw.",
+    "steps": "By its own steps.",
+    "pulses": "By short timed turns, so where a click lands is approximate: the camera answers its steps but does not turn.",
+    "pulsesNoSteps": "By short timed turns, so where a click lands is approximate: the camera has no steps.",
+    "learned": "By short timed turns, so where a click lands is approximate: {camera}, a camera of the same model, did not turn on its steps.",
+    "none": "Off, and so is Follow: neither its steps nor short timed turns turned the camera.",
+    "noMoves": "Off, and so is Follow: the camera has no pan or tilt move.",
+    "seen": "{by, select, picture {Seen in its picture} other {Seen by its position}} on {date}.",
+    "tryAgain": "Try steps again",
+    "notChecked": "not checked"
   },
   "liveFollow": {
     "toggle": "Follow",
@@ -851,6 +870,7 @@
     "endStopped": "{name} stopped following",
     "endStoppedUnnamed": "The follow was stopped",
     "endCameraGone": "The camera went offline; the follow ended",
+    "endCannotTurn": "The camera does not turn; the follow ended",
     "endOther": "The follow ended"
   }
 }

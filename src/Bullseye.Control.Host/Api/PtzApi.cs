@@ -122,7 +122,11 @@ public sealed record PtzDeletedModel(PtzActionModel Result, IReadOnlyList<PtzUse
 /// <summary>The answer to a rewrite: what was done, and what used the preset (listed when <c>force=true</c> let the rewrite go on).</summary>
 public sealed record PtzRewrittenModel(PtzActionModel Result, IReadOnlyList<PtzUseModel> Uses);
 
-/// <summary>What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics.</summary>
+/// <summary>
+/// What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics. <paramref name="CenterApproximate"/>: click to
+/// move turns the camera by short timed turns, as its steps were seen not to turn it (2026-11-15). <paramref name="Follow"/>: the camera can follow (something
+/// turns it); autotrack's settings decide the rest.
+/// </summary>
 public sealed record PtzOfferModel(
     bool Move,
     bool Zoom,
@@ -135,7 +139,17 @@ public sealed record PtzOfferModel(
     bool SetHome,
     string? HomeKind,
     bool SelfTest,
-    bool Nudge);
+    bool Nudge,
+    bool CenterApproximate,
+    bool Follow);
+
+/// <summary>
+/// What click to move's moves were seen to do (2026-11-15). <paramref name="Route"/>: how a click and an autotrack step turn the camera now, <c>steps</c>,
+/// <c>pulses</c> (short timed turns, approximate) or <c>none</c>. <paramref name="Steps"/> and <paramref name="Pulses"/>: <c>unknown</c>, <c>works</c> or
+/// <c>ignored</c>. <paramref name="SeenBy"/>: <c>position</c> or <c>picture</c>. <paramref name="LearnedFrom"/>: another camera of the same model this one
+/// starts from. POST <c>ptz/steps/reset</c> clears it ("Try steps again").
+/// </summary>
+public sealed record PtzStepsModel(string Route, string Steps, string Pulses, string? SeenBy, DateTimeOffset? At, string? LearnedFrom);
 
 /// <summary>
 /// Home, as the page shows it. <paramref name="Supported"/>: going home works (the camera's own home, or a position Bullseye keeps).
@@ -170,7 +184,9 @@ public sealed record PtzCapabilitiesModel(
     PtzNodeModel? Node,
     PtzHomeModel Home,
     IReadOnlyList<string> MoveModes,
-    PtzResponseModel? Response = null);
+    PtzResponseModel? Response = null,
+    PtzStepsModel? Steps = null,
+    bool MoveUnchecked = false);
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
@@ -295,6 +311,9 @@ public static class PtzApi
 
         // The response measurement (1k D8): moves the camera for about twenty seconds and keeps what it measured with its capabilities. A press of any control ends it.
         Write<PtzResponseModel>(api.MapPost("devices/{id}/ptz/response/measure", MeasureResponseAsync), "MeasureDevicePtzResponse");
+
+        // "Try steps again" (2026-11-15): forgets what click to move's moves were seen to do, so the next click tries the camera's own steps. Nothing moves.
+        Write<PtzCapabilitiesModel>(api.MapPost("devices/{id}/ptz/steps/reset", ResetStepsAsync), "ResetDevicePtzSteps");
     }
 
     /// <summary>The PTZ client header as the API document shows it.</summary>
@@ -422,6 +441,7 @@ public static class PtzApi
             "go-home" => $"moved {camera} to its home position",
             "set-home" => $"set the home position of {camera}",
             "measure-response" => $"measured the PTZ response of {camera}",
+            "reset-steps" => $"had {camera} try its own steps for click to move again",
             _ => $"tested PTZ on {camera}",
         };
         context.Record(context.Audit(AuditActions.DeviceChanged, $"{user} {what}.", CameraIds.IsCanonical(id) ? id : null, outcome == "not done" ? "refused" : "done"));
@@ -913,6 +933,13 @@ public static class PtzApi
         }).ConfigureAwait(false);
     }
 
+    private static Task<IResult> ResetStepsAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    {
+        PtzCapabilitiesView view = await service.ResetStepsAsync(id, context.RequestAborted).ConfigureAwait(false);
+        Audit(context, "reset-steps", id, "done");
+        return Results.Ok(Model(view));
+    });
+
     private static Task<IResult> MeasureResponseAsync(string id, HttpContext context, PtzService service) => Run(async () =>
     {
         PtzResponseReading reading = await service.MeasureResponseAsync(id, context.SignedInUser()!.Id, context.RequestAborted).ConfigureAwait(false);
@@ -963,11 +990,13 @@ public static class PtzApi
             caps.CanMoveDiagonally,
             caps.Reasons,
             caps.LeftoverTestPreset,
-            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge),
+            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge, offer.CenterApproximate, offer.Follow),
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
             new PtzHomeModel(offer.GoHome, offer.SetHome),
             node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,
-            caps.Response is { } response && view.ResponseSpeeds is { } speeds ? Model(response, speeds) : null);
+            caps.Response is { } response && view.ResponseSpeeds is { } speeds ? Model(response, speeds) : null,
+            view.Steps is { } steps ? new PtzStepsModel(steps.Route, steps.Steps, steps.Pulses, steps.SeenBy, steps.At, steps.LearnedFrom) : null,
+            caps.MoveUnchecked);
     }
 
     private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(

@@ -482,6 +482,8 @@ export interface ApiClient {
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
   /** Measures how the camera answers its commands, for autotrack (it moves for about twenty seconds); a press of any control ends it. */
   measurePtzResponse(deviceId: string): Promise<PtzResponse>;
+  /** "Try steps again": the camera's next click tries its own steps again; the capabilities now. */
+  resetPtzSteps(deviceId: string): Promise<PtzCapabilities>;
   /**
    * Starts following the person or vehicle at a point of the picture (0 to 1 from the left and the top). 409 `PROBLEM_AUTOTRACK_OFF`
    * says why the camera may not; 422 `PROBLEM_AUTOTRACK_NOTHING_THERE` when nothing is there.
@@ -952,6 +954,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/calibration/point': isPtzCalibrationPoint,
   'POST devices/{id}/ptz/calibration/end': null,
   'POST devices/{id}/ptz/response/measure': isPtzResponse,
+  'POST devices/{id}/ptz/steps/reset': isPtzCapabilities,
   'POST devices/{id}/ptz/follow': isPtzFollow,
   'POST devices/{id}/ptz/follow/stop': null,
   'GET devices/{id}/ptz/follow': isPtzFollowState,
@@ -1541,6 +1544,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     measurePtzResponse(deviceId) {
       return call('POST devices/{id}/ptz/response/measure', deviceId, undefined);
+    },
+    resetPtzSteps(deviceId) {
+      return call('POST devices/{id}/ptz/steps/reset', deviceId, undefined);
     },
     followPtz(deviceId, x, y) {
       return call('POST devices/{id}/ptz/follow', deviceId, { x, y });
