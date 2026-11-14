@@ -262,6 +262,30 @@ test('a camera that does not report where it points is not offered the measureme
   expect(within(group).queryByText(/left to do/)).toBeNull();
 });
 
+test('a camera nothing turns says so as the one need, with no fix; a camera turned in short turns says it follows more roughly', async () => {
+  viewport(1440);
+  const fixed = await openCamera('dune', 'Dune', async (client) => {
+    await client.updateCameraSettings('dune', {
+      values: { 'autotrack.enabled': true, 'detection.enabled': false },
+    });
+  });
+  const group = await within(fixed.form).findByRole('region', { name: 'Autotrack' });
+  expect(
+    await within(group).findByText("This camera can't turn, so it can't follow."),
+  ).toBeTruthy();
+  // Not the switch's usual needs, and nothing to press.
+  expect(within(group).queryByText(/left to do/)).toBeNull();
+  expect(within(group).queryByRole('button', { name: 'Turn on detection' })).toBeNull();
+  cleanup();
+
+  const pulsed = await openCamera('gantry', 'Gantry', async (client) => {
+    await client.updateCameraSettings('gantry', { values: { 'autotrack.enabled': true } });
+  });
+  const rough = await within(pulsed.form).findByRole('region', { name: 'Autotrack' });
+  expect(await within(rough).findByText(/Following is rougher on this camera/)).toBeTruthy();
+  expect(within(rough).queryByText(/can't turn/)).toBeNull();
+});
+
 test('Return to is Home until a preset is chosen, and Home again unsets it', async () => {
   viewport(1440);
   const { user, form } = await openCamera('yard', 'Yard', async (client) => {

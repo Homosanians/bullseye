@@ -317,6 +317,30 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         await CallAsync((client, options) => client.SetPtzMotionAsync(motion, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
+    /// <summary>The longest a picture for click to move's check may take: it is skipped (the node is trusted) rather than holding a click.</summary>
+    public static readonly TimeSpan PictureTimeout = TimeSpan.FromSeconds(1);
+
+    public async Task<Bullseye.Control.Domain.Ptz.PictureSample?> PictureAsync(string cameraId, CancellationToken cancellation)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cameraId);
+        if (!_marker.IsWanted)
+        {
+            return null;
+        }
+
+        try
+        {
+            PictureReply reply = await CallAsync((client, options) => client.GetPictureAsync(new PictureRequest { CameraId = cameraId }, options), PictureTimeout, cancellation).ConfigureAwait(false);
+            return reply.Has && reply.Width > 0 && reply.Height > 0
+                ? new Bullseye.Control.Domain.Ptz.PictureSample(reply.Width, reply.Height, reply.Grey.ToByteArray(), DateTimeOffset.FromUnixTimeMilliseconds(reply.AtUnixMs))
+                : null;
+        }
+        catch (AiHostUnavailableException)
+        {
+            return null;
+        }
+    }
+
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
     {
         TimeSpan backoff = FirstBackoff;

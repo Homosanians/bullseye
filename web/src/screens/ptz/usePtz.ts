@@ -429,6 +429,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
           setUnreachable(false);
           // A click moves the camera: what kind of move it was is no news after every click. Only a move that did not happen is said (a newer one taking its place is not news either).
           setNotice(result.ok || result.superseded ? null : result.note || null);
+          // A click turned by a pulse may have changed what the box offers (its steps seen ignored, or nothing turning it): the offer is read again.
+          if (result.method === 'pulse') setAttempt((count) => count + 1);
         },
         (error: unknown) => {
           failRef.current(error);
@@ -491,8 +493,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setClickToMove,
     target,
     showTarget,
-    followable: enabled && usable && prefs.autotrack,
-    followMode: followMode && enabled && usable && prefs.autotrack && shown,
+    // A camera nothing turns cannot follow (2026-11-15): the box says so with `offer.follow`; an older box leaves it out.
+    followable: enabled && usable && prefs.autotrack && caps.offer.follow !== false,
+    followMode:
+      followMode && enabled && usable && prefs.autotrack && caps.offer.follow !== false && shown,
     setFollowMode,
     goHome,
     reload: () => {

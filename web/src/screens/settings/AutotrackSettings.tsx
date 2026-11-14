@@ -392,11 +392,17 @@ export function AutotrackGroup({
     });
   }
   const on = current(scope, 'autotrack.enabled') === true;
+  // Nothing turns the camera (2026-11-15): that is the one need, and it has no fix here; the switch's other needs are moot.
+  const cannotTurn = caps.offer.follow === false;
+  // Click to move and autotrack turn it by short timed turns: it follows, more roughly.
+  const pulses = !cannotTurn && caps.offer.centerApproximate === true;
 
   return (
     <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
       <AutotrackSwitch scope={scope} layer="camera" />
-      {on && needs.length > 0 && (
+      {on && cannotTurn && <Callout tone="warning">{t('autotrackSettings.cannotTurn')}</Callout>}
+      {on && pulses && <SettingNote>{t('autotrackSettings.pulsesNote')}</SettingNote>}
+      {on && !cannotTurn && needs.length > 0 && (
         <Callout
           tone="warning"
           action={
@@ -412,7 +418,7 @@ export function AutotrackGroup({
           {t('autotrackSettings.needs', { count: needs.length })}
         </Callout>
       )}
-      {measurable(caps) && (
+      {measurable(caps) && !cannotTurn && (
         <SettingRow
           label={t('autotrackSettings.response')}
           labelFor="group"

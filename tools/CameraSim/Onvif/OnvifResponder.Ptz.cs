@@ -46,6 +46,9 @@ public sealed partial class OnvifResponder
     /// <summary>True while the simulated head moves. For a test.</summary>
     public bool PtzMoving => PtzState?.Moving == true;
 
+    /// <summary>Where the simulated head really points, whatever GetStatus says (<see cref="SimulatedPtz.FrozenPosition"/>); null without PTZ. For a test's picture.</summary>
+    public SimulatedPosition? PtzHead => PtzState?.Position;
+
     /// <summary>
     /// The pan and tilt of a PanTilt element. One that names no space is read in the camera's default space, which on a camera with
     /// <see cref="SimulatedPtz.DefaultSpaceSwapsAxes"/> has them the other way round.
@@ -92,7 +95,7 @@ public sealed partial class OnvifResponder
                     }
 
                     (double vx, double vy) = PanTiltOf(velocity, behaviour);
-                    if (behaviour.NoDiagonalMoves && vx != 0 && vy != 0)
+                    if ((behaviour.NoDiagonalMoves && vx != 0 && vy != 0) || behaviour.IgnoresContinuousMove)
                     {
                         return Ok("<tptz:ContinuousMoveResponse/>");
                     }
@@ -130,7 +133,11 @@ public sealed partial class OnvifResponder
                         zoom = zoom / behaviour.FovRange;
                     }
 
-                    state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
+                    if (!behaviour.IgnoresRelativeMove && !(fov && behaviour.IgnoresFovRelativeMove))
+                    {
+                        state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
+                    }
+
                     return Ok("<tptz:RelativeMoveResponse/>");
                 }
 
@@ -153,8 +160,9 @@ public sealed partial class OnvifResponder
 
             case "GetStatus":
                 {
-                    string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(state.Position)}</tt:Position>" : string.Empty;
-                    string moving = state.Moving ? "MOVING" : "IDLE";
+                    SimulatedPosition reported = behaviour.FrozenPosition ? new SimulatedPosition(0.3, 0.1, 0) : state.Position;
+                    string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(reported)}</tt:Position>" : string.Empty;
+                    string moving = state.Moving && !behaviour.FrozenPosition ? "MOVING" : "IDLE";
                     return Ok($"<tptz:GetStatusResponse><tptz:PTZStatus>{at}<tt:MoveStatus><tt:PanTilt>{moving}</tt:PanTilt><tt:Zoom>{moving}</tt:Zoom></tt:MoveStatus></tptz:PTZStatus></tptz:GetStatusResponse>");
                 }
 

@@ -304,6 +304,18 @@ public sealed class AnalysisRuntime : IDisposable
         }
     }
 
+    /// <summary>The camera's last picture as a small grey copy (<see cref="CameraRunner.Picture"/>); a reply without one when the camera is not running.</summary>
+    public PictureReply Picture(string cameraId)
+    {
+        CameraRunner? runner;
+        lock (_gate)
+        {
+            _runners.TryGetValue(cameraId, out runner);
+        }
+
+        return runner?.Picture() ?? new PictureReply();
+    }
+
     public AiStatusReply GetStatus()
     {
         WorkerStatus worker = _worker.Status;

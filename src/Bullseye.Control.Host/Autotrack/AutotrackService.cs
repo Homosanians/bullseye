@@ -161,6 +161,27 @@ public sealed class AutotrackService : BackgroundService
             }
 
             EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+
+            // The step kind, once per follow (2026-11-15): the camera's steps, pulses where its steps do not turn it, and no follow where nothing does.
+            if (_store.Capabilities(cameraId)?.Node is null)
+            {
+                // What the camera lists is read once, as its PTZ view does, so the route is picked from it and not guessed.
+                try
+                {
+                    await _ptz.CapabilitiesAsync(cameraId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (PtzProblemException)
+                {
+                    // The camera does not answer now: the steps are tried, as before.
+                }
+            }
+
+            PtzStepRoute route = _ptz.Route(cameraId);
+            if (route == PtzStepRoute.None)
+            {
+                throw CannotTurn();
+            }
+
             FollowReply reply;
             while (true)
             {
@@ -189,14 +210,19 @@ public sealed class AutotrackService : BackgroundService
             // Renewed after the pick, which may have taken a good part of the 5 s lease; the follow's own timer renews it from here.
             await _ptz.HoldAsync(cameraId, holder, PtzLeases.AutotrackPriority, cancellationToken).ConfigureAwait(false);
             DateTimeOffset now = _time.GetUtcNow();
-            var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId)), AutotrackFollow.LimitsFor(settings), starter);
+            var follow = new AutotrackFollow(cameraId, reply, now, AutotrackFollow.TuningFor(settings, _store.Capabilities(cameraId), route), AutotrackFollow.LimitsFor(settings), starter);
             var runner = new Runner(follow, holder, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
             _runners[cameraId] = runner;
             runner.Renewing = Task.Run(() => RenewAsync(runner), CancellationToken.None);
             runner.Loop = Task.Run(() => LoopAsync(runner), CancellationToken.None);
             string label = follow.SubLabel ?? follow.Label;
             string startedBy = StartedBy(starter);
-            string mode = follow.Tuning.Mode == AutotrackMoveKind.Continuous ? "continuous" : "steps";
+            string mode = follow.Tuning.Mode switch
+            {
+                AutotrackMoveKind.Continuous => "continuous",
+                AutotrackMoveKind.Pulses => "pulses",
+                _ => "steps",
+            };
             ControlLog.AutotrackStarted(_logger, cameraId, reply.TrackId, label, startedBy, mode);
             if (starter.ByPerson)
             {
@@ -623,7 +649,30 @@ public sealed class AutotrackService : BackgroundService
             switch (command)
             {
                 case AutotrackStep step:
-                    await _ptz.CenterAsync(cameraId, runner.Holder, step.X, step.Y, null, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    // A step whose kind has not been seen to work yet is checked first (the click chain), so its motion reaches the AI host only once the
+                    // check is done, a few seconds late, for that one step: sent before, it would shift every box by a turn the camera may not have made,
+                    // which breaks retakes worse than one late shift (1k Task 8). From then on the record decides at once and nothing waits.
+                    PtzActionResult stepped = await _ptz.CenterAsync(cameraId, runner.Holder, step.X, step.Y, null, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    if (stepped.Method == "pulse" && _ptz.Route(cameraId) == PtzStepRoute.None)
+                    {
+                        // Neither its steps nor short turns turned it: the follow cannot go on, and nothing is sent back to a camera that does not turn.
+                        runner.Follow.Controller.Revert();
+                        return new Input.End(FollowEnd.CannotTurn, null, null);
+                    }
+
+                    if (stepped.Method == "pulse")
+                    {
+                        // The camera's steps were just seen not to turn it, and the click chain turned it by a pulse: the follow goes on with pulses. The
+                        // step's motion never happened (the steps did not turn it, and the chain's pulse is seconds past): it is forgotten, not sent.
+                        runner.Follow.Controller.Revert();
+                        motion = null;
+                        runner.Follow.Controller.Retune(AutotrackFollow.PulseTuning(_settings.Resolve(cameraId).Settings, _store.Capabilities(cameraId)));
+                        ControlLog.AutotrackPulses(_logger, cameraId);
+                    }
+
+                    break;
+                case AutotrackPulse pulse:
+                    await _ptz.PulseAsync(cameraId, runner.Holder, pulse.Plan, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
                     break;
                 case AutotrackVelocity velocity:
                     await _ptz.MoveAsync(cameraId, runner.Holder, velocity.Pan, velocity.Tilt, 0, velocity.Timeout, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
@@ -824,7 +873,8 @@ public sealed class AutotrackService : BackgroundService
                 {
                     case FollowEnd.TakenOver:
                     case FollowEnd.CameraGone:
-                        // The camera is the person's or the rule's, or is gone: nothing is sent.
+                    case FollowEnd.CannotTurn:
+                        // The camera is the person's or the rule's, or is gone, or does not turn: nothing is sent.
                         break;
                     case FollowEnd.Stopped:
                         await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
@@ -995,6 +1045,7 @@ public sealed class AutotrackService : BackgroundService
         FollowEnd.TakenOver => "taken_over",
         FollowEnd.DetectionOff => "detection_off",
         FollowEnd.AiGone => "ai_gone",
+        FollowEnd.CannotTurn => "cannot_turn",
         _ => "camera_gone",
     };
 
@@ -1003,6 +1054,14 @@ public sealed class AutotrackService : BackgroundService
         Problems.AutotrackUnavailable,
         "Autotrack can't run now",
         "The camera's analysis is not running, so there is nothing to follow. Try again once detection runs on it.");
+
+    /// <summary>409 <c>autotrack-off</c>: nothing turns the camera (it lists no pan or tilt move, its test found it does not move, or nothing was seen to turn it).</summary>
+    internal static PtzProblemException CannotTurn() => new(
+        StatusCodes.Status409Conflict,
+        Problems.AutotrackOff,
+        "This camera can't turn, so it can't follow",
+        "It has no pan or tilt move that turns it.",
+        new Dictionary<string, object?> { ["reason"] = AutotrackApi.OffReasons.CannotTurn });
 
     private static PtzProblemException NothingThere() => new(
         StatusCodes.Status422UnprocessableEntity,

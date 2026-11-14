@@ -1,5 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import { PROBLEM_FORBIDDEN, type PtzCapabilities, type PtzSelfTest } from '../../api/types';
@@ -37,6 +38,7 @@ export const SELF_TEST_CONSENT =
 
 /** The record of what the camera did, as a list of passes and fails with the reason for each fail. */
 export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
+  const { t } = useTranslation('core');
   if (!caps.tested) {
     return (
       <p className={styles.ptzHint}>
@@ -50,12 +52,23 @@ export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
         // A record from an older box has no diagonal check: diagonal is what it always sent.
         const passed = caps[check.key] ?? true;
         const reason = caps.reasons[check.key];
+        // Offered as "try", never "did not move", when a frozen position was the only evidence (2026-11-15).
+        const unchecked = check.key === 'canMove' && caps.moveUnchecked === true;
         return (
           <li key={check.key} className={styles.ptzCheck} data-passed={passed ? '' : undefined}>
             <Icon icon={passed ? Check : X} size="sm" />
             <span>
-              {check.label}: <strong>{passed ? 'passed' : (check.no ?? 'not offered')}</strong>
-              {!passed && reason ? <span className={styles.ptzReason}> {reason}</span> : null}
+              {check.label}:{' '}
+              <strong>
+                {unchecked
+                  ? t('ptzSteps.notChecked')
+                  : passed
+                    ? 'passed'
+                    : (check.no ?? 'not offered')}
+              </strong>
+              {reason && (!passed || unchecked || check.key === 'canMove') ? (
+                <span className={styles.ptzReason}> {reason}</span>
+              ) : null}
             </span>
           </li>
         );

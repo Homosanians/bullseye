@@ -72,7 +72,11 @@ const refuse = (
   extras?: Record<string, unknown>,
 ): PtzOutcome<never> => ({ kind: 'problem', status, type, title, detail, extras });
 
-type Behaviour = 'positions' | 'slots';
+/**
+ * How a mocked PTZ camera behaves: `positions` reports where it points, `slots` keeps presets in slots; `pulses` (2026-11-15) answers its steps and
+ * does not turn, so click to move and autotrack turn it by short timed turns; `fixed` has no pan or tilt move at all (it zooms).
+ */
+type Behaviour = 'positions' | 'slots' | 'pulses' | 'fixed';
 
 /** Who may hold a camera, as the box says it in `heldBy`. */
 export type MockHolder = 'person' | 'rule' | 'system' | 'test' | 'action';
@@ -120,6 +124,8 @@ interface State {
   follow: (PtzFollow & { startedAt: string; box: PtzFollowBox }) | null;
   /** The next track id the mocked tracker gives. */
   nextTrack: number;
+  /** The camera's steps were seen not to turn it (a `pulses` camera, until "Try steps again" and the next click finds it again). */
+  stepsIgnored: boolean;
 }
 
 /**
@@ -225,7 +231,7 @@ function point(position: State['position'], reports: boolean): PtzPoint {
 }
 
 function seed(behaviour: Behaviour): State {
-  const slots = behaviour === 'slots';
+  const slots = behaviour !== 'positions';
   return {
     behaviour,
     tested: false,
@@ -247,6 +253,7 @@ function seed(behaviour: Behaviour): State {
     returnPreset: null,
     follow: null,
     nextTrack: 1,
+    stepsIgnored: behaviour === 'pulses',
   };
 }
 
@@ -316,12 +323,16 @@ export interface MockPtz {
   /** Ends the follow; the camera stays where it is. */
   stopFollow: (deviceId: string) => PtzOutcome<undefined>;
   followState: (deviceId: string) => PtzOutcome<PtzFollowState>;
+  /** "Try steps again": forgets that the camera's steps were seen not to turn it; the capabilities now. */
+  resetSteps: (deviceId: string) => PtzOutcome<PtzCapabilities>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
 export const MOCK_PTZ_CAMERAS: Readonly<Record<string, Behaviour>> = {
   yard: 'positions',
   orchard: 'slots',
+  gantry: 'pulses',
+  dune: 'fixed',
 };
 
 export function createMockPtz(
@@ -433,10 +444,11 @@ export function createMockPtz(
       reasons.homeWorks =
         'Going home can only be checked on a camera that reports where it points.';
     }
+    const turns = state.behaviour !== 'fixed';
     const offer: PtzOffer = {
-      move: true,
+      move: turns,
       zoom: true,
-      center: true,
+      center: turns,
       presets: true,
       savePreset: tested,
       saveStorage: !tested ? null : savesPositions ? 'position' : 'camera',
@@ -447,6 +459,8 @@ export function createMockPtz(
       homeKind: homeWorks ? 'camera' : savesPositions ? 'stored' : null,
       selfTest: true,
       nudge: true,
+      centerApproximate: state.stepsIgnored,
+      follow: turns,
     };
     return {
       hasPtz: true,
@@ -462,10 +476,27 @@ export function createMockPtz(
       reasons,
       leftoverTestPreset: tested && !full ? '9' : null,
       offer,
-      node: { ...NODE, absolute: full },
+      node:
+        state.behaviour === 'fixed'
+          ? {
+              ...NODE,
+              continuousPanTilt: false,
+              relativePanTilt: false,
+              relativeFov: false,
+              absolute: false,
+            }
+          : { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
-      moveModes: full ? ['fov', 'absolute'] : ['fov'],
+      moveModes: !turns ? [] : full ? ['fov', 'absolute'] : ['fov'],
       response: responseOf(state),
+      steps: {
+        route: !turns ? 'none' : state.stepsIgnored ? 'pulses' : 'steps',
+        steps: state.stepsIgnored ? 'ignored' : 'unknown',
+        pulses: state.stepsIgnored ? 'works' : 'unknown',
+        seenBy: state.stepsIgnored ? 'picture' : null,
+        at: state.stepsIgnored ? new Date(now() - 3_600_000).toISOString() : null,
+        learnedFrom: null,
+      },
     };
   }
 
@@ -594,6 +625,11 @@ export function createMockPtz(
         state.follow = { trackId, label, startedAt: new Date(now()).toISOString(), box };
         mockFollowStarted(deviceId, { trackId, label, box }, person());
         return done({ trackId, label });
+      }),
+    resetSteps: (deviceId) =>
+      withCamera(deviceId, (state) => {
+        state.stepsIgnored = false;
+        return done(caps(state));
       }),
     stopFollow: (deviceId) =>
       withCamera(deviceId, (state) => {
@@ -750,6 +786,29 @@ export function createMockPtz(
             });
           }
           if (errors.length > 0) return invalidFields(errors);
+          if (state.behaviour === 'fixed') {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              "This camera can't move that way",
+              'It has no relative or absolute move for pan and tilt.',
+            );
+          }
+          if (state.behaviour === 'pulses') {
+            // As the box: its steps are answered and do not turn it, so the click is a short timed turn.
+            state.stepsIgnored = true;
+            state.position = {
+              ...state.position,
+              pan: clamp(state.position.pan + (request.x - 0.5) * 0.4, -1, 1),
+              tilt: clamp(state.position.tilt + (0.5 - request.y) * 0.25, -1, 1),
+            };
+            return done(
+              action({
+                note: 'The camera turned for a moment toward the point: its steps do not turn it, so how far it goes is approximate.',
+                method: 'pulse',
+              }),
+            );
+          }
           const fov = state.behaviour === 'positions';
           state.position = {
             ...state.position,

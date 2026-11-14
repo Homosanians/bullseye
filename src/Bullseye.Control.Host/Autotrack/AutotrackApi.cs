@@ -57,17 +57,23 @@ public static class AutotrackApi
 
         /// <summary>The camera has no PTZ that moves (no ONVIF device service, or its PTZ test found no moves).</summary>
         public const string NoPtz = "no_ptz";
+
+        /// <summary>
+        /// Nothing turns the camera (2026-11-15): it lists no pan or tilt move, or neither its steps nor short timed turns were seen to turn it. The camera's
+        /// capabilities say so with <c>offer.follow</c> false.
+        /// </summary>
+        public const string CannotTurn = "cannot_turn";
     }
 
     private const string FollowContract =
         "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. "
         + "The person's own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. "
-        + "200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) or no_ptz (the camera has no PTZ that moves). "
+        + "200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) or cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to). "
         + "409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera's analysis is not running.";
 
     private const string StreamContract =
         "A WebSocket of text messages for one camera's follow: {\"type\":\"box\",\"trackId\",\"label\",\"box\":{\"x\",\"y\",\"width\",\"height\"},\"matched\",\"at\"} at every detector step of the followed target "
-        + "(matched false while it is not seen; the box is then where it is predicted), and {\"type\":\"end\",\"reason\"} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone. "
+        + "(matched false while it is not seen; the box is then where it is predicted), and {\"type\":\"end\",\"reason\"} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn (nothing turns the camera). "
         + "Nothing is sent while nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.";
 
     public static void Map(RouteGroupBuilder api)
@@ -122,7 +128,7 @@ public static class AutotrackApi
     /// <summary>The close code of a follow socket whose browser did not keep up (as the events socket's).</summary>
     private const int TooSlowCode = 4008;
 
-    private static async Task<IResult> FollowAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, PtzStore ptz, AutotrackService autotrack)
+    private static async Task<IResult> FollowAsync(string id, HttpContext context, CameraStore cameras, SettingsStore settings, PtzStore ptz, PtzService service, AutotrackService autotrack)
     {
         if (cameras.Find(id) is not { } camera)
         {
@@ -152,7 +158,7 @@ public static class AutotrackApi
             return Problems.Invalid([.. errors]);
         }
 
-        if (Off(camera, settings.Resolve(id).Settings, ptz.Capabilities(id)) is { } off)
+        if (Off(camera, settings.Resolve(id).Settings, ptz.Capabilities(id), camera.DeviceService is null ? null : service.Route(id)) is { } off)
         {
             return off;
         }
@@ -297,7 +303,7 @@ public static class AutotrackApi
     /// Why the camera may not follow, as 409 <c>autotrack-off</c> with a machine <c>reason</c> and plain words; null when it may. The setting is said first: it is
     /// the one to change on purpose.
     /// </summary>
-    internal static IResult? Off(CameraRecord camera, EffectiveSettings settings, PtzCapabilities? capabilities)
+    internal static IResult? Off(CameraRecord camera, EffectiveSettings settings, PtzCapabilities? capabilities, PtzStepRoute? route = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
         ArgumentNullException.ThrowIfNull(settings);
@@ -308,6 +314,8 @@ public static class AutotrackApi
                 ? (OffReasons.DetectionOff, "Detection is off for this camera", "Autotrack follows what the detector finds. Switch on detection for the camera first.")
             : camera.DeviceService is null || capabilities is { Tested: true, CanMove: false }
                 ? (OffReasons.NoPtz, "This camera has no PTZ that moves", "Autotrack needs a camera that turns by steps or continuously.")
+            : route == PtzStepRoute.None
+                ? (OffReasons.CannotTurn, "This camera can't turn, so it can't follow", "It has no pan or tilt move that turns it.")
             : null;
         return off is { } why
             ? Problems.Of(StatusCodes.Status409Conflict, Problems.AutotrackOff, why.title, why.detail, extensions: new Dictionary<string, object?> { ["reason"] = why.reason })

@@ -39,6 +39,9 @@ public enum FollowEnd
 
     /// <summary>The camera went offline or its PTZ loop ended.</summary>
     CameraGone,
+
+    /// <summary>Nothing turns the camera: its steps and short timed turns were seen not to (2026-11-15).</summary>
+    CannotTurn,
 }
 
 /// <summary>How long a follow may be lost (<c>autotrack.lost_after</c>) and last (<c>autotrack.max_duration</c>, zero is no limit).</summary>
