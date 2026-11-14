@@ -83,6 +83,8 @@ export interface FiltersEnv {
   zoneName?: (zoneId: string) => string | undefined;
   /** A camera's name, or undefined for no such camera (1k D13: a follow rule names a camera). */
   cameraName?: (cameraId: string) => string | undefined;
+  /** Whether a camera's follow rule waits for the camera to come back after a follow (1k D13). */
+  waitingForReturn?: (cameraId: string) => boolean;
   /** Why a camera may not follow, in the box's words; null when it may (1k D13: a follow rule's camera). */
   followRefusal?: (cameraId: string) => string | null;
 }
@@ -460,8 +462,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       ruleId: rule?.id ?? null,
       on: rule?.on ?? false,
       covers: filter === undefined || mockCovers(filter, cameraId),
-      // The mock has no follow that ends on its own rule: it never waits.
-      waitingForReturn: false,
+      waitingForReturn: rule !== undefined && (env.waitingForReturn?.(cameraId) ?? false),
       filters: all()
         .filter(
           (one) =>

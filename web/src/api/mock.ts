@@ -19,6 +19,7 @@ import { createMockPhase1d } from './mockPhase1d';
 import { createMockFilters } from './mockFilters';
 import { createMockSystem } from './mockSystem';
 import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
+import { mockWaitingForReturn } from './mockFollow';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -801,6 +802,7 @@ export function createMockControlPlane(
     userIds: () => phase1b.userIds(),
     zoneName: (zoneId) => phase1d.zoneName(zoneId),
     cameraName: (cameraId) => findDevice(cameraId)?.name,
+    waitingForReturn: mockWaitingForReturn,
     // As the box's follow rule check (1k D13): the camera's own words first.
     followRefusal: (cameraId) => {
       const name = findDevice(cameraId)?.name ?? cameraId;
