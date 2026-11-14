@@ -39,12 +39,14 @@ public static class SecurityHeaders
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(options);
         IHeaderDictionary headers = context.Response.Headers;
-        headers.XContentTypeOptions = "nosniff";
-        headers.XFrameOptions = "DENY";
-        headers["Referrer-Policy"] = "same-origin";
+
+        // All of them as the answer starts: the exception handler clears the headers before it writes a 500.
         context.Response.OnStarting(() =>
         {
             HttpRequest request = context.Request;
+            headers.XContentTypeOptions = "nosniff";
+            headers.XFrameOptions = "DENY";
+            headers["Referrer-Policy"] = "same-origin";
 
             // A name the allow-list refused is the client's to choose: it is never written back, here as anywhere else.
             string? socket = HostNames.IsAllowed(request.Host, options.Hostnames)

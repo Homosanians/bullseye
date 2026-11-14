@@ -4,6 +4,8 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -174,6 +176,28 @@ public class SecurityHeadersTests
         Assert.Equal(HttpStatusCode.Forbidden, stranger.StatusCode);
         Assert.Null(Hsts(stranger));
         Assert.NotNull(Csp(stranger));
+    }
+
+    /// <summary>The exception handler clears the headers before it writes the 500: they are all written again as it starts.</summary>
+    [Fact]
+    public async Task A_500_problem_answer_carries_every_security_header()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            null,
+            withAdmin: true,
+            https: true,
+            app => app.MapGet("/boom", (HttpContext _) => throw new InvalidOperationException("boom")),
+            options: OwnCertificate);
+
+        using HttpResponseMessage response = await host.Client.GetAsync("boom");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+        Assert.Equal(SecurityHeaders.Policy("wss://bullseye.test"), Csp(response));
+        Assert.Equal(SecurityHeaders.Hsts, Hsts(response));
     }
 
     [Fact]

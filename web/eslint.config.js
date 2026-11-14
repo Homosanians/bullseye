@@ -48,6 +48,31 @@ export default defineConfig(
           message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
         },
         {
+          selector: "Property[key.value='dangerouslySetInnerHTML']",
+          message: 'No HTML sink: render text as React children (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]',
+          message:
+            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.value=/^(innerHTML|outerHTML)$/]',
+          message:
+            'No HTML sink: set textContent, or render with React (security audit 2026-11-14).',
+        },
+        {
+          selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
+          message: 'No HTML sink: insert elements, not markup (security audit 2026-11-14).',
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+          message: 'No document.write (security audit 2026-11-14).',
+        },
+        {
           selector: "JSXOpeningElement[name.name='Trans']",
           message:
             'No <Trans>: a translated string would become markup. Use t() and React elements around it.',
