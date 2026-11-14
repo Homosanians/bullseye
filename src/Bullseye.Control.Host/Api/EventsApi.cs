@@ -282,7 +282,7 @@ public static class EventsApi
         return null;
     }
 
-    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json, RecordingWatch recording, ReplaySessions replays)
+    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json, RecordingWatch recording, ReplaySessions replays, Autotrack.AutotrackService autotrack)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -307,7 +307,7 @@ public static class EventsApi
         using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
 
         // Listening begins before the upgrade is answered, so that a change made once the browser has its socket is never missed.
-        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel(), recording);
+        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel(), recording, autotrack);
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         ControlLog.EventStreamOpened(logger, context.SignedInUser()?.Name ?? "-");
         ChannelReader<byte[]> outbox = feed.Messages;
@@ -532,9 +532,10 @@ internal sealed class EventStreamFeed : IDisposable
     private readonly Channel<byte[]> _outbox;
     private readonly IDisposable _subscription;
     private readonly IDisposable? _recordingSubscription;
+    private readonly IDisposable? _autotrackSubscription;
     private int _tooSlow;
 
-    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed, RecordingWatch? recording = null)
+    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed, RecordingWatch? recording = null, Autotrack.AutotrackService? autotrack = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(viewer);
@@ -569,6 +570,19 @@ internal sealed class EventStreamFeed : IDisposable
                 }
             }
         });
+
+        // A follow's start and end (1k D12), for the Following badge: every viewer who may see the camera's live picture hears of it.
+        _autotrackSubscription = autotrack?.Subscribe(change =>
+        {
+            if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewLive, change.CameraId).Allowed)
+            {
+                byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new Autotrack.AutotrackStreamMessage("autotrack", change), json));
+                if (!_outbox.Writer.TryWrite(message) && Interlocked.Exchange(ref _tooSlow, 1) == 0)
+                {
+                    overflowed();
+                }
+            }
+        });
     }
 
     /// <summary>The messages to send, in the order the changes were made.</summary>
@@ -581,6 +595,7 @@ internal sealed class EventStreamFeed : IDisposable
     {
         _subscription.Dispose();
         _recordingSubscription?.Dispose();
+        _autotrackSubscription?.Dispose();
         _outbox.Writer.TryComplete();
     }
 }

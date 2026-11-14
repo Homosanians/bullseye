@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Autotrack's contract (1k Task 7): its settings that depend on the camera, its preset use and the follow routes before the follow is built.</summary>
+/// <summary>Autotrack's contract (1k Task 7): its settings that depend on the camera, its preset use and the follow routes' own checks.</summary>
 public partial class PtzApiTests
 {
     private const string Settings = "api/v1/devices/gate/settings";
@@ -137,7 +137,7 @@ public partial class PtzApiTests
 
         Assert.Equal("autotrack_off", off);
         Assert.Equal("detection_off", noDetection);
-        // Everything allows it: the follow itself is built in Task 8, until then the box says it can't follow.
+        // Everything allows it: the follow goes to the camera's analysis, which does not answer here, so the box says it can't follow now.
         Assert.Equal("503", ready);
     }
 
@@ -157,18 +157,19 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task Until_the_follow_is_built_its_routes_answer_unavailable()
+    public async Task With_nothing_followed_stop_is_done_the_state_is_idle_and_the_stream_is_a_socket()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
 
         using HttpResponseMessage stop = await rig.Client.PostAsync(Base + "follow/stop", null);
-        using HttpResponseMessage state = await rig.Client.GetAsync(Base + "follow");
+        JsonElement state = await JsonAsync(await rig.Client.GetAsync(Base + "follow"));
         using HttpResponseMessage stream = await rig.Client.GetAsync(Base + "follow/stream");
+        using HttpResponseMessage missing = await rig.Client.GetAsync("api/v1/devices/nope/ptz/follow");
 
-        foreach (HttpResponseMessage response in new[] { stop, state, stream })
-        {
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-            Assert.Equal("urn:bullseye:problem:autotrack-unavailable", (await JsonAsync(response)).GetProperty("type").GetString());
-        }
+        Assert.Equal(HttpStatusCode.NoContent, stop.StatusCode);
+        Assert.Equal("idle", state.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("trackId").ValueKind);
+        Assert.Equal(HttpStatusCode.BadRequest, stream.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 }

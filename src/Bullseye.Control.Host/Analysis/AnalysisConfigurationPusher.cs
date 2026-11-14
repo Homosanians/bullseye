@@ -34,6 +34,9 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private readonly ILogger _logger;
     private readonly Library.ModelCatalogue? _catalogue;
     private readonly ModuleRegistry? _modules;
+
+    /// <summary>Where a followed target's boxes and the watch's end go (1k): autotrack's loop, which must hear them from this one watch.</summary>
+    public Autotrack.AutotrackSignals? Autotrack { get; init; }
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private Wire.AnalysisConfiguration? _content;
@@ -203,10 +206,17 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             {
                 await foreach (Wire.AnalysisResult result in _ai.WatchAsync(cancellation).ConfigureAwait(false))
                 {
+                    backoff = AiHostClient.FirstBackoff;
+                    if (result.ResultCase == Wire.AnalysisResult.ResultOneofCase.Target)
+                    {
+                        // A followed target's box (1k D2) is autotrack's, not an event: handed to its camera's loop without waiting.
+                        Autotrack?.RaiseTarget(result.Target);
+                        continue;
+                    }
+
                     // Stored as events, objects, links and best frames (Task 13), one at a time and in order; a result the log cannot
                     // take is logged by the ingest and let go, and the watch goes on.
                     _results.Apply(result);
-                    backoff = AiHostClient.FirstBackoff;
                 }
 
                 ended = "end of the watch";
@@ -217,6 +227,9 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             }
 
             ControlLog.AiWatchFailed(_logger, ended, backoff.TotalSeconds);
+
+            // Without the watch no box comes: every follow ends as the AI host gone (1k D9), and its camera goes back.
+            Autotrack?.RaiseAiGone();
             await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
             backoff = AiHostClient.NextBackoff(backoff);
         }

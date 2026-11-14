@@ -127,6 +127,13 @@ public sealed class PtzHomeTracker : BackgroundService
     }
 
     /// <summary>
+    /// The camera's last move is autotrack's own (1k D4): a step or a continuous move it sent under its lease, whose image motion it told the AI host, so the
+    /// end of the move keeps the tracks. Its return home or to its return preset is not: no motion was planned for it, and D26 ends the tracks as for any move.
+    /// </summary>
+    public bool OwnMove(string cameraId) =>
+        LastMove(cameraId) is { Holder.Kind: PtzHolderKind.Autotrack, Operation: PtzOperation.Move or PtzOperation.Center or PtzOperation.Stop };
+
+    /// <summary>
     /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, not being read already, and neither
     /// moving nor held by anyone (a read in the middle of an operator's moves would only compete with them).
     /// </summary>
@@ -340,7 +347,7 @@ public sealed class PtzHomeTracker : BackgroundService
         {
             try
             {
-                await _ai.SetPtzStateAsync(camera, state.AtHome, state.Moving, cancellationToken).ConfigureAwait(false);
+                await _ai.SetPtzStateAsync(camera, state.AtHome, state.Moving, OwnMove(camera), cancellationToken).ConfigureAwait(false);
                 if (wasHome is { } before && before != state.AtHome)
                 {
                     ControlLog.PtzHomeChanged(_logger, camera, state.AtHome ? "home" : "away");
