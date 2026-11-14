@@ -652,7 +652,10 @@ public sealed class AutotrackService : BackgroundService
                     PtzActionResult stepped = await _ptz.CenterAsync(cameraId, runner.Holder, step.X, step.Y, null, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
                     if (stepped.Method == "pulse")
                     {
-                        // The camera's steps were just seen not to turn it, and the click chain turned it by a pulse: the follow goes on with pulses.
+                        // The camera's steps were just seen not to turn it, and the click chain turned it by a pulse: the follow goes on with pulses. The
+                        // step's motion never happened (the steps did not turn it, and the chain's pulse is seconds past): it is forgotten, not sent.
+                        runner.Follow.Controller.Revert();
+                        motion = null;
                         runner.Follow.Controller.Retune(AutotrackFollow.PulseTuning(_settings.Resolve(cameraId).Settings, _store.Capabilities(cameraId)));
                         ControlLog.AutotrackPulses(_logger, cameraId);
                     }

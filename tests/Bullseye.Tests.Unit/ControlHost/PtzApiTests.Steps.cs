@@ -192,7 +192,10 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_nothing_turns_hides_click_to_move_and_follow()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true, IgnoresContinuousMove = true });
+        // Tested: its position is known to change, so a pulse it did not turn on is believed.
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { IgnoresRelativeMove = true, IgnoresContinuousMove = true },
+            tested: new PtzCapabilities { CanMove = true, CanReportPosition = true });
 
         JsonElement first = await ClickAsync(rig);
         JsonElement caps = await CapsAsync(rig);
@@ -214,6 +217,22 @@ public partial class PtzApiTests
         Assert.Equal(HttpStatusCode.Conflict, follow.StatusCode);
         Assert.Equal("urn:bullseye:problem:autotrack-off", followed.GetProperty("type").GetString());
         Assert.Equal("cannot_turn", followed.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task An_untested_camera_whose_position_never_changes_is_not_taken_as_one_nothing_turns()
+    {
+        // The box's fence camera before its test: a position that stays through a continuous move is more likely frozen than the camera dead.
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true, FrozenPosition = true });
+
+        JsonElement first = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("pulse", first.GetProperty("method").GetString());
+        Assert.Equal("pulses", caps.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("pulses").GetString());
+        Assert.True(caps.GetProperty("offer").GetProperty("center").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
     }
 
     [Fact]

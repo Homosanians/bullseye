@@ -223,6 +223,14 @@ public sealed partial class PtzService
         if (start is not null)
         {
             (bool? turned, string by) = await TurnedAsync(id, ptz, start, caps.Response?.ContinuousDelay ?? AutotrackFigures.CommandDelay, cancellationToken).ConfigureAwait(false);
+
+            // "Nothing turns it" takes click to move and Follow away, so it needs strong evidence: the picture, or a position the test found changes. A
+            // position that stayed through a continuous move on an untested camera is more likely frozen than the camera dead (2026-11-15): no verdict.
+            if (turned == false && by == "position" && !(caps.Tested && caps.CanReportPosition))
+            {
+                turned = null;
+            }
+
             if (turned == false)
             {
                 Keep(id, seen with { Pulses = PtzStepVerdict.Ignored, SeenBy = by }, "pulse", by, "ignored");
@@ -416,17 +424,23 @@ public sealed partial class PtzService
     /// Whether the live picture turned since <paramref name="earlier"/>, after <paramref name="wait"/> more (real time: the picture comes from real frames);
     /// null when no newer picture came or the two cannot be compared.
     /// </summary>
+    /// <summary>How many polls a picture fresh enough is waited for (about three seconds on a real box).</summary>
+    private const int PictureTries = 10;
+
     private async Task<bool?> PictureVerdictAsync(string cameraId, PictureSample earlier, TimeSpan wait, CancellationToken cancellationToken)
     {
+        // Only a frame decoded once the move had time to show counts: the frames' times are on the box's corrected clock, the wall clock here (the box's
+        // timers may run on another in a test), and a live picture comes a decode late, so an older frame would say "not moved" of a camera that turned.
+        DateTimeOffset notBefore = DateTimeOffset.UtcNow + (wait > TimeSpan.Zero ? wait : TimeSpan.Zero);
         if (wait > TimeSpan.Zero)
         {
             await options.Pause(wait, cancellationToken).ConfigureAwait(false);
         }
 
-        // A picture decoded after the move had time to show: a few tries, a poll apart, for one newer than the one before.
-        for (int attempt = 0; attempt < 5; attempt++)
+        // A few tries, a poll apart; none fresh enough is no verdict, and the camera is trusted as before.
+        for (int attempt = 0; attempt < PictureTries; attempt++)
         {
-            if (await PictureAsync(cameraId, cancellationToken).ConfigureAwait(false) is { } later && later.At > earlier.At)
+            if (await PictureAsync(cameraId, cancellationToken).ConfigureAwait(false) is { } later && later.At > earlier.At && later.At >= notBefore)
             {
                 return PictureShift.Moved(earlier, later);
             }
