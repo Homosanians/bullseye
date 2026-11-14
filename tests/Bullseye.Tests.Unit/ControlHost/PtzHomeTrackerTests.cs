@@ -28,7 +28,7 @@ public sealed class PtzHomeTrackerTests
         public PtzCommandFact Stop(string camera) => new(camera, PtzCommandKind.Stop, PtzOperation.Stop, PtzHolder.Session("alice"), Host.Time.GetUtcNow());
 
         /// <summary>A second tracker on the same stores, with its own AI host in memory and the poll's reads from <paramref name="read"/>; a test drives its passes.</summary>
-        public PtzHomeTracker Own(FakeAiHost ai, Func<string, CancellationToken, Task<bool?>> read, TimeProvider? time = null) => new(
+        public PtzHomeTracker Own(FakeAiHost ai, Func<string, CancellationToken, Task<bool?>> read, TimeProvider? time = null, Action? storesRead = null) => new(
             Host.Services.GetRequiredService<PtzService>(),
             Host.Services.GetRequiredService<PtzStore>(),
             Host.Services.GetRequiredService<PtzLeases>(),
@@ -37,7 +37,8 @@ public sealed class PtzHomeTrackerTests
             ai,
             time ?? Host.Time,
             Host.Logs.CreateLogger("test"),
-            read);
+            read,
+            storesRead);
     }
 
     /// <summary>
@@ -333,5 +334,28 @@ public sealed class PtzHomeTrackerTests
         {
             await tracker.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task Detection_switched_on_while_the_stores_are_read_is_not_lost_to_that_read()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: false, Reporting);
+        var ai = new FakeAiHost();
+        int changes = 0;
+        using PtzHomeTracker tracker = rig.Own(ai, (_, _) => Task.FromResult<bool?>(null), storesRead: () =>
+        {
+            // Once, after the stores were read with detection off: the switch lands between that read and its being kept.
+            if (Interlocked.Increment(ref changes) == 1)
+            {
+                rig.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+            }
+        });
+
+        await tracker.RunOnceAsync(CancellationToken.None);
+        tracker.Record(rig.Move("gate"));
+        await tracker.RunOnceAsync(CancellationToken.None);
+
+        Assert.Contains(("gate", false, true), ai.PtzStates);
     }
 }

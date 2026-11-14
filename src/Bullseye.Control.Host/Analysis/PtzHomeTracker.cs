@@ -43,9 +43,14 @@ public sealed class PtzHomeTracker : BackgroundService
 
     /// <summary>The PTZ cameras with detection on, as last read; null when a change may have made it stale. Read from the stores only when needed, not per move.</summary>
     private HashSet<string>? _relevant;
+
+    /// <summary>Counts the changes that made <see cref="_relevant"/> stale: a read of the stores that one overtook is not kept.</summary>
+    private long _relevantGeneration;
+    private readonly Action? _storesRead;
     private HashSet<string> _relevantBefore = new(StringComparer.Ordinal);
 
     /// <param name="readAtHome">Where a poll's read comes from; <see cref="PtzService.ReadAtHomeAsync"/> unless a test holds a read back.</param>
+    /// <param name="storesRead">Called once the stores are read for the cameras that matter, before the result is kept: a test changes a store there.</param>
     public PtzHomeTracker(
         PtzService ptz,
         PtzStore store,
@@ -55,8 +60,10 @@ public sealed class PtzHomeTracker : BackgroundService
         IAiHost ai,
         TimeProvider time,
         ILogger logger,
-        Func<string, CancellationToken, Task<bool?>>? readAtHome = null)
+        Func<string, CancellationToken, Task<bool?>>? readAtHome = null,
+        Action? storesRead = null)
     {
+        _storesRead = storesRead;
         _readAtHome = readAtHome ?? ptz.ReadAtHomeAsync;
         _ptz = ptz;
         _store = store;
@@ -104,7 +111,7 @@ public sealed class PtzHomeTracker : BackgroundService
                     state.HomeReached(fact.At, fact.HomeMatches);
 
                     // A home set or gone to may follow a self-test that changed what the camera is: the next pass reads the stores afresh.
-                    _relevant = null;
+                    InvalidateLocked();
                     break;
             }
 
@@ -414,47 +421,66 @@ public sealed class PtzHomeTracker : BackgroundService
     /// </summary>
     private HashSet<string> Relevant()
     {
-        lock (_gate)
+        while (true)
         {
-            if (_relevant is { } cached)
+            long generation;
+            lock (_gate)
             {
-                return cached;
+                if (_relevant is { } cached)
+                {
+                    return cached;
+                }
+
+                generation = _relevantGeneration;
             }
+
+            StoredSettings stored = _settings.Snapshot();
+            IReadOnlyList<CameraRecord> all = _cameras.List();
+            HashSet<string> relevant = new(
+                all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Id),
+                StringComparer.Ordinal);
+            var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
+            _storesRead?.Invoke();
+            lock (_gate)
+            {
+                // A change that came while the stores were read may not be in what was read: kept, it would hide that change until the next poll.
+                if (_relevantGeneration != generation)
+                {
+                    continue;
+                }
+
+                foreach (string gone in _states.Keys.Where(camera => !present.Contains(camera)).ToList())
+                {
+                    _states.Remove(gone);
+                    _lastMoves.Remove(gone);
+                    _sent.Remove(gone);
+                }
+
+                if (relevant.Any(camera => !_relevantBefore.Contains(camera)))
+                {
+                    _nextPoll = DateTimeOffset.MinValue;
+                }
+
+                _relevantBefore = relevant;
+                _relevant = relevant;
+            }
+
+            return relevant;
         }
-
-        StoredSettings stored = _settings.Snapshot();
-        IReadOnlyList<CameraRecord> all = _cameras.List();
-        HashSet<string> relevant = new(
-            all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Id),
-            StringComparer.Ordinal);
-        var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
-        lock (_gate)
-        {
-            foreach (string gone in _states.Keys.Where(camera => !present.Contains(camera)).ToList())
-            {
-                _states.Remove(gone);
-                _lastMoves.Remove(gone);
-                _sent.Remove(gone);
-            }
-
-            if (relevant.Any(camera => !_relevantBefore.Contains(camera)))
-            {
-                _nextPoll = DateTimeOffset.MinValue;
-            }
-
-            _relevantBefore = relevant;
-            _relevant = relevant;
-        }
-
-        return relevant;
     }
 
     private void Invalidate()
     {
         lock (_gate)
         {
-            _relevant = null;
+            InvalidateLocked();
         }
+    }
+
+    private void InvalidateLocked()
+    {
+        _relevant = null;
+        _relevantGeneration++;
     }
 
     private void Restudy()
