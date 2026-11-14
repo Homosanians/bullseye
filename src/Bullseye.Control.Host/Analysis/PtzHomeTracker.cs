@@ -19,6 +19,9 @@ public sealed class PtzHomeTracker : BackgroundService
     /// <summary>How often a camera that reports its position is read (the plan's D26 constant; no setting holds it).</summary>
     public static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(30);
 
+    /// <summary>How late a wait may fire for the clock having moved while its timer was armed: far below anything the tracker times.</summary>
+    private static readonly TimeSpan ArmingSlack = TimeSpan.FromMilliseconds(1);
+
     private readonly PtzService _ptz;
     private readonly PtzStore _store;
     private readonly PtzLeases _leases;
@@ -203,16 +206,8 @@ public sealed class PtzHomeTracker : BackgroundService
                 deadline = _time.GetUtcNow() + PollEvery;
             }
 
-            TimeSpan wait = deadline - _time.GetUtcNow();
-            if (wait <= TimeSpan.Zero)
-            {
-                continue;
-            }
-
-            // The timer counts from when it is armed, not from the read above: a clock that passed the deadline in between would make it fire a whole wait
-            // late, so the deadline is checked again once it is armed.
-            using var due = new CancellationTokenSource(wait, _time);
-            if (_time.GetUtcNow() >= deadline)
+            using CancellationTokenSource? due = Arm(deadline);
+            if (due is null)
             {
                 continue;
             }
@@ -226,6 +221,32 @@ public sealed class PtzHomeTracker : BackgroundService
             {
                 // The poll or the end of a move is due.
             }
+        }
+    }
+
+    /// <summary>
+    /// A token that fires at <paramref name="deadline"/>, or null when it has come. A timer counts from when it is armed, not from the read of the clock its
+    /// wait came from: a clock that moved on in between makes it fire that much late, past a deadline nothing else wakes the loop for. So it is armed again
+    /// until the clock stood still, within <see cref="ArmingSlack"/>, while it was armed.
+    /// </summary>
+    private CancellationTokenSource? Arm(DateTimeOffset deadline)
+    {
+        while (true)
+        {
+            DateTimeOffset read = _time.GetUtcNow();
+            TimeSpan wait = deadline - read;
+            if (wait <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            var due = new CancellationTokenSource(wait, _time);
+            if (_time.GetUtcNow() - read <= ArmingSlack)
+            {
+                return due;
+            }
+
+            due.Dispose();
         }
     }
 

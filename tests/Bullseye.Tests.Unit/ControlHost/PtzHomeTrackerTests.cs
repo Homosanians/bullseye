@@ -41,19 +41,19 @@ public sealed class PtzHomeTrackerTests
     }
 
     /// <summary>
-    /// The host's clock, which can be made to move on by the wait a timer is armed for just before it is armed: the clock passing the deadline between the
-    /// loop's read of it and the arming of its timer, as a busy machine may have it.
+    /// The host's clock, which can be made to move on just before a timer is armed: the clock moving between the loop's read of it and the arming of its
+    /// timer, as it does when another thread advances it in steps (each timer on the test clock is one) or on a busy machine.
     /// </summary>
     private sealed class ClockThatMovesWhileArming(Media.ManualTimeProvider inner) : TimeProvider
     {
-        private int _moveOnArm;
+        private long _moveOnArm;
 
         public Channel<TimeSpan> Armed { get; } = Channel.CreateUnbounded<TimeSpan>();
 
         public override long TimestampFrequency => inner.TimestampFrequency;
 
-        /// <summary>The next timer armed moves the clock on by its wait first.</summary>
-        public void MoveOnNextArm() => Volatile.Write(ref _moveOnArm, 1);
+        /// <summary>The next timer armed moves the clock on by <paramref name="by"/> first.</summary>
+        public void MoveOnNextArm(TimeSpan by) => Interlocked.Exchange(ref _moveOnArm, by.Ticks);
 
         public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
 
@@ -61,9 +61,9 @@ public sealed class PtzHomeTrackerTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan && Interlocked.Exchange(ref _moveOnArm, 0) == 1)
+            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan && Interlocked.Exchange(ref _moveOnArm, 0) is > 0 and long by)
             {
-                inner.Advance(dueTime);
+                inner.Advance(TimeSpan.FromTicks(by));
             }
 
             ITimer timer = inner.CreateTimer(callback, state, dueTime, period);
@@ -302,7 +302,7 @@ public sealed class PtzHomeTrackerTests
     }
 
     [Fact]
-    public async Task The_end_of_a_move_is_sent_even_when_the_clock_passes_it_while_the_loop_arms_its_wait()
+    public async Task The_end_of_a_move_is_sent_on_time_even_when_the_clock_moves_while_the_loop_arms_its_wait()
     {
         await using Rig rig = await RigAsync();
         AddPtzCamera(rig, "gate", detection: true, Reporting);
@@ -312,13 +312,19 @@ public sealed class PtzHomeTrackerTests
         await tracker.StartAsync(CancellationToken.None);
         try
         {
-            // The loop waits for its next poll; then a move, whose end it waits for while the clock passes that end.
+            // The loop waits for its next poll; then a move, and the clock moves a second on while the loop arms the wait for the move's end.
             while (await clock.Armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) != PtzHomeTracker.PollEvery)
             {
             }
 
-            clock.MoveOnNextArm();
+            clock.MoveOnNextArm(TimeSpan.FromSeconds(1));
             tracker.Record(rig.Move("gate"));
+            while (await clock.Armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) != PtzHomeState.SettleAfter)
+            {
+            }
+
+            // The rest of the settle time: the move has ended, and no later step of the clock is needed to say so.
+            rig.Host.Time.Advance(PtzHomeState.SettleAfter - TimeSpan.FromSeconds(1));
 
             await ClockRig.UntilAsync(() => ai.PtzStates.Contains(("gate", false, false)));
             Assert.Equal([("gate", false, true), ("gate", false, false)], ai.PtzStates);
