@@ -128,6 +128,7 @@ import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
+import { FollowSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -773,6 +774,7 @@ export function DesignSystemPage() {
         <PlayerControlsPattern />
         <AnalysisReplayPattern />
         <StreamFallbackPattern />
+        <FollowPattern />
         <LiveStepPattern />
         <LiveGridFillPattern />
         <CaseClipsPattern />
@@ -2690,6 +2692,18 @@ function TrickPlayPattern() {
       rule="The grid's drag preview and 32× to 128× show the cameras' own keyframes, which the box sends as recorded and the browser decodes (scrubbing by the handle was slow). Ten moments a second, the next keyframes fetched in the drag's direction, a moment within a keyframe's span already here costing no request. A camera the browser cannot decode (H.265 in some browsers), or a browser without WebCodecs, keeps the box's stills at four a second. The release plays the exact moment in the video."
     >
       <TrickPlaySpecimen />
+    </Block>
+  );
+}
+
+function FollowPattern() {
+  return (
+    <Block
+      id="follow"
+      title="Follow on Live"
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
+    >
+      <FollowSpecimen />
     </Block>
   );
 }

@@ -840,3 +840,90 @@
   filter: drop-shadow(0 0 var(--border-width) var(--color-scrim));
   pointer-events: none;
 }
+
+/* ---------- follow (1k D12) ---------- */
+
+/*
+ * The Following badge, Stop and the end of a follow, at the top right of a camera's tile (patterns/live-timeline.md,
+ * Follow on Live). The badge has the over-picture look of the tile's other badges (LQ); Stop is the one action there.
+ * A stream fallback's LQ badge or a zoom's badge, in the same corner, stands under it (screens.module.css).
+ */
+.followGroup {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-1));
+  pointer-events: none;
+}
+
+.followGroup > * {
+  pointer-events: auto;
+}
+
+/* The badge's look is the tile's picture badge (screens.module.css .pictureBadge); here only its icon beside its word. */
+.followBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */
+.followEnd {
+  max-width: 40ch;
+}
+
+/* The bracket on the target: four accent corners around its box, in the zoom layer, with the point mark's line and edge. */
+.followBracket {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.followCorner {
+  position: absolute;
+  width: min(var(--size-control), 30%);
+  height: min(var(--size-control), 30%);
+  border: 0 solid var(--color-accent);
+  filter: drop-shadow(0 0 var(--border-width) var(--color-scrim));
+}
+
+.followCorner[data-corner='tl'] {
+  top: 0;
+  left: 0;
+  border-top-width: calc(var(--border-width) * 2);
+  border-left-width: calc(var(--border-width) * 2);
+}
+
+.followCorner[data-corner='tr'] {
+  top: 0;
+  right: 0;
+  border-top-width: calc(var(--border-width) * 2);
+  border-right-width: calc(var(--border-width) * 2);
+}
+
+.followCorner[data-corner='bl'] {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: calc(var(--border-width) * 2);
+  border-left-width: calc(var(--border-width) * 2);
+}
+
+.followCorner[data-corner='br'] {
+  right: 0;
+  bottom: 0;
+  border-right-width: calc(var(--border-width) * 2);
+  border-bottom-width: calc(var(--border-width) * 2);
+}
+
+/* Not seen for a moment: the box is where it is predicted, and the corners are dashed. */
+.followBracket:not([data-matched]) .followCorner {
+  border-style: dashed;
+}

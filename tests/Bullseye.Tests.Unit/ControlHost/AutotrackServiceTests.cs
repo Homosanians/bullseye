@@ -1,14 +1,18 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Autotrack;
+using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -692,5 +696,36 @@ public class AutotrackServiceTests
         Assert.Equal(0, rig.Count("ContinuousMove"));
         Assert.Equal(0, rig.Count("RelativeMove"));
         Assert.Contains(rig.Ai.Motions, motion => motion.Segments.Any(segment => segment.DxPerS < 0 && segment.DyPerS > 0));
+    }
+
+    [Fact]
+    public async Task An_events_socket_that_opens_during_a_follow_is_told_it_started_and_only_by_a_viewer_of_the_camera()
+    {
+        await using Rig rig = await FollowingAsync();
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        IEventBus bus = rig.Host.Services.GetRequiredService<IEventBus>();
+        var admin = new Principal(User.Admin("admin-1"));
+        var porchOnly = new Principal(User.Viewer("v", CameraScope.NoneExcept("porch")) with { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) });
+
+        using var adminFeed = new EventStreamFeed(bus, admin, json, EventsApi.StreamQueueLength, () => { }, null, rig.Autotrack);
+        using var porchFeed = new EventStreamFeed(bus, porchOnly, json, EventsApi.StreamQueueLength, () => { }, null, rig.Autotrack);
+
+        Assert.True(adminFeed.Messages.TryRead(out byte[]? sent));
+        using JsonDocument message = JsonDocument.Parse(Encoding.UTF8.GetString(sent!));
+        Assert.Equal("autotrack", message.RootElement.GetProperty("type").GetString());
+        JsonElement change = message.RootElement.GetProperty("autotrack");
+        Assert.Equal("gate", change.GetProperty("cameraId").GetString());
+        Assert.Equal("started", change.GetProperty("state").GetString());
+        Assert.Equal("gate:7", change.GetProperty("trackId").GetString());
+        Assert.Equal("person", change.GetProperty("startedBy").GetString());
+        Assert.False(adminFeed.Messages.TryRead(out _));
+        Assert.False(porchFeed.Messages.TryRead(out _));
+
+        // Once it has ended, a socket that opens is told nothing of it.
+        using HttpResponseMessage stopped = await rig.Client.PostAsync(Base + "follow/stop", null);
+        await rig.UntilAsync(() => Ended(rig) is not null, "the follow ended");
+        await rig.UntilAsync(() => rig.Autotrack.Following.Count == 0, "the follow is gone");
+        using var later = new EventStreamFeed(bus, admin, json, EventsApi.StreamQueueLength, () => { }, null, rig.Autotrack);
+        Assert.False(later.Messages.TryRead(out _));
     }
 }

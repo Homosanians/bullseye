@@ -879,7 +879,7 @@ export function createMockControlPlane(
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
     query.get('role') === 'sub' ? 'sub' : 'main';
   /** The cameras' PTZ (Task 65). The router puts a route's `{key}` in the query. */
-  const ptz = createMockPtz();
+  const ptz = createMockPtz(undefined, () => (signedIn ? phase1b.me().name : null));
   /** Why the camera may not follow, as the box says it (409 with `reason`); null when it may. The setting is said first. */
   const autotrackOff = (cameraId: string): Answer<never> | null => {
     const off = (reason: AutotrackOffReason, title: string, detail: string) =>

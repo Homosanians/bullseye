@@ -2103,18 +2103,34 @@ a.cardStorage:hover {
   display: none;
 }
 
-/* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */
-.fillBadge {
-  position: absolute;
-  z-index: 3;
-  top: var(--space-1);
-  left: var(--space-1);
+/* A follow's badge (1k D12, ptz/FollowLayer.tsx) shares the top right corner: the LQ badge stands under it, and it under a zoom's badge. */
+.tile:has([data-follow-group][data-following]) .fallbackBadge {
+  top: calc(2 * var(--space-1) + var(--line-height-sm));
+}
+
+.tile:has(.zoomBadge) [data-follow-group] {
+  top: calc(2 * var(--space-1) + var(--size-control));
+}
+
+/*
+ * A small badge over a picture: the one look of the tile's badges (LQ of a fill or a fallback, Following of a follow).
+ * Where it stands is its own class's.
+ */
+.pictureBadge {
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-thumb-overlay);
   color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
+}
+
+/* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */
+.fillBadge {
+  position: absolute;
+  z-index: 3;
+  top: var(--space-1);
+  left: var(--space-1);
   pointer-events: none;
 }
 

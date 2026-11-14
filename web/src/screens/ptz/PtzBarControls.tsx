@@ -1,4 +1,5 @@
-import { Crosshair } from 'lucide-react';
+import { Crosshair, Focus } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import styles from '../screens.module.css';
 import { PtzPresetsMenu } from './PtzPresetsMenu';
@@ -6,11 +7,13 @@ import { CLICK_TO_MOVE_HINT } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /**
- * Click to move and Presets, in the stage's control row before the pause button (owner, PTZ round 3). Icons only: the row has one
- * line on a phone. The keyboard reaches them in this order: the time, Click to move, Presets, Pause, then the end group.
- * Shown only while the PTZ controls are; nothing where the camera cannot move.
+ * Click to move, Follow and Presets, in the stage's control row before the pause button (owner, PTZ round 3). Icons only: the row
+ * has one line on a phone. The keyboard reaches them in this order: the time, Click to move, Follow, Presets, Pause, then the end
+ * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Follow (1k D12) is there only for a camera
+ * that may follow (autotrack and detection on), and it and Click to move exclude each other: each is a mode of a click on the picture.
  */
 export function PtzBarControls({ control }: { control: PtzControl }) {
+  const { t } = useTranslation('core');
   const { offer, blocked } = control;
   if (offer === null) return null;
   return (
@@ -28,6 +31,21 @@ export function PtzBarControls({ control }: { control: PtzControl }) {
           }}
         >
           <Icon icon={Crosshair} />
+        </button>
+      )}
+      {control.followable && (
+        <button
+          type="button"
+          className={styles.stageButton}
+          aria-pressed={control.followMode}
+          aria-label={t('liveFollow.toggle')}
+          disabled={blocked}
+          title={t('liveFollow.toggleHint')}
+          onClick={() => {
+            control.setFollowMode(!control.followMode);
+          }}
+        >
+          <Icon icon={Focus} />
         </button>
       )}
       {offer.presets && (

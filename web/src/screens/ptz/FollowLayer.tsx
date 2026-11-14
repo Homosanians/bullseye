@@ -1,0 +1,169 @@
+import { Focus } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '../../components/Button';
+import { Icon } from '../../components/Icon';
+import { Status } from '../../components/Status';
+import { followWordOf, useFollowing } from './followWords';
+import tile from '../screens.module.css';
+import styles from './ptz.module.css';
+import type { FollowControl, FollowEnd, FollowTarget } from './useFollow';
+
+type Translate = ReturnType<typeof useTranslation<'core'>>['t'];
+
+/** What the box says as `by` when a rule, not a person, took the camera. */
+const RULE = 'a rule';
+
+/** The words of a follow's end, said once (1k D12); null where the end is no news (this person's own Stop or take-over). */
+export function followEndText(end: FollowEnd, t: Translate): string | null {
+  if (end.mine) return null;
+  switch (end.reason) {
+    case 'lost':
+      return t('liveFollow.endLost', { label: end.label });
+    case 'timeout':
+      return t('liveFollow.endTimeout');
+    case 'detection_off':
+      return t('liveFollow.endDetectionOff');
+    case 'ai_gone':
+      return t('liveFollow.endAiGone');
+    case 'taken_over':
+      // The box names the person who took the camera, or says "a rule".
+      if (end.by === RULE) return t('liveFollow.endTakenOverRule');
+      return end.by === null
+        ? t('liveFollow.endTakenOverUnnamed')
+        : t('liveFollow.endTakenOver', { name: end.by });
+    case 'stopped':
+      return end.by === null
+        ? t('liveFollow.endStoppedUnnamed')
+        : t('liveFollow.endStopped', { name: end.by });
+    case 'camera_gone':
+      return t('liveFollow.endCameraGone');
+    default:
+      return t('liveFollow.endOther');
+  }
+}
+
+/**
+ * The bracket on the followed target (1k D12): four corners around its box, in the picture's zoom layer so that it moves
+ * and scales with a digital zoom, placed by `place` (a point of the picture, 0 to 1, to the layer's pixels). Dashed while
+ * the box only predicts where the target is (`matched` false). It never takes the pointer.
+ */
+export function FollowBracket({
+  target,
+  label,
+  place,
+}: {
+  target: FollowTarget;
+  label: string;
+  place: (point: { x: number; y: number }) => { x: number; y: number };
+}) {
+  const { t } = useTranslation('core');
+  const bracket = useRef<HTMLSpanElement>(null);
+  const placeNow = useRef(place);
+  useLayoutEffect(() => {
+    placeNow.current = place;
+  });
+  const { box } = target;
+  useLayoutEffect(() => {
+    const element = bracket.current;
+    if (!element) return undefined;
+    const put = () => {
+      const from = placeNow.current({ x: box.x, y: box.y });
+      const to = placeNow.current({ x: box.x + box.width, y: box.y + box.height });
+      element.style.left = `${String(from.x)}px`;
+      element.style.top = `${String(from.y)}px`;
+      element.style.width = `${String(Math.max(0, to.x - from.x))}px`;
+      element.style.height = `${String(Math.max(0, to.y - from.y))}px`;
+    };
+    put();
+    const layer = element.parentElement;
+    if (!layer || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(put);
+    observer.observe(layer);
+    return () => {
+      observer.disconnect();
+    };
+  }, [box.x, box.y, box.width, box.height]);
+  return (
+    <span
+      ref={bracket}
+      className={styles.followBracket}
+      data-matched={target.matched ? '' : undefined}
+      data-testid="follow-bracket"
+      role="img"
+      aria-label={
+        target.matched ? t('liveFollow.target', { label }) : t('liveFollow.targetLost', { label })
+      }
+    >
+      <span className={styles.followCorner} data-corner="tl" />
+      <span className={styles.followCorner} data-corner="tr" />
+      <span className={styles.followCorner} data-corner="bl" />
+      <span className={styles.followCorner} data-corner="br" />
+    </span>
+  );
+}
+
+/**
+ * The Following badge at the top right of a camera's tile (1k D12), for every viewer of the camera: the grid's tiles and
+ * the one-camera view alike, from the events socket's word. In the one-camera view a user who may move the camera
+ * (`follow`) also has Stop beside it, busy on the button until the box has stopped, and the end of a follow said once in
+ * its place. Nothing while nothing is followed.
+ */
+export function FollowBadge({
+  deviceId,
+  follow,
+}: {
+  deviceId: string;
+  /** The follow of the one-camera view, for a user who may move the camera; undefined on a grid tile. */
+  follow?: FollowControl;
+}) {
+  const { t } = useTranslation('core');
+  const said = useFollowing(deviceId);
+  const following = said || follow?.following === true;
+  const label = follow?.label ?? followWordOf(deviceId)?.change.label ?? '';
+  const ended = follow?.ended ?? null;
+  const endText = !following && ended !== null ? followEndText(ended, t) : null;
+  if (!following && follow === undefined) return null;
+  return (
+    <div
+      className={styles.followGroup}
+      data-follow-group=""
+      data-following={following ? '' : undefined}
+      data-testid="follow-badge-group"
+    >
+      {following && (
+        <span
+          className={`${tile.pictureBadge} ${styles.followBadge}`}
+          role="img"
+          title={t('liveFollow.badgeHint', { label })}
+          aria-label={t('liveFollow.badgeHint', { label })}
+          data-testid="follow-badge"
+        >
+          <Icon icon={Focus} size="xs" />
+          <span aria-hidden="true">{t('liveFollow.badge')}</span>
+        </span>
+      )}
+      {following && follow?.following === true && (
+        <Button
+          variant="primary"
+          busy={follow.stopping}
+          title={t('liveFollow.stopHint')}
+          onClick={follow.stop}
+        >
+          {t('liveFollow.stop')}
+        </Button>
+      )}
+      {follow !== undefined && !following && endText !== null && (
+        <p
+          className={`${styles.ptzNotice} ${styles.followEnd}`}
+          aria-hidden="true"
+          data-testid="follow-end"
+        >
+          {endText}
+        </p>
+      )}
+      {/* Kept while the view is, so that the end is read out once when it comes. */}
+      {follow !== undefined && <Status className="sr-only">{following ? null : endText}</Status>}
+    </div>
+  );
+}

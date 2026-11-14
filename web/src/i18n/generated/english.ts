@@ -807,5 +807,31 @@ export const english = {
       modeNotMeasured: '{mode} (not measured)',
       needsCalibration: 'Measured, needs calibration',
     },
+    liveFollow: {
+      toggle: 'Follow',
+      toggleHint:
+        'Follow: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. A press of any PTZ control takes the camera back and ends the follow.',
+      badge: 'Following',
+      badgeHint:
+        '{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}',
+      stop: 'Stop',
+      stopHint: 'Stop following. The camera stays where it is.',
+      target:
+        '{label, select, person {The person followed} vehicle {The vehicle followed} other {The target followed}}',
+      targetLost:
+        '{label, select, person {The person followed, not seen for a moment} vehicle {The vehicle followed, not seen for a moment} other {The target followed, not seen for a moment}}',
+      endLost:
+        '{label, select, person {Lost the person; going back} vehicle {Lost the vehicle; going back} other {Lost the target; going back}}',
+      endTimeout: 'Followed for the longest time set; going back',
+      endDetectionOff: 'Detection went off; going back',
+      endAiGone: 'Detection stopped answering; going back',
+      endTakenOver: '{name} took control',
+      endTakenOverUnnamed: 'Someone else took control',
+      endTakenOverRule: 'A rule took control',
+      endStopped: '{name} stopped following',
+      endStoppedUnnamed: 'The follow was stopped',
+      endCameraGone: 'The camera went offline; the follow ended',
+      endOther: 'The follow ended',
+    },
   },
 } as const;

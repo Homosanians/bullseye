@@ -45,6 +45,7 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   module_data_deleted: "Deleted a module's data",
   read_grant_issued: 'Allowed reading recordings for a re-index',
   model_changed: 'Changed the model library',
+  ptz_follow: 'Started or stopped a PTZ follow',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {
