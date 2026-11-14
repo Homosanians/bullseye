@@ -200,7 +200,9 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>An admin changes a rule in one write: its params (null: kept), on or off, and off until a moment (null: none).</summary>
-    public FilterRuleRefusal Set(User writer, string ruleId, FilterRuleParams? @params, bool on, DateTimeOffset? offUntil)
+    /// <param name="check">When given, runs inside the write before the change; false refuses it (<see cref="FilterRuleRefusal.Checked"/>).</param>
+    public FilterRuleRefusal Set(User writer, string ruleId, FilterRuleParams? @params, bool on, DateTimeOffset? offUntil,
+        Func<SqliteConnection, SqliteTransaction, bool>? check = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(ruleId);
@@ -211,6 +213,11 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
 
         return database.Write((connection, transaction) =>
         {
+            if (check is not null && !check(connection, transaction))
+            {
+                return FilterRuleRefusal.Checked;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -222,6 +229,86 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$until", offUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
             command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
+        });
+    }
+
+    /// <summary>The follow rules (1k D13) that name <paramref name="cameraId"/>, as the write sees them.</summary>
+    public static IReadOnlyList<FilterRule> FollowRulesOf(SqliteConnection connection, SqliteTransaction? transaction, string cameraId) =>
+        [.. All(connection, transaction).Where(rule => rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))];
+
+    /// <summary>
+    /// An admin makes <paramref name="filterId"/> the one filter that starts the camera's follows (1k D13), or none with null, in one write: the rule on that
+    /// filter made (or turned on), and the camera's rule on any other filter removed. Two such writes at once never leave two filters starting one camera.
+    /// <paramref name="check"/> runs inside the write before a rule is made; false refuses it (<see cref="FilterRuleRefusal.Checked"/>).
+    /// </summary>
+    public (FilterRule? Made, IReadOnlyList<FilterRule> Removed, FilterRuleRefusal Refusal) PlaceFollow(User writer, string cameraId, string? filterId,
+        Func<SqliteConnection, SqliteTransaction, bool>? check = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(cameraId);
+        if (!MayWrite(writer))
+        {
+            return (null, [], FilterRuleRefusal.NotAdmin);
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        return database.Write<(FilterRule?, IReadOnlyList<FilterRule>, FilterRuleRefusal)>((connection, transaction) =>
+        {
+            IReadOnlyList<FilterRule> current = FollowRulesOf(connection, transaction, cameraId);
+            FilterRule? made = null;
+            if (filterId is not null)
+            {
+                if (current.FirstOrDefault(rule => rule.FilterId == filterId) is { } kept)
+                {
+                    using SqliteCommand on = connection.CreateCommand();
+                    on.Transaction = transaction;
+                    on.CommandText = "UPDATE filter_rules SET enabled = 1, off_until_ms = NULL, updated_ms = $now WHERE id = $id;";
+                    on.Parameters.AddWithValue("$id", kept.Id);
+                    on.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+                    on.ExecuteNonQuery();
+                }
+                else
+                {
+                    using SqliteCommand exists = connection.CreateCommand();
+                    exists.Transaction = transaction;
+                    exists.CommandText = "SELECT owner_user_id IS NULL FROM filters WHERE id = $id;";
+                    exists.Parameters.AddWithValue("$id", filterId);
+                    if (exists.ExecuteScalar() is not long isPublic)
+                    {
+                        return (null, [], FilterRuleRefusal.NoFilter);
+                    }
+
+                    if (isPublic == 0)
+                    {
+                        return (null, [], FilterRuleRefusal.NotPublic);
+                    }
+
+                    if (All(connection, transaction).Any(rule => rule.FilterId == filterId && rule.Kind == FilterRuleKinds.PtzAutotrack))
+                    {
+                        return (null, [], FilterRuleRefusal.Exists);
+                    }
+
+                    if (check is not null && !check(connection, transaction))
+                    {
+                        return (null, [], FilterRuleRefusal.Checked);
+                    }
+
+                    made = new FilterRule(GlobalIds.New(now, Random), filterId, FilterRuleKinds.PtzAutotrack, new PtzAutotrackParams(cameraId), true, null, writer.Id, now, now);
+                    Insert(connection, transaction, made);
+                }
+            }
+
+            FilterRule[] removed = [.. current.Where(rule => rule.FilterId != filterId)];
+            foreach (FilterRule rule in removed)
+            {
+                using SqliteCommand delete = connection.CreateCommand();
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM filter_rules WHERE id = $id;";
+                delete.Parameters.AddWithValue("$id", rule.Id);
+                delete.ExecuteNonQuery();
+            }
+
+            return (made, removed, FilterRuleRefusal.None);
         });
     }
 

@@ -27,6 +27,23 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         return FilterGroup.Passes(All, e, context);
     }
 
+    /// <summary>
+    /// Whether an event of camera <paramref name="cameraId"/> can pass (1k D13: a follow rule's camera is one its filter covers): every camera
+    /// condition at the top lets it through, and some OR group does, when there are groups. Other conditions do not narrow the cameras.
+    /// </summary>
+    public bool Covers(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return CoversIn(All, cameraId);
+    }
+
+    private static bool CoversIn(IReadOnlyList<FilterCondition> group, string cameraId) => group.All(condition => condition switch
+    {
+        CameraCondition camera => Picks.In(camera.Cameras, cameraId),
+        AnyOfCondition any => any.Groups.Any(inner => CoversIn(inner, cameraId)),
+        _ => true,
+    });
+
     /// <summary>The query form over the events alias <paramref name="e"/> ("1" when it asks nothing).</summary>
     public string Sql(FilterSqlWriter sql, FilterContext context, string e = "e")
     {

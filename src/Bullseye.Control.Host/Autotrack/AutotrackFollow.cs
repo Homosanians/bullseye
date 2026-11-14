@@ -9,13 +9,14 @@ namespace Bullseye.Control.Host.Autotrack;
 /// <summary>
 /// Who started a follow: a person, by a click on Live (their id, name and the browser tab that clicked), or a filter (1k D13, Task 11). One of the two is set.
 /// </summary>
-public sealed record AutotrackStarter(string? UserId, string? UserName, string? FilterId)
+/// <param name="FilterName">A filter's name as it was at the start, for Live's "Following (rule: …)".</param>
+public sealed record AutotrackStarter(string? UserId, string? UserName, string? FilterId, string? FilterName = null)
 {
     public bool ByPerson => UserId is not null;
 
     public static AutotrackStarter Person(string userId, string userName) => new(userId, userName, null);
 
-    public static AutotrackStarter Filter(string filterId) => new(null, null, filterId);
+    public static AutotrackStarter Filter(string filterId, string? filterName = null) => new(null, null, filterId, filterName);
 }
 
 /// <summary>

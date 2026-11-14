@@ -47,7 +47,12 @@ import {
   type PtzSelfTest,
   type PtzZoomRequest,
 } from './types';
-import { mockFollowEnded, mockFollowStarted, registerFollowEnder } from './mockFollow';
+import {
+  mockBackAtReturn,
+  mockFollowEnded,
+  mockFollowStarted,
+  registerFollowEnder,
+} from './mockFollow';
 
 /** An answer: the body, or a problem to be sent as one. */
 export type PtzOutcome<Body> =
@@ -1104,6 +1109,7 @@ export function createMockPtz(
             tilt: state.home?.tilt ?? 0,
             zoom: state.home?.zoom ?? 0,
           };
+          mockBackAtReturn(deviceId);
           return done(
             action({
               verified: true,

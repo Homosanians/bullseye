@@ -62,6 +62,30 @@ public class FollowRuntimeTests
     }
 
     [Fact]
+    public async Task A_follow_by_track_id_follows_that_track_and_another_starts_id_is_nothing_there()
+    {
+        await using var rig = new RuntimeRig();
+        await StandingAsync(rig, 0.2, 0.6);
+        Task<FollowReply> picked = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.64f, Y = 0.6f });
+        rig.Pump("gate", 2, 2.1);
+        string right = (await picked.WaitAsync(TimeSpan.FromSeconds(30))).TrackId;
+        await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", Stop = true });
+
+        // 1k Task 11: a filter's start names the track; the point is not read.
+        Task<FollowReply> named = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = right, Labels = { "person" } });
+        rig.Pump("gate", 2.1, 2.2);
+        FollowReply reply = await named.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Empty(reply.Refused);
+        Assert.Equal(right, reply.TrackId);
+        Assert.InRange(reply.Box.X1, 0.59f, 0.61f);
+
+        // An id of another start of the AI host, or no id of ours, is nothing there at once.
+        Assert.Equal(FollowTarget.NothingThere, (await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = "site:another:1" })).Refused);
+        Assert.Equal(FollowTarget.NothingThere, (await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = "nonsense" })).Refused);
+        Assert.Equal(7, FollowRequest.Descriptor.FindFieldByName("track_id").FieldNumber);
+    }
+
+    [Fact]
     public async Task A_cancelled_follow_leaves_no_follow_behind()
     {
         await using var rig = new RuntimeRig();

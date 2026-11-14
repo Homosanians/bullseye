@@ -888,7 +888,7 @@ public sealed partial class PtzService(
                 return new PtzActionResult(false, false, "The camera no longer has this preset. It may have been removed on the camera; reload the list.");
             }
 
-            return await ArriveAtSlotAsync(cameraId, ptz, script, token, preset.Position is { } at ? Point(at) : null, cancellationToken).ConfigureAwait(false);
+            return Reached(cameraId, key, await ArriveAtSlotAsync(cameraId, ptz, script, token, preset.Position is { } at ? Point(at) : null, cancellationToken).ConfigureAwait(false));
         }
 
         StoredPreset position = store.Find(cameraId, key) ?? throw PtzProblemException.Missing("The preset");
@@ -897,7 +897,31 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera can't go to a stored position", "It takes no absolute move.");
         }
 
-        return await ArriveAtPositionAsync(cameraId, ptz, script, target, cancellationToken).ConfigureAwait(false);
+        return Reached(cameraId, key, await ArriveAtPositionAsync(cameraId, ptz, script, target, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Raised when the camera took a go-to-preset, with the preset's key (1k D13: a camera sent to autotrack's return preset, by anyone, is back there). A handler
+    /// must be quick and must not throw.
+    /// </summary>
+    public event Action<string, string>? PresetReached;
+
+    private PtzActionResult Reached(string cameraId, string key, PtzActionResult result)
+    {
+        if (result.Ok)
+        {
+            try
+            {
+                PresetReached?.Invoke(cameraId, key);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // A listener never undoes a move the camera took.
+                ControlLog.PtzHomeReportFailed(_logger, cameraId, error.GetType().Name);
+            }
+        }
+
+        return result;
     }
 
     // ---- home

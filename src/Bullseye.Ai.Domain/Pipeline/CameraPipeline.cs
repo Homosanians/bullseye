@@ -307,7 +307,28 @@ public sealed class CameraPipeline
             _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
         }
 
-        int picked = FollowTarget.Pick(_candidates, x, y, labels);
+        return FollowPicked(FollowTarget.Pick(_candidates, x, y, labels), token);
+    }
+
+    /// <summary>
+    /// 1k Task 11: autotrack follows the confirmed track numbered <paramref name="number"/> (a filter's start names the track it matched), as
+    /// <see cref="Follow(float, float, IReadOnlyCollection{string}, long)"/> does the one at a point. Refused <see cref="FollowTarget.NothingThere"/>
+    /// when that track is gone, not confirmed, or of none of <paramref name="labels"/>.
+    /// </summary>
+    public FollowOutcome FollowTrack(long number, IReadOnlyCollection<string> labels, long token = 0)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        _candidates.Clear();
+        foreach (TrackState track in _tracks.Values)
+        {
+            _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+        }
+
+        return FollowPicked(FollowTarget.Find(_candidates, number, labels), token);
+    }
+
+    private FollowOutcome FollowPicked(int picked, long token)
+    {
         if (picked < 0)
         {
             return FollowOutcome.Refuse(FollowTarget.NothingThere);

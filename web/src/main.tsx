@@ -236,6 +236,8 @@ async function start() {
     Object.assign(window, {
       __mockFollowEnd: mockFollow.endMockFollow,
       __emitAutotrack: mockFollow.emitMockAutotrack,
+      // A camera a follow left where it was: its filter's rule waits for it to come back (`window.__mockWaitForReturn('yard')`).
+      __mockWaitForReturn: mockFollow.mockWaitForReturn,
     });
     // A browser test has a camera say an event as the server's ingest takes it (`window.__cameraSays`): kept and
     // said on the socket, unless its kind is switched off for the camera in the settings.

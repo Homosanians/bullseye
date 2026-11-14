@@ -83,6 +83,27 @@ export function mockFollowStarted(
  * The mocked box ended a follow. A follow a new click replaced (`replaced`) sends no end on its follow socket: the
  * new one goes on there, as on the box. The events sockets hear of every end.
  */
+/**
+ * The cameras a follow left where they were (Stop, a take-over, the camera gone): a filter's rule waits until the camera is
+ * sent home, as on the box (1k D13). A browser test says it of a camera with `window.__mockWaitForReturn`.
+ */
+const waiting = new Set<string>();
+
+/** True while a filter's rule on the camera waits for the camera to come back. */
+export function mockWaitingForReturn(cameraId: string): boolean {
+  return waiting.has(cameraId);
+}
+
+/** The camera was left where a follow ended: its rule waits for it to come back. */
+export function mockWaitForReturn(cameraId: string): void {
+  waiting.add(cameraId);
+}
+
+/** The camera went home: its rule may start again. */
+export function mockBackAtReturn(cameraId: string): void {
+  waiting.delete(cameraId);
+}
+
 export function mockFollowEnded(
   cameraId: string,
   reason: FollowEndReason,
@@ -92,6 +113,8 @@ export function mockFollowEnded(
   const follow = running.get(cameraId);
   if (follow === undefined) return;
   running.delete(cameraId);
+  if (reason === 'stopped' || reason === 'taken_over' || reason === 'camera_gone')
+    waiting.add(cameraId);
   if (!replaced) sayToFollow(cameraId, { type: 'end', reason });
   emitMockAutotrack({
     cameraId,

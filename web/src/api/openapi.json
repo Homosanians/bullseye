@@ -12663,6 +12663,197 @@
         }
       }
     },
+    "/api/v1/devices/{id}/ptz/follow/rule": {
+      "get": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "1k D13, for administrators: which filter starts this PTZ camera\u0027s follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.",
+        "operationId": "GetDevicePtzFollowRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraFollowRuleModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "PTZ"
+        ],
+        "description": "1k D13, for administrators: the filter that starts this camera\u0027s follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera\u0027s rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera\u0027s follows.",
+        "operationId": "SetDevicePtzFollowRule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "filterId"
+                ],
+                "type": "object",
+                "properties": {
+                  "filterId": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraFollowRuleModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/filters/{id}/rules": {
       "get": {
         "tags": [
@@ -22055,6 +22246,21 @@
           }
         }
       },
+      "AutotrackRuleChoice": {
+        "required": [
+          "filterId",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "filterId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "AutotrackStateModel": {
         "required": [
           "state",
@@ -22109,6 +22315,18 @@
               {
                 "$ref": "#/components/schemas/AutotrackBoxModel"
               }
+            ]
+          },
+          "filterId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filterName": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -22529,6 +22747,51 @@
             }
           },
           "heard": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CameraFollowRuleModel": {
+        "required": [
+          "filterId",
+          "filterName",
+          "ruleId",
+          "on",
+          "filters"
+        ],
+        "type": "object",
+        "properties": {
+          "filterId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filterName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutotrackRuleChoice"
+            }
+          },
+          "covers": {
+            "type": "boolean"
+          },
+          "waitingForReturn": {
             "type": "boolean"
           }
         }

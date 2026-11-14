@@ -11,6 +11,7 @@ using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Autotrack;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -193,10 +194,30 @@ public sealed record AdminSubscriptionRequest(
 /// <summary>
 /// A rule on a filter (R5). <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>,
 /// a project decision; an older app's <c>priority</c> with <c>normal</c> or <c>urgent</c> is taken as it) or
-/// <c>keep_footage</c> (no params), or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
+/// <c>keep_footage</c> (no params), <c>ptz_autotrack</c> (params <c>{"camera_id"}</c>, 1k D13: a PTZ camera the filter covers follows what it matches there),
+/// or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
 /// <paramref name="OffUntil"/> when given. <paramref name="MadeByUserId"/> null: made by the migration ("System").
 /// </summary>
 public sealed record FilterRuleModel(string Id, string FilterId, string Kind, JsonElement? Params, bool On, DateTimeOffset? OffUntil, string? MadeByUserId, DateTimeOffset Created, DateTimeOffset Updated);
+
+/// <summary>A filter that may start a PTZ camera's follows (1k D13): a public filter covering the camera.</summary>
+public sealed record AutotrackRuleChoice(string FilterId, string Name);
+
+/// <summary>
+/// Which filter starts a PTZ camera's follows (1k D13): its <c>ptz_autotrack</c> rule's filter, id and rule (nulls when none), whether the rule is on, and the
+/// filters that may.
+/// </summary>
+public sealed record CameraFollowRuleModel(string? FilterId, string? FilterName, string? RuleId, bool On, IReadOnlyList<AutotrackRuleChoice> Filters)
+{
+    /// <summary>False when the rule's filter was edited so that it leaves the camera out: the rule starts nothing there until the filter or the choice changes.</summary>
+    public bool Covers { get; init; } = true;
+
+    /// <summary>A follow ended and the camera is not back at its return point (home, or its return preset), so the rule starts nothing until it is.</summary>
+    public bool WaitingForReturn { get; init; }
+}
+
+/// <summary>The filter that is to start the camera's follows; null for none.</summary>
+public sealed record CameraFollowRuleRequest(string? FilterId);
 
 /// <summary>A new rule: its kind and params (without the version).</summary>
 public sealed record FilterRuleRequest(string? Kind, JsonElement? Params);
@@ -412,6 +433,27 @@ public static class FiltersApi
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("devices/{id}/ptz/follow/rule", CameraFollowRule)
+            .WithName("GetDevicePtzFollowRule").WithTags("PTZ")
+            .WithDescription("1k D13, for administrators: which filter starts this PTZ camera's follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<CameraFollowRuleModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPut("devices/{id}/ptz/follow/rule", SetCameraFollowRuleAsync)
+            .WithName("SetDevicePtzFollowRule").WithTags("PTZ")
+            .WithDescription("1k D13, for administrators: the filter that starts this camera's follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera's rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera's follows.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<CameraFollowRuleRequest>()
+            .Produces<CameraFollowRuleModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapGet("filters/{id}/rules", ListRules)
             .WithName("ListFilterRules").WithTags("Filters")
@@ -1144,7 +1186,7 @@ public static class FiltersApi
 
     private static async Task<IResult> AddRuleAsync(
         string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
-        ILoggerFactory loggers)
+        PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -1160,9 +1202,17 @@ public static class FiltersApi
         string kind = body.Value!.Kind ?? string.Empty;
         if (ParamsOf(kind, body.Value.Params) is not { } @params)
         {
-            return Problems.Invalid(new FieldError(kind is FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage ? "params" : "kind",
-                "Give a rule of kind urgency (params level normal, important or critical) or keep_footage."));
+            return Problems.Invalid(new FieldError(Written(kind) ? "params" : "kind",
+                "Give a rule of kind urgency (params level normal, important or critical), keep_footage, or ptz_autotrack (params camera_id, a PTZ camera the filter covers)."));
         }
+
+        if (@params is PtzAutotrackParams target && FollowRuleRefused(filter, target, cameras, settings, ptz, ptzService) is { } refusedFollow)
+        {
+            return refusedFollow;
+        }
+
+        // One filter per camera, checked inside the write: two admins at once never leave two filters starting one camera (1k D13).
+        OneFilterPerCamera? follow = @params is PtzAutotrackParams followed ? new OneFilterPerCamera(followed.CameraId, id, null) : null;
 
         // An older app's priority rule (normal or urgent) is the filter's urgency, read once more here.
         kind = Shown(kind);
@@ -1173,11 +1223,17 @@ public static class FiltersApi
         }
 
         FieldError? full = null;
+        Func<SqliteConnection, SqliteTransaction, bool> dwell = DwellGuard(id, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error);
         (FilterRule? made, FilterRuleRefusal refusal) = rules.Add(context.Principal()!.User, id, kind, @params,
-            DwellGuard(id, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+            (connection, transaction) => (follow?.Check(connection, transaction) ?? true) && dwell(connection, transaction));
         if (full is not null)
         {
             return Problems.Invalid(full);
+        }
+
+        if (follow?.Refused(cameras, filters) is { } taken)
+        {
+            return taken;
         }
 
         if (RuleRefused(refusal) is { } refused)
@@ -1190,7 +1246,8 @@ public static class FiltersApi
     }
 
     private static async Task<IResult> ChangeRuleAsync(
-        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras,
+        SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -1216,8 +1273,26 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
         }
 
-        // Its params and its switch in one write: both, or neither.
-        if (RuleRefused(rules.Set(context.Principal()!.User, ruleId, @params, sent.On ?? stored.On, sent.OffUntil)) is { } refused)
+        // A follow rule given a new camera, or switched on again, is checked as a new one is (1k D13).
+        OneFilterPerCamera? follow = null;
+        if ((@params ?? (sent.On == true ? stored.Params : null)) is PtzAutotrackParams target)
+        {
+            if (FollowRuleRefused(filter, target, cameras, settings, ptz, ptzService) is { } refusedFollow)
+            {
+                return refusedFollow;
+            }
+
+            follow = new OneFilterPerCamera(target.CameraId, id, stored.Id);
+        }
+
+        // Its params and its switch in one write: both, or neither; one filter per camera checked inside it.
+        FilterRuleRefusal changed = rules.Set(context.Principal()!.User, ruleId, @params, sent.On ?? stored.On, sent.OffUntil, follow is null ? null : follow.Check);
+        if (follow?.Refused(cameras, filters) is { } taken)
+        {
+            return taken;
+        }
+
+        if (RuleRefused(changed) is { } refused)
         {
             return refused;
         }
@@ -1513,9 +1588,179 @@ public static class FiltersApi
         return subscription => Model(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId));
     }
 
+    /// <summary>
+    /// The camera's follow rule, if any, and the public filters that cover it. Never a built-in: the filter's own rules card, where the rule shows too, is not drawn
+    /// on a built-in, so a rule there could not be seen or taken away on the filter. <c>covers</c> false: the rule's filter was edited so that it leaves the camera
+    /// out, and starts nothing there; <c>waitingForReturn</c>: a follow ended and the camera is not back at its return point, so the rule waits.
+    /// </summary>
+    private static CameraFollowRuleModel FollowRuleOf(string cameraId, FilterStore filters, FilterRuleStore rules, AutotrackService autotrack)
+    {
+        FilterRule? rule = rules.All().FirstOrDefault(one => one.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal));
+        Filter? filter = rule is null ? null : filters.Find(rule.FilterId);
+        AutotrackRuleChoice[] choices =
+        [
+            .. filters.All()
+                .Where(one => one.Visibility == FilterVisibility.Public && one.BuiltIn is null
+                    && one.Conditions is { } conditions && conditions.Covers(cameraId))
+                .OrderBy(one => one.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(one => new AutotrackRuleChoice(one.Id, one.Name)),
+        ];
+        bool covers = filter?.Conditions is { } held && held.Covers(cameraId);
+        return new CameraFollowRuleModel(filter?.Id, filter?.Name, rule?.Id, rule?.On ?? false, choices)
+        {
+            Covers = filter is null || covers,
+            WaitingForReturn = rule is not null && autotrack.WaitingForReturn(cameraId),
+        };
+    }
+
+    private static IResult CameraFollowRule(string id, CameraStore cameras, FilterStore filters, FilterRuleStore rules, AutotrackService autotrack) =>
+        cameras.Find(id) is null ? Problems.Missing("The device") : Results.Ok(FollowRuleOf(id, filters, rules, autotrack));
+
+    private static async Task<IResult> SetCameraFollowRuleAsync(
+        string id, HttpContext context, CameraStore cameras, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ZoneStore zones,
+        SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, AutotrackService autotrack, ILoggerFactory loggers)
+    {
+        JsonBody.Read<CameraFollowRuleRequest> body = await JsonBody.ReadAsync<CameraFollowRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        if (cameras.Find(id) is null)
+        {
+            return Problems.Missing("The device");
+        }
+
+        User writer = context.Principal()!.User;
+        string? wanted = body.Value!.FilterId is { Length: > 0 } given ? given : null;
+        Filter? filter = null;
+        Func<SqliteConnection, SqliteTransaction, bool>? dwell = null;
+        FieldError? full = null;
+        if (wanted is not null)
+        {
+            if ((filter = filters.Find(wanted)) is null)
+            {
+                return Problems.Invalid(new FieldError("filterId", "Pick a filter of this box."));
+            }
+
+            if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
+            {
+                return owned;
+            }
+
+            if (FollowRuleRefused(filter, new PtzAutotrackParams(id), cameras, settings, ptz, ptzService) is { } refused)
+            {
+                return refused;
+            }
+
+            dwell = DwellGuard(wanted, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error);
+        }
+
+        // The rule made on that filter and the camera's rule on any other removed, in one write.
+        (FilterRule? made, IReadOnlyList<FilterRule> removed, FilterRuleRefusal refusal) = rules.PlaceFollow(writer, id, wanted, dwell);
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
+        if (refusal == FilterRuleRefusal.Exists && filter is not null)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, $"{filter.Name} starts another camera's follows",
+                "A filter starts one camera's follows. Pick another filter, or make one for this camera.");
+        }
+
+        if (RuleRefused(refusal) is { } refusedPlace)
+        {
+            return refusedPlace;
+        }
+
+        if (made is not null)
+        {
+            AuditFilter(context, loggers, AuditActions.FilterRuleChanged, made.FilterId, $"added the {FilterRuleKinds.PtzAutotrack} rule to the filter {filter!.Name}", "rule added");
+        }
+
+        foreach (FilterRule old in removed)
+        {
+            AuditFilter(context, loggers, AuditActions.FilterRuleChanged, old.FilterId, $"removed the {FilterRuleKinds.PtzAutotrack} rule of the filter {filters.Find(old.FilterId)?.Name ?? old.FilterId}", "rule removed");
+        }
+
+        return Results.Ok(FollowRuleOf(id, filters, rules, autotrack));
+    }
+
+    /// <summary>The kinds the rules routes write.</summary>
+    private static bool Written(string kind) =>
+        kind is FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage or FilterRuleKinds.PtzAutotrack;
+
+    /// <summary>
+    /// One filter per camera (1k D13), checked inside a rule's write with what that write reads, so two writes at once cannot both pass it. The rule another
+    /// filter has for the camera, found by <see cref="Check"/>, becomes the plain-words 409 of <see cref="Refused"/>.
+    /// </summary>
+    private sealed class OneFilterPerCamera(string cameraId, string filterId, string? ruleId)
+    {
+        private FilterRule? _other;
+
+        public bool Check(SqliteConnection connection, SqliteTransaction transaction)
+        {
+            _other = FilterRuleStore.FollowRulesOf(connection, transaction, cameraId).FirstOrDefault(rule => rule.Id != ruleId && rule.FilterId != filterId);
+            return _other is null;
+        }
+
+        public IResult? Refused(CameraStore cameras, FilterStore filters)
+        {
+            if (_other is not { } other)
+            {
+                return null;
+            }
+
+            string camera = cameras.Find(cameraId)?.Name ?? cameraId;
+            string name = filters.Find(other.FilterId)?.Name ?? "another filter";
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, $"{camera} already follows by {name}",
+                $"A camera follows by one filter. Turn it off on {name}, or choose the filter in the camera's Autotrack settings.");
+        }
+    }
+
+    /// <summary>
+    /// Why a follow rule (1k D13) may not go on <paramref name="filter"/>, in plain words; null when it may. The filter is not a built-in (whose rules card is
+    /// not drawn, so the rule could not be seen there); its camera is a camera of the box that the filter covers, and that may follow: autotrack and detection
+    /// on, a PTZ that moves, and something that turns it (its steps or pulses, as for a click). One filter per camera is checked inside the write.
+    /// </summary>
+    internal static IResult? FollowRuleRefused(Filter filter, PtzAutotrackParams target, CameraStore cameras, SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(ptzService);
+        if (cameras.Find(target.CameraId) is not { } camera)
+        {
+            return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera of this box."));
+        }
+
+        if (filter.BuiltIn is not null)
+        {
+            return Problems.Invalid(new FieldError("params.camera_id", $"{filter.Name} is built in, so it cannot start a follow. Make a filter for {camera.Name} and pick that one."));
+        }
+
+        if (filter.Conditions is not { } conditions || !conditions.Covers(camera.Id))
+        {
+            return Problems.Invalid(new FieldError("params.camera_id", $"This filter leaves out {camera.Name}, so it could never start a follow there. Pick a camera the filter covers, or add {camera.Name} to its cameras."));
+        }
+
+        Bullseye.Control.Domain.Settings.EffectiveSettings effective = settings.Resolve(camera.Id).Settings;
+        if (Autotrack.AutotrackApi.Off(camera, effective, ptz.Capabilities(camera.Id), ptzService.Route(camera.Id)) is not null)
+        {
+            string why = !effective.AutotrackEnabled
+                ? $"Autotrack is off for {camera.Name}. Switch on Autotrack in the camera's PTZ settings first."
+                : !effective.DetectionEnabled
+                    ? $"Detection is off for {camera.Name}, so there is nothing to follow. Switch on detection for the camera first."
+                    : $"{camera.Name} has no PTZ move that turns it, so it cannot follow.";
+            return Problems.Invalid(new FieldError("params.camera_id", why));
+        }
+
+        return null;
+    }
+
     private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)
     {
-        if (kind is not (FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage))
+        if (!Written(kind))
         {
             return null;
         }

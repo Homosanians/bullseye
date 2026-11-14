@@ -63,7 +63,7 @@ function Specimen() {
             />
           </CompactRows>
         ),
-        why: 'its own card under PTZ: what the camera still needs in one warning, each need a link to its fix (the Detection row, the calibration, the Measure button); Measure asks first, then is busy on the button until the figures; Continuous offered only once measured; the dead zone and the pause under Advanced.',
+        why: 'its own card under PTZ: what the camera still needs in one warning, each need a link to its fix (the Detection row, the calibration, the Measure button); Measure asks first, then is busy on the button until the figures; Continuous offered only once measured; Follow automatically a picker of the filters that cover the camera, its rule written on the filter at once, with a link to make one; the dead zone and the pause under Advanced.',
       }}
       bad={{
         example: (
@@ -77,6 +77,9 @@ function Specimen() {
               </SettingNote>
               <SettingRow label="Response" labelFor="group">
                 <Button>Measure response</Button>
+              </SettingRow>
+              <SettingRow label="Always follow" labelFor="group">
+                <Switch label="Always follow" hideLabel checked onChange={() => undefined} />
               </SettingRow>
               <SettingRow label="Move mode" labelFor="group" wide>
                 <RadioGroup
@@ -93,7 +96,7 @@ function Specimen() {
             </SettingGroup>
           </CompactRows>
         ),
-        why: 'needs as a line with no way to fix them, Measure moving the camera on one click, and Continuous offered before any measurement found it works.',
+        why: 'needs as a line with no way to fix them, Measure moving the camera on one click, Continuous offered before any measurement found it works, and an Always follow switch with no filter behind it (no zone, no types: it would follow a passing car).',
       }}
     />
   );

@@ -122,7 +122,11 @@ export function FollowBadge({
   const { t } = useTranslation('core');
   const said = useFollowing(deviceId);
   const following = said || follow?.following === true;
-  const label = follow?.label ?? followWordOf(deviceId)?.change.label ?? '';
+  const word = followWordOf(deviceId)?.change;
+  const label = follow?.label ?? word?.label ?? '';
+  // A follow a filter started (1k D13) names its rule: "Following (rule: Dune people)".
+  const rule = word?.state === 'started' ? (word.filterName ?? null) : null;
+  const badge = rule === null ? t('liveFollow.badge') : t('liveFollow.badgeRule', { filter: rule });
   const ended = follow?.ended ?? null;
   const endText = !following && ended !== null ? followEndText(ended, t) : null;
   if (!following && follow === undefined) return null;
@@ -131,18 +135,29 @@ export function FollowBadge({
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
+      data-rule={following && rule !== null ? '' : undefined}
       data-testid="follow-badge-group"
     >
       {following && (
         <span
           className={`${tile.pictureBadge} ${styles.followBadge}`}
           role="img"
-          title={t('liveFollow.badgeHint', { label })}
-          aria-label={t('liveFollow.badgeHint', { label })}
+          title={
+            rule === null
+              ? t('liveFollow.badgeHint', { label })
+              : t('liveFollow.badgeRuleHint', { label, filter: rule })
+          }
+          aria-label={
+            rule === null
+              ? t('liveFollow.badgeHint', { label })
+              : t('liveFollow.badgeRuleHint', { label, filter: rule })
+          }
           data-testid="follow-badge"
         >
           <Icon icon={Focus} size="xs" />
-          <span aria-hidden="true">{t('liveFollow.badge')}</span>
+          <span aria-hidden="true" className={styles.followBadgeText}>
+            {badge}
+          </span>
         </span>
       )}
       {following && follow?.following === true && (

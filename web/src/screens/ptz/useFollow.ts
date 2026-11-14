@@ -145,6 +145,8 @@ export function useFollow(control: PtzControl, enabled: boolean): FollowControl 
           label: state.label ?? '',
           startedBy: state.startedBy ?? 'person',
           ...(state.userName === null ? {} : { by: state.userName }),
+          ...(state.filterId == null ? {} : { filterId: state.filterId }),
+          ...(state.filterName == null ? {} : { filterName: state.filterName }),
           at: state.startedAt ?? new Date().toISOString(),
         });
       },

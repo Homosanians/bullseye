@@ -253,9 +253,9 @@ public partial class PtzApiTests
         string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream"];
 
         // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement (1k), and the follow's
-        // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2).
-        // And "Try steps again" (2026-11-15), a change to the camera's setup.
-        Assert.Equal(26, routes.Length);
+        // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2). And "Try steps again" (2026-11-15), a change to the camera's setup, and
+        // the camera's follow rule, read and set, an admin's (1k D13).
+        Assert.Equal(28, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {
@@ -263,6 +263,7 @@ public partial class PtzApiTests
             AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;
             bool listing = pattern.EndsWith("/presets", StringComparison.Ordinal) && route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET");
             AccessAction expected = pattern.EndsWith("/self-test", StringComparison.Ordinal) ? AccessAction.TestPtz
+                : pattern.EndsWith("/follow/rule", StringComparison.Ordinal) ? AccessAction.ChangeSystemSettings
                 : listing || moves.Any(end => pattern.EndsWith(end, StringComparison.Ordinal)) ? AccessAction.MovePtz
                 : AccessAction.ControlPtz;
             Assert.Equal(expected, action);

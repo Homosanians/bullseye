@@ -32,6 +32,20 @@ export function refusalWords(failure: unknown): string {
   return describeError(failure).title;
 }
 
+/**
+ * A follow rule's refusal (1k D13): the box's own words of why that camera or filter cannot (autotrack off, a camera the
+ * filter leaves out), else the refusal's title.
+ */
+export function followRuleRefusalWords(failure: unknown): string {
+  if (failure instanceof ApiError) {
+    const field = failure.problem.errors?.find(
+      (error) => error.path === 'params.camera_id' || error.path === 'filterId',
+    );
+    if (field) return field.message;
+  }
+  return refusalWords(failure);
+}
+
 /** Field errors by their path (`channels`, `breakSeconds`). */
 export function errorsByPath(errors: readonly FieldError[]): Record<string, string> {
   const byPath: Record<string, string> = {};

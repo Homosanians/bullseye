@@ -873,9 +873,27 @@ export const english = {
       modeContinuous: 'Continuous',
       modeNotMeasured: '{mode} (not measured)',
       needsCalibration: 'Measured, needs calibration',
+      autoStart: 'Follow automatically',
+      autoStartInfo:
+        "A filter that starts a follow by itself: when a person or a vehicle it matches shows up on this camera (in the filter's zone, of its types), the camera follows them. The rule lives on the filter, and the filter shows it too. Off: only a click on Live starts a follow.",
+      autoStartOff: 'Off',
+      autoStartMake: 'Make a filter for this camera',
+      autoStartNone:
+        'There is no public filter for this camera to pick. Make one with the camera and a person already chosen, save it as a public filter, then pick it here.',
+      autoStartRuleOff:
+        'The rule is off on the filter for now. Pick the filter again to turn it on.',
+      autoStartWaiting:
+        'Waiting for the camera to return: after a follow, the filter starts the next one once the camera is back home or at its return preset.',
+      autoStartUncovered:
+        '{filter} no longer covers this camera, so it starts nothing here. Pick another filter, or add this camera to it.',
       cannotTurn: "This camera can't turn, so it can't follow.",
       pulsesNote:
         'Following is rougher on this camera: click to move does not work on it, so it turns in short timed turns. Measure response makes them closer.',
+    },
+    filterFollow: {
+      label: 'Follow with a PTZ camera',
+      info: "A PTZ camera follows what this filter matches on it, by itself, with nobody at Live. One filter per camera; the camera's Autotrack settings show the same choice.",
+      off: 'Off',
     },
     ptzSteps: {
       clickToMoveApprox: 'Click to move, approximate',
@@ -904,6 +922,9 @@ export const english = {
       badge: 'Following',
       badgeHint:
         '{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}',
+      badgeRule: 'Following (rule: {filter})',
+      badgeRuleHint:
+        '{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}, started by the filter {filter}',
       stop: 'Stop',
       stopHint: 'Stop following. The camera stays where it is.',
       target:

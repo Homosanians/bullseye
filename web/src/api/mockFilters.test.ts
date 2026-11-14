@@ -183,3 +183,63 @@ test('the mock explains an event in a saved filter: each condition re-checked, a
   expect((await problemOf(client.explainEvent('no-such-event', made.id))).status).toBe(404);
   expect((await problemOf(client.explainEvent(event.id, 'no-such-filter'))).status).toBe(404);
 });
+
+test('the mock keeps a follow rule as the box does: a covered camera that may follow, one filter per camera, the card moving it', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const yardPeople = await client.createFilter({
+    name: 'Yard people',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'camera', include: ['yard'], leaveOut: [] }] },
+  });
+  const gateOnly = await client.createFilter({
+    name: 'Gate only',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
+  });
+
+  // Autotrack off: refused in the camera's own words.
+  const off = await problemOf(
+    client.addFilterRule(yardPeople.id, { kind: 'ptz_autotrack', params: { camera_id: 'yard' } }),
+  );
+  expect(off).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
+  expect(off.errors?.[0]?.message).toMatch(/^Autotrack is off for Yard\./);
+
+  await client.updateCameraSettings('yard', {
+    values: { 'autotrack.enabled': true, 'detection.enabled': true },
+  });
+  const leftOut = await problemOf(
+    client.addFilterRule(gateOnly.id, { kind: 'ptz_autotrack', params: { camera_id: 'yard' } }),
+  );
+  expect(leftOut.errors?.[0]?.message).toMatch(/^This filter leaves out Yard/);
+
+  const card = await client.setCameraFollowRule('yard', yardPeople.id);
+  expect(card).toMatchObject({ filterId: yardPeople.id, filterName: 'Yard people', on: true });
+  expect(card.filters.map((choice) => choice.name)).toContain('Yard people');
+  expect(card.filters.map((choice) => choice.name)).not.toContain('Gate only');
+  expect((await client.listFilterRules(yardPeople.id))[0]).toMatchObject({
+    kind: 'ptz_autotrack',
+    params: { camera_id: 'yard' },
+  });
+
+  // A built-in is never offered and never takes the rule: its rules card is not drawn.
+  expect(card.filters.map((choice) => choice.name)).not.toContain('Detections');
+  const builtIn = await problemOf(client.setCameraFollowRule('yard', FILTER_DETECTIONS_ID));
+  expect(builtIn.errors?.[0]?.message).toMatch(/^Detections is built in/);
+
+  // The camera follows by one filter: another through the filter's route is refused; the card moves it.
+  const anyone = await client.createFilter({ name: 'Anyone', visibility: 'public' });
+  expect(
+    await problemOf(
+      client.addFilterRule(anyone.id, {
+        kind: 'ptz_autotrack',
+        params: { camera_id: 'yard' },
+      }),
+    ),
+  ).toMatchObject({ status: 409, type: PROBLEM_RULE_EXISTS });
+  await client.setCameraFollowRule('yard', anyone.id);
+  expect(await client.listFilterRules(yardPeople.id)).toEqual([]);
+  expect(await client.listFilterRules(anyone.id)).toHaveLength(1);
+  expect((await client.setCameraFollowRule('yard', null)).filterId).toBeNull();
+  expect(await client.listFilterRules(anyone.id)).toEqual([]);
+});

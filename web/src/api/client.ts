@@ -99,6 +99,7 @@ import {
   isPtzRewritten,
   isPtzFollow,
   isPtzFollowState,
+  isCameraFollowRule,
   isPtzResponse,
   isPtzSelfTest,
   isPtzCalibrationPoint,
@@ -260,6 +261,7 @@ import type {
   PtzPresets,
   PtzFollow,
   PtzFollowState,
+  CameraFollowRule,
   PtzResponse,
   PtzRewritten,
   PtzSelfTest,
@@ -491,6 +493,10 @@ export interface ApiClient {
   stopPtzFollow(deviceId: string): Promise<void>;
   /** The camera's follow now. */
   getPtzFollow(deviceId: string): Promise<PtzFollowState>;
+  /** Admins: which filter starts the camera's follows by itself (1k D13), and the filters that may. */
+  getCameraFollowRule(deviceId: string): Promise<CameraFollowRule>;
+  /** Admins: the filter that starts the camera's follows, or null for none; writes the rule on the filter. */
+  setCameraFollowRule(deviceId: string, filterId: string | null): Promise<CameraFollowRule>;
   /** The camera's follow socket: `PtzFollowMessage`s, the target's box at every detector step and the end. */
   ptzFollowSocketUrl(deviceId: string): string;
   /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
@@ -952,6 +958,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/follow': isPtzFollow,
   'POST devices/{id}/ptz/follow/stop': null,
   'GET devices/{id}/ptz/follow': isPtzFollowState,
+  'GET devices/{id}/ptz/follow/rule': isCameraFollowRule,
+  'PUT devices/{id}/ptz/follow/rule': isCameraFollowRule,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
   'GET users/features': isListOf(isUserFeature),
@@ -1548,6 +1556,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getPtzFollow(deviceId) {
       return call('GET devices/{id}/ptz/follow', deviceId, undefined);
+    },
+    getCameraFollowRule(deviceId) {
+      return call('GET devices/{id}/ptz/follow/rule', deviceId, undefined);
+    },
+    setCameraFollowRule(deviceId, filterId) {
+      return call('PUT devices/{id}/ptz/follow/rule', deviceId, { filterId });
     },
     ptzFollowSocketUrl(deviceId) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/ptz/follow/stream`);

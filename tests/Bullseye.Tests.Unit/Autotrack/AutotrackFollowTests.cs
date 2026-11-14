@@ -145,6 +145,30 @@ public class AutotrackFollowTests
         }
     }
 
+    [Theory]
+    [InlineData(AutotrackMoveKind.Steps)]
+    [InlineData(AutotrackMoveKind.Continuous)]
+    public void The_rig_holds_a_walker_whose_follow_a_filter_started_as_they_entered_its_zone(AutotrackMoveKind mode)
+    {
+        // 1k Task 11: nobody at Live; the follow starts once the walker's box is in the zone (the right of the home picture), by its track id.
+        var walker = new Walker(1, DetectorLabels.Person, 0.3, 0.4, 0.08, 0.3, [new WalkLeg(12, Walker.WalkingSpeed, 0), new WalkLeg(4, 0, 0), new WalkLeg(12, -Walker.WalkingSpeed, 0.02)]);
+        var motions = new List<(AutotrackCommand Command, PtzMotion Motion)>();
+        TargetBox? started = null;
+
+        RigRun run = new VirtualPtzRig(new RigCamera()).RunThroughFollow(walker, 30, new AutotrackTuning { Mode = mode }, motions, box =>
+        {
+            bool inZone = (box.Box.X1 + box.Box.X2) / 2 >= 0.55;
+            started ??= inZone ? box : null;
+            return inZone;
+        });
+
+        Assert.NotNull(started);
+        Assert.Equal(FollowState.Following, run.Session.State);
+        Assert.NotEmpty(motions);
+        Assert.True(run.InPictureShare >= 0.95, $"in the picture {run.InPictureShare:P1}");
+        Assert.True(run.MiddleThirdShare >= 0.6, $"middle third {run.MiddleThirdShare:P1} (counted from before the walker reached the zone)");
+    }
+
     [Fact]
     public void Measured_speeds_follow_swapped_axes_and_continuous_without_a_table_falls_back_to_steps()
     {

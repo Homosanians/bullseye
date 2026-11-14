@@ -871,8 +871,24 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   cursor: default;
+}
+
+/*
+ * "Following (rule: …)": the group takes at most half the tile, so the camera's name at the top left stays readable, and a long
+ * filter name is cut with an ellipsis; the whole name is in the badge's title.
+ */
+.followGroup[data-rule] {
+  max-width: calc(50% - var(--space-1));
+}
+
+.followBadgeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */

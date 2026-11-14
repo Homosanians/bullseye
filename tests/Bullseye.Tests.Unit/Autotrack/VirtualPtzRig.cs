@@ -237,9 +237,10 @@ internal sealed class VirtualPtzRig
     /// <summary>
     /// The same walk followed by <see cref="AutotrackFollow"/>, the service's per-camera core, not the whole service with its camera calls (1k Task 8): each frame goes to it as the AI host's wire
     /// <see cref="TargetBox"/> (a frame without the target is a tick), and each command it decides comes back with the image motion the service sends the AI host,
-    /// collected in <paramref name="motions"/> with the command.
+    /// collected in <paramref name="motions"/> with the command. <paramref name="startWhen"/>, when given, is a filter's start (1k Task 11): the follow starts on
+    /// the first box it passes, by the track's id, as <see cref="AutotrackService.StartRuleAsync"/> does; until then the camera stays at home.
     /// </summary>
-    public RigRun RunThroughFollow(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions)
+    public RigRun RunThroughFollow(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions, Func<TargetBox, bool>? startWhen = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(motions);
@@ -271,9 +272,9 @@ internal sealed class VirtualPtzRig
                 TargetBox? box = frames.Dequeue().Box;
                 if (follow is null)
                 {
-                    if (box is not null)
+                    if (box is not null && (startWhen?.Invoke(box) ?? true))
                     {
-                        follow = new AutotrackFollow("rig", new FollowReply { TrackId = box.TrackId, Label = target.Label, Box = box.Box }, Now, tuning, FollowLimits.Default, AutotrackStarter.Filter("rig"));
+                        follow = new AutotrackFollow("rig", new FollowReply { TrackId = box.TrackId, Label = target.Label, Box = box.Box }, Now, tuning, FollowLimits.Default, AutotrackStarter.Filter("rig", "Dune"));
                     }
 
                     continue;

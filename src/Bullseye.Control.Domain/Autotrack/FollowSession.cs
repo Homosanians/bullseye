@@ -195,3 +195,36 @@ public sealed class FollowSession
         return State;
     }
 }
+
+/// <summary>
+/// The pause after a follow before a filter may start the next one on the camera (1k D13, <c>autotrack.cooldown</c>): once a follow has ended, no automatic
+/// start until the camera is back at its return point and the cooldown has passed since. A follow's own return brings it back; a camera a person stopped or
+/// took over stays where it is until it is sent home. A click to follow never waits for it. Pure: the caller gives the time; not thread-safe.
+/// </summary>
+public sealed class AutoStartCooldown
+{
+    private DateTimeOffset? _endedAt;
+    private DateTimeOffset? _backAt;
+
+    /// <summary>A follow ended at <paramref name="at"/>: the camera is not back until told so.</summary>
+    public void Ended(DateTimeOffset at)
+    {
+        _endedAt = at;
+        _backAt = null;
+    }
+
+    /// <summary>The camera is back at its return point at <paramref name="at"/> (the follow's return reached it, or it went home): the cooldown counts from here.</summary>
+    public void Back(DateTimeOffset at)
+    {
+        if (_endedAt is { } ended && _backAt is null)
+        {
+            _backAt = at < ended ? ended : at;
+        }
+    }
+
+    /// <summary>Whether the camera is back since the last follow ended (true before any follow).</summary>
+    public bool IsBack => _endedAt is null || _backAt is not null;
+
+    /// <summary>Whether a filter may start a follow at <paramref name="now"/>: no follow has ended yet, or the camera is back and <paramref name="cooldown"/> has passed since.</summary>
+    public bool MayStart(DateTimeOffset now, TimeSpan cooldown) => _endedAt is null || _backAt is { } back && now >= back + cooldown;
+}

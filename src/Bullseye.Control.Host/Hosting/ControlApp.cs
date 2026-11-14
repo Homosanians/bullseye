@@ -705,6 +705,18 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackService>());
 
+        // 1k Task 11: a filter's follow rule starts a follow of the track it matched on its PTZ camera.
+        builder.Services.AddSingleton(services => new Autotrack.AutotrackRuleStarter(
+            services.GetRequiredService<FilterCache>(),
+            services.GetService<ObjectStore>(),
+            services.GetService<ZoneStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<Autotrack.AutotrackService>(),
+            services.GetService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
+
         // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
         builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<NtpQuery>(services =>

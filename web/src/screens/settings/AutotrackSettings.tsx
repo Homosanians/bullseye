@@ -2,7 +2,17 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
-import type { PtzCapabilities, PtzPreset, PtzResponse, PtzSpeedStep } from '../../api/types';
+import { usePermissions } from '../../api/permissions';
+import type {
+  CameraFollowRule,
+  PtzCapabilities,
+  PtzPreset,
+  PtzResponse,
+  PtzSpeedStep,
+} from '../../api/types';
+import { useSaveFailures } from '../../components/saveFailure';
+import { followRuleRefusalWords } from '../../filters/problems';
+import { cameraPeopleHref } from '../events/eventsAddress';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -282,6 +292,109 @@ function ReturnPresetSetting({
   );
 }
 
+/**
+ * Follow automatically (1k D13), for an admin: which filter starts the camera's follows by itself, or Off. It writes the
+ * `ptz_autotrack` rule on that filter (the one source of truth, shown on the filter too) and saves at once, the picker off while
+ * it does and a refusal marked on it (README rule 23). With no filter covering the camera yet, a link makes one with the camera
+ * and a person chosen.
+ */
+function AutoStartRow({ deviceId }: { deviceId: string }) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const { isAdmin } = usePermissions();
+  const [rule, setRule] = useState<CameraFollowRule | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refusals = useSaveFailures();
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    api.getCameraFollowRule(deviceId).then(
+      (read) => {
+        if (live) setRule(read);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, deviceId, isAdmin]);
+
+  if (!isAdmin || rule === null) return null;
+  const label = t('autotrackSettings.autoStart');
+  const options = [
+    { value: '', label: t('autotrackSettings.autoStartOff') },
+    ...rule.filters.map((choice) => ({ value: choice.filterId, label: choice.name })),
+  ];
+  if (rule.filterId !== null && !options.some((option) => option.value === rule.filterId)) {
+    options.push({ value: rule.filterId, label: rule.filterName ?? rule.filterId });
+  }
+  const make = (
+    <Button
+      variant="link"
+      onClick={() => {
+        navigate(cameraPeopleHref(deviceId));
+      }}
+    >
+      {t('autotrackSettings.autoStartMake')}
+    </Button>
+  );
+  const note =
+    rule.filterId !== null && !rule.covers ? (
+      <>
+        {t('autotrackSettings.autoStartUncovered', { filter: rule.filterName ?? '' })} {make}
+      </>
+    ) : rule.filterId !== null && !rule.on ? (
+      t('autotrackSettings.autoStartRuleOff')
+    ) : rule.waitingForReturn ? (
+      t('autotrackSettings.autoStartWaiting')
+    ) : rule.filters.length === 0 ? (
+      <>
+        {t('autotrackSettings.autoStartNone')} {make}
+      </>
+    ) : (
+      make
+    );
+  return (
+    <SettingRow
+      label={label}
+      labelFor="group"
+      info={t('autotrackSettings.autoStartInfo')}
+      note={note}
+    >
+      {(ids) => (
+        <>
+          <Select
+            id={ids.controlId}
+            label={label}
+            hideLabel
+            options={options}
+            value={rule.filterId ?? ''}
+            disabled={busy}
+            saveFailure={refusals.of('autoStart')}
+            onChange={(event) => {
+              const next = event.target.value === '' ? null : event.target.value;
+              setBusy(true);
+              api.setCameraFollowRule(deviceId, next).then(
+                (saved) => {
+                  setBusy(false);
+                  setRule(saved);
+                  refusals.succeed('autoStart');
+                },
+                (failure: unknown) => {
+                  setBusy(false);
+                  refusals.fail('autoStart', label, followRuleRefusalWords(failure));
+                },
+              );
+            }}
+          />
+          {refusals.announcer}
+        </>
+      )}
+    </SettingRow>
+  );
+}
+
 /** Whether a camera's response can be measured: it says where it points (or nobody has tested it yet). */
 const measurable = (caps: PtzCapabilities) => !caps.tested || caps.canReportPosition;
 
@@ -471,6 +584,7 @@ export function AutotrackGroup({
         })}
         look="radios"
       />
+      <AutoStartRow deviceId={deviceId} />
       <ReturnPresetSetting scope={scope} presets={presets} />
       <AutotrackTimes scope={scope} layer="camera" />
       <AutotrackAdvanced scope={scope} layer="camera" open={false} />

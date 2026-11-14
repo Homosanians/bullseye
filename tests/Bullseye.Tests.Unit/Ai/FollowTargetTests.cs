@@ -34,6 +34,27 @@ public class FollowTargetTests
     }
 
     [Fact]
+    public void A_filters_start_follows_the_track_it_names_and_a_gone_or_other_type_track_is_nothing_there()
+    {
+        PipelineRig rig = Standing(0.2, 0.6);
+        long right = rig.Pipeline.Follow(0.64f, 0.6f, [], token: 1).Number;
+        rig.Pipeline.StopFollow();
+
+        // 1k Task 11: no point, the track by its number; the one at the left is not picked though it is first.
+        FollowOutcome outcome = rig.Pipeline.FollowTrack(right, ["person"], token: 2);
+        Assert.Null(outcome.Refused);
+        Assert.Equal(right, outcome.Number);
+        Assert.Equal(right, rig.Pipeline.Followed);
+        Assert.Equal(0.6f, outcome.Box.X1, 2);
+
+        Assert.Equal(FollowTarget.NothingThere, rig.Pipeline.FollowTrack(right + 100, [], token: 3).Refused);
+        Assert.Equal(FollowTarget.NothingThere, rig.Pipeline.FollowTrack(right, ["vehicle"], token: 4).Refused);
+
+        // A refusal leaves the follow as it was.
+        Assert.Equal(right, rig.Pipeline.Followed);
+    }
+
+    [Fact]
     public void A_point_on_nothing_is_refused_nothing_there()
     {
         PipelineRig rig = Standing(0.3);

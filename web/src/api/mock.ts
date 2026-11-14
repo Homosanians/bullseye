@@ -19,6 +19,7 @@ import { createMockPhase1d } from './mockPhase1d';
 import { createMockFilters } from './mockFilters';
 import { createMockSystem } from './mockSystem';
 import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
+import { mockWaitingForReturn } from './mockFollow';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -800,6 +801,19 @@ export function createMockControlPlane(
     userName: () => phase1b.me().name,
     userIds: () => phase1b.userIds(),
     zoneName: (zoneId) => phase1d.zoneName(zoneId),
+    cameraName: (cameraId) => findDevice(cameraId)?.name,
+    waitingForReturn: mockWaitingForReturn,
+    // As the box's follow rule check (1k D13): the camera's own words first.
+    followRefusal: (cameraId) => {
+      const name = findDevice(cameraId)?.name ?? cameraId;
+      if (settingsStore.cameraValue(cameraId, 'autotrack.enabled') !== true)
+        return `Autotrack is off for ${name}. Switch on Autotrack in the camera's PTZ settings first.`;
+      if (settingsStore.cameraValue(cameraId, 'detection.enabled') !== true)
+        return `Detection is off for ${name}, so there is nothing to follow. Switch on detection for the camera first.`;
+      if (!ptz.capabilities(cameraId).hasPtz)
+        return `${name} has no PTZ that moves, so it cannot follow.`;
+      return null;
+    },
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */
