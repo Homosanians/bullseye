@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import { expect, test } from 'vitest';
+import { isSettings } from '../../api/shapes';
 import { FIELDS } from './fields';
 import {
   inScript,
@@ -134,4 +135,20 @@ test('an own format keeps its shape through the wire, and a new one takes an own
   expect(newId('Depot passes', [])).toBe('own-depot-passes');
   expect(newId('Depot', ['own-depot'])).toBe('own-depot-2');
   expect(newId('Двор', [])).toBe('own-format');
+});
+
+test('the settings answer with own formats, their sets nested, is one the app understands', () => {
+  const answer = {
+    revision: 1,
+    values: [
+      {
+        path: 'plates.own_formats',
+        value: [wireOf(depot)],
+        source: 'global',
+        unit: 'own plate formats',
+        description: '',
+      },
+    ],
+  };
+  expect(isSettings(answer)).toBe(true);
 });
