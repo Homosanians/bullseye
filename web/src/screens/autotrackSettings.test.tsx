@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -9,6 +9,8 @@ import type { PtzResponse } from '../api/types';
 import { PHONE_QUERY } from '../components/useMediaQuery';
 import { autotrackModeChoices } from './settings/autotrackModes';
 import { calibrateHref } from './liveAddress';
+import { DETECTION } from '../modules/detection/detection';
+import { moduleHref } from '../modules/ModuleSettings';
 import { Settings } from './Settings';
 
 /*
@@ -54,8 +56,12 @@ async function openCamera(
   id: string,
   name: string,
   prepare?: (client: ApiClient) => Promise<void>,
+  /** A box of its own: detection off on every camera. */
+  detection = true,
 ) {
-  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  const client = createApiClient({
+    fetch: createMockControlPlane(Date.now(), detection ? {} : { detection: false }).fetch,
+  });
   await prepare?.(client);
   window.location.hash = `#/settings/cameras/${id}/settings`;
   render(
@@ -234,6 +240,69 @@ test('Return to is Home until a preset is chosen, and Home again unsets it', asy
   expect(picker).toHaveTextContent('Home');
 });
 
+test('with detection off on every camera, Turn on detection goes to Settings › Modules', async () => {
+  viewport(1440);
+  const { user, form } = await openCamera('yard', 'Yard', autotrackOn, false);
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  // Detection's rows are not drawn: no focus request is left waiting for them.
+  expect(form.querySelector('[data-setting-path="detection.enabled"]')).toBeNull();
+  await user.click(await within(group).findByRole('button', { name: 'Turn on detection' }));
+  expect(window.location.hash).toBe(moduleHref(DETECTION));
+});
+
+test('speeds measured before the calibration say so, with what is missing, and the calibration is a need even without Absolute', async () => {
+  viewport(1440);
+  const { form } = await openCamera('yard', 'Yard', async (client) => {
+    await autotrackOn(client);
+    await client.measurePtzResponse('yard');
+    // A camera with no Absolute moves: only the measurement asks for the calibration.
+    const real = client.getPtzCapabilities.bind(client);
+    vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => ({
+      ...(await real(id)),
+      moveModes: ['fov'],
+    }));
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  await within(group).findByText('Step time');
+  expect(within(group).getByText('Left and right').closest('div')).toHaveTextContent(
+    'Measured, needs calibration',
+  );
+  expect(within(group).getByText('Up and down').closest('div')).toHaveTextContent(
+    'Measured, needs calibration',
+  );
+  expect(within(group).getByText(/Calibrate the view in this camera's PTZ settings/)).toBeVisible();
+  expect(
+    within(group).getByRole('button', { name: 'Calibrate click to move' }),
+  ).toBeInTheDocument();
+});
+
+test('a saved return preset shows its key while the presets are not known, and gone only once the list lacks it', async () => {
+  viewport(1440);
+  const unknown = await openCamera('yard', 'Yard', async (client) => {
+    await client.updateCameraSettings('yard', { values: { 'autotrack.return_preset': 'slot:9' } });
+    vi.spyOn(client, 'listPtzPresets').mockRejectedValue(new Error('no answer'));
+  });
+  const picker = await within(
+    await within(unknown.form).findByRole('region', { name: 'Autotrack' }),
+  ).findByRole('combobox', { name: 'Return to' });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(picker).toHaveTextContent('slot:9');
+  expect(picker).not.toHaveTextContent('gone');
+  cleanup();
+
+  const listed = await openCamera('yard', 'Yard', async (client) => {
+    await client.updateCameraSettings('yard', { values: { 'autotrack.return_preset': 'slot:9' } });
+  });
+  const shown = await within(
+    await within(listed.form).findByRole('region', { name: 'Autotrack' }),
+  ).findByRole('combobox', { name: 'Return to' });
+  await waitFor(() => {
+    expect(shown).toHaveTextContent('A preset that is gone (goes home)');
+  });
+});
+
 describe('autotrackModeChoices', () => {
   const measured: PtzResponse = {
     measuredAt: '2026-11-14T10:00:00Z',
@@ -246,20 +315,29 @@ describe('autotrackModeChoices', () => {
     tiltContinuous: false,
     missing: {},
   };
+  const words = {
+    auto: 'Auto',
+    steps: 'Steps',
+    continuous: 'Continuous',
+    notMeasured: (mode: string) => `${mode} (not measured)`,
+  };
   const values = (choices: readonly { value: string; disabled?: boolean }[]) =>
     choices.filter((choice) => choice.disabled !== true).map((choice) => choice.value);
 
   test('Continuous is offered once continuous moves were measured on one axis or both', () => {
-    expect(values(autotrackModeChoices(null, 'auto'))).toEqual(['auto', 'steps']);
-    expect(values(autotrackModeChoices(measured, 'auto'))).toEqual(['auto', 'steps', 'continuous']);
-    expect(values(autotrackModeChoices({ ...measured, panContinuous: false }, 'auto'))).toEqual([
+    expect(values(autotrackModeChoices(null, 'auto', words))).toEqual(['auto', 'steps']);
+    expect(values(autotrackModeChoices(measured, 'auto', words))).toEqual([
       'auto',
       'steps',
+      'continuous',
     ]);
+    expect(
+      values(autotrackModeChoices({ ...measured, panContinuous: false }, 'auto', words)),
+    ).toEqual(['auto', 'steps']);
   });
 
   test('a saved Continuous the camera lacks stays shown, marked and not choosable', () => {
-    expect(autotrackModeChoices(undefined, 'continuous').at(-1)).toEqual({
+    expect(autotrackModeChoices(undefined, 'continuous', words).at(-1)).toEqual({
       value: 'continuous',
       label: 'Continuous (not measured)',
       disabled: true,

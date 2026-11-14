@@ -791,6 +791,11 @@ export const english = {
       cooldown: 'Pause after',
       cooldownInfo:
         'After a follow ends and the camera is back, how long before a filter may start the next one, 0 to 600 seconds. A click to follow never waits for it.',
+      modeAuto: 'Auto',
+      modeSteps: 'Steps',
+      modeContinuous: 'Continuous',
+      modeNotMeasured: '{mode} (not measured)',
+      needsCalibration: 'Measured, needs calibration',
     },
   },
 } as const;

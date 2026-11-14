@@ -743,6 +743,11 @@
     "deadZoneInfo": "How far from the middle of the picture a followed target may be before the camera moves, as a share of the picture, 0.05 to 0.4. More is calmer; less keeps the target nearer the middle.",
     "deadZoneUnit": "0.05 to 0.4",
     "cooldown": "Pause after",
-    "cooldownInfo": "After a follow ends and the camera is back, how long before a filter may start the next one, 0 to 600 seconds. A click to follow never waits for it."
+    "cooldownInfo": "After a follow ends and the camera is back, how long before a filter may start the next one, 0 to 600 seconds. A click to follow never waits for it.",
+    "modeAuto": "Auto",
+    "modeSteps": "Steps",
+    "modeContinuous": "Continuous",
+    "modeNotMeasured": "{mode} (not measured)",
+    "needsCalibration": "Measured, needs calibration"
   }
 }

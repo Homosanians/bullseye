@@ -8,8 +8,10 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
+import { DETECTION, useDetectionShown } from '../../modules/detection/detection';
+import { moduleHref } from '../../modules/ModuleSettings';
 import { navigate } from '../../navigation';
 import { formatDateTime } from '../../time/boxTime';
 import { calibrateHref } from '../liveAddress';
@@ -152,12 +154,19 @@ function ResponseFigures({ response }: { response: PtzResponse }) {
     ms === null
       ? notMeasured
       : t('autotrackSettings.seconds', { seconds: Math.round(ms / 100) / 10 });
-  /** An axis's speeds, slowest first, in pictures a second. */
+  /**
+   * An axis's speeds, slowest first, in pictures a second. None while the view is not calibrated: the box measured the camera's own
+   * speeds but works out the picture's from the calibration, so that is what is said, not "Not measured".
+   */
   const speeds = (steps: readonly PtzSpeedStep[]) => {
     const first = steps[0];
     const last = steps.at(-1);
     const round = (value: number) => Math.round(value * 100) / 100;
-    if (!first || !last) return notMeasured;
+    if (!first || !last) {
+      return response.missing.calibration !== undefined
+        ? t('autotrackSettings.needsCalibration')
+        : notMeasured;
+    }
     return steps.length === 1
       ? t('autotrackSettings.oneSpeed', { speed: round(first.imageSpeed) })
       : t('autotrackSettings.speeds', {
@@ -166,37 +175,48 @@ function ResponseFigures({ response }: { response: PtzResponse }) {
           count: steps.length,
         });
   };
+  // What the measurement could not find, in the box's own words (calibration, continuous moves, steps, putting the camera back).
+  const reasons = Object.entries(response.missing);
   return (
-    <KeyValueList
-      items={[
-        {
-          key: 'at',
-          label: t('autotrackSettings.measured'),
-          value: formatDateTime(response.measuredAt),
-        },
-        {
-          key: 'delay',
-          label: t('autotrackSettings.stepDelay'),
-          value: seconds(response.stepDelayMs),
-        },
-        {
-          key: 'step',
-          label: t('autotrackSettings.stepTime'),
-          value: seconds(response.stepTimeMs),
-        },
-        {
-          key: 'continuous',
-          label: t('autotrackSettings.continuousDelay'),
-          value: seconds(response.continuousDelayMs),
-        },
-        { key: 'pan', label: t('autotrackSettings.panSpeeds'), value: speeds(response.panSpeeds) },
-        {
-          key: 'tilt',
-          label: t('autotrackSettings.tiltSpeeds'),
-          value: speeds(response.tiltSpeeds),
-        },
-      ]}
-    />
+    <>
+      <KeyValueList
+        items={[
+          {
+            key: 'at',
+            label: t('autotrackSettings.measured'),
+            value: formatDateTime(response.measuredAt),
+          },
+          {
+            key: 'delay',
+            label: t('autotrackSettings.stepDelay'),
+            value: seconds(response.stepDelayMs),
+          },
+          {
+            key: 'step',
+            label: t('autotrackSettings.stepTime'),
+            value: seconds(response.stepTimeMs),
+          },
+          {
+            key: 'continuous',
+            label: t('autotrackSettings.continuousDelay'),
+            value: seconds(response.continuousDelayMs),
+          },
+          {
+            key: 'pan',
+            label: t('autotrackSettings.panSpeeds'),
+            value: speeds(response.panSpeeds),
+          },
+          {
+            key: 'tilt',
+            label: t('autotrackSettings.tiltSpeeds'),
+            value: speeds(response.tiltSpeeds),
+          },
+        ]}
+      />
+      {reasons.map(([key, reason]) => (
+        <SettingNote key={key}>{reason}</SettingNote>
+      ))}
+    </>
   );
 }
 
@@ -206,7 +226,8 @@ function ReturnPresetSetting({
   presets,
 }: {
   scope: SettingsScope;
-  presets: readonly PtzPreset[];
+  /** The camera's presets; null while they are not known (loading, not offered, or the list failed). */
+  presets: readonly PtzPreset[] | null;
 }) {
   const { t } = useTranslation('core');
   const path = 'autotrack.return_preset';
@@ -216,12 +237,16 @@ function ReturnPresetSetting({
   const value = choiceText(current(scope, path));
   const options = [
     { value: '', label: t('autotrackSettings.home') },
-    ...presets
+    ...(presets ?? [])
       .filter((preset) => !preset.isHome)
       .map((preset) => ({ value: preset.key, label: preset.name })),
   ];
   if (value !== '' && !options.some((option) => option.value === value)) {
-    options.push({ value, label: t('autotrackSettings.presetGone') });
+    // Gone only once the list came and lacks it; until then the saved key shows as it is.
+    options.push({
+      value,
+      label: presets === null ? value : t('autotrackSettings.presetGone'),
+    });
   }
   return (
     <SettingRow
@@ -287,7 +312,9 @@ export function AutotrackGroup({
   const api = useApi();
   const [measuring, setMeasuring] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [presets, setPresets] = useState<readonly PtzPreset[]>([]);
+  const [presets, setPresets] = useState<readonly PtzPreset[] | null>(null);
+  // Detection's rows are drawn only while detection is on somewhere; otherwise it is switched on in Settings › Modules.
+  const detectionDrawn = useDetectionShown();
   const response = caps.response ?? null;
   const listsPresets = caps.offer.presets;
   const measureId = `${deviceId}-measure-response`;
@@ -331,14 +358,18 @@ export function AutotrackGroup({
       key: 'detection',
       fix: t('autotrackSettings.fixDetection'),
       onFix: () => {
-        scope.requestFocus('detection.enabled');
+        // A focus request for a row that is not drawn would wait for ever.
+        if (detectionDrawn) scope.requestFocus('detection.enabled');
+        else navigate(moduleHref(DETECTION));
       },
     });
   }
   if (
-    caps.moveModes?.includes('absolute') === true &&
-    (current(scope, 'ptz.view_pan_share') === null ||
-      current(scope, 'ptz.view_tilt_share') === null)
+    // The measurement says the speeds wait for the calibration (what holds Continuous back), or click to move aims with it.
+    response?.missing.calibration !== undefined ||
+    (caps.moveModes?.includes('absolute') === true &&
+      (current(scope, 'ptz.view_pan_share') === null ||
+        current(scope, 'ptz.view_tilt_share') === null))
   ) {
     needs.push({
       key: 'calibration',
@@ -399,7 +430,12 @@ export function AutotrackGroup({
         path="autotrack.move_mode"
         label={t('autotrackSettings.moveMode')}
         info={t('autotrackSettings.moveModeInfo')}
-        choices={autotrackModeChoices(response, choiceText(current(scope, 'autotrack.move_mode')))}
+        choices={autotrackModeChoices(response, choiceText(current(scope, 'autotrack.move_mode')), {
+          auto: t('autotrackSettings.modeAuto'),
+          steps: t('autotrackSettings.modeSteps'),
+          continuous: t('autotrackSettings.modeContinuous'),
+          notMeasured: (mode) => t('autotrackSettings.modeNotMeasured', { mode }),
+        })}
         look="radios"
       />
       <ReturnPresetSetting scope={scope} presets={presets} />

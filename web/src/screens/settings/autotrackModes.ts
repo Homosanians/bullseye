@@ -1,15 +1,20 @@
 /*
  * The ways autotrack may move a camera (`autotrack.move_mode`, 1k D6; per camera only), as the camera's Autotrack group offers them.
- * Pure, so that it is tested on its own.
+ * Pure, so that it is tested on its own; the words come from the caller (the core catalog's `autotrackSettings.*`).
  */
 import type { PtzResponse } from '../../api/types';
 import type { MoveModeChoice } from './ptzMoveModes';
 
-export const AUTOTRACK_MODE_CHOICES: readonly MoveModeChoice[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'steps', label: 'Steps' },
-  { value: 'continuous', label: 'Continuous' },
-];
+/** The words of the modes, and of a saved mode the camera was not measured to take. */
+export interface AutotrackModeWords {
+  auto: string;
+  steps: string;
+  continuous: string;
+  /** "Continuous (not measured)", from the mode's own words. */
+  notMeasured: (mode: string) => string;
+}
+
+export const AUTOTRACK_MODES = ['auto', 'steps', 'continuous'] as const;
 
 /** True where the response measurement found continuous moves, with the speeds to drive them by, on at least one axis. */
 export const continuousMeasured = (response: PtzResponse | null | undefined): boolean =>
@@ -22,14 +27,22 @@ export const continuousMeasured = (response: PtzResponse | null | undefined): bo
 export function autotrackModeChoices(
   response: PtzResponse | null | undefined,
   value: string,
+  words: AutotrackModeWords,
 ): readonly MoveModeChoice[] {
   const measured = continuousMeasured(response);
-  const choices = AUTOTRACK_MODE_CHOICES.filter(
-    (choice) => choice.value !== 'continuous' || measured,
-  );
+  const label = (mode: string) =>
+    mode === 'auto'
+      ? words.auto
+      : mode === 'steps'
+        ? words.steps
+        : mode === 'continuous'
+          ? words.continuous
+          : mode;
+  const choices: MoveModeChoice[] = AUTOTRACK_MODES.filter(
+    (mode) => mode !== 'continuous' || measured,
+  ).map((mode) => ({ value: mode, label: label(mode) }));
   if (value !== '' && !choices.some((choice) => choice.value === value)) {
-    const label = AUTOTRACK_MODE_CHOICES.find((choice) => choice.value === value)?.label ?? value;
-    choices.push({ value, label: `${label} (not measured)`, disabled: true });
+    choices.push({ value, label: words.notMeasured(label(value)), disabled: true });
   }
   return choices;
 }
