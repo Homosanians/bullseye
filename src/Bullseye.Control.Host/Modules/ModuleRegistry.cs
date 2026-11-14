@@ -249,6 +249,9 @@ public sealed partial class ModuleRegistry
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
                     : null,
                 UserAccess = root.TryGetProperty("userAccess", out JsonElement access) ? UserAccess(access) : null,
+                Metrics = root.TryGetProperty("metrics", out JsonElement metrics)
+                    ? [.. metrics.EnumerateArray().Select(metric => new ModuleMetric(Text(metric, "id"), Text(metric, "label"), Text(metric, "unit"), Text(metric, "kind")))]
+                    : [],
             };
         }
     }

@@ -1,0 +1,186 @@
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.SystemHealth;
+
+namespace Bullseye.Control.Host.AiLoad;
+
+/// <summary>
+/// The AI load (2026-11-15): every <see cref="Interval"/> it reads the AI host's status the system sampler last read (never asking the
+/// AI host again), the tier-2 queue and the modules' own figures, turns them into each row's figures (<see cref="AiLoadBuilder"/>), and
+/// keeps the minute's mean of each series in the <see cref="AiLoadRing"/> when the minute closes. It also judges, for the health alarm,
+/// which modules are stuck and which run far over their usual load (<see cref="Troubles"/>). Nothing a sample does stops the sampling.
+/// </summary>
+public sealed class AiLoadSampler(
+    SystemFacts facts,
+    AiLoadRing ring,
+    ModuleRegistry registry,
+    ModuleFigureIntake figures,
+    Func<IReadOnlyDictionary<string, int>> queue,
+    TimeProvider time,
+    ILogger<AiLoadSampler> log) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
+
+    /// <summary>"Far over its usual load": the last <see cref="RecentMinutes"/> minutes' mean is more than this many times the usual.</summary>
+    public const double OverFactor = 3;
+
+    /// <summary>The recent stretch the "over its usual load" check reads, in minutes.</summary>
+    public const int RecentMinutes = 10;
+
+    /// <summary>Below this many seconds of work a minute (a tenth of one core) no load is far over anything.</summary>
+    public const double OverFloorSecondsPerMinute = 6;
+
+    /// <summary>The usual load needs at least this many measured minutes of the day before the recent stretch.</summary>
+    public const int UsualMinutes = 60;
+
+    /// <summary>The sparkline's points: a day in ten-minute means.</summary>
+    public const int SparkPoints = 144;
+
+    private readonly AiLoadBuilder _builder = new();
+    private readonly Dictionary<string, (double Sum, int Count)> _minute = new(StringComparer.Ordinal);
+    private long _openMinute = -1;
+    private long _lastFactsMs;
+    private AiLoadNow _now = AiLoadNow.Empty;
+    private IReadOnlyList<AiLoadTrouble> _troubles = [];
+    private bool _failing;
+
+    /// <summary>The last sample's rows.</summary>
+    public AiLoadNow Now => Volatile.Read(ref _now);
+
+    /// <summary>The modules stuck, or far over their usual load, at the last sample: what the health alarm raises.</summary>
+    public IReadOnlyList<AiLoadTrouble> Troubles => Volatile.Read(ref _troubles);
+
+    public AiLoadRing Ring => ring;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        ring.Load();
+        try
+        {
+            using var timer = new PeriodicTimer(Interval, time);
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                SampleOnce();
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>One sample. Never throws.</summary>
+    internal void SampleOnce()
+    {
+        try
+        {
+            SystemFactsReading reading = facts.Latest;
+            long unixMs = time.GetUtcNow().ToUnixTimeMilliseconds();
+
+            // The AI host's figures are those of the system sampler's last reading: a reading already used gives no new rates.
+            AiStatusReply? ai = reading.UnixMs > _lastFactsMs ? reading.Ai : null;
+            if (reading.UnixMs <= _lastFactsMs && Now.Sources.Count > 0)
+            {
+                return;
+            }
+
+            _lastFactsMs = reading.UnixMs;
+            long at = reading.UnixMs > 0 ? reading.UnixMs : unixMs;
+            ModuleManifest[] modules = [.. registry.All.Where(module => module.Tier2 is not null || module.Metrics.Count > 0)];
+            string detectorName = registry.Find(AiLoadBuilder.Detector)?.Name ?? "Detection";
+            (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest);
+            Add(at, values);
+            Volatile.Write(ref _now, now);
+            Volatile.Write(ref _troubles, Judge(now, at));
+            _failing = false;
+        }
+        catch (Exception error)
+        {
+            if (!_failing)
+            {
+                _failing = true;
+                AiLoadLog.SampleFailed(log, error.Message);
+            }
+        }
+    }
+
+    /// <summary>A day of one series in ten-minute means, oldest first, for a row's sparkline.</summary>
+    public (long StartUnixMs, int StepMs, IReadOnlyList<double?> Values) Spark(string key, long nowUnixMs)
+    {
+        (long start, IReadOnlyList<double?> minutes) = ring.Series(key, nowUnixMs);
+        int per = AiLoadRing.Slots / SparkPoints;
+        var points = new double?[SparkPoints];
+        for (int i = 0; i < SparkPoints; i++)
+        {
+            double[] measured = [.. minutes.Skip(i * per).Take(per).Where(value => value is not null).Select(value => value!.Value)];
+            points[i] = measured.Length > 0 ? Math.Round(measured.Average(), 3) : null;
+        }
+
+        return (start, per * AiLoadRing.StepMs, points);
+    }
+
+    /// <summary>
+    /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
+    /// times the median of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor.
+    /// </summary>
+    public bool OverUsual(string source, long nowUnixMs)
+    {
+        (_, IReadOnlyList<double?> minutes) = ring.Series($"{source}.load", nowUnixMs);
+        double[] recent = [.. minutes.Skip(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value)];
+        double[] before = [.. minutes.Take(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value).Order()];
+        if (recent.Length < RecentMinutes / 2 || before.Length < UsualMinutes)
+        {
+            return false;
+        }
+
+        double usual = before[before.Length / 2];
+        double mean = recent.Average();
+        return mean > OverFloorSecondsPerMinute && mean > usual * OverFactor;
+    }
+
+    private List<AiLoadTrouble> Judge(AiLoadNow now, long unixMs)
+    {
+        var troubles = new List<AiLoadTrouble>();
+        foreach (AiLoadSourceNow source in now.Sources)
+        {
+            if (source.StuckSinceUnixMs is long since)
+            {
+                troubles.Add(new AiLoadTrouble(source.Id, source.Name, Stuck: true, DateTimeOffset.FromUnixTimeMilliseconds(since)));
+            }
+            else if (source.State is not null && OverUsual(source.Id, unixMs))
+            {
+                troubles.Add(new AiLoadTrouble(source.Id, source.Name, Stuck: false, null));
+            }
+        }
+
+        return troubles;
+    }
+
+    /// <summary>Adds a sample to its minute; a sample of a later minute closes the open one into the ring as each series' mean.</summary>
+    private void Add(long unixMs, Dictionary<string, double?> values)
+    {
+        long minute = unixMs / AiLoadRing.StepMs;
+        if (_openMinute >= 0 && minute != _openMinute)
+        {
+            var means = new Dictionary<string, double?>(_minute.Count, StringComparer.Ordinal);
+            foreach ((string key, (double sum, int count)) in _minute)
+            {
+                means[key] = count > 0 ? sum / count : null;
+            }
+
+            ring.Record(_openMinute * AiLoadRing.StepMs, means);
+            _minute.Clear();
+        }
+
+        _openMinute = minute;
+        foreach ((string key, double? value) in values)
+        {
+            (double sum, int count) = _minute.TryGetValue(key, out var held) ? held : (0, 0);
+            _minute[key] = value is double v ? (sum + v, count + 1) : (sum, count);
+        }
+    }
+}
+
+/// <summary>A row the health alarm names: stuck since a moment, or far over its usual load.</summary>
+public sealed record AiLoadTrouble(string Source, string Name, bool Stuck, DateTimeOffset? Since);

@@ -72,6 +72,18 @@ public static class AlertKinds
     /// last configuration push, and ends with the next push it takes whole (the admin has to know).
     /// </summary>
     public const string AiModelRefused = "ai-model-refused";
+
+    /// <summary>
+    /// Error: an AI module has a job that outlived its time limit and has not returned (a native call that does not come back), so it
+    /// refuses every job; since when the AI host saw it. Ends when the work returns. AI load, 2026-11-15.
+    /// </summary>
+    public const string AiModuleStuck = "ai-module-stuck";
+
+    /// <summary>
+    /// Warning: an AI module's (or the detector's) CPU and accelerator load over the last 10 minutes is more than 3 times its usual (the
+    /// day's median) and over a tenth of a core. Ends when it settles. AI load, 2026-11-15.
+    /// </summary>
+    public const string AiModuleOverUsual = "ai-module-over-usual";
     /// <summary>
     /// Warning: an open case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
     /// lock and retention may delete the footage of those clips. Update the recorder.

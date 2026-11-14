@@ -78,7 +78,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -244,6 +244,14 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         if (mailFailures?.Current() is { } mail)
         {
             alerts.Add((AlertKinds.MailFailing, false, "Mail could not be sent three times in a row. " + Notifications.MailTexts.Describe(mail.Last) + " Check the mail server in the notification settings.", null, mail.Since));
+        }
+
+        // AI load (2026-11-15): a module whose job does not return, or that runs far over its usual load, through this one alarm path.
+        foreach (AiLoad.AiLoadTrouble trouble in aiLoad?.Troubles ?? [])
+        {
+            alerts.Add(trouble.Stuck
+                ? (AlertKinds.AiModuleStuck, true, $"{trouble.Name} has a job that does not return, so it takes no more work. Detection and recording go on. Restarting the AI service frees it; System, AI load shows its figures.", null, trouble.Since)
+                : (AlertKinds.AiModuleOverUsual, false, $"{trouble.Name} has worked far more than its usual load for the last 10 minutes. System, AI load shows its figures.", null, null));
         }
 
         List<HealthAlertModel> models = Stamp(alerts, now);

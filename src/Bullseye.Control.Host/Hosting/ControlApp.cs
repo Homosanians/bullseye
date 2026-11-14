@@ -213,6 +213,27 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<SystemSampler>>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<SystemSampler>());
+
+        // The AI load (2026-11-15): the modules' own figures as they come back with their jobs, the day's history in a fixed-size file,
+        // and the sampler that reads the system sampler's AI status every 10 s.
+        builder.Services.AddSingleton(services => new AiLoad.ModuleFigureIntake(
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<AiLoad.ModuleFigureIntake>>()));
+        builder.Services.AddSingleton(services => new AiLoad.AiLoadRing(
+            Path.Combine(options.DataDirectory, "ai-load.bin"),
+            services.GetRequiredService<ILogger<AiLoad.AiLoadRing>>()));
+        builder.Services.AddSingleton(services => new AiLoad.AiLoadSampler(
+            services.GetRequiredService<SystemFacts>(),
+            services.GetRequiredService<AiLoad.AiLoadRing>(),
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<AiLoad.ModuleFigureIntake>(),
+            () => services.GetRequiredService<Tier2.Tier2JobStore>().Backlog()
+                .GroupBy(row => row.Module, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Sum(row => row.Count), StringComparer.Ordinal),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<AiLoad.AiLoadSampler>>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<AiLoad.AiLoadSampler>());
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
@@ -236,7 +257,8 @@ public static class ControlApp
             services.GetRequiredService<CaseStore>(),
             services.GetRequiredService<CameraEventPaths>(),
             services.GetRequiredService<CameraStates>(),
-            services.GetRequiredService<MailFailureAlerts>()));
+            services.GetRequiredService<MailFailureAlerts>(),
+            services.GetRequiredService<AiLoad.AiLoadSampler>()));
 
         // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -857,6 +879,7 @@ public static class ControlApp
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
+            Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
             SubSize = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
                 .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
@@ -1257,6 +1280,7 @@ public static class ControlApp
         IntelligenceApi.Map(api);
         ModelsApi.Map(api);
         SystemMetricsApi.Map(api);
+        AiLoad.AiLoadApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         ExplainEventApi.Map(api);
