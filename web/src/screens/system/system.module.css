@@ -289,3 +289,15 @@
   gap: var(--space-2);
   color: var(--color-text-secondary);
 }
+
+/* ---------- AI load ---------- */
+
+/* Words read out but not drawn: a phone's AI load card says "far over its usual" by its warning dot. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

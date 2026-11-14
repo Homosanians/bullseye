@@ -108,13 +108,27 @@ function perMinute(t: Translate, value: number | null): string {
 }
 
 /** The state in a cell: its dot, its word, and "far over its usual" in quiet words after it. */
-function StateCell({ source }: { source: AiLoadSource }): JSX.Element {
+/**
+ * The state in a cell: its dot, its word, and "far over its usual" in quiet words after it. A
+ * phone's card keeps the line for the name: there the warning dot says it, and its words are read.
+ */
+function StateCell({
+  source,
+  compact = false,
+}: {
+  source: AiLoadSource;
+  compact?: boolean;
+}): JSX.Element {
   const { t } = useTranslation('core');
   return (
     <span className={styles.loss}>
       <StatusDot tone={stateTone(source)} />
       <span>{stateWords(t, source.state)}</span>
-      {source.overUsual && <span className={styles.cause}>{t('aiLoad.overUsual')}</span>}
+      {source.overUsual && (
+        <span className={compact ? styles.visuallyHidden : styles.cause}>
+          {t('aiLoad.overUsual')}
+        </span>
+      )}
     </span>
   );
 }
@@ -436,7 +450,11 @@ export function AiLoadDetails({ source }: { source: AiLoadSource }): JSX.Element
       {source.kind === 'detector' && source.cameras.length > 0 && (
         <CameraTable cameras={source.cameras} />
       )}
-      {failed !== null && <p role="alert">{t('aiLoad.seriesFailed', { reason: failed })}</p>}
+      {failed !== null && (
+        <p role="alert" className={styles.error}>
+          {t('aiLoad.seriesFailed', { reason: failed })}
+        </p>
+      )}
       {first && (
         <div className={styles.miniCharts}>
           {charts.map((chart) => (
@@ -472,7 +490,7 @@ function SourceCard({
     <Card>
       <button type="button" className={styles.cardToggle} aria-expanded={open} onClick={onToggle}>
         <span className={styles.cardName}>{source.name}</span>
-        <StateCell source={source} />
+        <StateCell source={source} compact />
       </button>
       <KeyValueList
         items={[
@@ -517,7 +535,9 @@ export function AiLoadView({
   return (
     <Card title={t('aiLoad.title')}>
       {error !== null && (
-        <p role="alert">{t('aiLoad.loadFailed', { reason: describeError(error).title })}</p>
+        <p role="alert" className={styles.error}>
+          {t('aiLoad.loadFailed', { reason: describeError(error).title })}
+        </p>
       )}
       {away && <p className={styles.quiet}>{t('aiLoad.notAnswering')}</p>}
       {layout === 'phone' ? (

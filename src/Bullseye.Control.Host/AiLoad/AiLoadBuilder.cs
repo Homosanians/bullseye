@@ -64,10 +64,12 @@ public sealed class AiLoadBuilder
     private Dictionary<string, CameraAnalysisStatus> _cameras = new(StringComparer.Ordinal);
     private Dictionary<string, ModuleStatus> _modules = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Module, string Id), double> _counters = [];
+    private readonly Dictionary<string, long> _dropped = new(StringComparer.Ordinal);
 
     /// <summary>
     /// One sample. <paramref name="ai"/> is the AI host's status (null: away or detection off); <paramref name="modules"/> the modules
-    /// to show a row for; <paramref name="queue"/> the jobs each module has waiting; <paramref name="figure"/> a module's latest own figure.
+    /// to show a row for; <paramref name="queue"/> the jobs each module has waiting; <paramref name="figure"/> a module's latest own figure;
+    /// <paramref name="dropped"/> the jobs the control host's queue dropped for a module since it started (footage gone, attempts used up).
     /// </summary>
     public (AiLoadNow Now, Dictionary<string, double?> Values) Sample(
         AiStatusReply? ai,
@@ -75,8 +77,10 @@ public sealed class AiLoadBuilder
         string detectorName,
         IReadOnlyList<ModuleManifest> modules,
         IReadOnlyDictionary<string, int> queue,
-        Func<string, string, KeptFigure?> figure)
+        Func<string, string, KeptFigure?> figure,
+        Func<string, long>? dropped = null)
     {
+        _droppedNow = dropped ?? (_ => 0);
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(figure);
@@ -98,6 +102,8 @@ public sealed class AiLoadBuilder
 
         return (new AiLoadNow(unixMs, sources), values);
     }
+
+    private Func<string, long> _droppedNow = _ => 0;
 
     private AiLoadSourceNow DetectorRow(AiStatusReply? ai, double? seconds, string name, Dictionary<string, double?> values)
     {
@@ -165,13 +171,18 @@ public sealed class AiLoadBuilder
         ModuleStatus status = ai.Modules.FirstOrDefault(m => m.Module == module.Id) ?? new ModuleStatus { Module = module.Id, State = "idle" };
         _modules.TryGetValue(module.Id, out ModuleStatus? before);
         double? cpu = null, accelerator = null, rate = null, refused = null, failed = null;
+        long droppedTotal = _droppedNow(module.Id);
+        bool hadDropped = _dropped.TryGetValue(module.Id, out long droppedBefore);
+        _dropped[module.Id] = droppedTotal;
         if (seconds is double s)
         {
             double perMinute = 60 / s;
             cpu = Round(Grew(status.CpuSecondsTotal, before?.CpuSecondsTotal) * perMinute);
             accelerator = Round(Grew(status.AcceleratorSecondsTotal, before?.AcceleratorSecondsTotal) * perMinute);
             rate = Round(Grew(status.JobsDoneTotal + status.JobsFailedTotal, before is null ? null : before.JobsDoneTotal + before.JobsFailedTotal) / s);
-            refused = Round(Grew(status.JobsRefusedTotal, before?.JobsRefusedTotal) * perMinute);
+
+            // Skipped: jobs the module's slot refused, and jobs the queue dropped for it.
+            refused = Round((Grew(status.JobsRefusedTotal, before?.JobsRefusedTotal) + Grew(droppedTotal, hadDropped ? droppedBefore : null)) * perMinute);
             failed = Round(Grew(status.JobsFailedTotal, before?.JobsFailedTotal) * perMinute);
         }
 

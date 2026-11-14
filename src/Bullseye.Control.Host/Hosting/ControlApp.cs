@@ -232,7 +232,8 @@ public static class ControlApp
                 .GroupBy(row => row.Module, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Sum(row => row.Count), StringComparer.Ordinal),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILogger<AiLoad.AiLoadSampler>>()));
+            services.GetRequiredService<ILogger<AiLoad.AiLoadSampler>>(),
+            module => services.GetRequiredService<Tier2.Tier2Dispatcher>().DroppedOf(module)));
         builder.Services.AddHostedService(services => services.GetRequiredService<AiLoad.AiLoadSampler>());
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());

@@ -169,14 +169,15 @@ public sealed class AiLoadTests
         Assert.Equal("loaded", first.Sources[0].State);
 
         reads = new KeptFigure(150, 10_000);
-        (AiLoadNow second, Dictionary<string, double?> values) = builder.Sample(Status(50, 1000, 2, 1, 3), 10_000, "Detection", [plates], queue, Figure);
+        (AiLoadNow second, Dictionary<string, double?> values) = builder.Sample(Status(50, 1000, 2, 1, 3), 10_000, "Detection", [plates], queue, Figure, _ => 1);
         AiLoadSourceNow detector = second.Sources[0];
         Assert.Equal(("active", 5.0, 6.0, 1.5), (detector.State, detector.RatePerSecond!.Value, detector.AcceleratorSecondsPerMinute!.Value, detector.CpuSecondsPerMinute!.Value));
         Assert.Equal((30.0, 600.0), (detector.SkippedBusyPerMinute!.Value, detector.SkippedRatePerMinute!.Value));
         Assert.Equal(5.0, Assert.Single(detector.Cameras).AnalysedPerSecond);
 
         AiLoadSourceNow module = second.Sources[1];
-        Assert.Equal(("active", 0.2, 6.0, 18.0, 4), (module.State, module.RatePerSecond!.Value, module.SkippedPerMinute!.Value, module.CpuSecondsPerMinute!.Value, module.Queue!.Value));
+        // Skipped: one job refused by its slot and one dropped by the queue, in 10 s.
+        Assert.Equal(("active", 0.2, 12.0, 18.0, 4), (module.State, module.RatePerSecond!.Value, module.SkippedPerMinute!.Value, module.CpuSecondsPerMinute!.Value, module.Queue!.Value));
         Assert.Equal([5.0, 7.0], module.Figures.Select(f => f.Value!.Value));
         Assert.Equal(7.5, values["detection.load"]);
         Assert.Equal(5.0, values["plates.own.reads"]);
@@ -271,20 +272,27 @@ public sealed class AiLoadTests
         var sampler = new AiLoadSampler(facts, ring, Registry(ModuleManifestTests.Plates()), new ModuleFigureIntake(Registry(), time, NullLogger<ModuleFigureIntake>.Instance),
             () => new Dictionary<string, int>(), time, NullLogger<AiLoadSampler>.Instance);
         long start = T0.ToUnixTimeMilliseconds();
-        for (int minute = 0; minute < 120; minute++)
+        long now = start + (199 * 60_000L);
+
+        // A quiet day with bursts (a vehicle now and then: one minute in ten at 18 s/min): ten busy minutes like its bursts are usual.
+        void Day(double recent)
         {
-            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = minute < 110 ? 2 : 20 });
+            for (int minute = 0; minute < 200; minute++)
+            {
+                double load = minute >= 190 ? recent : minute % 10 == 0 ? 18 : 2;
+                ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = load });
+            }
         }
 
-        long now = start + (119 * 60_000L);
+        Day(recent: 20);
+        Assert.False(sampler.OverUsual("plates", now));
+
+        // Far above even its bursts for ten minutes: over its usual.
+        Day(recent: 60);
         Assert.True(sampler.OverUsual("plates", now));
 
-        // Busy all day: the same load is its usual.
-        for (int minute = 0; minute < 110; minute++)
-        {
-            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = 18 });
-        }
-
+        // Under a tenth of a core nothing is far over anything.
+        Day(recent: 5.9);
         Assert.False(sampler.OverUsual("plates", now));
     }
 }

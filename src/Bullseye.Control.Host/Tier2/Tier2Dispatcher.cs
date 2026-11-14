@@ -85,6 +85,11 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     /// <summary>AI load: hears each answered job's module and its own figures, for the core to check and keep.</summary>
     public Action<string, IReadOnlyList<Wire.ModuleFigure>>? Figures { get; init; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _droppedByModule = new(StringComparer.Ordinal);
+
+    /// <summary>AI load: the jobs dropped for a module since the start (footage gone, attempts used up, the module off).</summary>
+    public long DroppedOf(string module) => _droppedByModule.TryGetValue(module, out long count) ? count : 0;
     private readonly ILogger _logger;
     private long _withoutPath;
     private readonly Tier2Budget _budget = new();
@@ -528,6 +533,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private void Drop(Tier2QueuedJob job, string reason)
     {
         _queue.Drop(job, reason);
+        _droppedByModule.AddOrUpdate(job.Module, 1, (_, count) => count + 1);
         Reindex?.Settled(job, reason, null);
     }
 

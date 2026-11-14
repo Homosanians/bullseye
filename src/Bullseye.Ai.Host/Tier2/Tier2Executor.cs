@@ -160,7 +160,11 @@ public sealed class Tier2Executor
         lease.Finished(outcome.State, wall, outcome.InModels, run.Progress.Waited);
         Tier2Reply reply = Answer(job, outcome.State, outcome.Reason);
         reply.Enrichments.AddRange(outcome.Enrichments);
-        reply.Figures.AddRange(run.Figures());
+        if (outcome.Reason != Tier2Reasons.Timeout)
+        {
+            // A job that ran out of time may still be inside its models: they are not asked for anything more.
+            reply.Figures.AddRange(run.Figures());
+        }
         reply.AcceleratorSeconds = outcome.InModels.TotalSeconds;
         reply.WallSeconds = wall.TotalSeconds;
         _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);

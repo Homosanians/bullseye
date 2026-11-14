@@ -18,11 +18,16 @@ public sealed class AiLoadSampler(
     ModuleFigureIntake figures,
     Func<IReadOnlyDictionary<string, int>> queue,
     TimeProvider time,
-    ILogger<AiLoadSampler> log) : BackgroundService
+    ILogger<AiLoadSampler> log,
+    Func<string, long>? dropped = null) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
-    /// <summary>"Far over its usual load": the last <see cref="RecentMinutes"/> minutes' mean is more than this many times the usual.</summary>
+    /// <summary>
+    /// "Far over its usual load": the last <see cref="RecentMinutes"/> minutes' mean is more than this many times the usual, the 95th
+    /// percentile of the day before them: the detector and the modules work in bursts (motion, passing vehicles), so a busy stretch
+    /// like the day's own bursts is usual, and only a load well above them is not.
+    /// </summary>
     public const double OverFactor = 3;
 
     /// <summary>The recent stretch the "over its usual load" check reads, in minutes.</summary>
@@ -89,7 +94,7 @@ public sealed class AiLoadSampler(
             long at = reading.UnixMs > 0 ? reading.UnixMs : unixMs;
             ModuleManifest[] modules = [.. registry.All.Where(module => module.Tier2 is not null || module.Metrics.Count > 0)];
             string detectorName = registry.Find(AiLoadBuilder.Detector)?.Name ?? "Detection";
-            (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest);
+            (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest, dropped);
             Add(at, values);
             Volatile.Write(ref _now, now);
             Volatile.Write(ref _troubles, Judge(now, at));
@@ -122,7 +127,7 @@ public sealed class AiLoadSampler(
 
     /// <summary>
     /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
-    /// times the median of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor.
+    /// times the 95th percentile of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor.
     /// </summary>
     public bool OverUsual(string source, long nowUnixMs)
     {
@@ -134,7 +139,7 @@ public sealed class AiLoadSampler(
             return false;
         }
 
-        double usual = before[before.Length / 2];
+        double usual = before[Math.Min(before.Length - 1, (int)Math.Ceiling(before.Length * 0.95) - 1)];
         double mean = recent.Average();
         return mean > OverFloorSecondsPerMinute && mean > usual * OverFactor;
     }
