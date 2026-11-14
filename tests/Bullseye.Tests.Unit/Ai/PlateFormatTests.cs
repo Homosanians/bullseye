@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bullseye.Ai.Domain.Plates;
 using Bullseye.Ai.Testing;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Tests.Unit.Contracts;
@@ -88,6 +89,22 @@ public sealed class PlateFormatTests
 
         // Letters a country prints but this reader cannot give are left out of the sets, and said.
         Assert.Equal("ÄÖÜ", PlateFormats.Builtin.Single(format => format.Id == "de-car").LettersLeftOut);
+    }
+
+    [Fact]
+    public void Every_format_fits_the_reader_s_slots_and_the_lists_can_hold_every_format()
+    {
+        // A longer template could never be read: a country's longest forms are left out, and said (India's three-letter series).
+        Assert.All(PlateFormats.Builtin, format => Assert.True(format.Fields.Sum(field => field.Positions.Count) <= PlateMask.MaxPositions, format.Id));
+        Assert.Equal(["in-car"], PlateFormats.Builtin.Where(format => format.FormsLeftOut).Select(format => format.Id));
+
+        // The control host's limits are the module's: plates.formats can list every format the file may hold and every own one.
+        Assert.Equal(SettingLimits.MaxBuiltinPlateFormats, PlateFormats.MaxBuiltin);
+        Assert.Equal(SettingLimits.MaxOwnPlateFormats, PlateFormats.MaxOwn);
+        Assert.Equal((SettingLimits.MaxOwnPlateOptional, SettingLimits.MaxOwnPlatePositions), (PlateMask.MaxOptional, PlateMask.MaxPositions));
+        Assert.True(PlateFormats.Builtin.Count <= PlateFormats.MaxBuiltin);
+        Assert.True(SettingLimits.MaxPlateFormats >= PlateFormats.MaxBuiltin + PlateFormats.MaxOwn);
+        Assert.Contains("at most 48", Assert.Throws<PlateFormatException>(() => PlateFormats.Parse(Formats([.. Enumerable.Range(0, 49).Select(i => Format($"zz-car{i}"))]))).Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -184,6 +201,7 @@ public sealed class PlateFormatTests
     [InlineData("""{"source": " "}""", "where the format is stated")]
     [InlineData("""{"subdivision": "ZY-1"}""", "ISO 3166-2 of its country")]
     [InlineData("""{"lettersLeftOut": "Q"}""", "none of them is in a set")]
+    [InlineData("""{"fields": [{"name": "main", "pattern": ["W", "N", "N", "N", "N", "N", "N", "N", "N", "N", "N?"]}]}""", "the reader reads at most 10")]
     [InlineData("""{"layout": {"lines": 3, "aspect": 4, "regionBox": "none"}}""", "1 or 2")]
     [InlineData("""{"layout": {"lines": 1, "aspect": 40, "regionBox": "none"}}""", "0.5 to 10")]
     [InlineData("""{"layout": {"lines": 1, "aspect": 4, "regionBox": "left"}}""", "none or right")]

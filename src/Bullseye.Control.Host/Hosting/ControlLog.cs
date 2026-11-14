@@ -1000,6 +1000,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Lists: giving the older lists their filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void ListFiltersFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} watch-list entries saved before the script look-alikes were given their new search key")]
+    public static partial void MemberKeysRekeyed(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Lists: giving the older watch-list entries their new search keys failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void MemberKeysRekeyFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} changed their delivery settings ({Fields})")]
     public static partial void DeliverySettingsChanged(ILogger logger, string userId, string fields);
 

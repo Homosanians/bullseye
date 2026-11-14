@@ -289,6 +289,27 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task An_entry_saved_before_the_script_look_alikes_gets_today_s_key_once_at_start()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var people = host.Services.GetRequiredService<IdentityStore>();
+        Identity vehicle = people.Create("plates", "plate", null, "admin");
+
+        // Invented, in no format: saved before 2026-11-15, when the Ukrainian І was kept as itself and keyed so (Q folds to 0).
+        const string Saved = "AІ1QW";
+        people.AddMember("plates", vehicle.Id, "plate_text", Saved, "AІ10W");
+        Assert.Empty(people.FindByKey("plates", EnrichmentText.FoldPattern("AI1QW")));
+
+        var refresh = host.Services.GetRequiredService<MemberKeyRefresh>();
+
+        // The same entry typed today, in Latin or with the Ukrainian letter, now finds it; a second run changes nothing.
+        Assert.Equal(1, refresh.Run());
+        Assert.Equal([vehicle.Id], people.FindByKey("plates", EnrichmentText.FoldPattern("AI1QW")).Select(identity => identity.Id));
+        Assert.Equal("A110W", Assert.Single(people.Members(vehicle.Id)).SearchKey);
+        Assert.Equal(0, refresh.Run());
+    }
+
+    [Fact]
     public async Task A_read_says_the_format_it_was_fitted_to_and_its_country()
     {
         await using ControlHostFixture host = await StartAsync();

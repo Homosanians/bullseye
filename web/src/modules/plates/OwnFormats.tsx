@@ -19,6 +19,7 @@ import {
   newId,
   ownFormatsOf,
   problemsOf,
+  rankedAfterSave,
   unreadable,
   wireOf,
   type FormatProblems,
@@ -420,11 +421,8 @@ export function OwnFormatsRow({
                 ? [...formats, format]
                 : formats.map((other) => (other.id === format.id ? format : other)),
             );
-            // A new format joins the list it is ranked in, last; one the reader cannot read is listed but never tried.
-            const list = ranked();
-            if (isNew && unreadable(format).length === 0 && !list.includes(format.id)) {
-              scope.setDraft(FORMATS_PATH, { wire: [...list, format.id], complete: true });
-            }
+            const next = rankedAfterSave(ranked(), editing === 'new' ? null : editing, format);
+            if (next !== null) scope.setDraft(FORMATS_PATH, { wire: next, complete: true });
             setEditing(null);
           }}
         />

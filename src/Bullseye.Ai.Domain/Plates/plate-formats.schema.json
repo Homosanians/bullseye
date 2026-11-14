@@ -64,6 +64,7 @@
           "enabledByDefault": { "type": "boolean" },
           "source": { "description": "Where the format is stated, so it can be checked: a regulation's name, a public page's address, or both.", "type": "string", "minLength": 1 },
           "lettersLeftOut": { "description": "Letters the country prints that the reader cannot give, left out of the sets.", "type": "string", "minLength": 1 },
+          "formsLeftOut": { "description": "The country's longest forms are longer than the reader reads (its slots), so the format stops short of them.", "const": true },
           "layout": {
             "type": "object",
             "required": ["lines", "aspect", "regionBox"],

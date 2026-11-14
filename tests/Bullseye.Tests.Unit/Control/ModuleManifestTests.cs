@@ -166,7 +166,7 @@ public class ModuleManifestTests
         IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(new SettingsLayer { PlateFormats = ["zz-car", "ZZ-car", "zz-car", "zz", "zz-"] }, SettingLayer.Global);
         Assert.Equal(["plates.formats[1]", "plates.formats[2]", "plates.formats[3]", "plates.formats[4]"], refused.Select(problem => problem.Path));
         Assert.Contains("once", refused[1].Message, StringComparison.Ordinal);
-        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [.. Enumerable.Range(0, 33).Select(i => $"zz-car{i}")] }, SettingLayer.Global));
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { PlateFormats = [.. Enumerable.Range(0, SettingLimits.MaxPlateFormats + 1).Select(i => $"zz-car{i}")] }, SettingLayer.Global));
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public class ModuleManifestTests
         Assert.Equal(["AB", "0123456789", "0123456789", "0123456789"], own.Templates[0]);
         Assert.True(own.Fits("A123"));
         Assert.True(own.Fits("B1234"));
-        Assert.False(own.Fits("AB123"));
+        Assert.False(own.Fits("AB012"));
     }
 
     [Theory]

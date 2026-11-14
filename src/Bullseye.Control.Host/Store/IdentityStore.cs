@@ -127,6 +127,46 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>
+    /// Gives every member with a stored search key the key <paramref name="keyOf"/> makes of its value now, where it differs: an entry
+    /// saved before the folds changed (2026-11-15: Cyrillic І, Ј, Ѕ and Greek capitals fold to their Latin twins) is found and refused as a
+    /// duplicate by the same key a new entry gets. One transaction; idempotent. How many were changed.
+    /// </summary>
+    public int Rekey(Func<string, string> keyOf)
+    {
+        ArgumentNullException.ThrowIfNull(keyOf);
+        return database.Write((connection, transaction) =>
+        {
+            var changes = new List<(string Id, string Key)>();
+            using (SqliteCommand select = connection.CreateCommand())
+            {
+                select.Transaction = transaction;
+                select.CommandText = "SELECT id, value, search_key FROM identity_members WHERE search_key IS NOT NULL;";
+                using SqliteDataReader reader = select.ExecuteReader();
+                while (reader.Read())
+                {
+                    string key = keyOf(reader.GetString(1));
+                    if (!string.Equals(key, reader.GetString(2), StringComparison.Ordinal))
+                    {
+                        changes.Add((reader.GetString(0), key));
+                    }
+                }
+            }
+
+            foreach ((string id, string key) in changes)
+            {
+                using SqliteCommand update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = "UPDATE identity_members SET search_key = $key WHERE id = $id;";
+                update.Parameters.AddWithValue("$key", key);
+                update.Parameters.AddWithValue("$id", id);
+                update.ExecuteNonQuery();
+            }
+
+            return changes.Count;
+        });
+    }
+
     /// <summary>Removes one member. False when there was none.</summary>
     public bool RemoveMember(string memberId)
     {

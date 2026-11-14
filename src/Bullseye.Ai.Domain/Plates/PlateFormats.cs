@@ -26,6 +26,9 @@ public static partial class PlateFormats
     /// <summary>The most own formats an admin may define (<c>plates.own_formats</c>); the control host's validator holds the same.</summary>
     public const int MaxOwn = 16;
 
+    /// <summary>The most formats the file may hold; <c>plates.formats</c> lists at most these and the own ones (the control host's limits).</summary>
+    public const int MaxBuiltin = 48;
+
     private static readonly Lazy<string> ShippedText = new(() =>
     {
         using Stream stream = typeof(PlateFormats).Assembly.GetManifestResourceStream(FileName)
@@ -114,6 +117,11 @@ public static partial class PlateFormats
                 }
 
                 parsed.Add(format);
+            }
+
+            if (parsed.Count > MaxBuiltin)
+            {
+                throw new PlateFormatException($"The plate formats hold {parsed.Count} formats; at most {MaxBuiltin}.");
             }
 
             return parsed;
@@ -344,13 +352,21 @@ public static partial class PlateFormats
             parsed.Add(new PlateField(name, positions));
         }
 
+        // The reader reads at most its slots: a longer template could never fit, so a format says its longest forms are left out instead.
+        int length = parsed.Sum(field => field.Positions.Count);
+        if (length > PlateMask.MaxPositions)
+        {
+            throw new PlateFormatException($"{where}: {length} positions; the reader reads at most {PlateMask.MaxPositions}, so leave its longest forms out (formsLeftOut).");
+        }
+
+        bool formsLeftOut = element.TryGetProperty("formsLeftOut", out JsonElement forms) && forms.ValueKind == JsonValueKind.True;
         string leftOut = element.TryGetProperty("lettersLeftOut", out _) ? Text(element, "lettersLeftOut", where) : string.Empty;
         if (leftOut.Any(letter => !char.IsLetter(letter) || sets.Values.Any(characters => characters.Contains(letter, StringComparison.Ordinal))))
         {
             throw new PlateFormatException($"{where}: lettersLeftOut lists letters the format's sets leave out, so none of them is in a set.");
         }
 
-        return new PlateFormat(id, country, kind, enabled, layout, parsed, fold) { Script = script, Subdivision = subdivision, Source = source, LettersLeftOut = leftOut };
+        return new PlateFormat(id, country, kind, enabled, layout, parsed, fold) { Script = script, Subdivision = subdivision, Source = source, LettersLeftOut = leftOut, FormsLeftOut = formsLeftOut };
     }
 
     private static PlateLayout Layout(JsonElement element, string where)

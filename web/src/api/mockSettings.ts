@@ -113,10 +113,13 @@ const detectorLabels = (value: SettingData) =>
 /** A plate format's id (the server's `SettingsValidator.FormatIds`): two lower-case letters, then hyphenated parts. */
 const FORMAT_ID = /^([a-z]{2}|own)(-[a-z0-9]+)+$/;
 
-/** `plates.formats`: at most 32 format ids, each once and at most 32 long; empty is allowed (every read is of unknown format). */
+/**
+ * `plates.formats`: at most 64 format ids (every one the formats file may hold and every own one), each once and at most 32 long;
+ * empty is allowed (every read is of unknown format).
+ */
 const plateFormats = (value: SettingData) => {
   if (!Array.isArray(value)) return 'Must be a list of format ids.';
-  if (value.length > 32) return 'At most 32 formats.';
+  if (value.length > OWN_LIMITS.ranked) return `At most ${OWN_LIMITS.ranked} formats.`;
   if (!value.every((id) => typeof id === 'string' && id.length <= 32 && FORMAT_ID.test(id))) {
     return 'Must be a format id, such as ru-car.';
   }

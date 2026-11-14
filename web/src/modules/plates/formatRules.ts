@@ -37,6 +37,8 @@ export const LIMITS = {
   mask: 24,
   positions: 10,
   optional: 4,
+  /** `plates.formats`: every format the formats file may hold (48) and every own one. */
+  ranked: 48 + 16,
 } as const;
 
 const SEPARATORS = ' -./';
@@ -253,4 +255,21 @@ export function inScript(text: string, script: string | null | undefined): strin
   return Array.from(text)
     .map((c) => back.get(c) ?? c)
     .join('');
+}
+
+/**
+ * The plate formats list after an own format is saved, or null when it stays as it is: a format the
+ * reader can read joins it, last, when it is new or an edit made it readable; one the reader cannot
+ * read is never listed by itself, and a full list takes no more.
+ */
+export function rankedAfterSave(
+  list: readonly string[],
+  before: OwnFormat | null,
+  after: OwnFormat,
+): string[] | null {
+  const readable = unreadable(after).length === 0;
+  const joins = before === null || unreadable(before).length > 0;
+  return readable && joins && !list.includes(after.id) && list.length < LIMITS.ranked
+    ? [...list, after.id]
+    : null;
 }

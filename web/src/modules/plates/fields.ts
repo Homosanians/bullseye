@@ -67,12 +67,15 @@ export function formatChoices(
       };
     }
     const left = 'lettersLeftOut' in format ? format.lettersLeftOut : undefined;
+    const forms = 'formsLeftOut' in format && format.formsLeftOut === true;
     return {
       value: format.id,
       label:
         typeof left === 'string'
           ? t('plates.lettersNotRead', { format: base, letters: Array.from(left).join(', ') })
-          : base,
+          : forms
+            ? t('plates.formsNotRead', { format: base })
+            : base,
     };
   });
   const own = ownFormatsOf(words.value?.('plates.own_formats')).map((format) => {

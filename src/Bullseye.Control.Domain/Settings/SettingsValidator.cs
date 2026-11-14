@@ -172,8 +172,14 @@ public static class SettingLimits
 
     public const int MaxPlateHeight = 200;
 
-    /// <summary><c>plates.formats</c>: at most this many format ids, each at most this long (the formats file's own limit).</summary>
-    public const int MaxPlateFormats = 32;
+    /// <summary>
+    /// <c>plates.formats</c>: at most this many format ids, each at most this long: every format the formats file may hold
+    /// (<see cref="MaxBuiltinPlateFormats"/>) and every own one (<see cref="MaxOwnPlateFormats"/>), so all of them can be listed.
+    /// </summary>
+    public const int MaxPlateFormats = MaxBuiltinPlateFormats + MaxOwnPlateFormats;
+
+    /// <summary>The most formats the plates module's formats file may hold (its <c>PlateFormats.MaxBuiltin</c>, kept equal by a test).</summary>
+    public const int MaxBuiltinPlateFormats = 48;
 
     public const int MaxPlateFormatIdLength = 32;
 

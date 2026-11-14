@@ -566,6 +566,7 @@ export const english = {
       needsReader:
         '{format} (needs a {script, select, cyrillic {Cyrillic} greek {Greek} kana {kana} other {different}} reader)',
       lettersNotRead: '{format} ({letters} not read)',
+      formsNotRead: '{format} (longest forms not read)',
       ownFormat: 'Own format',
       script: {
         latin: 'Latin',

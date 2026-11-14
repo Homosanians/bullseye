@@ -554,6 +554,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Modules.ListFilterBackfill>());
+        // 2026-11-15: the watch-list entries saved before the script look-alikes get the key a new entry gets; idempotent.
+        builder.Services.AddSingleton(services => new Modules.MemberKeyRefresh(
+            services.GetRequiredService<IdentityStore>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Modules.MemberKeyRefresh>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,

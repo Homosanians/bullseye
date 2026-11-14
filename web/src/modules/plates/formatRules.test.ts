@@ -9,6 +9,7 @@ import {
   newId,
   ownFormatsOf,
   problemsOf,
+  rankedAfterSave,
   readerLetters,
   unreadable,
   wireOf,
@@ -56,6 +57,11 @@ test('a format the reader cannot read is listed but cannot be picked, and says w
   // A country with no one format names its part; one whose letters the reader leaves out says which.
   expect(choices()).toContainEqual({ value: 'us-tx-car', label: 'Texas, United States, car' });
   expect(choices()).toContainEqual({ value: 'de-car', label: 'Germany, car (Ä, Ö, Ü not read)' });
+  // One whose longest forms are longer than the reader reads says so.
+  expect(choices()).toContainEqual({
+    value: 'in-car',
+    label: 'India, car (longest forms not read)',
+  });
   expect(
     choices()
       .filter((choice) => choice.disabled === true)
@@ -83,16 +89,16 @@ test("an admin's own formats join the choices by name, one the reader cannot rea
 test("letters typed in the plate's script are the reader's, and a read is shown back in its script", () => {
   expect(readerLetters('а в е ж', 'cyrillic')).toBe('ABEЖ');
   expect(readerLetters('αβη', 'greek')).toBe('ABH');
-  expect(inScript('A123BE77', 'cyrillic')).toBe('А123ВЕ77');
-  expect(inScript('ABE1234', 'greek')).toBe('ΑΒΕ1234');
-  expect(inScript('A123BE77', 'latin')).toBe('A123BE77');
+  expect(inScript('A123BE00', 'cyrillic')).toBe('А123ВЕ00');
+  expect(inScript('ABE01', 'greek')).toBe('ΑΒΕ01');
+  expect(inScript('A123BE00', 'latin')).toBe('A123BE00');
   // The read says its script; an older read takes its format's from the file; unknown stays as read.
   expect(readText({ text: 'X000XX00', format: 'ru-car' })).toBe('Х000ХХ00');
   expect(readText({ text: 'X12', format: 'own-depot', script: 'cyrillic' })).toBe('Х12');
   expect(readText({ text: 'X12', format: 'unknown' })).toBe('X12');
   // What the box stores and searches is Latin, whichever script it was typed in.
-  expect(latinOf('а123ве77')).toBe('A123BE77');
-  expect(latinOf('ΑΒΕ1')).toBe('ABE1');
+  expect(latinOf('а123ве00')).toBe('A123BE00');
+  expect(latinOf('ΑΒΕ0')).toBe('ABE0');
 });
 
 test('a read of an own format without a country is said as Own format', () => {
@@ -151,4 +157,17 @@ test('the settings answer with own formats, their sets nested, is one the app un
     ],
   };
   expect(isSettings(answer)).toBe(true);
+});
+
+test('a saved own format joins the ranked list when it is new or an edit made it readable, never past its limit', () => {
+  const yard: OwnFormat = { ...depot, id: 'own-yard', sets: [{ name: 'L', characters: 'жа' }] };
+  const fixed: OwnFormat = { ...yard, sets: [{ name: 'L', characters: 'ав' }] };
+
+  expect(rankedAfterSave(['ru-car'], null, depot)).toEqual(['ru-car', 'own-depot']);
+  expect(rankedAfterSave(['ru-car'], null, yard)).toBeNull();
+  expect(rankedAfterSave(['ru-car'], yard, fixed)).toEqual(['ru-car', 'own-yard']);
+  // An edit of a readable format the admin took off the list leaves it off.
+  expect(rankedAfterSave(['ru-car'], depot, { ...depot, name: 'Depot 2' })).toBeNull();
+  const full = Array.from({ length: 64 }, (_, i) => `zz-car${String(i)}`);
+  expect(rankedAfterSave(full, null, depot)).toBeNull();
 });

@@ -59,6 +59,12 @@ public sealed record PlateFormat(
     /// </summary>
     public string LettersLeftOut { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Whether the country's longest forms are left out: longer than the reader's slots (<see cref="PlateMask.MaxPositions"/>), they could
+    /// never fit, so the format stops at what the reader can read and says so (India's three-letter series).
+    /// </summary>
+    public bool FormsLeftOut { get; init; }
+
     /// <summary>An own format's name, as its admin gave it; null for one of the file's.</summary>
     public string? Name { get; init; }
 
