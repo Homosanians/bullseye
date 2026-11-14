@@ -879,7 +879,7 @@ export const english = {
       autoStartOff: 'Off',
       autoStartMake: 'Make a filter for this camera',
       autoStartNone:
-        'No public filter covers this camera yet. Make one, with the camera and a person already chosen; save it as a public filter, then pick it here.',
+        'There is no public filter for this camera to pick. Make one with the camera and a person already chosen, save it as a public filter, then pick it here.',
       autoStartRuleOff:
         'The rule is off on the filter for now. Pick the filter again to turn it on.',
     },

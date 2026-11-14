@@ -877,7 +877,14 @@
   cursor: default;
 }
 
-/* "Following (rule: …)": a long filter name is cut with an ellipsis on a small tile; the whole name is in the badge's title. */
+/*
+ * "Following (rule: …)": the group takes at most half the tile, so the camera's name at the top left stays readable, and a long
+ * filter name is cut with an ellipsis; the whole name is in the badge's title.
+ */
+.followGroup[data-rule] {
+  max-width: calc(50% - var(--space-1));
+}
+
 .followBadgeText {
   min-width: 0;
   overflow: hidden;

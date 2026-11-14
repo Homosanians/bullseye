@@ -133,6 +133,7 @@ export function FollowBadge({
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
+      data-rule={following && rule !== null ? '' : undefined}
       data-testid="follow-badge-group"
     >
       {following && (
