@@ -2663,7 +2663,7 @@ function AutotrackPattern() {
     <Block
       id="autotrack"
       title="Autotrack settings"
-      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced."
+      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced."
     >
       <AutotrackSpecimen />
     </Block>

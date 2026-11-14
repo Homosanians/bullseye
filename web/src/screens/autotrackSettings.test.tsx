@@ -149,7 +149,8 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
     const measure = within(group).getByRole('button', { name: 'Measure again' });
     await user.click(measure);
-    // Past the busy delay the button itself is busy; no line says it runs.
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
+    // The dialog closes on Start; past the busy delay the button itself is busy; no line says it runs.
     fireEvent(measure, new Event('webkitAnimationEnd', { bubbles: true }));
     expect(measure).toHaveAttribute('aria-busy', 'true');
     expect(within(group).queryByText(/Measuring/)).toBeNull();
@@ -166,6 +167,40 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(group).getByText('Delay before a step').closest('div')).toHaveTextContent(
       '0.6 s',
     );
+  });
+
+  test('measure response asks first: Cancel sends nothing, Start sends it once', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', autotrackOn);
+    const sent = vi.spyOn(client, 'measurePtzResponse');
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const measure = within(group).getByRole('button', { name: 'Measure response' });
+
+    await user.click(measure);
+    const confirm = await screen.findByRole('dialog', { name: 'Measure response' });
+    expect(confirm).toHaveTextContent(
+      'The camera moves for about twenty seconds. Everyone watching it sees it move, and its recording follows it.',
+    );
+    // Cancel is first and takes the focus, so Enter right after opening does not move the camera.
+    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(sent).not.toHaveBeenCalled();
+
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Measure response' })).toBeNull();
+    });
+    expect(sent).not.toHaveBeenCalled();
+    expect(measure).not.toHaveAttribute('aria-busy');
+
+    await user.click(measure);
+    const again = await screen.findByRole('dialog', { name: 'Measure response' });
+    await user.click(within(again).getByRole('button', { name: 'Start' }));
+    // The dialog closes on Start; the button carries the wait.
+    expect(screen.queryByRole('dialog', { name: 'Measure response' })).toBeNull();
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenCalledWith('yard');
+    await within(group).findByText('Step time');
+    expect(sent).toHaveBeenCalledTimes(1);
   });
 
   test('continuous is not offered without a measurement', async () => {
@@ -187,6 +222,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(group).queryByText('Step time')).toBeNull();
 
     await user.click(within(group).getByRole('button', { name: 'Measure response' }));
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
     await within(group).findByText('Step time');
     expect(within(modes).getByRole('radio', { name: 'Continuous' })).toBeEnabled();
     expect(within(group).getByRole('button', { name: 'Measure again' })).toBeInTheDocument();
@@ -199,6 +235,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
     await user.click(within(group).getByRole('button', { name: 'Measure response' }));
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
     await within(group).findByText('Step time');
     await user.click(within(group).getByRole('button', { name: 'Advanced' }));
     await within(group).findByRole('spinbutton', { name: 'Dead zone' });
