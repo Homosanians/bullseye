@@ -63,7 +63,6 @@ public sealed class AutotrackFollow
         ArgumentNullException.ThrowIfNull(limits);
         ArgumentNullException.ThrowIfNull(starter);
         CameraId = cameraId;
-        Tuning = tuning;
         Starter = starter;
         TrackId = picked.TrackId;
         Label = picked.Label;
@@ -76,7 +75,8 @@ public sealed class AutotrackFollow
 
     public string CameraId { get; }
 
-    public AutotrackTuning Tuning { get; }
+    /// <summary>The tuning the follow moves by now: its controller's (a follow whose steps fell back to pulses is retuned, 2026-11-15).</summary>
+    public AutotrackTuning Tuning => Controller.Tuning;
 
     public AutotrackStarter Starter { get; }
 
@@ -211,9 +211,10 @@ public sealed class AutotrackFollow
     /// The tuning of a follow on a camera (1k D6): the move mode, the dead zone and the camera's measured response. Continuous moves only where the measurement
     /// found them on both axes with a table of speeds (calibrated), whether <c>autotrack.move_mode</c> is <c>auto</c> or <c>continuous</c>; else steps. The
     /// measured speeds are on the camera's own axes: with <c>ptz.swap_axes</c> the camera's tilt moves the picture left and right, so its speeds are the
-    /// picture's horizontal ones. What was not measured is <see cref="AutotrackFigures"/>'s.
+    /// picture's horizontal ones. What was not measured is <see cref="AutotrackFigures"/>'s. A camera routed to pulses (<paramref name="route"/>, 2026-11-15:
+    /// its steps do not turn it, or it has none) moves its steps as pulses, planned by its speeds (<see cref="PtzPulse.Speeds"/>) and its continuous delay.
     /// </summary>
-    public static AutotrackTuning TuningFor(EffectiveSettings settings, PtzCapabilities? capabilities)
+    public static AutotrackTuning TuningFor(EffectiveSettings settings, PtzCapabilities? capabilities, PtzStepRoute route = PtzStepRoute.Steps)
     {
         ArgumentNullException.ThrowIfNull(settings);
         PtzResponse? response = capabilities?.Response;
@@ -222,6 +223,11 @@ public sealed class AutotrackFollow
         IReadOnlyList<SpeedStep> horizontal = speeds is null ? [] : swap ? speeds.Tilt : speeds.Pan;
         IReadOnlyList<SpeedStep> vertical = speeds is null ? [] : swap ? speeds.Pan : speeds.Tilt;
         bool continuous = settings.AutotrackMoveMode != AutotrackMoveMode.Steps && speeds is { PanContinuous: true, TiltContinuous: true };
+        if (!continuous && route == PtzStepRoute.Pulses)
+        {
+            return PulseTuning(settings, capabilities);
+        }
+
         AutotrackMoveKind mode = continuous ? AutotrackMoveKind.Continuous : AutotrackMoveKind.Steps;
         TimeSpan delay = (continuous ? response?.ContinuousDelay : response?.StepDelay) ?? AutotrackFigures.CommandDelay;
         return new AutotrackTuning
@@ -232,6 +238,24 @@ public sealed class AutotrackFollow
             StepTime = response?.StepTime ?? AutotrackFigures.StepTime,
             PanSpeeds = continuous ? horizontal : AutotrackFigures.SpeedSteps,
             TiltSpeeds = continuous ? vertical : AutotrackFigures.SpeedSteps,
+            CanMoveDiagonally = capabilities is not { Tested: true, CanMoveDiagonally: false },
+        };
+    }
+
+    /// <summary>The tuning of a follow whose steps are pulses: the pulse speeds, the continuous delay, the dead zone and the diagonal as for steps.</summary>
+    public static AutotrackTuning PulseTuning(EffectiveSettings settings, PtzCapabilities? capabilities)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        PtzResponse? response = capabilities?.Response;
+        (IReadOnlyList<SpeedStep> horizontal, IReadOnlyList<SpeedStep> vertical) = PtzPulse.Speeds(response, settings.PtzViewPanShare, settings.PtzViewTiltShare, settings.PtzSwapAxes);
+        return new AutotrackTuning
+        {
+            Mode = AutotrackMoveKind.Pulses,
+            DeadZone = settings.AutotrackDeadZone,
+            CommandDelay = response?.ContinuousDelay ?? AutotrackFigures.CommandDelay,
+            StepTime = response?.StepTime ?? AutotrackFigures.StepTime,
+            PanSpeeds = horizontal,
+            TiltSpeeds = vertical,
             CanMoveDiagonally = capabilities is not { Tested: true, CanMoveDiagonally: false },
         };
     }

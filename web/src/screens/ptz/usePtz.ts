@@ -491,8 +491,10 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setClickToMove,
     target,
     showTarget,
-    followable: enabled && usable && prefs.autotrack,
-    followMode: followMode && enabled && usable && prefs.autotrack && shown,
+    // A camera nothing turns cannot follow (2026-11-15): the box says so with `offer.follow`; an older box leaves it out.
+    followable: enabled && usable && prefs.autotrack && caps.offer.follow !== false,
+    followMode:
+      followMode && enabled && usable && prefs.autotrack && caps.offer.follow !== false && shown,
     setFollowMode,
     goHome,
     reload: () => {

@@ -54,6 +54,15 @@ public sealed record SimulatedPtz
     /// <summary>True: the node lists no relative space and RelativeMove is refused; ContinuousMove moves it.</summary>
     public bool NoRelativeMove { get; init; }
 
+    /// <summary>True: the node lists a relative space and RelativeMove is answered as taken, and the head does not move (a camera seen on a box, 2026-11-15).</summary>
+    public bool IgnoresRelativeMove { get; init; }
+
+    /// <summary>True: ContinuousMove is answered as taken, and the head does not move.</summary>
+    public bool IgnoresContinuousMove { get; init; }
+
+    /// <summary>True: GetStatus reports the same position whatever the head does, and IDLE (a camera seen on a box, 2026-11-15, whose joystick works).</summary>
+    public bool FrozenPosition { get; init; }
+
     /// <summary>True: pan and tilt are crossed in ContinuousMove and RelativeMove (what it is told for up it does as left or right), as a cheap camera's can be.</summary>
     public bool SwapsAxes { get; init; }
 

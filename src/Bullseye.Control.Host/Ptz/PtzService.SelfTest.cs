@@ -60,6 +60,9 @@ public sealed partial class PtzService
         try
         {
             await StepsAsync(id, ptz, node, facts, notes, token).ConfigureAwait(false);
+
+            // 7. Click to move, by the same chain a click takes (2026-11-15): last, as it may turn the camera by pulses; the clean-up puts it back.
+            await ClickCheckAsync(camera, ptz, facts, notes, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -95,7 +98,8 @@ public sealed partial class PtzService
 
         store.SaveCapabilities(id, decided);
         ControlLog.PtzSelfTested(_logger, id, decided.CanMove, decided.CanReportPosition, decided.CanAbsolute, decided.CanSavePreset, decided.CanRemovePreset, decided.HomeWorks, decided.CanMoveDiagonally);
-        return new PtzSelfTestReport(View(camera, true, Effective(camera, decided)), notes);
+        // As kept: the response and click to move's record are kept through the test.
+        return new PtzSelfTestReport(View(camera, true, Effective(camera, store.Capabilities(id) ?? decided)), notes);
     }
 
     private async Task StepsAsync(string id, IPtz ptz, PtzNode node, SelfTestState facts, List<string> notes, CancellationToken token)
@@ -212,6 +216,8 @@ public sealed partial class PtzService
                 tilt = speed;
             }
 
+            // The picture as well as the position (a camera can report a position that never changes while it turns).
+            PictureSample? picture = await PictureAsync(id, token).ConfigureAwait(false);
             bool accepted = await Try(
                 () => CallAsync(id, PtzOperation.SelfTest, call => ptz.ContinuousMoveAsync(pan, tilt, 0, options.Nudge, call), token),
                 () => facts.ContinuousAccepted = false).ConfigureAwait(false);
@@ -224,11 +230,16 @@ public sealed partial class PtzService
             await options.Pause(options.Nudge + options.VerifyPoll, token).ConfigureAwait(false);
             await Try(() => CallAsync(id, PtzOperation.SelfTest, call => ptz.StopAsync(true, true, call), token), () => { }).ConfigureAwait(false);
             PtzStatus? after = await SettleAsync(id, ptz, token).ConfigureAwait(false);
+            if (picture is not null && await PictureVerdictAsync(id, picture, TimeSpan.Zero, token).ConfigureAwait(false) is { } turned)
+            {
+                facts.PictureMoved = turned;
+            }
+
             if (facts.Start is { } before && after?.Position is { } now)
             {
                 double distance = PtzGeometry.Distance(before, Point(now)) ?? 0;
                 facts.PositionChanged = distance > MovedThreshold;
-                if (facts.PositionChanged == true)
+                if (facts.PositionChanged == true || facts.PictureMoved == true)
                 {
                     return;
                 }
@@ -464,6 +475,51 @@ public sealed partial class PtzService
         }
     }
 
+    /// <summary>
+    /// Click to move's check (2026-11-15): one click to the right of the middle through the chain a click takes, every move checked, and the record it keeps;
+    /// a note says what it came to. Judged with what the test found so far (whether the position is known to change).
+    /// </summary>
+    private async Task ClickCheckAsync(CameraRecord camera, IPtz ptz, SelfTestState facts, List<string> notes, CancellationToken token)
+    {
+        string id = camera.Id;
+        PtzCapabilities sofar = PtzSelfTestDecision.Decide(facts.ToFacts(ptz.Node.HomeSupported), time.GetUtcNow()) with { Node = NodeFacts(ptz.Node), Response = store.Capabilities(id)?.Response };
+        if (!sofar.CanMove)
+        {
+            return;
+        }
+
+        // A camera whose position does not change cannot be waited still by it: the moves before are given the time of a step to end, or the picture
+        // would see them as this one's.
+        await options.Pause(StepWait(sofar), token).ConfigureAwait(false);
+        PtzStepsRecord cleared = PtzStepsRecord.Cleared(time.GetUtcNow());
+        store.SaveSteps(id, cleared);
+        try
+        {
+            await ClickChainAsync(camera, sofar with { Steps = cleared }, ptz, 0.7, 0.5, null, always: true, () => { }, token).ConfigureAwait(false);
+        }
+        catch (PtzProblemException failure) when (failure.Status == StatusCodes.Status422UnprocessableEntity)
+        {
+            notes.Add($"Click to move: {failure.Title}.");
+            return;
+        }
+
+        PtzStepsRecord? seen = store.Capabilities(id)?.Steps;
+        string? note = seen switch
+        {
+            { Steps: PtzStepVerdict.Works } => null,
+            { Pulses: PtzStepVerdict.Ignored } => "Click to move: the camera did not turn on its steps or on short turns, so click to move and Follow are off for it.",
+            { Steps: PtzStepVerdict.Ignored, Pulses: PtzStepVerdict.Works } => "Click to move: the camera took its steps but did not turn, so a click turns it by short timed turns, which are approximate.",
+            { Steps: PtzStepVerdict.Ignored } => "Click to move: the camera took its steps but did not turn, so a click turns it by short timed turns.",
+            { Pulses: PtzStepVerdict.Works } => "Click to move: the camera has no steps, so a click turns it by short timed turns, which are approximate.",
+            _ => "Click to move could not be checked: the camera's position does not show its moves and its picture was not available.",
+        };
+
+        if (note is not null)
+        {
+            notes.Add(note);
+        }
+    }
+
     /// <summary>Runs a step; a refusal by the camera is a result, not an error. Login and reachability failures stop the whole test.</summary>
     private static async Task<bool> Try(Func<Task> step, Action refused)
     {
@@ -494,6 +550,8 @@ public sealed partial class PtzService
         public bool? PositionChanged { get; set; }
 
         public bool? MovedOnBothAxes { get; set; }
+
+        public bool? PictureMoved { get; set; }
 
         public bool? AbsoluteAccepted { get; set; }
 
@@ -528,6 +586,7 @@ public sealed partial class PtzService
             ContinuousAccepted = ContinuousAccepted,
             StatusReadable = StatusReadable,
             PositionChangedAfterNudge = PositionChanged,
+            PictureMovedAfterNudge = PictureMoved,
             MovedOnBothAxes = MovedOnBothAxes,
             AbsoluteAccepted = AbsoluteAccepted,
             AbsoluteReached = AbsoluteReached,

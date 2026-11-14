@@ -507,6 +507,8 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.True(caps.GetProperty("offer").GetProperty("zoom").GetBoolean());
         Assert.True(caps.GetProperty("offer").GetProperty("center").GetBoolean());
         Assert.True(caps.GetProperty("offer").GetProperty("nudge").GetBoolean());
+        // Follow is the one control the test takes away (2026-11-15): nothing was seen to turn it.
+        Assert.False(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
         Assert.Contains("ContinuousMove", rig.Camera.Calls);
     }
 

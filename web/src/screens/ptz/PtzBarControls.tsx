@@ -11,11 +11,14 @@ import type { PtzControl } from './usePtz';
  * has one line on a phone. The keyboard reaches them in this order: the time, Click to move, Follow, Presets, Pause, then the end
  * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Follow (1k D12) is there only for a camera
  * that may follow (autotrack and detection on), and it and Click to move exclude each other: each is a mode of a click on the picture.
+ * On a camera the box turns by short timed turns (`offer.centerApproximate`, 2026-11-15), Click to move says it is approximate in its
+ * name and its hint: the same button, never a second one or a mark on the picture.
  */
 export function PtzBarControls({ control }: { control: PtzControl }) {
   const { t } = useTranslation('core');
   const { offer, blocked } = control;
   if (offer === null) return null;
+  const approximate = offer.centerApproximate === true;
   return (
     <>
       {offer.center && (
@@ -23,9 +26,9 @@ export function PtzBarControls({ control }: { control: PtzControl }) {
           type="button"
           className={styles.stageButton}
           aria-pressed={control.clickToMove}
-          aria-label="Click to move"
+          aria-label={approximate ? t('ptzSteps.clickToMoveApprox') : 'Click to move'}
           disabled={blocked}
-          title={CLICK_TO_MOVE_HINT}
+          title={approximate ? t('ptzSteps.clickToMoveApproxHint') : CLICK_TO_MOVE_HINT}
           onClick={() => {
             control.setClickToMove(!control.clickToMove);
           }}

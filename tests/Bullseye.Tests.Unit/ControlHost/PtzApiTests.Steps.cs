@@ -1,0 +1,326 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Ptz;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// Click to move's fallback chain: the camera's step, once more with another, then timed pulses, then nothing; what was seen kept per camera
+/// and per model; "Try steps again"; a camera whose reported position never changes judged by its picture.
+/// </summary>
+public partial class PtzApiTests
+{
+    /// <summary>The ONVIF calls that reached the camera, by name.</summary>
+    private sealed class CallTape(ConcurrentQueue<string> calls, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            int start = body.IndexOf("<s:Body>", StringComparison.Ordinal);
+            if (start >= 0)
+            {
+                start += "<s:Body>".Length + 1;
+                calls.Enqueue(body[start..body.IndexOfAny([' ', '>', '/'], start)]);
+            }
+
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed record StepRig(ControlHostFixture Host, OnvifResponder Responder, ConcurrentQueue<string> Calls) : IAsyncDisposable
+    {
+        public HttpClient Client => Host.Client;
+
+        public FakeAiHost Ai => (FakeAiHost)Host.Services.GetRequiredService<IAiHost>();
+
+        public int Count(string call) => Calls.Count(seen => seen == call);
+
+        public void Forget() => Calls.Clear();
+
+        public ValueTask DisposeAsync() => Host.DisposeAsync();
+    }
+
+    /// <summary>A rig whose camera's live picture is drawn from where its head really points, as the AI host's would be (<paramref name="picture"/> false: none).</summary>
+    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null)
+    {
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, TimeProvider.System);
+        var calls = new ConcurrentQueue<string>();
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<OnvifConnector>();
+            services.AddSingleton<OnvifConnector>(_ => _ => new CallTape(calls, new SimulatedCameraHandler(responder)));
+            services.RemoveAll<PtzOptions>();
+            services.AddSingleton(FastOptions);
+        });
+        await host.SignInAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        foreach ((string id, string name) in new[] { ("gate", "Gate"), ("yard", "Yard") })
+        {
+            cameras.Add(
+                new CameraRecord(id, name, "CameraSim", "PTZ", "192.0.2.10", new Uri("http://192.0.2.10:8581/onvif/device_service"), "main", "sub", host.Time.GetUtcNow()),
+                new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        }
+
+        if (tested is not null)
+        {
+            host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", tested with { TestedAt = host.Time.GetUtcNow() });
+        }
+
+        var rig = new StepRig(host, responder, calls);
+        if (picture)
+        {
+            rig.Ai.Picture = _ => Scene(responder.PtzHead ?? default);
+        }
+
+        return rig;
+    }
+
+    /// <summary>A fixed scene of noise, 64 by 36, seen from where the head points: a turn shifts the whole picture.</summary>
+    internal static PictureSample Scene(SimulatedPosition head)
+    {
+        const int width = 64;
+        const int height = 36;
+        int offsetX = (int)Math.Round(head.Pan * 128);
+        int offsetY = (int)Math.Round(-head.Tilt * 120);
+        byte[] grey = new byte[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                uint h = unchecked((uint)((x + offsetX) * 73856093) ^ (uint)((y + offsetY) * 19349663));
+                h ^= h >> 13;
+                h *= 0x5bd1e995;
+                grey[(y * width) + x] = (byte)(h >> 24);
+            }
+        }
+
+        Thread.Sleep(2);
+        return new PictureSample(width, height, grey, DateTimeOffset.UtcNow);
+    }
+
+    private static async Task<JsonElement> ClickAsync(StepRig rig, string camera = "gate", double x = 0.8, double y = 0.5, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        using HttpResponseMessage response = await rig.Client.PostAsJsonAsync($"api/v1/devices/{camera}/ptz/center", new { x, y });
+        Assert.Equal(expected, response.StatusCode);
+        return await JsonAsync(response);
+    }
+
+    private static async Task<JsonElement> CapsAsync(StepRig rig, string camera = "gate") =>
+        await JsonAsync(await rig.Client.GetAsync($"api/v1/devices/{camera}/ptz/capabilities"));
+
+    [Fact]
+    public async Task Steps_the_camera_ignores_are_tried_again_then_pulsed_and_the_next_click_pulses_at_once()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        SimulatedPosition start = rig.Responder.PtzHead!.Value;
+
+        JsonElement first = await ClickAsync(rig);
+        SimulatedPosition after = rig.Responder.PtzHead!.Value;
+        int firstSteps = rig.Count("RelativeMove");
+        int firstPulses = rig.Count("ContinuousMove");
+        rig.Forget();
+        JsonElement second = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("pulse", first.GetProperty("method").GetString());
+        Assert.Equal(2, firstSteps);
+        Assert.Equal(1, firstPulses);
+        Assert.True(after.Pan > start.Pan + 0.01, "the pulse turned the camera right");
+        Assert.Equal("pulse", second.GetProperty("method").GetString());
+        Assert.Equal(0, rig.Count("RelativeMove"));
+        Assert.Equal(1, rig.Count("ContinuousMove"));
+        JsonElement offer = caps.GetProperty("offer");
+        Assert.True(offer.GetProperty("center").GetBoolean());
+        Assert.True(offer.GetProperty("centerApproximate").GetBoolean());
+        Assert.True(offer.GetProperty("follow").GetBoolean());
+        JsonElement steps = caps.GetProperty("steps");
+        Assert.Equal("pulses", steps.GetProperty("route").GetString());
+        Assert.Equal("ignored", steps.GetProperty("steps").GetString());
+        Assert.Equal("works", steps.GetProperty("pulses").GetString());
+        Assert.Equal("position", steps.GetProperty("seenBy").GetString());
+    }
+
+    [Fact]
+    public async Task Try_steps_again_clears_the_record_and_the_next_click_tries_the_steps()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        await ClickAsync(rig);
+        rig.Forget();
+
+        using HttpResponseMessage reset = await rig.Client.PostAsJsonAsync(Base + "steps/reset", new { });
+        JsonElement caps = await JsonAsync(reset);
+        await ClickAsync(rig);
+
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal("steps", caps.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("steps").GetString());
+        Assert.False(caps.GetProperty("offer").GetProperty("centerApproximate").GetBoolean());
+        Assert.Equal(2, rig.Count("RelativeMove"));
+    }
+
+    [Fact]
+    public async Task A_camera_of_the_same_model_starts_with_pulses_and_its_own_try_again_is_its_own()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        await ClickAsync(rig);
+
+        JsonElement yard = await CapsAsync(rig, "yard");
+        rig.Forget();
+        await ClickAsync(rig, "yard");
+        int yardSteps = rig.Count("RelativeMove");
+        using HttpResponseMessage reset = await rig.Client.PostAsJsonAsync("api/v1/devices/yard/ptz/steps/reset", new { });
+        JsonElement afterReset = await CapsAsync(rig, "yard");
+
+        Assert.Equal("pulses", yard.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("Gate", yard.GetProperty("steps").GetProperty("learnedFrom").GetString());
+        Assert.Equal(0, yardSteps);
+        Assert.Equal("steps", afterReset.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal(JsonValueKind.Null, afterReset.GetProperty("steps").GetProperty("learnedFrom").ValueKind);
+        Assert.Equal("pulses", (await CapsAsync(rig)).GetProperty("steps").GetProperty("route").GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_nothing_turns_hides_click_to_move_and_follow()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true, IgnoresContinuousMove = true });
+
+        JsonElement first = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+        JsonElement refused = await ClickAsync(rig, expected: HttpStatusCode.UnprocessableEntity);
+        var saved = rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Store.SettingsStore>().UpdateCamera(
+            "gate",
+            new Dictionary<string, JsonElement> { ["autotrack.enabled"] = JsonSerializer.SerializeToElement(true), ["detection.enabled"] = JsonSerializer.SerializeToElement(true) });
+        Assert.True(saved.IsSaved);
+        using HttpResponseMessage follow = await rig.Client.PostAsJsonAsync(Base + "follow", new { x = 0.5, y = 0.5 });
+        JsonElement followed = await JsonAsync(follow);
+
+        Assert.False(first.GetProperty("verified").GetBoolean());
+        Assert.Contains("did not turn", first.GetProperty("note").GetString(), StringComparison.Ordinal);
+        Assert.False(caps.GetProperty("offer").GetProperty("center").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("move").GetBoolean());
+        Assert.Equal("none", caps.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("urn:bullseye:problem:ptz-unsupported", refused.GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, follow.StatusCode);
+        Assert.Equal("urn:bullseye:problem:autotrack-off", followed.GetProperty("type").GetString());
+        Assert.Equal("cannot_turn", followed.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task A_working_camera_keeps_its_steps_and_is_checked_once()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz());
+
+        JsonElement first = await ClickAsync(rig);
+        rig.Forget();
+        JsonElement second = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("fov", first.GetProperty("method").GetString());
+        Assert.Equal("fov", second.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+        Assert.Equal(0, rig.Count("GetStatus"));
+        Assert.Equal("works", caps.GetProperty("steps").GetProperty("steps").GetString());
+        Assert.False(caps.GetProperty("offer").GetProperty("centerApproximate").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_frozen_position_is_not_taken_as_not_moved_the_picture_says_the_steps_are_ignored_and_pulses_turn_it()
+    {
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { IgnoresRelativeMove = true, FrozenPosition = true },
+            picture: true,
+            tested: new PtzCapabilities { CanMove = true, CanReportPosition = false });
+
+        JsonElement first = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("pulse", first.GetProperty("method").GetString());
+        Assert.Equal(2, rig.Count("RelativeMove"));
+        Assert.Equal(1, rig.Count("ContinuousMove"));
+        JsonElement steps = caps.GetProperty("steps");
+        Assert.Equal("ignored", steps.GetProperty("steps").GetString());
+        Assert.Equal("works", steps.GetProperty("pulses").GetString());
+        Assert.Equal("picture", steps.GetProperty("seenBy").GetString());
+    }
+
+    [Fact]
+    public async Task A_frozen_position_camera_whose_steps_move_the_picture_keeps_its_steps()
+    {
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { FrozenPosition = true },
+            picture: true,
+            tested: new PtzCapabilities { CanMove = true, CanReportPosition = false });
+
+        JsonElement first = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("fov", first.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+        Assert.Equal("works", caps.GetProperty("steps").GetProperty("steps").GetString());
+        Assert.Equal("picture", caps.GetProperty("steps").GetProperty("seenBy").GetString());
+    }
+
+    [Fact]
+    public async Task A_frozen_position_with_no_picture_trusts_the_node_as_before()
+    {
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { IgnoresRelativeMove = true, FrozenPosition = true },
+            tested: new PtzCapabilities { CanMove = true, CanReportPosition = false });
+
+        JsonElement first = await ClickAsync(rig);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal("fov", first.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("steps").GetString());
+    }
+
+    [Fact]
+    public async Task The_self_test_on_a_frozen_position_camera_says_it_moved_by_its_picture_and_checks_click_to_move()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true, FrozenPosition = true }, picture: true);
+
+        using HttpResponseMessage tested = await rig.Client.PostAsJsonAsync(Base + "self-test", new { consent = true });
+        JsonElement report = await JsonAsync(tested);
+        JsonElement caps = report.GetProperty("capabilities");
+        string notes = string.Join(" ", report.GetProperty("notes").EnumerateArray().Select(note => note.GetString()));
+
+        Assert.Equal(HttpStatusCode.OK, tested.StatusCode);
+        Assert.True(caps.GetProperty("canMove").GetBoolean());
+        Assert.False(caps.GetProperty("moveUnchecked").GetBoolean());
+        Assert.False(caps.GetProperty("canReportPosition").GetBoolean());
+        Assert.Contains("picture moved", caps.GetProperty("reasons").GetProperty("canReportPosition").GetString(), StringComparison.Ordinal);
+        Assert.Contains("short timed turns", notes, StringComparison.Ordinal);
+        Assert.Equal("pulses", caps.GetProperty("steps").GetProperty("route").GetString());
+    }
+
+    [Fact]
+    public async Task The_self_test_on_a_frozen_position_camera_with_no_picture_never_says_it_did_not_move()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { FrozenPosition = true });
+
+        using HttpResponseMessage tested = await rig.Client.PostAsJsonAsync(Base + "self-test", new { consent = true });
+        JsonElement caps = (await JsonAsync(tested)).GetProperty("capabilities");
+
+        Assert.True(caps.GetProperty("canMove").GetBoolean());
+        Assert.True(caps.GetProperty("moveUnchecked").GetBoolean());
+        string why = caps.GetProperty("reasons").GetProperty("canMove").GetString()!;
+        Assert.Contains("could not be checked", why, StringComparison.Ordinal);
+        Assert.DoesNotContain("did not move", why, StringComparison.Ordinal);
+        Assert.True(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+    }
+}

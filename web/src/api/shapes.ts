@@ -39,6 +39,8 @@ import {
   RATE_CONTROLS,
   LINK_QUALITIES,
   PTZ_HOME_KINDS,
+  PTZ_STEP_ROUTES,
+  PTZ_STEP_VERDICTS,
   PTZ_PRESET_KINDS,
   PTZ_SAVE_STORAGES,
   RECORDING_MODES,
@@ -131,6 +133,7 @@ import {
   type PtzHome,
   type PtzNode,
   type PtzOffer,
+  type PtzSteps,
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
@@ -926,7 +929,21 @@ function isPtzOffer(value: unknown): value is PtzOffer {
     isBoolean(value.setHome) &&
     (value.homeKind === null || isOneOf(PTZ_HOME_KINDS, value.homeKind)) &&
     isBoolean(value.selfTest) &&
-    isBoolean(value.nudge)
+    isBoolean(value.nudge) &&
+    (value.centerApproximate === undefined || isBoolean(value.centerApproximate)) &&
+    (value.follow === undefined || isBoolean(value.follow))
+  );
+}
+
+function isPtzSteps(value: unknown): value is PtzSteps {
+  return (
+    isRecord(value) &&
+    isOneOf(PTZ_STEP_ROUTES, value.route) &&
+    isOneOf(PTZ_STEP_VERDICTS, value.steps) &&
+    isOneOf(PTZ_STEP_VERDICTS, value.pulses) &&
+    isNullable(isString)(value.seenBy) &&
+    isNullable(isIso)(value.at) &&
+    isNullable(isString)(value.learnedFrom)
   );
 }
 
@@ -969,7 +986,9 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isPtzHome(value.home) &&
     (value.moveModes === undefined ||
       (Array.isArray(value.moveModes) && value.moveModes.every(isString))) &&
-    (value.response === undefined || isNullable(isPtzResponse)(value.response))
+    (value.response === undefined || isNullable(isPtzResponse)(value.response)) &&
+    (value.steps === undefined || isNullable(isPtzSteps)(value.steps)) &&
+    (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked))
   );
 }
 

@@ -728,4 +728,92 @@ public class AutotrackServiceTests
         using var later = new EventStreamFeed(bus, admin, json, EventsApi.StreamQueueLength, () => { }, null, rig.Autotrack);
         Assert.False(later.Messages.TryRead(out _));
     }
+
+    /// <summary>A motion segment of a pulse as the controller planned it: one of the standard speeds, for a pulse's length.</summary>
+    private static bool PulseShaped(PtzMotionSegment segment)
+    {
+        long length = segment.ToUnixMs - segment.FromUnixMs;
+        return length >= PtzPulse.Shortest.TotalMilliseconds - 1 && length <= PtzPulse.Longest.TotalMilliseconds + 1
+            && Bullseye.Control.Domain.Autotrack.AutotrackFigures.SpeedSteps.Any(step => Math.Abs(Math.Abs(segment.DxPerS) - step.ImageSpeed) < 1e-4);
+    }
+
+    [Fact]
+    public async Task A_camera_with_only_continuous_moves_follows_a_walker_by_pulses()
+    {
+        await using Rig rig = await RigAsync(new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false });
+        using HttpResponseMessage started = await rig.FollowAsync();
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+
+        DateTimeOffset at = rig.Host.Time.GetUtcNow();
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Count("ContinuousMove") > 0 && rig.Ai.Motions.Count > 0, "a pulse and its motion", TimeSpan.Zero);
+        PtzMotionSegment segment = rig.Ai.Motions[0].Segments.Single();
+
+        // The walker goes on: more pulses, and the follow lasts.
+        for (int i = 0; i < 6; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromSeconds(1));
+            rig.Box(0.8, 0.5);
+            await rig.Autotrack.SettledAsync();
+        }
+
+        Assert.Equal(0, rig.Count("RelativeMove"));
+        Assert.Equal(0, rig.Count("AbsoluteMove"));
+        Assert.True(rig.Count("Stop") > 0, "each pulse ends with a stop");
+        Assert.True(segment.DxPerS < 0, "a pulse to the right moves the picture left");
+        Assert.True(PulseShaped(segment), $"{segment.ToUnixMs - segment.FromUnixMs} ms at {segment.DxPerS}");
+        Assert.Equal((at + Bullseye.Control.Domain.Autotrack.AutotrackFigures.CommandDelay).ToUnixTimeMilliseconds(), segment.FromUnixMs);
+        Assert.True(rig.Count("ContinuousMove") > 1, "the walker was followed on");
+        Assert.Null(Ended(rig));
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+    }
+
+    [Fact]
+    public async Task A_camera_whose_steps_were_seen_ignored_follows_by_pulses_from_the_start()
+    {
+        await using Rig rig = await FollowingAsync(new SimulatedPtz { IgnoresRelativeMove = true }, before: rig =>
+            rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { Steps = PtzStepVerdict.Ignored, Pulses = PtzStepVerdict.Works }));
+
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Count("ContinuousMove") > 0 && rig.Ai.Motions.Count > 0, "a pulse", TimeSpan.Zero);
+
+        Assert.Equal(0, rig.Count("RelativeMove"));
+        Assert.Contains(rig.Ai.Motions, motion => motion.Segments.Any(PulseShaped));
+    }
+
+    [Fact]
+    public async Task A_follow_whose_first_step_is_ignored_goes_on_with_pulses()
+    {
+        await using Rig rig = await FollowingAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => rig.Count("ContinuousMove") > 0, "the fallback's pulse", TimeSpan.Zero);
+        int steps = rig.Count("RelativeMove");
+        for (int i = 0; i < 6; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromSeconds(1));
+            rig.Box(0.85, 0.5);
+            await rig.Autotrack.SettledAsync();
+        }
+
+        Assert.Equal(2, steps);
+        Assert.Equal(2, rig.Count("RelativeMove"));
+        Assert.True(rig.Count("ContinuousMove") > 1, "later steps are pulses");
+        Assert.Null(Ended(rig));
+    }
+
+    [Fact]
+    public async Task A_camera_that_nothing_turns_is_refused_a_follow()
+    {
+        await using Rig rig = await RigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { Steps = PtzStepVerdict.Ignored, Pulses = PtzStepVerdict.Ignored });
+
+        using HttpResponseMessage refused = await rig.FollowAsync();
+        JsonElement problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement;
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("cannot_turn", problem.GetProperty("reason").GetString());
+        Assert.Empty(rig.Ai.Follows);
+        Assert.Empty(rig.Autotrack.Following);
+    }
 }

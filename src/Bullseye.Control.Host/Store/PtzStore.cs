@@ -48,9 +48,16 @@ public sealed class PtzStore(ControlDatabase database)
         ArgumentNullException.ThrowIfNull(capabilities);
         return database.Write((connection, transaction) =>
         {
-            if (capabilities.Response is null && Read(connection, transaction, cameraId)?.Response is { } kept)
+            PtzCapabilities? before = Read(connection, transaction, cameraId);
+            if (capabilities.Response is null && before?.Response is { } kept)
             {
                 capabilities = capabilities with { Response = kept };
+            }
+
+            // What click to move's moves were seen to do is kept too: the test writes its own check of it afterwards.
+            if (capabilities.Steps is null && before?.Steps is { } seen)
+            {
+                capabilities = capabilities with { Steps = seen };
             }
 
             return Upsert(connection, transaction, cameraId, capabilities);
@@ -89,6 +96,18 @@ public sealed class PtzStore(ControlDatabase database)
         ArgumentNullException.ThrowIfNull(response);
         return database.Write((connection, transaction) =>
             Upsert(connection, transaction, cameraId, (Read(connection, transaction, cameraId) ?? PtzCapabilities.Untested) with { Response = response }));
+    }
+
+    /// <summary>
+    /// Writes what click to move's moves were seen to do (2026-11-15) into the camera's record and nothing else, as <see cref="SaveResponse"/> does; null removes
+    /// it. A camera with no record gets an untested one.
+    /// </summary>
+    /// <returns>False when there is no such camera.</returns>
+    public bool SaveSteps(string cameraId, PtzStepsRecord? steps)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return database.Write((connection, transaction) =>
+            Upsert(connection, transaction, cameraId, (Read(connection, transaction, cameraId) ?? PtzCapabilities.Untested) with { Steps = steps }));
     }
 
     private static PtzCapabilities? Read(SqliteConnection connection, SqliteTransaction transaction, string cameraId)

@@ -470,6 +470,12 @@ internal sealed class FakeAiHost : IAiHost
     /// <summary>While set, a motion waits for this, whatever its caller's cancellation says: an AI host that hangs.</summary>
     public Task? MotionGate { get; set; }
 
+    /// <summary>The camera's live picture a test makes (null: none, as while its analysis does not run); asked for click to move's check.</summary>
+    public Func<string, Bullseye.Control.Domain.Ptz.PictureSample?>? Picture { get; set; }
+
+    public Task<Bullseye.Control.Domain.Ptz.PictureSample?> PictureAsync(string cameraId, CancellationToken cancellation) =>
+        Task.FromResult(Picture?.Invoke(cameraId));
+
     public async Task SetPtzMotionAsync(PtzMotion motion, CancellationToken cancellation)
     {
         Interlocked.Increment(ref _motionAttempts);

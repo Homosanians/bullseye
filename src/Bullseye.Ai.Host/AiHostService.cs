@@ -254,6 +254,13 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         return Task.FromResult(new PtzMotionReply());
     }
 
+    /// <summary>The camera's last picture, small and grey, for the box's check that a PTZ command turned it; none without analysis.</summary>
+    public override Task<PictureReply> GetPicture(PictureRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Task.FromResult(_runtime?.Picture(request.CameraId) ?? new PictureReply());
+    }
+
     public override Task<PutModelReply> PutModel(IAsyncStreamReader<ModelPart> requestStream, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(requestStream);
