@@ -107,6 +107,14 @@ async function start() {
         body: JSON.stringify({ values: { 'autotrack.enabled': true, 'detection.enabled': true } }),
       });
     }
+    // ?plates=on starts with the licence plates module on, so the Plates screen lists the demo's reads.
+    if (new URLSearchParams(window.location.search).get('plates') === 'on') {
+      await box.fetch('api/v1/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: { 'analysis.plates': true } }),
+      });
+    }
     // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
     // scroller's skeleton.
     // ?writeDelay=<ms> makes it slow to answer a change, to see a busy Save (README rule 23).

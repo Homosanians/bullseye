@@ -1,5 +1,10 @@
-/* The picture's slot: it takes the width its parent gives it, and is 16:9 (set on the element). */
-.slot {
+/*
+ * The picture's slot: it takes the width its parent gives it, and is 16:9 (set on the element).
+ * Its rules are defaults under `:where()`, so that a caller's `className` (a plate's crop at 112 px,
+ * a search row's 96 px) always wins, whatever order the sheets load in: in a production build a
+ * lazy screen's sheet can come before this one, and an equal class would lose to `width: 100%`.
+ */
+:where(.slot) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
