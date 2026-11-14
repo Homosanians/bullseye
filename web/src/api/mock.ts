@@ -2037,6 +2037,15 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/follow': (request, id) => {
       if (!findDevice(id)) return deviceMissing();
+      // As the box: the point is checked before why the camera may not follow.
+      const errors: FieldError[] = [];
+      if (!(request.x >= 0 && request.x <= 1)) {
+        errors.push({ path: 'x', message: 'x is a point of the picture, 0 to 1 from the left.' });
+      }
+      if (!(request.y >= 0 && request.y <= 1)) {
+        errors.push({ path: 'y', message: 'y is a point of the picture, 0 to 1 from the top.' });
+      }
+      if (errors.length > 0) return invalid('The request cannot be used as it is', errors);
       const off = autotrackOff(id);
       return off ?? ptzAnswer(ptz.follow(id, request));
     },

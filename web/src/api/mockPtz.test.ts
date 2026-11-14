@@ -525,3 +525,12 @@ test('the return preset is a use of its preset', async () => {
   expect(used).toMatchObject({ status: 409, type: PROBLEM_PTZ_PRESET_IN_USE });
   expect(used.uses?.map((use) => use.kind)).toEqual(['autotrack-return']);
 });
+
+test('a follow checks the point before why the camera may not follow, as the box does', async () => {
+  const { client } = box();
+
+  const problem = await problemOf(client.followPtz('yard', 2, 0.5));
+
+  expect(problem).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
+  expect(problem.errors?.map((error) => error.path)).toEqual(['x']);
+});
