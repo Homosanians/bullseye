@@ -109,6 +109,14 @@ public class SettingsComparisonTests
         [SettingPaths.DetectionKeepWeak] = s => s with { DetectionKeepWeak = true },
         [SettingPaths.DetectionWeakFloor] = s => s with { DetectionWeakFloor = 0.15 },
         [SettingPaths.DetectionWeakDays] = s => s with { DetectionWeakDays = 3 },
+        [SettingPaths.AutotrackEnabled] = s => s with { AutotrackEnabled = true },
+        [SettingPaths.AutotrackMoveMode] = s => s with { AutotrackMoveMode = AutotrackMoveMode.Continuous },
+        [SettingPaths.AutotrackDeadZone] = s => s with { AutotrackDeadZone = 0.2 },
+        [SettingPaths.AutotrackLostAfter] = s => s with { AutotrackLostAfter = TimeSpan.FromSeconds(15) },
+        [SettingPaths.AutotrackCooldown] = s => s with { AutotrackCooldown = TimeSpan.FromSeconds(60) },
+        [SettingPaths.AutotrackMaxDuration] = s => s with { AutotrackMaxDuration = TimeSpan.Zero },
+        [SettingPaths.AutotrackReturnPreset] = s => s with { AutotrackReturnPreset = "slot:2" },
+        [SettingPaths.AutotrackZoom] = s => s with { AutotrackZoom = true },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

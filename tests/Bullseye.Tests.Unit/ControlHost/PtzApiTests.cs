@@ -18,7 +18,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>A camera's PTZ through the API, against the simulated cameras behind the connector.</summary>
-public class PtzApiTests
+public partial class PtzApiTests
 {
     private const string CameraPassword = "sim-password";
     private const string Base = "api/v1/devices/gate/ptz/";
@@ -250,10 +250,11 @@ public class PtzApiTests
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
-        string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go"];
+        string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream"];
 
-        // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), and the response measurement (1k).
-        Assert.Equal(20, routes.Length);
+        // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement (1k), and the follow's
+        // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2).
+        Assert.Equal(25, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {

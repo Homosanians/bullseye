@@ -994,6 +994,85 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.",
     check: logDays(1),
   },
+  {
+    path: 'autotrack.enabled',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.enabled'] ?? null,
+    unit: 'on/off',
+    description:
+      'Lets a PTZ camera follow a person or a vehicle by itself, from a click on its live picture or from a filter. It also needs detection on for the camera, and a PTZ that moves by steps or continuously. Off unless switched on.',
+    check: onOff,
+  },
+  {
+    path: 'autotrack.move_mode',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['autotrack.move_mode'] ?? null,
+    unit: 'mode',
+    description:
+      "Set per camera only, since it depends on the camera. How autotrack moves the camera: auto (continuous where the camera's response measurement found continuous moves with a table of speeds, else steps), steps (moves by an amount through the camera's move mode) or continuous (velocity moves; refused until the measurement found them).",
+    check: oneOf(['auto', 'steps', 'continuous']),
+  },
+  {
+    path: 'autotrack.dead_zone',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.dead_zone'] ?? null,
+    unit: 'share',
+    description:
+      'How far from the middle of the picture, as a share of it, a followed target may be before the camera moves, 0.05 to 0.4.',
+    check: (value) =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0.05 && value <= 0.4
+        ? null
+        : 'Must be a number from 0.05 to 0.4 of the picture.',
+  },
+  {
+    path: 'autotrack.lost_after',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.lost_after'] ?? null,
+    unit: 'seconds',
+    description:
+      'Seconds a followed target may be out of sight before the follow ends and the camera goes back to its return point, 1 to 60.',
+    check: seconds(1, 60),
+  },
+  {
+    path: 'autotrack.cooldown',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.cooldown'] ?? null,
+    unit: 'seconds',
+    description:
+      'After a follow ends, seconds before a filter may start the next one on the camera, counted once it is back at its return point, 0 to 600. A click to follow never waits for it.',
+    check: seconds(0, 600),
+  },
+  {
+    path: 'autotrack.max_duration',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.max_duration'] ?? null,
+    unit: 'seconds',
+    description:
+      'The longest a follow lasts before the camera goes back to its return point, 0 to 3600 seconds; 0 means no limit.',
+    check: seconds(0, 3600),
+  },
+  {
+    path: 'autotrack.return_preset',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['autotrack.return_preset'] ?? null,
+    optional: true,
+    unit: 'preset',
+    description:
+      "Set per camera only. The preset the camera goes back to when a followed target is lost, a follow reaches its longest or detection stops; unset is the camera's home. After Stop or when a person takes the camera, it stays where it is.",
+    check: (value) =>
+      typeof value === 'string' && /^(slot:.+|pos:.+)$/.test(value) && value.length <= 96
+        ? null
+        : "Must be the key of one of the camera's presets.",
+  },
+  {
+    path: 'autotrack.zoom',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.zoom'] ?? null,
+    unit: 'on/off',
+    description:
+      "While following, zoom to keep the target's size in the picture. Off unless switched on.",
+    check: onOff,
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

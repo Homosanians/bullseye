@@ -320,6 +320,30 @@ public sealed record SettingsLayer
     /// <summary><c>detection.weak_days</c>: how long weak detections are kept, 1 to 3650 days. Global only.</summary>
     public int? DetectionWeakDays { get; init; }
 
+    /// <summary><c>autotrack.enabled</c>: the camera may follow a target by itself (1k).</summary>
+    public bool? AutotrackEnabled { get; init; }
+
+    /// <summary><c>autotrack.move_mode</c>: how autotrack moves the camera. Per camera only.</summary>
+    public AutotrackMoveMode? AutotrackMoveMode { get; init; }
+
+    /// <summary><c>autotrack.dead_zone</c>: how far off the middle a target may be before the camera moves, 0.05 to 0.4 of the picture.</summary>
+    public double? AutotrackDeadZone { get; init; }
+
+    /// <summary><c>autotrack.lost_after</c>: how long a target may be lost before the follow ends, 1 to 60 s.</summary>
+    public TimeSpan? AutotrackLostAfter { get; init; }
+
+    /// <summary><c>autotrack.cooldown</c>: after a follow ends, how long before a filter starts the next one, 0 to 600 s.</summary>
+    public TimeSpan? AutotrackCooldown { get; init; }
+
+    /// <summary><c>autotrack.max_duration</c>: the longest a follow lasts, 0 to 3600 s; zero is no limit.</summary>
+    public TimeSpan? AutotrackMaxDuration { get; init; }
+
+    /// <summary><c>autotrack.return_preset</c>: the preset key a follow goes back to; unset is home. Per camera only.</summary>
+    public string? AutotrackReturnPreset { get; init; }
+
+    /// <summary><c>autotrack.zoom</c>: zoom to keep the target's size while following.</summary>
+    public bool? AutotrackZoom { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -572,6 +596,30 @@ public sealed record EffectiveSettings
     /// <summary>How long weak detections are kept (<c>detection.weak_days</c>).</summary>
     public required int DetectionWeakDays { get; init; }
 
+    /// <summary>Whether the camera may follow a target by itself (<c>autotrack.enabled</c>).</summary>
+    public required bool AutotrackEnabled { get; init; }
+
+    /// <summary>How autotrack moves the camera (<c>autotrack.move_mode</c>).</summary>
+    public required AutotrackMoveMode AutotrackMoveMode { get; init; }
+
+    /// <summary>The dead zone, a share of the picture from its middle (<c>autotrack.dead_zone</c>).</summary>
+    public required double AutotrackDeadZone { get; init; }
+
+    /// <summary>How long a target may be lost (<c>autotrack.lost_after</c>).</summary>
+    public required TimeSpan AutotrackLostAfter { get; init; }
+
+    /// <summary>The wait before the next automatic start (<c>autotrack.cooldown</c>).</summary>
+    public required TimeSpan AutotrackCooldown { get; init; }
+
+    /// <summary>The longest follow; zero is no limit (<c>autotrack.max_duration</c>).</summary>
+    public required TimeSpan AutotrackMaxDuration { get; init; }
+
+    /// <summary>The preset key a follow goes back to; null is home (<c>autotrack.return_preset</c>).</summary>
+    public string? AutotrackReturnPreset { get; init; }
+
+    /// <summary>Zoom to keep the target's size (<c>autotrack.zoom</c>).</summary>
+    public required bool AutotrackZoom { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -721,6 +769,14 @@ public sealed record EffectiveSettings
         DetectionKeepWeak = DetectionKeepWeak,
         DetectionWeakFloor = DetectionWeakFloor,
         DetectionWeakDays = DetectionWeakDays,
+        AutotrackEnabled = AutotrackEnabled,
+        AutotrackMoveMode = AutotrackMoveMode,
+        AutotrackDeadZone = AutotrackDeadZone,
+        AutotrackLostAfter = AutotrackLostAfter,
+        AutotrackCooldown = AutotrackCooldown,
+        AutotrackMaxDuration = AutotrackMaxDuration,
+        AutotrackReturnPreset = AutotrackReturnPreset,
+        AutotrackZoom = AutotrackZoom,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -876,5 +932,16 @@ public static class BuiltInDefaults
         DetectionKeepWeak = false,
         DetectionWeakFloor = 0.2,
         DetectionWeakDays = 7,
+
+        // Autotrack (1k): off; auto moves (calibrated steps unless continuous moves were measured to work); the plan's dead zone; lost
+        // 10 s, a follow at most 300 s; 30 s between automatic starts (owner); unset return point (home); no zoom (owner: built last).
+        AutotrackEnabled = false,
+        AutotrackMoveMode = Bullseye.Control.Domain.Settings.AutotrackMoveMode.Auto,
+        AutotrackDeadZone = Autotrack.AutotrackFigures.DeadZone,
+        AutotrackLostAfter = Autotrack.AutotrackFigures.LostAfter,
+        AutotrackCooldown = Autotrack.AutotrackFigures.Cooldown,
+        AutotrackMaxDuration = Autotrack.AutotrackFigures.MaxDuration,
+        AutotrackReturnPreset = null,
+        AutotrackZoom = false,
     };
 }

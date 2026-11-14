@@ -113,6 +113,14 @@ public class SettingsCodecTests
         [SettingPaths.DetectionKeepWeak] = "true",
         [SettingPaths.DetectionWeakFloor] = "0.15",
         [SettingPaths.DetectionWeakDays] = "3",
+        [SettingPaths.AutotrackEnabled] = "true",
+        [SettingPaths.AutotrackMoveMode] = "\"steps\"",
+        [SettingPaths.AutotrackDeadZone] = "0.2",
+        [SettingPaths.AutotrackLostAfter] = "15",
+        [SettingPaths.AutotrackCooldown] = "60",
+        [SettingPaths.AutotrackMaxDuration] = "120",
+        [SettingPaths.AutotrackReturnPreset] = "\"slot:2\"",
+        [SettingPaths.AutotrackZoom] = "true",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

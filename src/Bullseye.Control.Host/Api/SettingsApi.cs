@@ -180,6 +180,11 @@ public static class SettingsApi
             return Problems.Invalid(missing);
         }
 
+        if (cameraId is not null && Autotrack.AutotrackApi.ContinuousUnmeasured(values, context.RequestServices.GetService<PtzStore>()?.Capabilities(cameraId)) is { } unmeasured)
+        {
+            return Problems.Invalid(unmeasured);
+        }
+
         if (Modules.ModulesApi.UnavailableSwitch(values, context.RequestServices.GetService<Modules.ModuleRegistry>(),
             context.RequestServices.GetService<Library.ModelLibrary>()) is { } unavailable)
         {

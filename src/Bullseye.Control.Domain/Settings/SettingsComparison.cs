@@ -164,6 +164,16 @@ public static class SettingsComparison
         // The purge reads it at each run.
         Live(SettingPaths.DetectionWeakDays, before.DetectionWeakDays == after.DetectionWeakDays);
 
+        // Autotrack reads its settings when a follow starts and with each step of it.
+        Live(SettingPaths.AutotrackEnabled, before.AutotrackEnabled == after.AutotrackEnabled);
+        Live(SettingPaths.AutotrackMoveMode, before.AutotrackMoveMode == after.AutotrackMoveMode);
+        Live(SettingPaths.AutotrackDeadZone, before.AutotrackDeadZone == after.AutotrackDeadZone);
+        Live(SettingPaths.AutotrackLostAfter, before.AutotrackLostAfter == after.AutotrackLostAfter);
+        Live(SettingPaths.AutotrackCooldown, before.AutotrackCooldown == after.AutotrackCooldown);
+        Live(SettingPaths.AutotrackMaxDuration, before.AutotrackMaxDuration == after.AutotrackMaxDuration);
+        Live(SettingPaths.AutotrackReturnPreset, string.Equals(before.AutotrackReturnPreset, after.AutotrackReturnPreset, StringComparison.Ordinal));
+        Live(SettingPaths.AutotrackZoom, before.AutotrackZoom == after.AutotrackZoom);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

@@ -150,6 +150,14 @@ public static class SettingsResolver
             DetectionKeepWeak = pass.Value(SettingCatalog.DetectionKeepWeak, layer => layer.DetectionKeepWeak, defaults.DetectionKeepWeak),
             DetectionWeakFloor = pass.Value(SettingCatalog.DetectionWeakFloor, layer => layer.DetectionWeakFloor, defaults.DetectionWeakFloor),
             DetectionWeakDays = pass.Value(SettingCatalog.DetectionWeakDays, layer => layer.DetectionWeakDays, defaults.DetectionWeakDays),
+            AutotrackEnabled = pass.Value(SettingCatalog.AutotrackEnabled, layer => layer.AutotrackEnabled, defaults.AutotrackEnabled),
+            AutotrackMoveMode = pass.Value(SettingCatalog.AutotrackMoveMode, layer => layer.AutotrackMoveMode, defaults.AutotrackMoveMode),
+            AutotrackDeadZone = pass.Value(SettingCatalog.AutotrackDeadZone, layer => layer.AutotrackDeadZone, defaults.AutotrackDeadZone),
+            AutotrackLostAfter = pass.Value(SettingCatalog.AutotrackLostAfter, layer => layer.AutotrackLostAfter, defaults.AutotrackLostAfter),
+            AutotrackCooldown = pass.Value(SettingCatalog.AutotrackCooldown, layer => layer.AutotrackCooldown, defaults.AutotrackCooldown),
+            AutotrackMaxDuration = pass.Value(SettingCatalog.AutotrackMaxDuration, layer => layer.AutotrackMaxDuration, defaults.AutotrackMaxDuration),
+            AutotrackReturnPreset = pass.Reference(SettingCatalog.AutotrackReturnPreset, layer => layer.AutotrackReturnPreset, defaults.AutotrackReturnPreset),
+            AutotrackZoom = pass.Value(SettingCatalog.AutotrackZoom, layer => layer.AutotrackZoom, defaults.AutotrackZoom),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

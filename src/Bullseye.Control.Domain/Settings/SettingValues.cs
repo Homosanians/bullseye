@@ -367,6 +367,22 @@ public enum PtzMoveMode
     Absolute,
 }
 
+/// <summary>
+/// How autotrack moves a PTZ camera (<c>autotrack.move_mode</c>, 1k D6). Set per camera only. Steps go through the camera's own
+/// <c>ptz.move_mode</c>, as click to move does.
+/// </summary>
+public enum AutotrackMoveMode
+{
+    /// <summary>Continuous where the camera's response measurement found continuous moves with a table of speeds, else steps.</summary>
+    Auto,
+
+    /// <summary>Moves by an amount (a relative or an absolute move), one at a time.</summary>
+    Steps,
+
+    /// <summary>Velocity moves. Refused on a camera whose response measurement found no continuous moves.</summary>
+    Continuous,
+}
+
 /// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>
 public enum PictureFit
 {

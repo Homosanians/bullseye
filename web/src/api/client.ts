@@ -97,6 +97,8 @@ import {
   isPtzDeleted,
   isPtzPresets,
   isPtzRewritten,
+  isPtzFollow,
+  isPtzFollowState,
   isPtzResponse,
   isPtzSelfTest,
   isPtzCalibrationPoint,
@@ -255,6 +257,8 @@ import type {
   PtzMoveRequest,
   PtzNudgeRequest,
   PtzPresets,
+  PtzFollow,
+  PtzFollowState,
   PtzResponse,
   PtzRewritten,
   PtzSelfTest,
@@ -475,6 +479,17 @@ export interface ApiClient {
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
   /** Measures how the camera answers its commands, for autotrack (it moves for about twenty seconds); a press of any control ends it. */
   measurePtzResponse(deviceId: string): Promise<PtzResponse>;
+  /**
+   * Starts following the person or vehicle at a point of the picture (0 to 1 from the left and the top). 409 `PROBLEM_AUTOTRACK_OFF`
+   * says why the camera may not; 422 `PROBLEM_AUTOTRACK_NOTHING_THERE` when nothing is there.
+   */
+  followPtz(deviceId: string, x: number, y: number): Promise<PtzFollow>;
+  /** Ends the camera's follow; the camera stays where it is. */
+  stopPtzFollow(deviceId: string): Promise<void>;
+  /** The camera's follow now. */
+  getPtzFollow(deviceId: string): Promise<PtzFollowState>;
+  /** The camera's follow socket: `PtzFollowMessage`s, the target's box at every detector step and the end. */
+  ptzFollowSocketUrl(deviceId: string): string;
   /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
   startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
   /**
@@ -930,6 +945,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/ptz/calibration/point': isPtzCalibrationPoint,
   'POST devices/{id}/ptz/calibration/end': null,
   'POST devices/{id}/ptz/response/measure': isPtzResponse,
+  'POST devices/{id}/ptz/follow': isPtzFollow,
+  'POST devices/{id}/ptz/follow/stop': null,
+  'GET devices/{id}/ptz/follow': isPtzFollowState,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
   'GET users/features': isListOf(isUserFeature),
@@ -1514,6 +1532,18 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     measurePtzResponse(deviceId) {
       return call('POST devices/{id}/ptz/response/measure', deviceId, undefined);
+    },
+    followPtz(deviceId, x, y) {
+      return call('POST devices/{id}/ptz/follow', deviceId, { x, y });
+    },
+    async stopPtzFollow(deviceId) {
+      await call('POST devices/{id}/ptz/follow/stop', deviceId, undefined);
+    },
+    getPtzFollow(deviceId) {
+      return call('GET devices/{id}/ptz/follow', deviceId, undefined);
+    },
+    ptzFollowSocketUrl(deviceId) {
+      return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/ptz/follow/stream`);
     },
     startPtzCalibration(deviceId) {
       return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);

@@ -63,6 +63,9 @@ public static class AutotrackFigures
 
     /// <summary><c>autotrack.max_duration</c>'s default; zero is no limit.</summary>
     public static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(300);
+
+    /// <summary><c>autotrack.cooldown</c>'s default: after a follow ends, the wait before a filter may start the next one (1k D13).</summary>
+    public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1) and the image speed it makes, in shares of the picture a second at the widest zoom.</summary>

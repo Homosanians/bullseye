@@ -116,6 +116,14 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.keep_weak': false,
   'detection.weak_floor': 0.2,
   'detection.weak_days': 7,
+  'autotrack.enabled': false,
+  'autotrack.move_mode': 'auto',
+  'autotrack.dead_zone': 0.15,
+  'autotrack.lost_after': 10,
+  'autotrack.cooldown': 30,
+  'autotrack.max_duration': 300,
+  'autotrack.return_preset': null,
+  'autotrack.zoom': false,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

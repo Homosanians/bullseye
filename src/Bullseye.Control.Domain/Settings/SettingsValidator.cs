@@ -110,6 +110,22 @@ public static class SettingLimits
 
     public const double MaxPtzViewShare = 1;
 
+    /// <summary><c>autotrack.dead_zone</c>: 0.05 to 0.4 of the picture from its middle (1k).</summary>
+    public const double MinAutotrackDeadZone = 0.05;
+
+    public const double MaxAutotrackDeadZone = 0.4;
+
+    /// <summary><c>autotrack.lost_after</c>: 1 to 60 seconds (1k).</summary>
+    public static TimeSpan MinAutotrackLostAfter { get; } = TimeSpan.FromSeconds(1);
+
+    public static TimeSpan MaxAutotrackLostAfter { get; } = TimeSpan.FromSeconds(60);
+
+    /// <summary><c>autotrack.cooldown</c>: 0 to 600 seconds (1k).</summary>
+    public static TimeSpan MaxAutotrackCooldown { get; } = TimeSpan.FromSeconds(600);
+
+    /// <summary><c>autotrack.max_duration</c>: 0 (no limit) to an hour (1k).</summary>
+    public static TimeSpan MaxAutotrackDuration { get; } = TimeSpan.FromSeconds(3600);
+
     /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100 (1d D20).</summary>
     public const int MinMotionSensitivity = 1;
 
@@ -344,6 +360,21 @@ public static class SettingsValidator
         check.ViewShare(SettingPaths.PtzViewPanShare, layer.PtzViewPanShare);
         check.Level(SettingCatalog.PtzViewTiltShare, layer.PtzViewTiltShare is not null);
         check.ViewShare(SettingPaths.PtzViewTiltShare, layer.PtzViewTiltShare);
+
+        check.Level(SettingCatalog.AutotrackEnabled, layer.AutotrackEnabled is not null);
+        check.Level(SettingCatalog.AutotrackMoveMode, layer.AutotrackMoveMode is not null);
+        check.Defined(SettingPaths.AutotrackMoveMode, layer.AutotrackMoveMode);
+        check.Level(SettingCatalog.AutotrackDeadZone, layer.AutotrackDeadZone is not null);
+        check.Number(SettingPaths.AutotrackDeadZone, layer.AutotrackDeadZone, SettingLimits.MinAutotrackDeadZone, SettingLimits.MaxAutotrackDeadZone, " of the picture");
+        check.Level(SettingCatalog.AutotrackLostAfter, layer.AutotrackLostAfter is not null);
+        check.Range(SettingPaths.AutotrackLostAfter, layer.AutotrackLostAfter, SettingLimits.MinAutotrackLostAfter, SettingLimits.MaxAutotrackLostAfter);
+        check.Level(SettingCatalog.AutotrackCooldown, layer.AutotrackCooldown is not null);
+        check.Range(SettingPaths.AutotrackCooldown, layer.AutotrackCooldown, TimeSpan.Zero, SettingLimits.MaxAutotrackCooldown);
+        check.Level(SettingCatalog.AutotrackMaxDuration, layer.AutotrackMaxDuration is not null);
+        check.Range(SettingPaths.AutotrackMaxDuration, layer.AutotrackMaxDuration, TimeSpan.Zero, SettingLimits.MaxAutotrackDuration);
+        check.Level(SettingCatalog.AutotrackReturnPreset, layer.AutotrackReturnPreset is not null);
+        check.PresetKey(SettingPaths.AutotrackReturnPreset, layer.AutotrackReturnPreset);
+        check.Level(SettingCatalog.AutotrackZoom, layer.AutotrackZoom is not null);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
@@ -948,6 +979,15 @@ public static class SettingsValidator
                 Add(SettingPaths.DetectionModel, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be the name of a model: 1 to {SettingLimits.MaxModelNameLength} letters, digits, dots, dashes or underscores."));
+            }
+        }
+
+        /// <summary><c>autotrack.return_preset</c>: the key of a preset of the camera, as its presets list gives it.</summary>
+        public void PresetKey(string path, string? key)
+        {
+            if (key is not null && !Ptz.PtzKeys.IsValid(key))
+            {
+                Add(path, "Must be the key of one of the camera's presets.");
             }
         }
 
