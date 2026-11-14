@@ -83,9 +83,11 @@ public class ControlOptionsTests
     [Fact]
     public void The_options_print_without_the_password()
     {
-        ControlOptions options = From(("BULLSEYE_ADMIN_USER", "admin"), ("BULLSEYE_ADMIN_PASSWORD", "a-printed-password"));
+        ControlOptions options = From(("BULLSEYE_ADMIN_USER", "admin"), ("BULLSEYE_ADMIN_PASSWORD", "a-printed-password"), ("BULLSEYE_SETUP_CODE", "a-printed-code"));
 
+        Assert.Equal("a-printed-code", options.SetupCode);
         Assert.DoesNotContain("a-printed-password", options.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("a-printed-password", $"{options}", StringComparison.Ordinal);
+        Assert.DoesNotContain("a-printed-code", options.ToString(), StringComparison.Ordinal);
     }
 }

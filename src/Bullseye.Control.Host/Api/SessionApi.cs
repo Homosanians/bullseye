@@ -22,6 +22,9 @@ public static class SessionApi
     /// </summary>
     public const int MaxCredentialsBytes = 4 * 1024;
 
+    /// <summary>The field of <c>POST setup</c> that holds the setup code, as a refusal names it.</summary>
+    public const string SetupCodeField = "setupCode";
+
     /// <summary>The box's <c>playback.event_lead_in</c>, which every user's session carries.</summary>
     private static TimeSpan EventLeadIn(HttpContext context) =>
         context.RequestServices.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.EventLeadIn;
@@ -45,13 +48,14 @@ public static class SessionApi
         session.MapPost("setup", SetUpAsync)
             .AllowWithoutSession()
             .WithName("SetUp")
-            .TakesJson<CredentialsModel>()
+            .TakesJson<SetupModel>()
             .Produces<SessionModel>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         session.MapPost("session", SignInAsync)
             .AllowWithoutSession()
@@ -103,13 +107,24 @@ public static class SessionApi
         .Produces(StatusCodes.Status204NoContent);
     }
 
+    /// <summary>
+    /// The name the sign-in throttle counts setup codes under: no account can have it (a name holds no control character), so a
+    /// source's wrong codes and its wrong passwords are counted apart, with the same numbers and waits.
+    /// </summary>
+    internal const string SetupThrottleName = "\u0000setup-code";
+
     /// <remarks>
     /// A page whose name was rebound to this box must not claim it: that is the Host allow-list's
     /// work, which every request meets before any session or body work (<see cref="ListenSetup"/>).
+    /// <para>
+    /// The setup code (<see cref="SetupCode"/>) is checked before anything else of the body, through the sign-in throttle: a wrong
+    /// one counts as a wrong password does, and a source that has guessed too often is turned away with 429 unchecked. The code is
+    /// never repeated in the answer or the log.
+    /// </para>
     /// </remarks>
-    private static async Task<IResult> SetUpAsync(HttpContext context, AccountStore accounts, ILoggerFactory loggers)
+    private static async Task<IResult> SetUpAsync(HttpContext context, AccountStore accounts, SetupCode code, SignInThrottle throttle, ILoggerFactory loggers)
     {
-        JsonBody.Read<CredentialsModel> body = await JsonBody.ReadAsync<CredentialsModel>(context, MaxCredentialsBytes).ConfigureAwait(false);
+        JsonBody.Read<SetupModel> body = await JsonBody.ReadAsync<SetupModel>(context, MaxCredentialsBytes).ConfigureAwait(false);
         if (body.Problem is not null)
         {
             return body.Problem;
@@ -120,7 +135,36 @@ public static class SessionApi
             return SetupDone();
         }
 
-        CredentialsModel request = body.Value!;
+        SetupModel request = body.Value!;
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        IPAddress? source = ClientAddress.Of(context);
+        SignInAdmission admission = throttle.Begin(source, SetupThrottleName);
+        if (!admission.Allowed)
+        {
+            ControlLog.SetupTurnedAway(logger, source, admission.RetryAfterSeconds);
+            context.Response.Headers.RetryAfter = admission.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyAttempts, "Too many attempts to set up", "Wait as long as Retry-After says and try again.");
+        }
+
+        if (!code.Matches(request.SetupCode))
+        {
+            if (accounts.AnyUser())
+            {
+                // Another browser made the account meanwhile, and the code went with it: that is the answer, not a wrong code.
+                throttle.Withdraw(source, SetupThrottleName);
+                return SetupDone();
+            }
+
+            ControlLog.SetupCodeRefused(logger, source);
+            return Problems.Of(
+                StatusCodes.Status422UnprocessableEntity,
+                Problems.SetupCodeRefused,
+                "The setup code is missing or wrong",
+                "The box prints its setup code to its log when it starts (docker logs <container>).",
+                errors: [new FieldError(SetupCodeField, "This is not the setup code the box printed to its log.")]);
+        }
+
+        throttle.Succeeded(source, SetupThrottleName);
         IReadOnlyList<AccountProblem> problems = AccountRules.Check(request.Username, request.Password);
         if (problems.Count > 0)
         {
@@ -144,7 +188,7 @@ public static class SessionApi
             return SetupDone();
         }
 
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        code.Retire();
         ControlLog.FirstAdmin(logger, user.Name, "on the first-run screen");
         context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);

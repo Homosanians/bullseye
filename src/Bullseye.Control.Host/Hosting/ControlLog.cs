@@ -6,7 +6,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// <summary>
 /// Every log line of the control host's own code. No method takes a password, a session or
 /// known-browser token, a camera login, a request body, or the name typed at a sign-in that
-/// failed (people type passwords into that field). The client's address may be logged.
+/// failed (people type passwords into that field). The client's address may be logged. The one secret printed is the first-run
+/// setup code, by <see cref="SetupCodeMade"/> only, once at start: the box's log is where its owner finds it.
 /// </summary>
 internal static partial class ControlLog
 {
@@ -30,6 +31,21 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The first admin account was not made: {Problem}")]
     public static partial void FirstAdminRefused(ILogger logger, string problem);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. First-run setup code: {Code}. Type it on the first-run screen to make the admin account; a new code is made at each start until then")]
+    public static partial void SetupCodeMade(ILogger logger, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
+    public static partial void SetupCodePreset(ILogger logger, string variable);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The setup code {Variable} sets is shorter than {Length} letters and digits, so it is easier to guess than one the box makes. It is used all the same; set a longer one, or leave {Variable} unset on a real installation")]
+    public static partial void SetupCodePresetWeak(ILogger logger, string variable, int length);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A first-run setup from {Source} was refused: the setup code was missing or wrong. The code is in the line \"First-run setup code\" this log printed at start, or is the one BULLSEYE_SETUP_CODE sets")]
+    public static partial void SetupCodeRefused(ILogger logger, IPAddress? source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A first-run setup from {Source} was turned away for {RetryAfterSeconds} s: too many wrong setup codes")]
+    public static partial void SetupTurnedAway(ILogger logger, IPAddress? source, int retryAfterSeconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Variable} is still set, but an account exists, so it changes nothing. Remove it from the environment: it is a password kept in clear beside the installation")]
     public static partial void AdminPasswordStillSet(ILogger logger, string variable);

@@ -164,7 +164,8 @@
               "schema": {
                 "required": [
                   "username",
-                  "password"
+                  "password",
+                  "setupCode"
                 ],
                 "type": "object",
                 "properties": {
@@ -175,6 +176,12 @@
                     ]
                   },
                   "password": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "setupCode": {
                     "type": [
                       "null",
                       "string"
@@ -239,6 +246,16 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {

@@ -24,6 +24,10 @@ services:
       # whoever opens it first becomes the admin. Remove the password from .env after the first start.
       BULLSEYE_ADMIN_USER: ${BULLSEYE_ADMIN_USER:-}
       BULLSEYE_ADMIN_PASSWORD: ${BULLSEYE_ADMIN_PASSWORD:-}
+      # Without them the first-run page asks for a one-time setup code, which the box prints to its
+      # log at each start until the first account exists (docker logs <container>). Automation that
+      # sets up a fresh box may preset the code here instead; the log then does not print it.
+      BULLSEYE_SETUP_CODE: ${BULLSEYE_SETUP_CODE:-}
       # The port a browser uses for HTTPS, which the plain-HTTP redirect names: the published one.
       BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_HTTPS_PUBLISH:-443}
       # The names the box is opened by (nvr.lan, a public name), comma-separated; its IP address,

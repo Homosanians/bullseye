@@ -16,8 +16,9 @@ recordings.
    `docker-compose.yml`, and `.env.example` renamed to `.env`.
 2. In `.env`, set `BULLSEYE_ADMIN_PASSWORD` to a password of at least ten characters
    (`BULLSEYE_ADMIN_USER` is `admin` unless you change it).
-   - If you leave the password empty, the web page asks for the first account, and whoever opens
-     the page first becomes the admin.
+   - If you leave the password empty, the web page asks for the first account and for a
+     **setup code**, so that only someone who can read the server's log can make it. See
+     [The setup code](#the-setup-code).
    - The variables are read on the first start only. **Remove `BULLSEYE_ADMIN_PASSWORD` from
      `.env` once the server has started**: kept there, it is your password in clear beside the
      installation, and changing it later changes nothing.
@@ -27,6 +28,24 @@ recordings.
    web page answers.
 4. Open `https://<address of the machine>/`. The browser warns about the certificate: the server made
    it itself. See [HTTPS and the certificate](#https-and-the-certificate) to trust it. Then sign in.
+
+### The setup code
+
+While the server has no account, it makes a one-time setup code at each start and prints it to its
+log. The first-run page asks for it with the first account.
+
+- Find it with `docker compose logs bullseye` in the directory of the compose file, or
+  `docker logs <container>` with the name `docker compose ps` shows, in the line
+  `First-run setup code: ABCD-EFGH-JKMN`. Case, spaces and dashes do not matter when you type it.
+- A restart makes a new code; the old one stops working. Once the first account exists there is no
+  code any more, and the page signs in instead.
+- Wrong codes slow down further attempts from the same address, as wrong passwords do. Behind a proxy
+  that is not declared in proxy mode, or a NAT shared with others, every client is that one address,
+  so someone else's wrong tries can make you wait too. A restart of the server clears the wait (and
+  makes a new code), or make the first account with the two admin variables instead.
+- **Automation** that sets up a fresh server (tests, scripts) may set `BULLSEYE_SETUP_CODE` in `.env`
+  to a code of its own. The log then says a preset code is in use and does not print it, and warns
+  when it is shorter than 12 letters and digits. Leave it unset on a real installation.
 
 Then add your cameras under **Devices → Add camera**.
 
@@ -160,8 +179,8 @@ one-word name (`nvr`), a `.local` or `.home.arpa` name, and the names in `BULLSE
   web page elsewhere from reaching the server by pointing its own name at the server's address.
 - **A name your router or DNS gives the server** (`nvr.lan`, `nvr.fritz.box`) and any public name
   must be listed.
-- The first account can be made on the first-run screen through any accepted name, or with the
-  two admin variables.
+- The first account can be made on the first-run screen through any accepted name, with the
+  [setup code](#the-setup-code) from the server's log, or with the two admin variables.
 
 ## Signing in
 

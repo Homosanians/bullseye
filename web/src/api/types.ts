@@ -135,6 +135,12 @@ export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-record
 /** 409: the first account exists already. */
 export const PROBLEM_SETUP_DONE = 'urn:bullseye:problem:setup-done';
 /**
+ * 422: the first-run setup came without the setup code the box printed to its log at start, or
+ * with a wrong one; the field error's path is `setupCode`. Wrong codes are throttled like wrong
+ * passwords (429 `PROBLEM_TOO_MANY_ATTEMPTS`).
+ */
+export const PROBLEM_SETUP_CODE_REFUSED = 'urn:bullseye:problem:setup-code-refused';
+/**
  * 400: the box was reached by a name that is not its own: every request, the first-run setup
  * included, must come by the box's IP address, `localhost`, a local name or a name the operator
  * listed. The title and detail say so. The web app is not served by such a name either, so it
@@ -322,10 +328,18 @@ export interface Session {
   me: Me | null;
 }
 
-/** For `POST setup` (makes the first admin and signs in) and `POST session`. */
+/** For `POST session`, and with the setup code for `POST setup`. */
 export interface Credentials {
   username: string;
   password: string;
+}
+
+/**
+ * For `POST setup` (makes the first admin and signs in): the account, and the one-time code the
+ * box printed to its log at start. Case, spaces and dashes in the code do not matter.
+ */
+export interface SetupRequest extends Credentials {
+  setupCode: string;
 }
 
 // ---------- Devices ----------
@@ -2361,9 +2375,10 @@ export interface ApiRoutes {
   'GET session': Route<undefined, Session>;
   /**
    * Makes the first admin and signs in (200). 409 `PROBLEM_SETUP_DONE` once an account exists;
-   * 422 `PROBLEM_VALIDATION`.
+   * 422 `PROBLEM_SETUP_CODE_REFUSED` without the right setup code, `PROBLEM_VALIDATION`; 429
+   * `PROBLEM_TOO_MANY_ATTEMPTS` with `Retry-After` after too many wrong codes.
    */
-  'POST setup': Route<Credentials, Session>;
+  'POST setup': Route<SetupRequest, Session>;
   /** Signs in (200). 422 `PROBLEM_SIGN_IN_REFUSED`; 429 `PROBLEM_TOO_MANY_ATTEMPTS` with `Retry-After`. */
   'POST session': Route<Credentials, Session>;
   /** Signs out (204). Without a session it is a 401 like any other call. */

@@ -45,6 +45,9 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 {
     public const string AdminUser = "admin";
     public const string AdminPassword = "sim-admin-password";
+
+    /// <summary>The first-run setup code of a box started without an admin, preset as <c>BULLSEYE_SETUP_CODE</c> would.</summary>
+    public const string SetupCode = "TEST-SETUP-CODE";
     public const int CheapIterations = 1_000;
 
     /// <summary>The address of <see cref="Client"/>.</summary>
@@ -165,6 +168,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         WebRoot = Path.Combine(directory, "no-web"),
         AdminUser = withAdmin ? AdminUser : null,
         AdminPassword = withAdmin ? AdminPassword : null,
+        SetupCode = withAdmin ? null : SetupCode,
         ExposeOpenApi = true,
 
         // The test server's name: listed, as an operator would list the name the box is reached by.

@@ -131,6 +131,7 @@ public static class ControlApp
             services.GetRequiredService<Meter>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new SignInThrottle(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(_ => new SetupCode());
         builder.Services.AddSingleton(services => new SignInService(
             services.GetRequiredService<AccountStore>(),
             services.GetRequiredService<SignInThrottle>(),
@@ -1296,6 +1297,7 @@ public static class ControlApp
             accounts.UserDeleted += marks.ForgetUser;
             marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
             MakeFirstAdmin(logger, accounts, options);
+            ArmSetupCode(logger, accounts, app.Services.GetRequiredService<SetupCode>(), options);
             DescribeListeners(logger, app, options);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
@@ -1370,6 +1372,32 @@ public static class ControlApp
         }
 
         ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+    }
+
+    /// <summary>
+    /// A box still without an account gets this start's setup code, which the first-run screen asks for. A made code is printed
+    /// here, once; a preset one (<see cref="SetupCode.Variable"/>) is not. Warning, so that a quieter log level still shows it.
+    /// </summary>
+    private static void ArmSetupCode(ILogger logger, AccountStore accounts, SetupCode code, ControlOptions options)
+    {
+        if (accounts.AnyUser())
+        {
+            code.Retire();
+            return;
+        }
+
+        if (code.Arm(options.SetupCode) is { } shown)
+        {
+            ControlLog.SetupCodeMade(logger, shown);
+        }
+        else
+        {
+            ControlLog.SetupCodePreset(logger, SetupCode.Variable);
+            if (code.PresetIsWeak)
+            {
+                ControlLog.SetupCodePresetWeak(logger, SetupCode.Variable, SetupCode.Length);
+            }
+        }
     }
 
     /// <summary>The first account from the environment, when there is none yet. A later start with other values changes nothing.</summary>

@@ -270,7 +270,7 @@ public class SessionApiTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: false);
         Assert.Equal("setup", await StateOf(host.Client));
 
-        (HttpStatusCode status, JsonElement body) = await ReadAsync(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "owner", password = "short" }));
+        (HttpStatusCode status, JsonElement body) = await ReadAsync(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "owner", password = "short", setupCode = ControlHostFixture.SetupCode }));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
         Assert.Equal("urn:bullseye:problem:validation", body.GetProperty("type").GetString());
         JsonElement error = Assert.Single(body.GetProperty("errors").EnumerateArray());
@@ -278,13 +278,13 @@ public class SessionApiTests
         Assert.Contains(PasswordHasher.MinPasswordLength.ToString(System.Globalization.CultureInfo.InvariantCulture), error.GetProperty("message").GetString(), StringComparison.Ordinal);
         Assert.Equal("setup", await StateOf(host.Client));
 
-        using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "owner", password = "a-long-enough-password" });
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "owner", password = "a-long-enough-password", setupCode = ControlHostFixture.SetupCode });
         Assert.Equal(HttpStatusCode.OK, made.StatusCode);
         Assert.NotNull(SetCookie.Named(made, Session));
         Assert.Equal("/api/v1/session", SetCookie.Named(made, Browser)!["path"]);
         Assert.Equal("signedIn", await StateOf(host.Client));
 
-        (status, body) = await ReadAsync(await host.NewBrowser().PostAsJsonAsync("api/v1/setup", new { username = "intruder", password = "another-long-password" }));
+        (status, body) = await ReadAsync(await host.NewBrowser().PostAsJsonAsync("api/v1/setup", new { username = "intruder", password = "another-long-password", setupCode = ControlHostFixture.SetupCode }));
         Assert.Equal(HttpStatusCode.Conflict, status);
         Assert.Equal("urn:bullseye:problem:setup-done", body.GetProperty("type").GetString());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SignIn(host.NewBrowser(), "intruder", "another-long-password")).StatusCode);
@@ -295,7 +295,7 @@ public class SessionApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
-        (HttpStatusCode status, JsonElement body) = await ReadAsync(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "intruder", password = "another-long-password" }));
+        (HttpStatusCode status, JsonElement body) = await ReadAsync(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = "intruder", password = "another-long-password", setupCode = ControlHostFixture.SetupCode }));
 
         Assert.Equal(HttpStatusCode.Conflict, status);
         Assert.Equal("urn:bullseye:problem:setup-done", body.GetProperty("type").GetString());
@@ -308,7 +308,7 @@ public class SessionApiTests
 
         HttpClient[] browsers = [.. Enumerable.Range(0, 8).Select(i => host.NewBrowser(IPAddress.Parse($"192.0.2.{30 + i}")))];
         HttpResponseMessage[] answers = await Task.WhenAll(browsers.Select((browser, i) =>
-            browser.PostAsJsonAsync("api/v1/setup", new { username = $"owner-{i}", password = "a-long-enough-password" })));
+            browser.PostAsJsonAsync("api/v1/setup", new { username = $"owner-{i}", password = "a-long-enough-password", setupCode = ControlHostFixture.SetupCode })));
 
         Assert.Equal(1, answers.Count(answer => answer.StatusCode == HttpStatusCode.OK));
         Assert.Equal(7, answers.Count(answer => answer.StatusCode == HttpStatusCode.Conflict));
@@ -414,11 +414,14 @@ public class SessionApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: path.EndsWith("session", StringComparison.Ordinal));
 
-        using HttpResponseMessage answer = await host.Client.PostAsync(path, new StringContent("{}", Encoding.UTF8, "application/json"));
+        // Setup looks at its code first: with the right one, and nothing else, it names the two missing fields.
+        bool setup = path.EndsWith("setup", StringComparison.Ordinal);
+        string json = setup ? $"{{\"setupCode\":\"{ControlHostFixture.SetupCode}\"}}" : "{}";
+        using HttpResponseMessage answer = await host.Client.PostAsync(path, new StringContent(json, Encoding.UTF8, "application/json"));
         (HttpStatusCode status, JsonElement body) = await ReadAsync(answer);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
-        if (path.EndsWith("setup", StringComparison.Ordinal))
+        if (setup)
         {
             Assert.Equal(["username", "password"], body.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
         }
@@ -522,7 +525,7 @@ public class SessionApiTests
         string name = "typed-name-" + new string('n', 80);
         const string Password = "pw-typed";
 
-        string answered = await (await host.Client.PostAsJsonAsync("api/v1/setup", new { username = name, password = Password })).Content.ReadAsStringAsync();
+        string answered = await (await host.Client.PostAsJsonAsync("api/v1/setup", new { username = name, password = Password, setupCode = ControlHostFixture.SetupCode })).Content.ReadAsStringAsync();
 
         Assert.Contains("urn:bullseye:problem:validation", answered, StringComparison.Ordinal);
         Assert.DoesNotContain("typed-name", answered, StringComparison.Ordinal);
@@ -541,8 +544,8 @@ public class SessionApiTests
 
         void Keep(HttpResponseMessage answer) => tokens.AddRange(SetCookie.Of(answer).Where(cookie => !cookie.Deletes).Select(cookie => cookie.Value));
 
-        await host.Client.PostAsJsonAsync("api/v1/setup", new { username = Owner, password = "short-pw" });
-        Keep(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = Owner, password = OwnerPassword }));
+        await host.Client.PostAsJsonAsync("api/v1/setup", new { username = Owner, password = "short-pw", setupCode = ControlHostFixture.SetupCode });
+        Keep(await host.Client.PostAsJsonAsync("api/v1/setup", new { username = Owner, password = OwnerPassword, setupCode = ControlHostFixture.SetupCode }));
         await host.Client.DeleteAsync("api/v1/session");
         HttpClient other = host.NewBrowser(Guesser);
         for (int attempt = 0; attempt < 8; attempt++)

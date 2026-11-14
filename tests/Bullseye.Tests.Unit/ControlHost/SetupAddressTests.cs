@@ -30,7 +30,7 @@ public class SetupAddressTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: false);
 
-        using HttpResponseMessage refused = await host.Client.SendAsync(SetupAt("evil.example:8080", new { username = "attacker", password = "a-long-enough-password" }));
+        using HttpResponseMessage refused = await host.Client.SendAsync(SetupAt("evil.example:8080", new { username = "attacker", password = "a-long-enough-password", setupCode = ControlHostFixture.SetupCode }));
         string text = await refused.Content.ReadAsStringAsync();
         JsonElement body = JsonDocument.Parse(text).RootElement;
 
@@ -43,7 +43,7 @@ public class SetupAddressTests
         Assert.Empty(SetCookie.Of(refused));
         Assert.False(host.Services.GetRequiredService<AccountStore>().AnyUser());
 
-        using HttpResponseMessage made = await host.Client.SendAsync(SetupAt("192.0.2.10:8443", new { username = "owner", password = "a-long-enough-password" }));
+        using HttpResponseMessage made = await host.Client.SendAsync(SetupAt("192.0.2.10:8443", new { username = "owner", password = "a-long-enough-password", setupCode = ControlHostFixture.SetupCode }));
         Assert.Equal(HttpStatusCode.OK, made.StatusCode);
     }
 
@@ -67,7 +67,7 @@ public class SetupAddressTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(withAdmin: false);
 
-        using HttpResponseMessage made = await host.Client.SendAsync(SetupAt(authority, new { username = "owner", password = "a-long-enough-password" }));
+        using HttpResponseMessage made = await host.Client.SendAsync(SetupAt(authority, new { username = "owner", password = "a-long-enough-password", setupCode = ControlHostFixture.SetupCode }));
 
         Assert.Equal(HttpStatusCode.OK, made.StatusCode);
     }

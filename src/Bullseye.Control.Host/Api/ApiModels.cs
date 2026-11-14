@@ -205,11 +205,21 @@ internal static class UserWire
         [.. scope.Cameras.Order(StringComparer.Ordinal)]);
 }
 
-/// <summary>The body of <c>POST session</c> and <c>POST setup</c>. Either member may be missing from the JSON, which reads as null.</summary>
+/// <summary>The body of <c>POST session</c>. Either member may be missing from the JSON, which reads as null.</summary>
 public sealed record CredentialsModel(string? Username, string? Password)
 {
     /// <summary>Without the password, nor the name: a record prints every member, and people type passwords into the name field.</summary>
     public override string ToString() => nameof(CredentialsModel);
+}
+
+/// <summary>
+/// The body of <c>POST setup</c>: the first admin's name and password, and the one-time code the box printed to its log at start
+/// (<paramref name="SetupCode"/>). Any member may be missing from the JSON, which reads as null.
+/// </summary>
+public sealed record SetupModel(string? Username, string? Password, string? SetupCode)
+{
+    /// <summary>Without the password, the code, nor the name: a record prints every member.</summary>
+    public override string ToString() => nameof(SetupModel);
 }
 
 /// <summary>One refused field of a 422 <c>validation</c> problem. <paramref name="Message"/> is plain text and never repeats the value.</summary>
