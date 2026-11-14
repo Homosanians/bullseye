@@ -116,6 +116,17 @@ export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST
 export const filterHref = (filterId: string) => eventsHref(`filter:${filterId}`);
 
 /**
+ * The Detections search of one camera's people (1k D13): where "Make a filter for this camera" goes from the camera's
+ * Autotrack card, its camera and Person already chosen, for Save as filter.
+ */
+export const cameraPeopleHref = (cameraId: string) =>
+  eventsHref('detections', {
+    ...LIST_AS_IS,
+    cameras: [cameraId],
+    types: ['server_analytics.person'],
+  });
+
+/**
  * The Events page's address for an old one (E-R1), or null when `areaId` is not one of them. An
  * old bookmark, an open tab or a link lands on the same results:
  * - `#/search?…` is the same search: its list (`show`, All events when it named none) and its

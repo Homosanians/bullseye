@@ -139,6 +139,7 @@ import {
   type PtzFollowMessage,
   type PtzFollowState,
   type AutotrackChange,
+  type CameraFollowRule,
   type PtzResponse,
   type PtzRewritten,
   type PtzSelfTest,
@@ -1014,7 +1015,24 @@ export function isPtzFollowState(value: unknown): value is PtzFollowState {
     (value.startedBy === null || isOneOf(['person', 'filter'] as const, value.startedBy)) &&
     isNullable(isString)(value.userName) &&
     isNullable(isIso)(value.startedAt) &&
-    isNullable(isPtzFollowBox)(value.box)
+    isNullable(isPtzFollowBox)(value.box) &&
+    (value.filterId === undefined || isNullable(isString)(value.filterId)) &&
+    (value.filterName === undefined || isNullable(isString)(value.filterName))
+  );
+}
+
+/** A camera's follow rule (1k D13): the filter that starts its follows, and the filters that may. */
+export function isCameraFollowRule(value: unknown): value is CameraFollowRule {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.filterId) &&
+    isNullable(isString)(value.filterName) &&
+    isNullable(isString)(value.ruleId) &&
+    typeof value.on === 'boolean' &&
+    Array.isArray(value.filters) &&
+    value.filters.every(
+      (choice: unknown) => isRecord(choice) && isString(choice.filterId) && isString(choice.name),
+    )
   );
 }
 
@@ -1043,7 +1061,9 @@ export function isAutotrackChange(value: unknown): value is AutotrackChange {
     isOneOf(['person', 'filter'] as const, value.startedBy) &&
     (value.reason === undefined || isString(value.reason)) &&
     (value.by === undefined || isString(value.by)) &&
-    isIso(value.at)
+    isIso(value.at) &&
+    (value.filterId === undefined || isString(value.filterId)) &&
+    (value.filterName === undefined || isString(value.filterName))
   );
 }
 

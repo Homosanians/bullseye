@@ -93,6 +93,23 @@ public sealed class FilterRulesTests
         Assert.Equal(new KeepFootageParams(), FilterRuleParams.FromJson(FilterRuleKinds.KeepFootage, """{"version":1}"""));
     }
 
+    [Fact]
+    public void A_follow_rule_names_its_camera_and_gives_no_verdict_and_a_filter_covers_the_cameras_it_lets_through()
+    {
+        Assert.Equal("""{"version":1,"camera_id":"gate"}""", FilterRuleParams.ToJson(new PtzAutotrackParams("gate")));
+        Assert.Equal(new PtzAutotrackParams("gate"), FilterRuleParams.FromJson(FilterRuleKinds.PtzAutotrack, """{"version":1,"camera_id":"gate"}"""));
+        Assert.Null(FilterRuleParams.FromJson(FilterRuleKinds.PtzAutotrack, """{"version":1,"camera_id":""}"""));
+        Assert.Null(FilterRuleParams.FromJson(FilterRuleKinds.PtzAutotrack, """{"version":1}"""));
+        Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([Rule("f", FilterRuleKinds.PtzAutotrack, new PtzAutotrackParams("gate"))], new Dictionary<string, Filter> { ["f"] = Filter("f", "gate") }, On("gate"), Context, Now));
+
+        Assert.True(FilterConditions.Everything.Covers("gate"));
+        Assert.True(new FilterConditions([new CameraCondition(Pick.Only("gate", "yard"))]).Covers("gate"));
+        Assert.False(new FilterConditions([new CameraCondition(Pick.Only("yard"))]).Covers("gate"));
+        Assert.False(new FilterConditions([new CameraCondition(new Pick<string>([], ["gate"]))]).Covers("gate"));
+        Assert.True(new FilterConditions([new AnyOfCondition([[new CameraCondition(Pick.Only("yard"))], [new CameraCondition(Pick.Only("gate"))]])]).Covers("gate"));
+        Assert.False(new FilterConditions([new AnyOfCondition([[new CameraCondition(Pick.Only("yard"))]])]).Covers("gate"));
+    }
+
     [Theory]
     [InlineData("priority", """{"version":2,"level":"urgent"}""")]
     [InlineData("priority", """{"version":1,"level":"loud"}""")]

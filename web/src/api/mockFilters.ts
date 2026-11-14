@@ -30,6 +30,7 @@ import {
   SUBSCRIPTION_CHANNELS,
   type AlertRule,
   type ApiRoutes,
+  type CameraFollowRule,
   type BoxEventModel,
   type FeedView,
   type FieldError,
@@ -80,6 +81,10 @@ export interface FiltersEnv {
   userIds?: () => readonly string[];
   /** A zone's name by its id, for the zones an event entered ("Why is this here?"). */
   zoneName?: (zoneId: string) => string | undefined;
+  /** A camera's name, or undefined for no such camera (1k D13: a follow rule names a camera). */
+  cameraName?: (cameraId: string) => string | undefined;
+  /** Why a camera may not follow, in the box's words; null when it may (1k D13: a follow rule's camera). */
+  followRefusal?: (cameraId: string) => string | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -95,6 +100,11 @@ function mockNotifiesAbout(filter: SavedFilter, cameraId: string): boolean {
     const trigger = filter.builtIn.slice(FILTER_SYSTEM_PREFIX.length);
     return trigger === 'camera_offline' || trigger === 'camera_online' || trigger.includes('.');
   }
+  return mockCovers(filter, cameraId);
+}
+
+/** As the box's `FilterConditions.Covers` (1k D13): every camera condition lets the camera through, some OR group does. */
+function mockCovers(filter: SavedFilter, cameraId: string): boolean {
   const passes = (group: readonly FilterCondition[]): boolean =>
     group.every((condition) =>
       condition.kind === 'camera'
@@ -435,6 +445,61 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   const find = (id: string) => all().find((filter) => filter.id === id);
   const isSystem = (filter: SavedFilter) =>
     filter.builtIn?.startsWith(FILTER_SYSTEM_PREFIX) === true;
+
+  /** The follow rules naming a camera (1k D13): at most one. */
+  const followRulesOf = (cameraId: string) =>
+    [...rules.values()].filter(
+      (rule) => rule.kind === 'ptz_autotrack' && rule.params?.camera_id === cameraId,
+    );
+  const followRuleOf = (cameraId: string): CameraFollowRule => {
+    const rule = followRulesOf(cameraId)[0];
+    const filter = rule ? find(rule.filterId) : undefined;
+    return {
+      filterId: filter?.id ?? null,
+      filterName: filter?.name ?? null,
+      ruleId: rule?.id ?? null,
+      on: rule?.on ?? false,
+      filters: all()
+        .filter(
+          (one) =>
+            one.ownerUserId === null &&
+            !isSystem(one) &&
+            one.conditions !== null &&
+            mockCovers(one, cameraId),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((one) => ({ filterId: one.id, name: one.name })),
+    };
+  };
+  /** As the box's `FollowRuleRefused`: a camera the filter covers, that may follow, that no other filter starts. */
+  const followRuleRefused = (
+    filter: SavedFilter,
+    cameraId: string,
+    ruleId: string | null,
+    replacing = false,
+  ): Answer<never> | null => {
+    const name = env.cameraName?.(cameraId);
+    const field = (message: string) =>
+      invalid('The request cannot be used as it is', [{ path: 'params.camera_id', message }]);
+    if (name === undefined) return field('Pick a camera of this box.');
+    if (!mockCovers(filter, cameraId))
+      return field(
+        `This filter leaves out ${name}, so it could never start a follow there. Pick a camera the filter covers, or add ${name} to its cameras.`,
+      );
+    const why = env.followRefusal?.(cameraId) ?? null;
+    if (why !== null) return field(why);
+    const other = replacing
+      ? undefined
+      : followRulesOf(cameraId).find((rule) => rule.id !== ruleId && rule.filterId !== filter.id);
+    if (other) {
+      const otherName = find(other.filterId)?.name ?? 'another filter';
+      return problem(409, `${name} already follows by ${otherName}`, {
+        type: PROBLEM_RULE_EXISTS,
+        detail: `A camera follows by one filter. Turn it off on ${otherName}, or choose the filter in the camera's Autotrack settings.`,
+      });
+    }
+    return null;
+  };
 
   /** The filter as the reader sees it: cameras they may not see left out and counted. */
   const seen = (filter: SavedFilter): SavedFilter => {
@@ -1040,10 +1105,14 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       // An older app's priority (normal or urgent) is the filter's urgency.
       const sent = request.kind as string;
       const kind = sent === 'priority' ? 'urgency' : sent;
-      if (kind !== 'urgency' && kind !== 'keep_footage')
+      if (kind !== 'urgency' && kind !== 'keep_footage' && kind !== 'ptz_autotrack')
         return invalid('The rule was not saved', [
-          { path: 'kind', message: 'Give urgency or keep_footage.' },
+          { path: 'kind', message: 'Give urgency, keep_footage or ptz_autotrack.' },
         ]);
+      if (kind === 'ptz_autotrack') {
+        const refused = followRuleRefused(target, request.params?.camera_id ?? '', null);
+        if (refused) return refused;
+      }
       if ([...rules.values()].some((rule) => rule.filterId === id && rule.kind === kind))
         return problem(409, 'The filter has a rule of this kind already', {
           type: PROBLEM_RULE_EXISTS,
@@ -1052,7 +1121,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         id: newId('rule'),
         filterId: id,
         kind,
-        params: kind === 'urgency' ? { level: levelOf(request.params?.level) } : {},
+        params:
+          kind === 'urgency'
+            ? { level: levelOf(request.params?.level) }
+            : kind === 'ptz_autotrack'
+              ? { camera_id: request.params?.camera_id ?? '' }
+              : {},
         on: true,
         offUntil: null,
         madeByUserId: env.userId(),
@@ -1069,18 +1143,77 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!stored || stored.filterId !== id) return notFound('The rule was not found');
       const owned = oldRouteOwns(id);
       if (owned) return owned;
+      const camera = request.params?.camera_id;
+      if (stored.kind === 'ptz_autotrack' && camera !== undefined) {
+        const target = find(id);
+        const refused = target ? followRuleRefused(target, camera, stored.id) : null;
+        if (refused) return refused;
+      }
       const changed: FilterRule = {
         ...stored,
         params:
           stored.kind === 'urgency' && request.params?.level
             ? { level: levelOf(request.params.level) }
-            : stored.params,
+            : stored.kind === 'ptz_autotrack' && camera !== undefined
+              ? { camera_id: camera }
+              : stored.params,
         on: request.on ?? stored.on,
         offUntil: request.offUntil ?? null,
         updated: at(),
       };
       rules.set(changed.id, changed);
       return ok(200, structuredClone(changed));
+    },
+
+    'GET devices/{id}/ptz/follow/rule': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (env.cameraName?.(id) === undefined) return notFound('The device was not found');
+      return ok(200, followRuleOf(id));
+    },
+
+    'PUT devices/{id}/ptz/follow/rule': (request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (env.cameraName?.(id) === undefined) return notFound('The device was not found');
+      const current = followRulesOf(id);
+      const wanted = request.filterId;
+      if (wanted !== null) {
+        const target = find(wanted);
+        if (!target)
+          return invalid('The request cannot be used as it is', [
+            { path: 'filterId', message: 'Pick a filter of this box.' },
+          ]);
+        const kept = current.find((rule) => rule.filterId === wanted);
+        if (kept) {
+          if (!kept.on) rules.set(kept.id, { ...kept, on: true, offUntil: null, updated: at() });
+        } else {
+          const refused = followRuleRefused(target, id, null, true);
+          if (refused) return refused;
+          if (
+            [...rules.values()].some(
+              (rule) => rule.filterId === wanted && rule.kind === 'ptz_autotrack',
+            )
+          )
+            return problem(409, `${target.name} starts another camera's follows`, {
+              type: PROBLEM_RULE_EXISTS,
+              detail:
+                "A filter starts one camera's follows. Pick another filter, or make one for this camera.",
+            });
+          const made: FilterRule = {
+            id: newId('rule'),
+            filterId: wanted,
+            kind: 'ptz_autotrack',
+            params: { camera_id: id },
+            on: true,
+            offUntil: null,
+            madeByUserId: env.userId(),
+            created: at(),
+            updated: at(),
+          };
+          rules.set(made.id, made);
+        }
+      }
+      for (const old of current) if (old.filterId !== wanted) rules.delete(old.id);
+      return ok(200, followRuleOf(id));
     },
 
     'DELETE filters/{id}/rules/{ruleId}': (_request, id, query) => {

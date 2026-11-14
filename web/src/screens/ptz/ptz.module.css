@@ -871,8 +871,17 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
   cursor: default;
+}
+
+/* "Following (rule: …)": a long filter name is cut with an ellipsis on a small tile; the whole name is in the badge's title. */
+.followBadgeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */

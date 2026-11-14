@@ -136,7 +136,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// 1k D2: follow the track at a point. Answered on the camera's thread at its next unit or frame; a runner that has stopped answers
     /// <see cref="FollowTarget.NotRunning"/> at once. The caller bounds the wait, since a quiet feed takes it late.
     /// </summary>
-    public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels, FollowTicket ticket)
+    /// <param name="number">Above 0: follow the track of that number instead (1k Task 11: a filter's start), the point unused.</param>
+    public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels, FollowTicket ticket, long number = 0)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         var reply = new TaskCompletionSource<FollowOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -146,7 +147,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             return reply.Task;
         }
 
-        _inbox.Enqueue(new DriverCommand.Follow(x, y, labels, ticket, outcome => reply.TrySetResult(outcome)));
+        _inbox.Enqueue(new DriverCommand.Follow(x, y, labels, ticket, outcome => reply.TrySetResult(outcome), number));
         return reply.Task;
     }
 
@@ -158,6 +159,18 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     /// <summary>D30's id of the camera's track numbered <paramref name="number"/>.</summary>
     public string TrackId(long number) => _trackPrefix() + ":" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The number of the camera's track whose D30 id is <paramref name="trackId"/>; 0 when it is not one of this start's (1k Task 11).</summary>
+    public long TrackNumber(string trackId)
+    {
+        ArgumentNullException.ThrowIfNull(trackId);
+        string prefix = _trackPrefix() + ":";
+        return trackId.StartsWith(prefix, StringComparison.Ordinal)
+            && long.TryParse(trackId.AsSpan(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long number)
+            && number > 0
+            ? number
+            : 0;
+    }
 
     public void Configure(CameraSettings settings) => _inbox.Enqueue(new DriverCommand.Reconfigure(settings));
 

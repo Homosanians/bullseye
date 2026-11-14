@@ -748,6 +748,71 @@ test('rules: urgency Normal | Important | Critical (normal is no rule), keep foo
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
+test('follow with a PTZ camera: only a turning camera the filter covers, its rule written at once; Off takes it away', async () => {
+  // 1k D13: the gate turns and the filter covers it; the yard turns too, but the filter leaves it out.
+  const caps = await createApiClient({ fetch: createMockControlPlane().fetch }).getPtzCapabilities(
+    'yard',
+  );
+  const box = stubBox(({ method, path }) =>
+    method === 'GET' && /^devices\/(gate|yard)\/ptz\/capabilities$/.test(path)
+      ? { status: 200, body: caps }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  const rules = await card('For everyone');
+  const follow = await within(rules).findByRole('combobox', { name: 'Follow with a PTZ camera' });
+  expect(follow).toHaveTextContent('Off');
+  expect(posted(box, 'GET', /^devices\/yard\/ptz\/capabilities$/)).toHaveLength(0);
+
+  await chooseOption('Follow with a PTZ camera', 'Gate', user);
+  await waitFor(() => {
+    expect(posted(box, 'POST', /^filters\/door\/rules$/)[0]?.body).toEqual({
+      kind: 'ptz_autotrack',
+      params: { camera_id: 'gate' },
+    });
+  });
+  await waitFor(() => {
+    expect(follow).toHaveTextContent('Gate');
+  });
+  await chooseOption('Follow with a PTZ camera', 'Off', user);
+  await waitFor(() => {
+    expect(posted(box, 'DELETE', /^filters\/door\/rules\/rule-ptz_autotrack$/)).toHaveLength(1);
+  });
+  // Saved at once, for everyone: the filter is no draft.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('a camera that may not follow is refused on the picker in the box’s plain words', async () => {
+  const caps = await createApiClient({ fetch: createMockControlPlane().fetch }).getPtzCapabilities(
+    'yard',
+  );
+  const words =
+    "Autotrack is off for Gate. Switch on Autotrack in the camera's PTZ settings first.";
+  const box = stubBox(({ method, path }) =>
+    method === 'GET' && path === 'devices/gate/ptz/capabilities'
+      ? { status: 200, body: caps }
+      : method === 'POST' && path === 'filters/door/rules'
+        ? {
+            status: 422,
+            body: {
+              type: 'about:blank',
+              title: 'The request cannot be used as it is',
+              status: 422,
+              errors: [{ path: 'params.camera_id', message: words }],
+            },
+          }
+        : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  const rules = await card('For everyone');
+  const follow = await within(rules).findByRole('combobox', { name: 'Follow with a PTZ camera' });
+  await chooseOption('Follow with a PTZ camera', 'Gate', user);
+  await waitFor(() => {
+    expect(follow).toHaveAccessibleDescription(/Autotrack is off for Gate/);
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 test('a migrated "normal" urgency rule reads plainly as Normal; Critical changes that rule', async () => {
   const normal: FilterRule = {
     id: 'rule-old',

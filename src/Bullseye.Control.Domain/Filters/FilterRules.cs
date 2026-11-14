@@ -25,7 +25,13 @@ public static class FilterRuleKinds
     /// <summary>The event's footage is event footage (the keeping, which today reads "alert").</summary>
     public const string KeepFootage = "keep_footage";
 
-    // Later kinds, each with its own params record and its own reader, not built yet: "ptz_autotrack" (1k), "webhook", "mqtt", "siren".
+    /// <summary>
+    /// 1k D13: a confirmed track on the PTZ camera of <see cref="PtzAutotrackParams.CameraId"/> that the filter matches starts a follow of that
+    /// track, at autotrack's priority. The filter gives the zone and the object types; a camera has at most one such rule.
+    /// </summary>
+    public const string PtzAutotrack = "ptz_autotrack";
+
+    // Later kinds, each with its own params record and its own reader, not built yet: "webhook", "mqtt", "siren".
 }
 
 /// <summary>
@@ -83,6 +89,10 @@ public abstract record FilterRuleParams
                     }
                     : null,
                 FilterRuleKinds.KeepFootage => new KeepFootageParams(),
+                FilterRuleKinds.PtzAutotrack => root.TryGetProperty("camera_id", out JsonElement camera) && camera.ValueKind == JsonValueKind.String
+                    && camera.GetString() is { Length: > 0 } cameraId
+                    ? new PtzAutotrackParams(cameraId)
+                    : null,
                 _ => null,
             };
         }
@@ -114,6 +124,16 @@ public sealed record KeepFootageParams : FilterRuleParams
 {
     protected override void Write(Utf8JsonWriter json)
     {
+    }
+}
+
+/// <summary>The params of a <see cref="FilterRuleKinds.PtzAutotrack"/> rule (1k D13): the PTZ camera that follows what the filter matches on it.</summary>
+public sealed record PtzAutotrackParams(string CameraId) : FilterRuleParams
+{
+    protected override void Write(Utf8JsonWriter json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        json.WriteString("camera_id", CameraId);
     }
 }
 

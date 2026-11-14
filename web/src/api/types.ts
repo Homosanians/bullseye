@@ -898,6 +898,9 @@ export interface PtzFollowState {
   userName: string | null;
   startedAt: string | null;
   box: PtzFollowBox | null;
+  /** A follow a filter started (1k D13): the filter, and its name as at the start. */
+  filterId?: string | null;
+  filterName?: string | null;
 }
 
 /**
@@ -930,6 +933,27 @@ export interface AutotrackChange {
   reason?: FollowEndReason;
   by?: string;
   at: string;
+  /** A follow a filter started (1k D13): the filter, and its name as at the start, for "Following (rule: …)". */
+  filterId?: string;
+  filterName?: string;
+}
+
+/** A filter that may start a PTZ camera's follows (1k D13): a public filter that covers the camera. */
+export interface AutotrackRuleChoice {
+  filterId: string;
+  name: string;
+}
+
+/**
+ * Which filter starts a PTZ camera's follows by itself (1k D13, admins): its `ptz_autotrack` rule's filter (nulls when none), whether
+ * the rule is on, and the filters that may. The rule lives on the filter; the camera's Autotrack card and the filter's rules show it alike.
+ */
+export interface CameraFollowRule {
+  filterId: string | null;
+  filterName: string | null;
+  ruleId: string | null;
+  on: boolean;
+  filters: AutotrackRuleChoice[];
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -2573,6 +2597,14 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/follow/stop': Route<undefined, undefined>;
   /** The camera's follow now. */
   'GET devices/{id}/ptz/follow': Route<undefined, PtzFollowState>;
+  /** Admins: which filter starts the camera's follows by itself, and the public filters that cover it (1k D13). */
+  'GET devices/{id}/ptz/follow/rule': Route<undefined, CameraFollowRule>;
+  /**
+   * Admins: the filter that starts the camera's follows (null for none): the same `ptz_autotrack` rule on that filter that
+   * `filters/{id}/rules` writes, moved off any other filter. 422 in plain words when the filter does not cover the camera or the
+   * camera may not follow; 409 `PROBLEM_RULE_EXISTS` when that filter starts another camera's follows.
+   */
+  'PUT devices/{id}/ptz/follow/rule': Route<{ filterId: string | null }, CameraFollowRule>;
 
   // ---------- Phase 1b ----------
 
@@ -3942,8 +3974,8 @@ export interface FilterAudience {
 export type FilterAudienceDraft =
   | { audience: 'everyone'; channels: SubscriptionChannel[] | null; level?: NoticeLevel }
   | { audience: 'chosen' };
-/** The urgency rule (normal, important, critical; normal is no rule) and keep footage. */
-export const FILTER_RULE_KINDS = ['urgency', 'keep_footage'] as const;
+/** The urgency rule (normal, important, critical; normal is no rule), keep footage, and a PTZ camera's follow (1k D13). */
+export const FILTER_RULE_KINDS = ['urgency', 'keep_footage', 'ptz_autotrack'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
 /** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
 export interface FilterRule {
@@ -3959,11 +3991,12 @@ export interface FilterRule {
 }
 export interface FilterRuleDraft {
   kind: FilterRuleKind;
-  params?: { level?: NoticeLevel };
+  /** `camera_id`: a `ptz_autotrack` rule's PTZ camera, one the filter covers. */
+  params?: { level?: NoticeLevel; camera_id?: string };
 }
 /** `offUntil` left out ends an off-until. */
 export interface FilterRuleChange {
-  params?: { level?: NoticeLevel };
+  params?: { level?: NoticeLevel; camera_id?: string };
   on?: boolean;
   offUntil?: string | null;
 }
@@ -4144,6 +4177,9 @@ export const FILTERS_ROUTES = [
   'GET events/{id}/explain',
   'GET subscriptions/mine/activity',
   'POST subscriptions/{id}/test',
+  // 1k D13: a PTZ camera's follow rule, which lives on a filter.
+  'GET devices/{id}/ptz/follow/rule',
+  'PUT devices/{id}/ptz/follow/rule',
 ] as const satisfies readonly RouteKey[];
 
 export const ROUTES = [

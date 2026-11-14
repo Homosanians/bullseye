@@ -110,6 +110,22 @@ public static class FollowTarget
         return inside >= 0 ? inside : near;
     }
 
+    /// <summary>The index in <paramref name="candidates"/> of the track numbered <paramref name="number"/> if it has one of <paramref name="labels"/>, or -1 (1k Task 11).</summary>
+    public static int Find(IReadOnlyList<FollowCandidate> candidates, long number, IReadOnlyCollection<string> labels)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(labels);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (candidates[i].Number == number)
+            {
+                return Asked(candidates[i], labels) ? i : -1;
+            }
+        }
+
+        return -1;
+    }
+
     private static bool Asked(FollowCandidate candidate, IReadOnlyCollection<string> labels)
     {
         if (labels.Count == 0)

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { StatusDot } from '../components/StatusDot';
 import { FollowBadge, FollowBracket } from '../screens/ptz/FollowLayer';
+import { noteAutotrack } from '../screens/ptz/followWords';
 import type { FollowControl } from '../screens/ptz/useFollow';
 import tile from '../screens/screens.module.css';
 import { DoDont } from './DoDont';
@@ -74,12 +75,36 @@ function FollowTile({ follow, name }: { follow: FollowControl; name: string }) {
   );
 }
 
+/** The events socket's word of a follow a filter started (1k D13), for the grid tile beside the others. */
+const RULE_TILE = 'ds-follow-rule';
+noteAutotrack({
+  cameraId: RULE_TILE,
+  state: 'started',
+  trackId: 'track-8',
+  label: 'person',
+  startedBy: 'filter',
+  filterId: 'ds-dune',
+  filterName: 'Dune people',
+  at: '2026-11-15T08:00:00.000Z',
+});
+
+/** A grid tile of a follow a filter started: the badge says its rule, for every viewer. */
+function RuleTile() {
+  return (
+    <figure className={tile.tile} aria-label="Gate, followed by a rule">
+      <Caption />
+      <FollowBadge deviceId={RULE_TILE} />
+    </figure>
+  );
+}
+
 function Right() {
   return (
     <div className={styles.stack}>
       <FollowTile follow={following(false)} name="Yard, following" />
       <FollowTile follow={following(true)} name="Yard, Stop pressed" />
       <FollowTile follow={ENDED} name="Yard, the follow ended" />
+      <RuleTile />
     </div>
   );
 }
@@ -111,6 +136,7 @@ function Wrong() {
       </figure>
       <p>Following… Stopping…</p>
       <p>Lost the person; going back. (Dismiss)</p>
+      <p>Following (rule 0192af7c3e)</p>
     </div>
   );
 }
@@ -120,11 +146,11 @@ export function FollowSpecimen() {
     <DoDont
       good={{
         example: <Right />,
-        why: 'a bracket on the target only, Following in the corner for every viewer, Stop beside it busy on the button, and the end said once in the badge’s place.',
+        why: 'a bracket on the target only, Following in the corner for every viewer, Stop beside it busy on the button, the end said once in the badge’s place, and a follow a filter started naming its rule in the same badge.',
       }}
       bad={{
         example: <Wrong />,
-        why: 'boxes on every object, the follow’s state as lines under the picture, and an end that waits to be dismissed.',
+        why: 'boxes on every object, the follow’s state as lines under the picture, an end that waits to be dismissed, and a rule named by its id.',
       }}
     />
   );

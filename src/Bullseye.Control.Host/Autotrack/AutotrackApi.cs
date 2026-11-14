@@ -26,7 +26,8 @@ public sealed record AutotrackBoxModel(double X, double Y, double Width, double 
 
 /// <summary>
 /// The camera's follow now. <c>state</c> is <c>idle</c> (nothing is followed), <c>following</c> or <c>lost</c> (the target has not been seen for a moment and
-/// the camera holds). <c>startedBy</c> is <c>person</c> (a click on Live) or <c>filter</c> (an automatic start); <c>userName</c> names the person.
+/// the camera holds). <c>startedBy</c> is <c>person</c> (a click on Live) or <c>filter</c> (an automatic start); <c>userName</c> names the person,
+/// <c>filterId</c> and <c>filterName</c> the filter (its name as at the start).
 /// </summary>
 public sealed record AutotrackStateModel(
     string State,
@@ -35,7 +36,9 @@ public sealed record AutotrackStateModel(
     string? StartedBy,
     string? UserName,
     DateTimeOffset? StartedAt,
-    AutotrackBoxModel? Box);
+    AutotrackBoxModel? Box,
+    string? FilterId = null,
+    string? FilterName = null);
 
 /// <summary>
 /// Following a target with a PTZ camera (1k D12): a click on Live picks it, Stop ends it, and the follow's state and its boxes can be read. Every route is under

@@ -296,6 +296,34 @@ test('another viewer sees the Following badge on the tile, and no Stop without t
   });
 });
 
+test('a follow a filter started says its rule on the badge: Following (rule: Dune people)', async () => {
+  const viewer = userWith(PERMISSIONS.filter((permission) => permission !== 'ptz'));
+  const { sockets } = await renderYard(viewer);
+  const events = await socketOf(sockets, '/events/stream');
+
+  say(events, {
+    type: 'autotrack',
+    autotrack: {
+      cameraId: 'yard',
+      state: 'started',
+      trackId: 'track-8',
+      label: 'person',
+      startedBy: 'filter',
+      filterId: 'f-drive',
+      filterName: 'Dune people',
+      at: new Date().toISOString(),
+    },
+  });
+
+  const badge = await screen.findByTestId('follow-badge');
+  expect(within(badge).getByText('Following (rule: Dune people)')).toBeInTheDocument();
+  // Its whole name is in the title, for a tile too small to show it all.
+  expect(badge).toHaveAttribute(
+    'title',
+    'This camera is following a person, started by the filter Dune people',
+  );
+});
+
 /** The events socket's word of the follow's end, as the box sends it after the follow socket's end. */
 function endedWord(reason: string, by?: string) {
   return {

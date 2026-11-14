@@ -2742,7 +2742,7 @@ function AutotrackPattern() {
     <Block
       id="autotrack"
       title="Autotrack settings"
-      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced."
+      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced. Follow automatically (1k D13), for an admin, is a picker of the filters that cover the camera, saved at once as the filter's rule (patterns/settings.md, A choice that is a rule on a filter)."
     >
       <AutotrackSpecimen />
     </Block>
@@ -2778,7 +2778,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
     >
       <FollowSpecimen />
     </Block>

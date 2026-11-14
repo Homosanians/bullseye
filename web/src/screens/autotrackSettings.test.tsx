@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../api/mock';
 import type { PtzResponse } from '../api/types';
 import { PHONE_QUERY } from '../components/useMediaQuery';
 import { autotrackModeChoices } from './settings/autotrackModes';
+import { cameraPeopleHref } from './events/eventsAddress';
 import { calibrateHref } from './liveAddress';
 import { DETECTION } from '../modules/detection/detection';
 import { moduleHref } from '../modules/ModuleSettings';
@@ -247,6 +248,64 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     // The figures are a list of label and value, which wraps; never a table.
     expect(within(group).queryByRole('table')).toBeNull();
   });
+});
+
+describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
+  test('a filter that covers the camera starts its follows: the rule is written on the filter at once, and Off takes it away', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', async (box) => {
+      await box.updateCameraSettings('yard', {
+        values: { 'autotrack.enabled': true, 'detection.enabled': true },
+      });
+    });
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
+    expect(picker).toHaveTextContent('Off');
+    const before = await client.getCameraFollowRule('yard');
+    const detections = before.filters.find((choice) => choice.name === 'Detections');
+    expect(detections).toBeDefined();
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Detections' }));
+    await waitFor(() => {
+      expect(picker).toHaveTextContent('Detections');
+    });
+    // One source of truth: the same rule, on the filter.
+    const [rule] = await client.listFilterRules(detections?.filterId ?? '');
+    expect(rule).toMatchObject({ kind: 'ptz_autotrack', params: { camera_id: 'yard' } });
+    // Saved at once: the settings' Save bar has nothing to save.
+    expect(within(form).queryByRole('button', { name: 'Discard' })).toBeNull();
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Off' }));
+    await waitFor(async () => {
+      expect(await client.listFilterRules(detections?.filterId ?? '')).toEqual([]);
+    });
+  });
+});
+
+test('a camera that may not follow is refused on the Follow automatically picker in plain words', async () => {
+  viewport(1440);
+  const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
+  await user.click(picker);
+  await user.click(await screen.findByRole('option', { name: 'Detections' }));
+  await waitFor(() => {
+    expect(picker).toHaveAccessibleDescription(/Detection is off for Yard/);
+  });
+  expect(picker).toHaveTextContent('Off');
+});
+
+test('Make a filter for this camera opens the search of its people, to save as a filter', async () => {
+  viewport(1440);
+  const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  await user.click(
+    await within(group).findByRole('button', { name: 'Make a filter for this camera' }),
+  );
+  expect(window.location.hash).toBe(cameraPeopleHref('yard'));
+  expect(window.location.hash).toContain('camera=yard');
 });
 
 test('a camera that does not report where it points is not offered the measurement or its need', async () => {

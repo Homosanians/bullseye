@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
-import { NOTICE_LEVELS, type FilterRule, type NoticeLevel, type SavedFilter } from '../api/types';
+import {
+  NOTICE_LEVELS,
+  type FilterCondition,
+  type FilterConditions,
+  type FilterRule,
+  type NoticeLevel,
+  type SavedFilter,
+} from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { useSaveFailures } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
-import { SWITCH_OVER_DETAIL, SWITCH_OVER_WORDS, isFilterInUse, refusalWords } from './problems';
+import {
+  SWITCH_OVER_DETAIL,
+  SWITCH_OVER_WORDS,
+  followRuleRefusalWords,
+  isFilterInUse,
+  refusalWords,
+} from './problems';
 import { useMyDelivery } from './SubscriptionForm';
 import { levelLine, levelName } from './urgencyWords';
 
@@ -32,6 +45,35 @@ export function rulesOffWords(rules: readonly FilterRule[], now = Date.now()): s
   return `Off for everyone until ${new Date(Math.min(...until)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
+/** One camera of the box, by its id and name. */
+export interface RuleCamera {
+  id: string;
+  name: string;
+}
+
+/**
+ * Whether a camera's events can pass the filter (1k D13), as the box's `FilterConditions.Covers`: every camera condition lets
+ * it through, and some OR group does when there are groups. Other conditions do not narrow the cameras.
+ */
+export function filterCovers(conditions: FilterConditions | null, cameraId: string): boolean {
+  const passes = (group: readonly FilterCondition[]): boolean =>
+    group.every((condition) =>
+      condition.kind === 'camera'
+        ? (condition.include.length === 0 || condition.include.includes(cameraId)) &&
+          !condition.leaveOut.includes(cameraId)
+        : condition.kind === 'any_of'
+          ? condition.groups.some(passes)
+          : true,
+    );
+  return conditions !== null && passes(conditions.all);
+}
+
+/** The camera a follow rule names; null for none. */
+function followCameraOf(rule: FilterRule | undefined): string | null {
+  const camera = rule?.params?.camera_id;
+  return typeof camera === 'string' && camera !== '' ? camera : null;
+}
+
 /** The level an urgency rule holds; normal for none, or one this release cannot read. */
 function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
   const level = rule?.params?.level;
@@ -47,9 +89,12 @@ function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
  */
 export function FilterRules({
   filter,
+  cameras = [],
   onUrgency,
 }: {
   filter: SavedFilter;
+  /** The box's cameras: those the filter covers and that turn are offered to follow with (1k D13). */
+  cameras?: readonly RuleCamera[];
   onUrgency?: (urgency: NoticeLevel) => void;
 }) {
   const { t } = useTranslation('core');
@@ -59,6 +104,29 @@ export function FilterRules({
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
   const refusals = useSaveFailures();
+  // The PTZ cameras the filter covers, by their capabilities (1k D13); null until read.
+  const [ptzIds, setPtzIds] = useState<ReadonlySet<string> | null>(null);
+  const covered = cameras.filter((camera) => filterCovers(filter.conditions, camera.id));
+  const coveredKey = covered.map((camera) => camera.id).join('\n');
+
+  useEffect(() => {
+    let live = true;
+    const ids = coveredKey === '' ? [] : coveredKey.split('\n');
+    void Promise.all(
+      ids.map((id) =>
+        api.getPtzCapabilities(id).then(
+          (caps) => (caps.hasPtz ? id : null),
+          () => null,
+        ),
+      ),
+    ).then((found) => {
+      if (live) setPtzIds(new Set(found.filter((id): id is string => id !== null)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, coveredKey]);
+  const ptzCameras = ptzIds === null ? null : covered.filter((camera) => ptzIds.has(camera.id));
 
   useEffect(() => {
     let live = true;
@@ -76,7 +144,12 @@ export function FilterRules({
   }, [api, filter.id]);
 
   const run = useCallback(
-    async (key: string, label: string, write: () => Promise<void>) => {
+    async (
+      key: string,
+      label: string,
+      write: () => Promise<void>,
+      words: (failure: unknown) => string = refusalWords,
+    ) => {
       setBusy(true);
       try {
         await write();
@@ -84,7 +157,7 @@ export function FilterRules({
         refusals.succeed(key);
       } catch (failure) {
         if (isFilterInUse(failure)) setInUse(true);
-        else refusals.fail(key, label, refusalWords(failure));
+        else refusals.fail(key, label, words(failure));
       } finally {
         setBusy(false);
       }
@@ -95,6 +168,37 @@ export function FilterRules({
   if (rules === null) return null;
   const urgencyRule = rules.find((rule) => rule.kind === 'urgency');
   const keep = rules.find((rule) => rule.kind === 'keep_footage');
+  const followRule = rules.find((rule) => rule.kind === 'ptz_autotrack');
+  const followCamera = followCameraOf(followRule);
+  /** Off is no rule; a camera is the one follow rule, made or moved to it. */
+  const setFollow = (camera: string | null) => async () => {
+    if (camera === null) {
+      if (followRule) await remove(followRule)();
+    } else if (followRule) {
+      replace(
+        await api.changeFilterRule(filter.id, followRule.id, {
+          offUntil: followRule.offUntil,
+          params: { camera_id: camera },
+        }),
+      );
+    } else {
+      const made = await api.addFilterRule(filter.id, {
+        kind: 'ptz_autotrack',
+        params: { camera_id: camera },
+      });
+      setRules((list) => [...(list ?? []), made]);
+    }
+  };
+  const followOptions = [
+    { value: '', label: t('filterFollow.off') },
+    ...(ptzCameras ?? []).map((camera) => ({ value: camera.id, label: camera.name })),
+  ];
+  if (followCamera !== null && !followOptions.some((option) => option.value === followCamera)) {
+    followOptions.push({
+      value: followCamera,
+      label: cameras.find((camera) => camera.id === followCamera)?.name ?? followCamera,
+    });
+  }
   const urgency = urgencyOfRule(urgencyRule);
   const off = rulesOffWords(rules);
   const replace = (kept: FilterRule) => {
@@ -177,6 +281,30 @@ export function FilterRules({
           />
         )}
       </SettingRow>
+      {(followCamera !== null || (ptzCameras?.length ?? 0) > 0) && (
+        <SettingRow label={t('filterFollow.label')} info={t('filterFollow.info')}>
+          {(ids) => (
+            <Select
+              id={ids.controlId}
+              label={t('filterFollow.label')}
+              hideLabel
+              disabled={busy}
+              saveFailure={refusals.of('follow')}
+              options={followOptions}
+              value={followCamera ?? ''}
+              onChange={(event) => {
+                const next = event.target.value === '' ? null : event.target.value;
+                void run(
+                  'follow',
+                  t('filterFollow.label'),
+                  setFollow(next),
+                  followRuleRefusalWords,
+                );
+              }}
+            />
+          )}
+        </SettingRow>
+      )}
       {rules.length > 0 && (
         <SettingRow label="Rules">
           {(ids) => (

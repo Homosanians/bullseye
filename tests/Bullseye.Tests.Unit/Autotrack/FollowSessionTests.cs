@@ -191,4 +191,27 @@ public class FollowSessionTests
         Assert.Equal(FollowState.Following, session.State);
         Assert.Equal(5, session.Target.TrackId);
     }
+
+    [Fact]
+    public void The_cooldown_counts_from_the_camera_back_at_its_return_point_never_from_the_end()
+    {
+        var cooldown = new AutoStartCooldown();
+        TimeSpan pause = TimeSpan.FromSeconds(30);
+        Assert.True(cooldown.MayStart(T0, pause));
+
+        cooldown.Ended(T0);
+        Assert.False(cooldown.IsBack);
+        Assert.False(cooldown.MayStart(T0 + TimeSpan.FromMinutes(10), pause));
+
+        cooldown.Back(T0 + TimeSpan.FromSeconds(8));
+        Assert.False(cooldown.MayStart(T0 + TimeSpan.FromSeconds(37), pause));
+        Assert.True(cooldown.MayStart(T0 + TimeSpan.FromSeconds(38), pause));
+
+        // A later go-home does not move the count; a zero cooldown starts once back.
+        cooldown.Back(T0 + TimeSpan.FromSeconds(30));
+        Assert.True(cooldown.MayStart(T0 + TimeSpan.FromSeconds(38), pause));
+        cooldown.Ended(T0 + TimeSpan.FromMinutes(1));
+        cooldown.Back(T0 + TimeSpan.FromMinutes(1));
+        Assert.True(cooldown.MayStart(T0 + TimeSpan.FromMinutes(1), TimeSpan.Zero));
+    }
 }

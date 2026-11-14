@@ -138,7 +138,9 @@ public sealed class CameraPipelineDriver
             case DriverCommand.Follow follow:
                 // A request its caller gave up on is never picked: nobody would be told of the follow.
                 follow.Reply(follow.Ticket.TryTake()
-                    ? Pipeline.Follow(follow.X, follow.Y, follow.Labels, follow.Ticket.Token)
+                    ? follow.Number > 0
+                        ? Pipeline.FollowTrack(follow.Number, follow.Labels, follow.Ticket.Token)
+                        : Pipeline.Follow(follow.X, follow.Y, follow.Labels, follow.Ticket.Token)
                     : FollowOutcome.Refuse(FollowTarget.NotRunning));
                 break;
             case DriverCommand.UndoFollow undo:
@@ -180,7 +182,8 @@ public abstract record DriverCommand
     /// 1k D2: follow the track at a point, unless <see cref="Ticket"/>'s caller gave up first; <see cref="Reply"/> gets what came of it, on
     /// the pipeline's thread.
     /// </summary>
-    public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, FollowTicket Ticket, Action<FollowOutcome> Reply) : DriverCommand;
+    /// <param name="Number">Above 0: follow the track of that number (1k Task 11), X and Y unused.</param>
+    public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, FollowTicket Ticket, Action<FollowOutcome> Reply, long Number = 0) : DriverCommand;
 
     /// <summary>1k D2: the request with this token was taken after its caller gave up: its follow goes (<see cref="CameraPipeline.UndoFollow"/>).</summary>
     public sealed record UndoFollow(long Token) : DriverCommand;

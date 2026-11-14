@@ -233,11 +233,18 @@ public sealed class AnalysisRuntime : IDisposable
             return new FollowReply { Refused = FollowTarget.NotRunning };
         }
 
+        // A filter's start names its track (1k Task 11): one that is not of this camera's tracks now is nothing there.
+        long number = 0;
+        if (request.TrackId.Length > 0 && (number = runner.TrackNumber(request.TrackId)) == 0)
+        {
+            return new FollowReply { Refused = FollowTarget.NothingThere };
+        }
+
         var ticket = new FollowTicket(Interlocked.Increment(ref _followTokens));
         FollowOutcome outcome;
         try
         {
-            outcome = await runner.FollowAsync(request.X, request.Y, [.. request.Labels], ticket).WaitAsync(FollowWait, _time, cancellation).ConfigureAwait(false);
+            outcome = await runner.FollowAsync(request.X, request.Y, [.. request.Labels], ticket, number).WaitAsync(FollowWait, _time, cancellation).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

@@ -287,6 +287,13 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Autotrack's loop on device {Id} failed ({ErrorType}); the follow ends")]
     public static partial void AutotrackFailed(ILogger logger, string id, string errorType);
 
+    // 1k D13: each firing of a filter's follow rule, once per track and outcome: what it came to (started, skipped and why).
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack rule of filter {FilterId} on device {Id}: track {TrackId} ({Label}) {Outcome}")]
+    public static partial void AutotrackRuleFired(ILogger logger, string id, string filterId, string trackId, string label, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack rule of filter {FilterId} on device {Id}: track {TrackId} ({Label}) skipped, already following track {FollowedTrackId}")]
+    public static partial void AutotrackRuleKept(ILogger logger, string id, string filterId, string trackId, string label, string followedTrackId);
+
     // The page's measurement from the picture, so that a refused one can be told from the box's log (2026-10-30: why a Dahua's pan was refused was not): what it measured for a
     // click, and why it refused one. Numbers the API checked and a reason from its fixed list only; nothing else the page writes.
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} measured from the picture: {Axis} stage {Stage}, middle moved dx {Dx} dy {Dy} (whole picture dx {CoarseDx} dy {CoarseDy}), confidence {Confidence}, turned {Direction}")]

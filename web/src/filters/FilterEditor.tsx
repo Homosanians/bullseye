@@ -755,6 +755,7 @@ export function FilterEditor({
       {isAdmin && !isNew && filter.visibility === 'public' && filter.builtIn === null && (
         <FilterRules
           filter={filter}
+          cameras={cameras}
           onUrgency={(urgency) => {
             then.mine.setUrgency(filter.id, urgency);
           }}
