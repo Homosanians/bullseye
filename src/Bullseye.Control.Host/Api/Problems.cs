@@ -19,6 +19,9 @@ public static class Problems
     public const string SignInRefused = "urn:bullseye:problem:sign-in-refused";
     public const string TooManyAttempts = "urn:bullseye:problem:too-many-attempts";
     public const string SetupDone = "urn:bullseye:problem:setup-done";
+
+    /// <summary>The first-run setup came without the box's setup code, or with a wrong one (422, the field <c>setupCode</c>).</summary>
+    public const string SetupCodeRefused = "urn:bullseye:problem:setup-code-refused";
     public const string Validation = "urn:bullseye:problem:validation";
     public const string NotFound = "urn:bullseye:problem:not-found";
     public const string CameraExists = "urn:bullseye:problem:camera-exists";

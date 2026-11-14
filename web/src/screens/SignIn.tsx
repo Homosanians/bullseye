@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import {
+  PROBLEM_SETUP_CODE_REFUSED,
   PROBLEM_SETUP_DONE,
   PROBLEM_SIGN_IN_REFUSED,
   PROBLEM_TOO_MANY_ATTEMPTS,
@@ -58,16 +59,20 @@ function describeFailure(t: TFunction, error: unknown): string {
 }
 
 /**
- * The sign-in form, and on a new box the form that makes the first account.
+ * The sign-in form, and on a new box the form that makes the first account. That one first asks
+ * for the setup code the box printed to its log at start, and says where to find it.
  *
  * The password fields are uncontrolled: the typed password lives only in the field, is read once
  * when the form is sent, and the field is emptied at that moment. It is in no component state.
+ * The setup code is uncontrolled too, and stays in its field so a typo can be corrected.
  */
 export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProps) {
   const api = useApi();
   const { t } = useTranslation('core');
   const titleId = useId();
   const mismatchId = useId();
+  const codeHelpId = useId();
+  const setupCode = useRef<HTMLInputElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const repeat = useRef<HTMLInputElement>(null);
@@ -76,6 +81,8 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
   const [mismatch, setMismatch] = useState(false);
   const [filled, setFilled] = useState(false);
   const [touched, setTouched] = useState(false);
+  // The server refused the setup code: said under its field until it is typed again.
+  const [codeRefused, setCodeRefused] = useState(false);
   // After a 429 the button stays off for the wait the server named.
   const [locked, setLocked] = useState(false);
   const unlock = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -84,7 +91,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
   // puts the form in the page. A passive effect runs later, after the form may be painted, and on a
   // slow device the first keys typed, or filled in by a password manager, would go to the page.
   useLayoutEffect(() => {
-    username.current?.focus();
+    (setupCode.current ?? username.current)?.focus();
   }, []);
 
   useEffect(() => {
@@ -92,6 +99,11 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
       clearTimeout(unlock.current);
     };
   }, []);
+
+  // A refused setup code: the focus goes to its field, in the commit that enables it again.
+  useLayoutEffect(() => {
+    if (codeRefused && !pending) setupCode.current?.focus();
+  }, [codeRefused, pending]);
 
   function check() {
     setTouched(true);
@@ -101,7 +113,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
     setFilled(
       (username.current?.value.trim() ?? '') !== '' &&
         typed !== '' &&
-        (!firstRun || again === typed),
+        (!firstRun || (again === typed && (setupCode.current?.value.trim() ?? '') !== '')),
     );
   }
 
@@ -109,6 +121,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
     event.preventDefault();
     const name = username.current?.value.trim() ?? '';
     const typed = password.current?.value ?? '';
+    const code = setupCode.current?.value.trim() ?? '';
     if (pending || locked || name === '' || typed === '' || (firstRun && !filled)) return;
     if (password.current) password.current.value = '';
     if (repeat.current) repeat.current.value = '';
@@ -116,27 +129,37 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
     setMismatch(false);
     setPending(true);
     setFailure(null);
+    setCodeRefused(false);
     const request = { username: name, password: typed };
-    (firstRun ? api.setUp(request) : api.signIn(request)).then(onSignedIn, (error: unknown) => {
-      if (firstRun && error instanceof ApiError && error.problem.type === PROBLEM_SETUP_DONE) {
-        onSetupDone();
-        return;
-      }
-      setPending(false);
-      setFailure(describeFailure(t, error));
-      if (
-        error instanceof ApiError &&
-        error.problem.type === PROBLEM_TOO_MANY_ATTEMPTS &&
-        error.retryAfterSeconds !== undefined &&
-        error.retryAfterSeconds > 0
-      ) {
-        setLocked(true);
-        clearTimeout(unlock.current);
-        unlock.current = setTimeout(() => {
-          setLocked(false);
-        }, error.retryAfterSeconds * 1000);
-      }
-    });
+    (firstRun ? api.setUp({ ...request, setupCode: code }) : api.signIn(request)).then(
+      onSignedIn,
+      (error: unknown) => {
+        if (firstRun && error instanceof ApiError && error.problem.type === PROBLEM_SETUP_DONE) {
+          onSetupDone();
+          return;
+        }
+        setPending(false);
+        if (error instanceof ApiError && error.problem.type === PROBLEM_SETUP_CODE_REFUSED) {
+          // Said under the code's field, which keeps what was typed; the focus goes back to it
+          // once the fields are enabled again (below).
+          setCodeRefused(true);
+          return;
+        }
+        setFailure(describeFailure(t, error));
+        if (
+          error instanceof ApiError &&
+          error.problem.type === PROBLEM_TOO_MANY_ATTEMPTS &&
+          error.retryAfterSeconds !== undefined &&
+          error.retryAfterSeconds > 0
+        ) {
+          setLocked(true);
+          clearTimeout(unlock.current);
+          unlock.current = setTimeout(() => {
+            setLocked(false);
+          }, error.retryAfterSeconds * 1000);
+        }
+      },
+    );
   }
 
   const hint =
@@ -157,6 +180,27 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         {firstRun && <p className={styles.signInHelp}>{t('signIn.createHelp')}</p>}
         <Status className={styles.signInNotice}>{notice}</Status>
         <fieldset className={styles.signInFields} disabled={pending}>
+          {firstRun && (
+            <>
+              <TextInput
+                ref={setupCode}
+                label={t('signIn.setupCode')}
+                name="setupCode"
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
+                error={codeRefused ? t('signIn.setupCodeRefused') : undefined}
+                onInput={() => {
+                  setCodeRefused(false);
+                }}
+                {...(codeRefused ? {} : { 'aria-describedby': codeHelpId })}
+                required
+              />
+              <p id={codeHelpId} className={styles.signInHelp}>
+                {t('signIn.setupCodeHelp')}
+              </p>
+            </>
+          )}
           <TextInput
             ref={username}
             label={t('signIn.username')}

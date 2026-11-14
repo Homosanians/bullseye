@@ -69,7 +69,7 @@ test('a wrong password is a 422, and the first account exists already', async ()
   const refused = await problemOf(client.signIn({ username: MOCK_ADMIN_USERNAME, password: 'no' }));
   expect([refused.status, refused.type]).toEqual([422, PROBLEM_SIGN_IN_REFUSED]);
 
-  const done = await problemOf(client.setUp({ username: 'a', password: 'b' }));
+  const done = await problemOf(client.setUp({ username: 'a', password: 'b', setupCode: 'c' }));
   expect([done.status, done.type]).toEqual([409, PROBLEM_SETUP_DONE]);
 });
 

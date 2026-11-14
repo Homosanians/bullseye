@@ -241,6 +241,7 @@ import type {
   CameraAudio,
   Coverage,
   Credentials,
+  SetupRequest,
   Device,
   DiscoveredCamera,
   EncoderApplied,
@@ -365,7 +366,7 @@ export interface ApiClient {
   /** Tells whether to show the first-run screen, the sign-in screen or the app. */
   getSession(): Promise<Session>;
   /** Makes the first admin account and signs in. Only works while no account exists. */
-  setUp(request: Credentials): Promise<Session>;
+  setUp(request: SetupRequest): Promise<Session>;
   signIn(request: Credentials): Promise<Session>;
   signOut(): Promise<void>;
   listDevices(): Promise<Device[]>;

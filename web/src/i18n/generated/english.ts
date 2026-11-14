@@ -90,6 +90,11 @@ export const english = {
       title: 'Sign in',
       createTitle: 'Create the admin account',
       createHelp: 'This server has no account yet. The one you make now can do everything on it.',
+      setupCode: 'Setup code',
+      setupCodeHelp:
+        "The server prints this code to its log when it starts. Run docker logs with the container's name on the server's machine and look for First-run setup code.",
+      setupCodeRefused:
+        'This is not the setup code the server printed to its log. A restart makes a new one.',
       username: 'Username',
       password: 'Password',
       repeatPassword: 'Repeat the password',
@@ -98,7 +103,7 @@ export const english = {
       createSubmit: 'Create account',
       createUnavailableDiffer: 'Create account is unavailable. The two passwords differ.',
       createUnavailableEmpty:
-        'Create account is unavailable. Fill in the user name and both password fields.',
+        'Create account is unavailable. Fill in the setup code, the user name and both password fields.',
       refused: 'The user name or password is wrong.',
       tooManyAttempts: 'Too many attempts. Try again later.',
       tooManyAttemptsSeconds:

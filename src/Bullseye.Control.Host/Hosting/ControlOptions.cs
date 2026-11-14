@@ -38,6 +38,12 @@ public sealed record ControlOptions
     /// <summary>Never printed: <see cref="ToString"/> leaves it out.</summary>
     public string? AdminPassword { get; init; }
 
+    /// <summary>
+    /// <c>BULLSEYE_SETUP_CODE</c>: the first-run setup code, instead of a random one printed to the log, for automation that sets up
+    /// a fresh box. Never printed: <see cref="ToString"/> leaves it out.
+    /// </summary>
+    public string? SetupCode { get; init; }
+
     /// <summary><c>BULLSEYE_LOG_LEVEL</c>: the default log level, a name of <see cref="Microsoft.Extensions.Logging.LogLevel"/>. Default Information.</summary>
     public LogLevel LogLevel { get; init; } = LogLevel.Information;
 
@@ -353,6 +359,7 @@ public sealed record ControlOptions
             MediaCoreAddress = media,
             AdminUser = Value(FirstAdminFromEnvironment.UserVariable),
             AdminPassword = Value(FirstAdminFromEnvironment.PasswordVariable),
+            SetupCode = Value(Hosting.SetupCode.Variable),
             LogLevel = level,
             ExposeOpenApi = openApi,
             EnforceContentSecurityPolicy = enforceCsp,

@@ -15,6 +15,7 @@ import { sessionLost } from '../api/sessionLost';
 import {
   ALERT_KINDS,
   PROBLEM_SESSION_REQUIRED,
+  PROBLEM_SETUP_CODE_REFUSED,
   PROBLEM_SETUP_DONE,
   PROBLEM_TOO_MANY_ATTEMPTS,
   PROBLEM_VALIDATION,
@@ -335,9 +336,10 @@ test('a sign-out the server did not answer is not shown as done', async () => {
   expect(await screen.findByText('Signed in as Admin')).toBeInTheDocument();
 });
 
-test('a new box asks for the first account and checks the password twice', async () => {
+test('a new box asks for the setup code and the first account and checks the password twice', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
+  const sent: unknown[] = [];
   const { fetch, calls } = intercept(box, (method, path, count) => {
     if (path === 'session' && method === 'GET' && count === 1) {
       return Response.json({ state: 'setup', userName: null });
@@ -345,10 +347,19 @@ test('a new box asks for the first account and checks the password twice', async
     if (path === 'setup') return Response.json({ state: 'signedIn', userName: 'owner' });
     return undefined;
   });
-  renderGate(box, fetch);
+  const keep: Fetch = (input, init) => {
+    if (input.endsWith('setup') && typeof init?.body === 'string') sent.push(JSON.parse(init.body));
+    return fetch(input, init);
+  };
+  renderGate(box, keep);
 
   const form = await screen.findByRole('form', { name: 'Create the admin account' });
-  await waitFor(() => expect(within(form).getByLabelText('Username')).toHaveFocus());
+  const code = within(form).getByLabelText('Setup code');
+  await waitFor(() => expect(code).toHaveFocus());
+  expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+  expect(code).toHaveAccessibleDescription(/docker logs/);
+  expect(code).toHaveAccessibleDescription(/First-run setup code/);
+  await user.type(code, 'abcd-efgh-jkmn');
   expect(within(form).getByLabelText('Password')).toHaveAttribute('autocomplete', 'new-password');
   expect(within(form).getByLabelText('Repeat the password')).toHaveAttribute(
     'autocomplete',
@@ -367,6 +378,48 @@ test('a new box asks for the first account and checks the password twice', async
 
   expect(await screen.findByText('Signed in as owner')).toBeInTheDocument();
   expect(calls).toContain('POST setup');
+  expect(sent).toEqual([
+    { username: 'owner', password: 'a-long-enough-password', setupCode: 'abcd-efgh-jkmn' },
+  ]);
+});
+
+test('a refused setup code is said under its field, which keeps it and takes the focus', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path, count) => {
+    if (path === 'session' && method === 'GET' && count === 1) {
+      return Response.json({ state: 'setup', userName: null });
+    }
+    if (path === 'setup') {
+      return problem(422, {
+        type: PROBLEM_SETUP_CODE_REFUSED,
+        title: 'The setup code is missing or wrong',
+        errors: [{ path: 'setupCode', message: 'This is not the setup code.' }],
+      });
+    }
+    return undefined;
+  });
+  renderGate(box, fetch);
+  const form = await screen.findByRole('form', { name: 'Create the admin account' });
+  const code = within(form).getByLabelText('Setup code');
+
+  await user.type(code, 'WRONG-CODE');
+  await user.type(within(form).getByLabelText('Username'), 'owner');
+  await user.type(within(form).getByLabelText('Password'), 'a-long-enough-password');
+  await user.type(within(form).getByLabelText('Repeat the password'), 'a-long-enough-password');
+  await user.click(within(form).getByRole('button', { name: 'Create account' }));
+
+  await waitFor(() => expect(code).toHaveFocus());
+  expect(code).toHaveAttribute('aria-invalid', 'true');
+  expect(code).toHaveAccessibleDescription(
+    'This is not the setup code the server printed to its log. A restart makes a new one.',
+  );
+  expect(code).toHaveValue('WRONG-CODE');
+  expect(within(form).getByLabelText('Password')).toHaveValue('');
+
+  await user.type(code, 'X');
+  expect(code).not.toHaveAttribute('aria-invalid');
+  expect(code).toHaveAccessibleDescription(/docker logs/);
 });
 
 test('the server refusing the first password shows its reasons', async () => {
@@ -388,6 +441,7 @@ test('the server refusing the first password shows its reasons', async () => {
   renderGate(box, fetch);
   const form = await screen.findByRole('form', { name: 'Create the admin account' });
 
+  await user.type(within(form).getByLabelText('Setup code'), 'ABCD-EFGH-JKMN');
   await user.type(within(form).getByLabelText('Username'), 'owner');
   await user.type(within(form).getByLabelText('Password'), 'short');
   await user.type(within(form).getByLabelText('Repeat the password'), 'short');
@@ -414,6 +468,7 @@ test('an account made meanwhile sends the user to the sign-in form', async () =>
   renderGate(box, fetch);
   const form = await screen.findByRole('form', { name: 'Create the admin account' });
 
+  await user.type(within(form).getByLabelText('Setup code'), 'ABCD-EFGH-JKMN');
   await user.type(within(form).getByLabelText('Username'), 'owner');
   await user.type(within(form).getByLabelText('Password'), 'a-long-enough-password');
   await user.type(within(form).getByLabelText('Repeat the password'), 'a-long-enough-password');
@@ -763,6 +818,7 @@ test('a validation message with markup in it is shown as text', async () => {
   });
   renderGate(box, fetch);
   const form = await screen.findByRole('form', { name: 'Create the admin account' });
+  await user.type(within(form).getByLabelText('Setup code'), 'ABCD-EFGH-JKMN');
   await user.type(within(form).getByLabelText('Username'), 'owner');
   await user.type(within(form).getByLabelText('Password'), 'abc');
   await user.type(within(form).getByLabelText('Repeat the password'), 'abc');
@@ -902,10 +958,11 @@ test('the reason the Create button is off is announced', async () => {
   await user.type(within(form).getByLabelText('Username'), 'owner');
   await waitFor(() => {
     expect(hint()).toHaveTextContent(
-      'Create account is unavailable. Fill in the user name and both password fields.',
+      'Create account is unavailable. Fill in the setup code, the user name and both password fields.',
     );
   });
 
+  await user.type(within(form).getByLabelText('Setup code'), 'ABCD-EFGH-JKMN');
   await user.type(within(form).getByLabelText('Password'), 'abc');
   await user.type(within(form).getByLabelText('Repeat the password'), 'abd');
   await waitFor(() => {
