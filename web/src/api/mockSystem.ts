@@ -24,7 +24,8 @@ import {
   type MetricsSeries,
   type SystemMetrics,
 } from './types';
-import { forbidden, invalid, ok, type Answer } from './mockPhase1b';
+import { forbidden, invalid, notFound, ok, type Answer } from './mockPhase1b';
+import { aiLoadOf, aiLoadSeriesOf } from './mockAiLoad';
 
 export type SystemHandlers = {
   [Key in (typeof SYSTEM_ROUTES)[number]]: (
@@ -358,6 +359,24 @@ export function createMockSystem(env: SystemEnv): { handlers: SystemHandlers } {
         ]);
       }
       return ok(200, metricsOf(env.now, range, since));
+    },
+    'GET system/ai-load': () => {
+      if (!env.mayChangeSystemSettings()) return forbidden();
+      return ok(200, aiLoadOf(env.now));
+    },
+    'GET system/ai-load/series': (_request, _id, query) => {
+      if (!env.mayChangeSystemSettings()) return forbidden();
+      const source = query.get('source') ?? '';
+      const metric = query.get('metric');
+      const series = aiLoadSeriesOf(env.now, source, null);
+      if (series === null) return notFound('There is no such row of the AI load');
+      const one = metric === null ? series : aiLoadSeriesOf(env.now, source, metric);
+      if (one === null) {
+        return invalid('The request cannot be used as it is', [
+          { path: 'metric', message: "Must be one of the row's series." },
+        ]);
+      }
+      return ok(200, { series: one });
     },
   };
   return { handlers };

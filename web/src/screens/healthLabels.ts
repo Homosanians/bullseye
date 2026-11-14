@@ -45,6 +45,8 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'retention-event-target-not-met': 'Event footage target not met',
   'mail-failing': 'Mail is not being sent',
   'ai-model-refused': 'Detection model or camera refused',
+  'ai-module-stuck': 'An AI module is stuck',
+  'ai-module-over-usual': 'An AI module works far over its usual load',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

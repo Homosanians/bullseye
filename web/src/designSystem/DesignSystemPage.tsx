@@ -127,6 +127,7 @@ import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
+import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { FollowSpecimen } from './FollowSpecimen';
@@ -765,6 +766,7 @@ export function DesignSystemPage() {
         <CheckboxListsPattern />
         <ModulesPattern />
         <AnalysisBudgetPattern />
+        <AiLoadPattern />
         <AutotrackPattern />
         <PtzStepsPattern />
         <OptionsPattern />
@@ -2771,6 +2773,18 @@ function AnalysisBudgetPattern() {
       rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are in its panel on Settings › Modules, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
+    </Block>
+  );
+}
+
+function AiLoadPattern() {
+  return (
+    <Block
+      id="ai-load"
+      title="AI load"
+      rule="System, AI load (patterns/system.md, AI load): a row for the detector and each module, measured by the AI service around every job. Its state is a dot and a word (Active now success, Loaded info, Idle neutral, Failed and Stuck danger, far over its usual a warning dot with quiet words after the state); CPU and accelerator in seconds a minute, memory, work, skipped, and the day as a Sparkline. A row opens onto its other facts, the module's own figures and its charts over the day. Don't: a TimeChart in a cell, or a coloured state word."
+    >
+      <AiLoadSpecimen />
     </Block>
   );
 }

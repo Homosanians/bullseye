@@ -12,6 +12,7 @@ import { StatusDot } from '../components/StatusDot';
 import { ChartCrosshair } from '../components/TimeChart';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { describeError } from './errors';
+import { AiLoadView, useAiLoad } from './system/AiLoad';
 import { CameraFiguresView } from './system/CameraFigures';
 import { Charts } from './system/Charts';
 import { CodecsCard, Hardware } from './system/Hardware';
@@ -52,6 +53,7 @@ function scrollToTop(element: HTMLElement): void {
 function SystemPage(): JSX.Element {
   const [range, setRange] = useState<MetricsRange>('1h');
   const { data, error } = useSystemMetrics(range);
+  const aiLoad = useAiLoad();
   const phone = useMediaQuery(PHONE_QUERY);
   const tablet = useMediaQuery(TABLET_QUERY);
   // The verdict whose cameras the table shows; its cameras are read from each new answer.
@@ -137,6 +139,11 @@ function SystemPage(): JSX.Element {
               }
             />
           </div>
+          <AiLoadView
+            data={aiLoad.data}
+            error={aiLoad.error}
+            layout={phone ? 'phone' : tablet ? 'tablet' : 'wide'}
+          />
           <Hardware hardware={data.hardware} cameras={data.cameras} />
         </ChartCrosshair>
       )}
