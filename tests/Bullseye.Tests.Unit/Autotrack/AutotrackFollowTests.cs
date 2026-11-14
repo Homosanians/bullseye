@@ -190,8 +190,8 @@ public class AutotrackFollowTests
     {
         // Pan at 0.95 of -1..1, a quarter of the range across the picture: 0.05 / 0.5 = 0.1 of the picture left to the right; plenty to the left; none known
         // for a pan that turns all the way round.
-        AxisRoom room = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panWraps: false);
-        AxisRoom wraps = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panWraps: true);
+        AxisRoom room = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panEnds: true, tiltEnds: true);
+        AxisRoom wraps = AxisRoom.At(new PtzPoint(0.95, 0, null), new PtzSpan(-1, 1), new PtzSpan(-1, 1), 0.25, 0.25, PtzAxes.None, panEnds: false, tiltEnds: true);
         AutotrackFollow continuous = Follow(Continuous);
         continuous.Controller.Room = room;
         AutotrackFollow steps = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
@@ -208,7 +208,56 @@ public class AutotrackFollowTests
         PtzMotionSegment planned = Assert.Single(velocity.Motion!.Segments);
         double seconds = (planned.ToUnixMs - planned.FromUnixMs) / 1000.0;
         Assert.True(-planned.DxPerS * seconds <= 0.1 + 1e-6, $"planned {-planned.DxPerS * seconds}");
-        Assert.Equal(0.6, Assert.IsType<AutotrackStep>(step.Command).X, 6);
+
+        // The step is sent whole; only its planned motion stops at the room left.
+        Assert.Equal(0.95, Assert.IsType<AutotrackStep>(step.Command).X, 6);
+        PtzMotionSegment stepPlanned = Assert.Single(step.Motion!.Segments);
+        Assert.True(-stepPlanned.DxPerS * ((stepPlanned.ToUnixMs - stepPlanned.FromUnixMs) / 1000.0) <= 0.1 + 1e-3);
+    }
+
+    [Fact]
+    public void A_wrapping_pan_near_its_top_still_steps_across_until_a_read_shows_it_held_at_an_end()
+    {
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        var range = new PtzRangeWatch();
+
+        // A dome whose pan turns all the way round, moving right past 0.97 and 0.99: no end is known, so it has all the room it needs.
+        range.Read(new PtzPoint(0.97, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        AutotrackFollow across = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
+        across.Controller.Blocked = range.Blocked;
+        across.Controller.Room = range.Room;
+        AutotrackDecision step = across.Target(Box(0.9, 0.5, T0), T0);
+
+        Assert.Equal(double.PositiveInfinity, range.Room.Right);
+        Assert.Equal(0.9, Assert.IsType<AutotrackStep>(step.Command).X, 6);
+        PtzMotionSegment planned = Assert.Single(step.Motion!.Segments);
+        Assert.Equal(0.4, -planned.DxPerS * ((planned.ToUnixMs - planned.FromUnixMs) / 1000.0), 2);
+
+        // A camera held at its top in two reads has an end there: from then on its room near it is what is left.
+        var stops = new PtzRangeWatch();
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        stops.Read(new PtzPoint(0.95, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+
+        Assert.Equal(0.1, stops.Room.Right, 6);
+    }
+
+    [Fact]
+    public void A_command_that_never_reached_the_camera_leaves_no_motion_and_no_step_to_wait_for()
+    {
+        AutotrackFollow follow = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
+
+        AutotrackDecision refused = follow.Target(Box(0.85, 0.5, T0), T0);
+        follow.Controller.Revert();
+        DateTimeOffset next = T0 + TimeSpan.FromMilliseconds(200);
+        AutotrackDecision again = follow.Target(Box(0.85, 0.5, next), next);
+
+        Assert.IsType<AutotrackStep>(refused.Command);
+        Assert.IsType<AutotrackStep>(again.Command);
+        ImageMotion motion = Assert.Single(follow.Controller.OwnMotion);
+        Assert.Equal(next + follow.Tuning.CommandDelay, motion.From);
     }
 
     [Fact]

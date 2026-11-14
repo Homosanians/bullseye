@@ -417,8 +417,8 @@ internal sealed class FakeAiHost : IAiHost
 
     private readonly List<FollowRequest> _follows = [];
 
-    /// <summary>While set, a pick (not a stop) with no <see cref="FollowReply"/> waits until its caller gives up, as an AI host that went quiet, instead of failing at once.</summary>
-    public bool FollowHangs { get; set; }
+    /// <summary>When set, answers a pick (not a stop) in its own time: a slow AI host, or one that fails after a while. It comes before <see cref="FollowReply"/>.</summary>
+    public Func<FollowRequest, CancellationToken, Task<FollowReply>>? FollowAnswer { get; set; }
 
     public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation)
     {
@@ -432,14 +432,14 @@ internal sealed class FakeAiHost : IAiHost
             return new FollowReply();
         }
 
+        if (FollowAnswer is { } answer)
+        {
+            return await answer(request, cancellation);
+        }
+
         if (FollowReply is { } reply)
         {
             return reply(request);
-        }
-
-        if (FollowHangs)
-        {
-            await Task.Delay(Timeout.Infinite, cancellation);
         }
 
         throw new AiHostUnavailableException("The fake AI host does not answer.");

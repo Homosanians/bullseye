@@ -392,10 +392,13 @@ public class AutotrackServiceTests
         int stopsBefore = rig.Count("Stop");
         DateTimeOffset started = rig.Host.Time.GetUtcNow();
 
-        // The AI host goes quiet: no box comes, and the picks that look for the lost target hang until the follow gives up on them (its client reconnects its
-        // watch by itself, so that is where the follow hears it). Well within the lost-target timeout of 10 s.
-        rig.Ai.FollowReply = null;
-        rig.Ai.FollowHangs = true;
+        // The AI host goes away: no box comes, and the picks that look for the lost target fail, each after a second (its client reconnects its watch by
+        // itself, so that is where the follow hears it). Well within the lost-target timeout of 10 s.
+        rig.Ai.FollowAnswer = async (_, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), rig.Host.Time, token);
+            throw new AiHostUnavailableException("gone");
+        };
         await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0 && Ended(rig) is not null, "the return home");
 
         Assert.Equal("ai_gone", Ended(rig)!.Reason);
@@ -405,7 +408,7 @@ public class AutotrackServiceTests
         Assert.True(rig.Count("Stop") > stopsBefore, string.Join(", ", rig.Calls));
         Assert.True(rig.Calls.ToList().IndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
         Assert.DoesNotContain(rig.Ai.Follows, request => request.Stop);
-        Assert.True(Ended(rig)!.At - started < TimeSpan.FromSeconds(5), $"ended after {(Ended(rig)!.At - started).TotalSeconds} s");
+        Assert.True(Ended(rig)!.At - started < TimeSpan.FromSeconds(8), $"ended after {(Ended(rig)!.At - started).TotalSeconds} s");
     }
 
     [Fact]
@@ -496,6 +499,81 @@ public class AutotrackServiceTests
         await rig.Autotrack.SettledAsync();
         Assert.Equal(PtzHolder.Autotrack("gate"), rig.Leases.Current("gate")!.Holder);
         Assert.Equal("following", rig.Autotrack.State("gate").State);
+    }
+
+    [Fact]
+    public async Task A_slow_retake_of_the_same_track_does_not_end_the_follow()
+    {
+        await using Rig rig = await FollowingAsync();
+
+        // The AI host answers a pick in 1.5 s, the same track: slower than a motion may take, well within a pick's time.
+        rig.Ai.FollowAnswer = async (request, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1.5), rig.Host.Time, token);
+            return new FollowReply { TrackId = "gate:7", Label = "person", Box = new FrameBox { X1 = request.X - 0.04f, Y1 = request.Y - 0.105f, X2 = request.X + 0.04f, Y2 = request.Y + 0.195f } };
+        };
+
+        // No box for 4 s (lost, and looked for twice), then the target is seen again.
+        for (int i = 0; i < 60; i++)
+        {
+            if (i >= 40)
+            {
+                rig.Box(0.5, 0.5);
+            }
+
+            rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(10);
+        }
+
+        await rig.Autotrack.SettledAsync();
+        Assert.True(rig.Ai.Follows.Count >= 3, $"{rig.Ai.Follows.Count} picks");
+        Assert.Null(Ended(rig));
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+    }
+
+    [Fact]
+    public async Task A_click_during_the_return_whose_pick_fails_leaves_the_return_and_its_end_as_they_were()
+    {
+        await using Rig rig = await FollowingAsync(before: rig => rig.Set(new() { ["autotrack.lost_after"] = 1 }));
+        rig.Camera.Slow["GotoHomePosition"] = TimeSpan.FromSeconds(1);
+        await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0, "the return under way");
+        rig.Ai.FollowReply = _ => new FollowReply { Refused = "nothing_there" };
+
+        using HttpResponseMessage refused = await rig.FollowAsync(0.3, 0.5);
+        await rig.UntilAsync(() => Ended(rig) is not null && rig.Ai.Follows.Any(request => request.Stop), "the old follow's own end");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("lost", Ended(rig)!.Reason);
+        Assert.Contains(rig.Ai.Motions, motion => motion.Segments.Count == 1 && motion.Segments[0].FromUnixMs == motion.Segments[0].ToUnixMs);
+        await rig.UntilAsync(() => rig.Leases.Current("gate") is null, "the lease let go");
+    }
+
+    [Fact]
+    public async Task A_click_whose_pick_outlasts_the_old_follows_end_picks_again()
+    {
+        await using Rig rig = await FollowingAsync(before: rig => rig.Set(new() { ["autotrack.lost_after"] = 1 }));
+        var click = new TaskCompletionSource();
+        rig.Ai.FollowAnswer = async (request, token) =>
+        {
+            if (Math.Abs(request.X - 0.3f) < 0.001f)
+            {
+                await click.Task.WaitAsync(token);
+            }
+
+            return new FollowReply { TrackId = "gate:7", Label = "person", Box = new FrameBox { X1 = request.X - 0.04f, Y1 = request.Y - 0.105f, X2 = request.X + 0.04f, Y2 = request.Y + 0.195f } };
+        };
+
+        // The click's pick waits; meanwhile the old follow is lost and ends wholly: it lets the camera go and stops the AI host's follow.
+        Task<HttpResponseMessage> starting = rig.FollowAsync(0.3, 0.5);
+        await rig.UntilAsync(() => Ended(rig) is not null && rig.Ai.Follows.Any(request => request.Stop), "the old follow's own end");
+        int stopAt = rig.Ai.Follows.ToList().FindLastIndex(request => request.Stop);
+        click.SetResult();
+        using HttpResponseMessage started = await starting;
+
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        Assert.Contains(rig.Ai.Follows.Skip(stopAt + 1), request => !request.Stop && Math.Abs(request.X - 0.3f) < 0.001f);
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
+        Assert.Equal(PtzHolder.Autotrack("gate"), rig.Leases.Current("gate")?.Holder);
     }
 
     [Fact]
