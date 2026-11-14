@@ -191,6 +191,6 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        RetentionEventTargetNotMet, MailFailing, AiModelRefused,
+        RetentionEventTargetNotMet, MailFailing, AiModelRefused, AiModuleStuck, AiModuleOverUsual,
     ];
 }
