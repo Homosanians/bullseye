@@ -12,6 +12,7 @@ import {
   type PtzSelfTest,
 } from '../api/types';
 import { PtzCapabilityList } from './ptz/PtzSelfTest';
+import { readCachedCaps } from './ptz/capsCache';
 import { Settings } from './Settings';
 
 /*
@@ -82,6 +83,20 @@ test('a camera without PTZ has no PTZ section', async () => {
   });
   expect(within(form).queryByText('Run PTZ self-test…')).toBeNull();
   expect(within(form).queryByRole('spinbutton', { name: 'Return home after idle' })).toBeNull();
+});
+
+test('Try steps again says how a click turns the camera now, busy on its button, and Live is told at once', async () => {
+  const { user, form } = await openCamera('Gantry');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  expect(await within(section).findByText(/By short timed turns/)).toBeInTheDocument();
+  expect(readCachedCaps('gantry')).toBeNull();
+
+  await user.click(within(section).getByRole('button', { name: 'Try steps again' }));
+
+  expect(await within(section).findByText('By its own steps.')).toBeInTheDocument();
+  expect(within(section).queryByRole('button', { name: 'Try steps again' })).toBeNull();
+  // The capabilities Live opens with in this tab are the answer's, not the ones from before.
+  expect(readCachedCaps('gantry')?.offer.centerApproximate).toBe(false);
 });
 
 test('a PTZ camera shows what was tested, and an untested one says so', async () => {

@@ -23,13 +23,35 @@ public static class PictureShift
     /// <summary>Samples this unlike, as they are, and that no shift aligns, are a different picture: a turn further than the search.</summary>
     public const double Different = 30;
 
-    /// <summary>True when the picture turned between the samples, false when it did not, null when they cannot be compared (sizes differ, empty).</summary>
-    public static bool? Moved(PictureSample before, PictureSample after)
+    /// <summary>
+    /// A picture before whose grey levels vary less than this (their standard deviation) has nothing to align by (night, IR glare, sky, a blank wall): no
+    /// verdict, never "not moved".
+    /// </summary>
+    public const double Flat = 6;
+
+    /// <summary>A turn expected to shift the picture by fewer pixels of the sample than this cannot be told from the noise: no verdict.</summary>
+    public const double LeastPixels = 2;
+
+    /// <summary>
+    /// True when the picture turned between the samples, false when it did not, null when they cannot tell (sizes differ, empty, a flat picture, or a turn
+    /// expected to be too small to see: <paramref name="expectedShare"/>, the share of the picture the command should move it by, when known).
+    /// </summary>
+    public static bool? Moved(PictureSample before, PictureSample after, double? expectedShare = null)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         if (before.Width != after.Width || before.Height != after.Height || before.Width < 8 || before.Height < 8
             || before.Grey.Length < before.Width * before.Height || after.Grey.Length < after.Width * after.Height)
+        {
+            return null;
+        }
+
+        if (expectedShare is { } share && Math.Abs(share) * before.Width < LeastPixels)
+        {
+            return null;
+        }
+
+        if (Spread(before) < Flat)
         {
             return null;
         }
@@ -69,6 +91,22 @@ public static class PictureShift
 
         // Nothing aligns better than the middle: the same view changed (a person, the light), unless it changed so much it is another view.
         return still >= Different;
+    }
+
+    /// <summary>The standard deviation of a sample's grey levels.</summary>
+    private static double Spread(PictureSample sample)
+    {
+        int count = sample.Width * sample.Height;
+        double sum = 0;
+        double squares = 0;
+        for (int i = 0; i < count; i++)
+        {
+            sum += sample.Grey[i];
+            squares += sample.Grey[i] * (double)sample.Grey[i];
+        }
+
+        double mean = sum / count;
+        return Math.Sqrt(Math.Max(0, (squares / count) - (mean * mean)));
     }
 
     /// <summary>The mean absolute difference where the picture after, shifted by (<paramref name="dx"/>, <paramref name="dy"/>), overlaps the one before.</summary>

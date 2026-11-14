@@ -49,6 +49,18 @@ public sealed record PtzStepsRecord
     /// <summary>When the last verdict was written.</summary>
     public DateTimeOffset At { get; init; }
 
+    /// <summary>
+    /// The step that was seen to turn the camera (the retry's, when the first one did not): a click goes by it from then on, never again by the one it
+    /// ignored. Null until a step worked.
+    /// </summary>
+    public PtzStepKind? WorkingStep { get; init; }
+
+    /// <summary>A step not seen to turn the camera once, with nothing to confirm it in the same click: a second miss makes it <see cref="PtzStepVerdict.Ignored"/>.</summary>
+    public int StepsMissed { get; init; }
+
+    /// <summary>A pulse not seen to turn the camera once: a second miss makes it <see cref="PtzStepVerdict.Ignored"/> (which hides click to move and Follow).</summary>
+    public int PulsesMissed { get; init; }
+
     /// <summary>A record "Try steps again" left: steps are tried again, and no other camera's record of the model is taken over it.</summary>
     public static PtzStepsRecord Cleared(DateTimeOffset at) => new() { At = at };
 }

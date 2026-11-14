@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
+import { writeCachedCaps } from '../ptz/capsCache';
 import type { PtzCapabilities } from '../../api/types';
 import { Button } from '../../components/Button';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
@@ -72,6 +73,8 @@ export function ClickToMoveRow({
     api.resetPtzSteps(deviceId).then(
       (next) => {
         setBusy(false);
+        // Live reads the camera's capabilities from this tab's cache first: what it offers changes with this answer, not at the next reload.
+        writeCachedCaps(deviceId, next);
         onCaps(next);
       },
       (error: unknown) => {

@@ -73,7 +73,7 @@ public static class AutotrackApi
 
     private const string StreamContract =
         "A WebSocket of text messages for one camera's follow: {\"type\":\"box\",\"trackId\",\"label\",\"box\":{\"x\",\"y\",\"width\",\"height\"},\"matched\",\"at\"} at every detector step of the followed target "
-        + "(matched false while it is not seen; the box is then where it is predicted), and {\"type\":\"end\",\"reason\"} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone or camera_gone. "
+        + "(matched false while it is not seen; the box is then where it is predicted), and {\"type\":\"end\",\"reason\"} when the follow ends, reason one of lost, timeout, stopped, taken_over, detection_off, ai_gone, camera_gone or cannot_turn (nothing turns the camera). "
         + "Nothing is sent while nothing is followed; the socket stays open for the next follow. A reader ignores a message type it does not know.";
 
     public static void Map(RouteGroupBuilder api)

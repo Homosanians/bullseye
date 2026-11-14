@@ -57,6 +57,9 @@ public sealed record SimulatedPtz
     /// <summary>True: the node lists a relative space and RelativeMove is answered as taken, and the head does not move (a camera seen on a box, 2026-11-15).</summary>
     public bool IgnoresRelativeMove { get; init; }
 
+    /// <summary>True: a RelativeMove in the field-of-view space is answered as taken and does nothing; one in the generic space moves the head.</summary>
+    public bool IgnoresFovRelativeMove { get; init; }
+
     /// <summary>True: ContinuousMove is answered as taken, and the head does not move.</summary>
     public bool IgnoresContinuousMove { get; init; }
 

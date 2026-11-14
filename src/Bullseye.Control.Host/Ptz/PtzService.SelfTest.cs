@@ -495,7 +495,16 @@ public sealed partial class PtzService
         store.SaveSteps(id, cleared);
         try
         {
-            await ClickChainAsync(camera, sofar with { Steps = cleared }, ptz, 0.7, 0.5, null, always: true, () => { }, token).ConfigureAwait(false);
+            // A miss is believed only once confirmed: up to three clicks, right then back, while the record says a move missed once and is not decided.
+            for (int click = 0; click < 3; click++)
+            {
+                PtzStepsRecord now = store.Capabilities(id)?.Steps ?? cleared;
+                await ClickChainAsync(camera, sofar with { Steps = now }, ptz, click % 2 == 0 ? 0.7 : 0.3, 0.5, null, always: click == 0, () => { }, token).ConfigureAwait(false);
+                if (store.Capabilities(id)?.Steps is not { } after || (after.StepsMissed == 0 && after.PulsesMissed == 0))
+                {
+                    break;
+                }
+            }
         }
         catch (PtzProblemException failure) when (failure.Status == StatusCodes.Status422UnprocessableEntity)
         {

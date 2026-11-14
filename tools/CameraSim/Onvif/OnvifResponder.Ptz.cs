@@ -133,7 +133,7 @@ public sealed partial class OnvifResponder
                         zoom = zoom / behaviour.FovRange;
                     }
 
-                    if (!behaviour.IgnoresRelativeMove)
+                    if (!behaviour.IgnoresRelativeMove && !(fov && behaviour.IgnoresFovRelativeMove))
                     {
                         state.MoveBy(new SimulatedPosition(pan, tilt, zoom));
                     }

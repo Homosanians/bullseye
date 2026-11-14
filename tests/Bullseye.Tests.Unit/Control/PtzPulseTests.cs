@@ -122,4 +122,15 @@ public class PtzPulseTests
         Assert.False(PictureShift.Moved(before, Noise(0, 0, over: (x, y) => x is > 20 and < 30 && y > 10 ? (byte)255 : null)));
         Assert.Null(PictureShift.Moved(before, before with { Width = 32 }));
     }
+
+    [Fact]
+    public void A_flat_picture_or_a_turn_too_small_to_see_is_no_verdict_never_not_moved()
+    {
+        PictureSample dark = Noise(0, 0, over: (_, _) => 12);
+        PictureSample noise = Noise(0, 0);
+
+        Assert.Null(PictureShift.Moved(dark, dark));
+        Assert.Null(PictureShift.Moved(noise, noise, expectedShare: 0.01));
+        Assert.False(PictureShift.Moved(noise, noise, expectedShare: 0.2));
+    }
 }

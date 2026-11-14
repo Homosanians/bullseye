@@ -649,7 +649,17 @@ public sealed class AutotrackService : BackgroundService
             switch (command)
             {
                 case AutotrackStep step:
+                    // A step whose kind has not been seen to work yet is checked first (the click chain), so its motion reaches the AI host only once the
+                    // check is done, a few seconds late, for that one step: sent before, it would shift every box by a turn the camera may not have made,
+                    // which breaks retakes worse than one late shift (1k Task 8). From then on the record decides at once and nothing waits.
                     PtzActionResult stepped = await _ptz.CenterAsync(cameraId, runner.Holder, step.X, step.Y, null, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    if (stepped.Method == "pulse" && _ptz.Route(cameraId) == PtzStepRoute.None)
+                    {
+                        // Neither its steps nor short turns turned it: the follow cannot go on, and nothing is sent back to a camera that does not turn.
+                        runner.Follow.Controller.Revert();
+                        return new Input.End(FollowEnd.CannotTurn, null, null);
+                    }
+
                     if (stepped.Method == "pulse")
                     {
                         // The camera's steps were just seen not to turn it, and the click chain turned it by a pulse: the follow goes on with pulses. The
@@ -863,7 +873,8 @@ public sealed class AutotrackService : BackgroundService
                 {
                     case FollowEnd.TakenOver:
                     case FollowEnd.CameraGone:
-                        // The camera is the person's or the rule's, or is gone: nothing is sent.
+                    case FollowEnd.CannotTurn:
+                        // The camera is the person's or the rule's, or is gone, or does not turn: nothing is sent.
                         break;
                     case FollowEnd.Stopped:
                         await Quietly(cameraId, () => _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token)).ConfigureAwait(false);
@@ -1034,6 +1045,7 @@ public sealed class AutotrackService : BackgroundService
         FollowEnd.TakenOver => "taken_over",
         FollowEnd.DetectionOff => "detection_off",
         FollowEnd.AiGone => "ai_gone",
+        FollowEnd.CannotTurn => "cannot_turn",
         _ => "camera_gone",
     };
 
@@ -1048,7 +1060,8 @@ public sealed class AutotrackService : BackgroundService
         StatusCodes.Status409Conflict,
         Problems.AutotrackOff,
         "This camera can't turn, so it can't follow",
-        "It has no pan or tilt move that turns it.");
+        "It has no pan or tilt move that turns it.",
+        new Dictionary<string, object?> { ["reason"] = AutotrackApi.OffReasons.CannotTurn });
 
     private static PtzProblemException NothingThere() => new(
         StatusCodes.Status422UnprocessableEntity,

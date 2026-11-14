@@ -108,6 +108,9 @@ public partial class PtzApiTests
         return new PictureSample(width, height, grey, DateTimeOffset.UtcNow);
     }
 
+    /// <summary>A test's record of a camera whose reported position changes when it moves: its "not moved" is believed (an untested one's may be frozen).</summary>
+    private static readonly PtzCapabilities Reports = new() { CanMove = true, CanReportPosition = true };
+
     private static async Task<JsonElement> ClickAsync(StepRig rig, string camera = "gate", double x = 0.8, double y = 0.5, HttpStatusCode expected = HttpStatusCode.OK)
     {
         using HttpResponseMessage response = await rig.Client.PostAsJsonAsync($"api/v1/devices/{camera}/ptz/center", new { x, y });
@@ -121,7 +124,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task Steps_the_camera_ignores_are_tried_again_then_pulsed_and_the_next_click_pulses_at_once()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true }, tested: Reports);
         SimulatedPosition start = rig.Responder.PtzHead!.Value;
 
         JsonElement first = await ClickAsync(rig);
@@ -153,7 +156,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task Try_steps_again_clears_the_record_and_the_next_click_tries_the_steps()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true }, tested: Reports);
         await ClickAsync(rig);
         rig.Forget();
 
@@ -171,7 +174,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_of_the_same_model_starts_with_pulses_and_its_own_try_again_is_its_own()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true });
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true }, tested: Reports);
         await ClickAsync(rig);
 
         JsonElement yard = await CapsAsync(rig, "yard");
@@ -197,9 +200,15 @@ public partial class PtzApiTests
             new SimulatedPtz { IgnoresRelativeMove = true, IgnoresContinuousMove = true },
             tested: new PtzCapabilities { CanMove = true, CanReportPosition = true });
 
+        // One miss of the pulses is not believed alone: the first click stays approximate, the second confirms it.
+        JsonElement once = await ClickAsync(rig);
+        JsonElement afterOnce = await CapsAsync(rig);
         JsonElement first = await ClickAsync(rig);
         JsonElement caps = await CapsAsync(rig);
         JsonElement refused = await ClickAsync(rig, expected: HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("pulse", once.GetProperty("method").GetString());
+        Assert.Equal("pulses", afterOnce.GetProperty("steps").GetProperty("route").GetString());
+        Assert.True(afterOnce.GetProperty("offer").GetProperty("follow").GetBoolean());
         var saved = rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Store.SettingsStore>().UpdateCamera(
             "gate",
             new Dictionary<string, JsonElement> { ["autotrack.enabled"] = JsonSerializer.SerializeToElement(true), ["detection.enabled"] = JsonSerializer.SerializeToElement(true) });
@@ -228,11 +237,91 @@ public partial class PtzApiTests
         JsonElement first = await ClickAsync(rig);
         JsonElement caps = await CapsAsync(rig);
 
-        Assert.Equal("pulse", first.GetProperty("method").GetString());
-        Assert.Equal("pulses", caps.GetProperty("steps").GetProperty("route").GetString());
-        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("pulses").GetString());
+        // Its position staying is no verdict: the steps are trusted as before, never recorded ignored, and certainly not "nothing turns it".
+        Assert.Equal("fov", first.GetProperty("method").GetString());
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+        Assert.Equal("steps", caps.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("steps").GetString());
         Assert.True(caps.GetProperty("offer").GetProperty("center").GetBoolean());
         Assert.True(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_step_that_worked_on_the_retry_is_the_one_clicks_go_by()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresFovRelativeMove = true }, tested: Reports);
+
+        JsonElement first = await ClickAsync(rig);
+        int firstSteps = rig.Count("RelativeMove");
+        rig.Forget();
+        SimulatedPosition before = rig.Responder.PtzHead!.Value;
+        JsonElement second = await ClickAsync(rig);
+        await Task.Delay(400);
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal(2, firstSteps);
+        Assert.Equal("proportional", first.GetProperty("method").GetString());
+        Assert.Equal("proportional", second.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        Assert.True(rig.Responder.PtzHead!.Value.Pan > before.Pan + 0.01, "the second click went by the step that works");
+        Assert.Equal("works", caps.GetProperty("steps").GetProperty("steps").GetString());
+        Assert.Equal("steps", caps.GetProperty("steps").GetProperty("route").GetString());
+    }
+
+    [Fact]
+    public async Task A_same_model_verdict_seen_only_by_a_position_that_may_be_frozen_is_not_taken_over()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz());
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { Steps = PtzStepVerdict.Ignored, SeenBy = "position" });
+
+        JsonElement yard = await CapsAsync(rig, "yard");
+
+        Assert.Equal("steps", yard.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal(JsonValueKind.Null, yard.GetProperty("steps").GetProperty("learnedFrom").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_pulse_cut_short_by_its_caller_still_stops_the_camera()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false });
+        using var gone = new CancellationTokenSource();
+        Task<HttpResponseMessage> clicking = rig.Client.PostAsJsonAsync(Base + "center", new { x = 0.8, y = 0.5 }, gone.Token);
+        for (int i = 0; i < 200 && rig.Count("ContinuousMove") == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => clicking);
+        for (int i = 0; i < 100 && rig.Count("Stop") == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(1, rig.Count("ContinuousMove"));
+        Assert.True(rig.Count("Stop") >= 1, string.Join(",", rig.Calls));
+        await Task.Delay(100);
+        Assert.False(rig.Responder.PtzMoving);
+    }
+
+    [Fact]
+    public async Task Try_steps_again_during_a_click_is_not_written_over_by_it()
+    {
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true }, tested: Reports);
+        Task<JsonElement> clicking = ClickAsync(rig);
+        for (int i = 0; i < 200 && rig.Count("RelativeMove") == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        using HttpResponseMessage reset = await rig.Client.PostAsJsonAsync(Base + "steps/reset", new { });
+        await clicking;
+        JsonElement caps = await CapsAsync(rig);
+
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Equal("steps", caps.GetProperty("steps").GetProperty("route").GetString());
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("steps").GetString());
+        Assert.Equal("unknown", caps.GetProperty("steps").GetProperty("pulses").GetString());
     }
 
     [Fact]

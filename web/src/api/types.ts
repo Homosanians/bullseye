@@ -894,7 +894,14 @@ export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz' | 
  * sends one of its own: show it as an end.
  */
 export type FollowEndReason =
-  'lost' | 'timeout' | 'stopped' | 'taken_over' | 'detection_off' | 'ai_gone' | 'camera_gone';
+  | 'lost'
+  | 'timeout'
+  | 'stopped'
+  | 'taken_over'
+  | 'detection_off'
+  | 'ai_gone'
+  | 'camera_gone'
+  | 'cannot_turn';
 
 /** A click to follow: a point of the picture, 0 to 1 from the left and from the top. */
 export interface PtzFollowRequest {

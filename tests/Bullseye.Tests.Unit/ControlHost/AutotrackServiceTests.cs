@@ -817,4 +817,19 @@ public class AutotrackServiceTests
         Assert.Empty(rig.Ai.Follows);
         Assert.Empty(rig.Autotrack.Following);
     }
+
+    [Fact]
+    public async Task A_follow_on_a_camera_found_to_turn_on_nothing_ends_cannot_turn()
+    {
+        // Its short turns missed once already: this follow's step confirms that nothing turns it.
+        await using Rig rig = await FollowingAsync(new SimulatedPtz { IgnoresRelativeMove = true, IgnoresContinuousMove = true }, before: rig =>
+            rig.Host.Services.GetRequiredService<PtzStore>().SaveSteps("gate", new PtzStepsRecord { PulsesMissed = 1, SeenBy = "position" }));
+
+        rig.Box(0.85, 0.5);
+        await rig.UntilAsync(() => Ended(rig) is not null, "the follow's end", TimeSpan.Zero);
+
+        Assert.Equal("cannot_turn", Ended(rig)!.Reason);
+        Assert.Equal(0, rig.Count("GotoHomePosition") + rig.Count("GotoPreset"));
+        Assert.DoesNotContain(rig.Ai.Motions, motion => motion.Segments.Any(segment => segment.ToUnixMs > segment.FromUnixMs));
+    }
 }

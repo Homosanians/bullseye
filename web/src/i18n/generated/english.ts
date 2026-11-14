@@ -921,6 +921,7 @@ export const english = {
       endStopped: '{name} stopped following',
       endStoppedUnnamed: 'The follow was stopped',
       endCameraGone: 'The camera went offline; the follow ended',
+      endCannotTurn: 'The camera does not turn; the follow ended',
       endOther: 'The follow ended',
     },
   },

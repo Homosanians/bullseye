@@ -38,6 +38,8 @@ export function followEndText(end: FollowEnd, t: Translate): string | null {
         : t('liveFollow.endStopped', { name: end.by });
     case 'camera_gone':
       return t('liveFollow.endCameraGone');
+    case 'cannot_turn':
+      return t('liveFollow.endCannotTurn');
     default:
       return t('liveFollow.endOther');
   }
