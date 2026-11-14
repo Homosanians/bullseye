@@ -19,6 +19,9 @@ public sealed class PtzHomeTracker : BackgroundService
     /// <summary>How often a camera that reports its position is read (the plan's D26 constant; no setting holds it).</summary>
     public static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(30);
 
+    /// <summary>How late a wait may fire for the clock having moved while its timer was armed: far below anything the tracker times.</summary>
+    private static readonly TimeSpan ArmingSlack = TimeSpan.FromMilliseconds(1);
+
     private readonly PtzService _ptz;
     private readonly PtzStore _store;
     private readonly PtzLeases _leases;
@@ -40,9 +43,14 @@ public sealed class PtzHomeTracker : BackgroundService
 
     /// <summary>The PTZ cameras with detection on, as last read; null when a change may have made it stale. Read from the stores only when needed, not per move.</summary>
     private HashSet<string>? _relevant;
+
+    /// <summary>Counts the changes that made <see cref="_relevant"/> stale: a read of the stores that one overtook is not kept.</summary>
+    private long _relevantGeneration;
+    private readonly Action? _storesRead;
     private HashSet<string> _relevantBefore = new(StringComparer.Ordinal);
 
     /// <param name="readAtHome">Where a poll's read comes from; <see cref="PtzService.ReadAtHomeAsync"/> unless a test holds a read back.</param>
+    /// <param name="storesRead">Called once the stores are read for the cameras that matter, before the result is kept: a test changes a store there.</param>
     public PtzHomeTracker(
         PtzService ptz,
         PtzStore store,
@@ -52,8 +60,10 @@ public sealed class PtzHomeTracker : BackgroundService
         IAiHost ai,
         TimeProvider time,
         ILogger logger,
-        Func<string, CancellationToken, Task<bool?>>? readAtHome = null)
+        Func<string, CancellationToken, Task<bool?>>? readAtHome = null,
+        Action? storesRead = null)
     {
+        _storesRead = storesRead;
         _readAtHome = readAtHome ?? ptz.ReadAtHomeAsync;
         _ptz = ptz;
         _store = store;
@@ -101,7 +111,7 @@ public sealed class PtzHomeTracker : BackgroundService
                     state.HomeReached(fact.At, fact.HomeMatches);
 
                     // A home set or gone to may follow a self-test that changed what the camera is: the next pass reads the stores afresh.
-                    _relevant = null;
+                    InvalidateLocked();
                     break;
             }
 
@@ -134,8 +144,9 @@ public sealed class PtzHomeTracker : BackgroundService
         LastMove(cameraId) is { Holder.Kind: PtzHolderKind.Autotrack, Operation: PtzOperation.Move or PtzOperation.Center or PtzOperation.Stop };
 
     /// <summary>
-    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, not being read already, and neither
-    /// moving nor held by anyone (a read in the middle of an operator's moves would only compete with them).
+    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, and neither moving nor held by anyone
+    /// (a read in the middle of an operator's moves would only compete with them). A camera whose last read has yet to answer stays one: the poll itself
+    /// starts no second read of it, so that which cameras qualify never depends on a read in flight.
     /// </summary>
     public IReadOnlyList<string> PollTargets()
     {
@@ -150,7 +161,7 @@ public sealed class PtzHomeTracker : BackgroundService
 
             lock (_gate)
             {
-                if (_reading.Contains(camera) || (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving))
+                if (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving)
                 {
                     continue;
                 }
@@ -196,18 +207,18 @@ public sealed class PtzHomeTracker : BackgroundService
             }
 
             // A pass that failed waits for the next poll or change, never runs again at once.
-            TimeSpan wait = (failed ? NextPoll() : NextDue()) - _time.GetUtcNow();
-            if (failed && wait <= TimeSpan.Zero)
+            DateTimeOffset deadline = failed ? NextPoll() : NextDue();
+            if (failed && deadline <= _time.GetUtcNow())
             {
-                wait = PollEvery;
+                deadline = _time.GetUtcNow() + PollEvery;
             }
 
-            if (wait <= TimeSpan.Zero)
+            using CancellationTokenSource? due = Arm(deadline);
+            if (due is null)
             {
                 continue;
             }
 
-            using var due = new CancellationTokenSource(wait, _time);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, stoppingToken);
             try
             {
@@ -217,6 +228,32 @@ public sealed class PtzHomeTracker : BackgroundService
             {
                 // The poll or the end of a move is due.
             }
+        }
+    }
+
+    /// <summary>
+    /// A token that fires at <paramref name="deadline"/>, or null when it has come. A timer counts from when it is armed, not from the read of the clock its
+    /// wait came from: a clock that moved on in between makes it fire that much late, past a deadline nothing else wakes the loop for. So it is armed again
+    /// until the clock stood still, within <see cref="ArmingSlack"/>, while it was armed.
+    /// </summary>
+    private CancellationTokenSource? Arm(DateTimeOffset deadline)
+    {
+        while (true)
+        {
+            DateTimeOffset read = _time.GetUtcNow();
+            TimeSpan wait = deadline - read;
+            if (wait <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            var due = new CancellationTokenSource(wait, _time);
+            if (_time.GetUtcNow() - read <= ArmingSlack)
+            {
+                return due;
+            }
+
+            due.Dispose();
         }
     }
 
@@ -384,47 +421,66 @@ public sealed class PtzHomeTracker : BackgroundService
     /// </summary>
     private HashSet<string> Relevant()
     {
-        lock (_gate)
+        while (true)
         {
-            if (_relevant is { } cached)
+            long generation;
+            lock (_gate)
             {
-                return cached;
+                if (_relevant is { } cached)
+                {
+                    return cached;
+                }
+
+                generation = _relevantGeneration;
             }
+
+            StoredSettings stored = _settings.Snapshot();
+            IReadOnlyList<CameraRecord> all = _cameras.List();
+            HashSet<string> relevant = new(
+                all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Id),
+                StringComparer.Ordinal);
+            var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
+            _storesRead?.Invoke();
+            lock (_gate)
+            {
+                // A change that came while the stores were read may not be in what was read: kept, it would hide that change until the next poll.
+                if (_relevantGeneration != generation)
+                {
+                    continue;
+                }
+
+                foreach (string gone in _states.Keys.Where(camera => !present.Contains(camera)).ToList())
+                {
+                    _states.Remove(gone);
+                    _lastMoves.Remove(gone);
+                    _sent.Remove(gone);
+                }
+
+                if (relevant.Any(camera => !_relevantBefore.Contains(camera)))
+                {
+                    _nextPoll = DateTimeOffset.MinValue;
+                }
+
+                _relevantBefore = relevant;
+                _relevant = relevant;
+            }
+
+            return relevant;
         }
-
-        StoredSettings stored = _settings.Snapshot();
-        IReadOnlyList<CameraRecord> all = _cameras.List();
-        HashSet<string> relevant = new(
-            all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Id),
-            StringComparer.Ordinal);
-        var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
-        lock (_gate)
-        {
-            foreach (string gone in _states.Keys.Where(camera => !present.Contains(camera)).ToList())
-            {
-                _states.Remove(gone);
-                _lastMoves.Remove(gone);
-                _sent.Remove(gone);
-            }
-
-            if (relevant.Any(camera => !_relevantBefore.Contains(camera)))
-            {
-                _nextPoll = DateTimeOffset.MinValue;
-            }
-
-            _relevantBefore = relevant;
-            _relevant = relevant;
-        }
-
-        return relevant;
     }
 
     private void Invalidate()
     {
         lock (_gate)
         {
-            _relevant = null;
+            InvalidateLocked();
         }
+    }
+
+    private void InvalidateLocked()
+    {
+        _relevant = null;
+        _relevantGeneration++;
     }
 
     private void Restudy()

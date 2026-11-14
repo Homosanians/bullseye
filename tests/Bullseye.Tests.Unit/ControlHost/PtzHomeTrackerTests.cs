@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
@@ -27,16 +28,49 @@ public sealed class PtzHomeTrackerTests
         public PtzCommandFact Stop(string camera) => new(camera, PtzCommandKind.Stop, PtzOperation.Stop, PtzHolder.Session("alice"), Host.Time.GetUtcNow());
 
         /// <summary>A second tracker on the same stores, with its own AI host in memory and the poll's reads from <paramref name="read"/>; a test drives its passes.</summary>
-        public PtzHomeTracker Own(FakeAiHost ai, Func<string, CancellationToken, Task<bool?>> read) => new(
+        public PtzHomeTracker Own(FakeAiHost ai, Func<string, CancellationToken, Task<bool?>> read, TimeProvider? time = null, Action? storesRead = null) => new(
             Host.Services.GetRequiredService<PtzService>(),
             Host.Services.GetRequiredService<PtzStore>(),
             Host.Services.GetRequiredService<PtzLeases>(),
             Host.Services.GetRequiredService<CameraStore>(),
             Host.Services.GetRequiredService<SettingsStore>(),
             ai,
-            Host.Time,
+            time ?? Host.Time,
             Host.Logs.CreateLogger("test"),
-            read);
+            read,
+            storesRead);
+    }
+
+    /// <summary>
+    /// The host's clock, which can be made to move on just before a timer is armed: the clock moving between the loop's read of it and the arming of its
+    /// timer, as it does when another thread advances it in steps (each timer on the test clock is one) or on a busy machine.
+    /// </summary>
+    private sealed class ClockThatMovesWhileArming(Media.ManualTimeProvider inner) : TimeProvider
+    {
+        private long _moveOnArm;
+
+        public Channel<TimeSpan> Armed { get; } = Channel.CreateUnbounded<TimeSpan>();
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        /// <summary>The next timer armed moves the clock on by <paramref name="by"/> first.</summary>
+        public void MoveOnNextArm(TimeSpan by) => Interlocked.Exchange(ref _moveOnArm, by.Ticks);
+
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan && Interlocked.Exchange(ref _moveOnArm, 0) is > 0 and long by)
+            {
+                inner.Advance(TimeSpan.FromTicks(by));
+            }
+
+            ITimer timer = inner.CreateTimer(callback, state, dueTime, period);
+            Armed.Writer.TryWrite(dueTime);
+            return timer;
+        }
     }
 
     private static async Task<Rig> RigAsync()
@@ -243,5 +277,85 @@ public sealed class PtzHomeTrackerTests
         Assert.Empty(rig.Tracker.PollTargets());
         rig.Host.Time.Advance(PtzHomeState.SettleAfter);
         Assert.Equal(["gate"], rig.Tracker.PollTargets());
+    }
+
+    [Fact]
+    public async Task A_camera_whose_read_has_yet_to_answer_is_still_a_poll_target_and_is_not_read_twice()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+        var hung = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        using PtzHomeTracker tracker = rig.Own(new FakeAiHost(), (_, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            return hung.Task;
+        });
+
+        await tracker.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(["gate"], tracker.PollTargets());
+
+        // The next poll comes while the first read hangs: no second read of the camera.
+        rig.Host.Time.Advance(PtzHomeTracker.PollEvery);
+        await tracker.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(1, Volatile.Read(ref reads));
+        hung.SetResult(null);
+    }
+
+    [Fact]
+    public async Task The_end_of_a_move_is_sent_on_time_even_when_the_clock_moves_while_the_loop_arms_its_wait()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+        var ai = new FakeAiHost();
+        var clock = new ClockThatMovesWhileArming(rig.Host.Time);
+        using PtzHomeTracker tracker = rig.Own(ai, (_, _) => Task.FromResult<bool?>(null), clock);
+        await tracker.StartAsync(CancellationToken.None);
+        try
+        {
+            // The loop waits for its next poll; then a move, and the clock moves a second on while the loop arms the wait for the move's end.
+            while (await clock.Armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) != PtzHomeTracker.PollEvery)
+            {
+            }
+
+            clock.MoveOnNextArm(TimeSpan.FromSeconds(1));
+            tracker.Record(rig.Move("gate"));
+            while (await clock.Armed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)) != PtzHomeState.SettleAfter)
+            {
+            }
+
+            // The rest of the settle time: the move has ended, and no later step of the clock is needed to say so.
+            rig.Host.Time.Advance(PtzHomeState.SettleAfter - TimeSpan.FromSeconds(1));
+
+            await ClockRig.UntilAsync(() => ai.PtzStates.Contains(("gate", false, false)));
+            Assert.Equal([("gate", false, true), ("gate", false, false)], ai.PtzStates);
+        }
+        finally
+        {
+            await tracker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Detection_switched_on_while_the_stores_are_read_is_not_lost_to_that_read()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: false, Reporting);
+        var ai = new FakeAiHost();
+        int changes = 0;
+        using PtzHomeTracker tracker = rig.Own(ai, (_, _) => Task.FromResult<bool?>(null), storesRead: () =>
+        {
+            // Once, after the stores were read with detection off: the switch lands between that read and its being kept.
+            if (Interlocked.Increment(ref changes) == 1)
+            {
+                rig.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+            }
+        });
+
+        await tracker.RunOnceAsync(CancellationToken.None);
+        tracker.Record(rig.Move("gate"));
+        await tracker.RunOnceAsync(CancellationToken.None);
+
+        Assert.Contains(("gate", false, true), ai.PtzStates);
     }
 }
