@@ -25,6 +25,7 @@ import { DetectionRows, DETECTION_PATHS, useDetectionGroupDrawn } from './Detect
 import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
+import { AUTOTRACK_CAMERA_PATHS } from './AutotrackSettings';
 import { ChoiceSetting } from './fields';
 import { HourlyBudgetSetting } from './ModulesBudget';
 import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
@@ -72,6 +73,8 @@ export const CAMERA_PANEL_PATHS = [
   'ptz.move_mode',
   'ptz.view_pan_share',
   'ptz.view_tilt_share',
+  // Autotrack (1k); its zoom comes with Task 12.
+  ...AUTOTRACK_CAMERA_PATHS,
   'liveview.fit',
   'clock.sync',
   ...DETECTION_PATHS,

@@ -1,0 +1,446 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
+import { ApiError } from '../../api/client';
+import type { PtzCapabilities, PtzPreset, PtzResponse, PtzSpeedStep } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
+import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
+import { Collapsible } from '../../components/Collapsible';
+import { Select } from '../../components/Select';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { KeyValueList } from '../../components/SidePanel';
+import { DETECTION, useDetectionShown } from '../../modules/detection/detection';
+import { moduleHref } from '../../modules/ModuleSettings';
+import { navigate } from '../../navigation';
+import { formatDateTime } from '../../time/boxTime';
+import { calibrateHref } from '../liveAddress';
+import { autotrackModeChoices } from './autotrackModes';
+import {
+  caption,
+  ChoiceSetting,
+  choiceText,
+  current,
+  DurationSetting,
+  NumberSetting,
+  OnOffSetting,
+  type Layer,
+} from './fields';
+import type { SettingsScope } from './useSettingsScope';
+
+/*
+ * Autotrack's settings (1k Task 9): a PTZ camera follows a person or a vehicle by itself. Globally, the values a camera inherits;
+ * on a camera, those and what depends on the camera itself: what it still needs, its measured response, how it moves and where it
+ * goes back to. Zoom (`autotrack.zoom`) comes with 1k Task 12. The words are `autotrackSettings` in the core catalog.
+ */
+
+/** Autotrack's settings a camera can take from the global ones. */
+export const AUTOTRACK_GLOBAL_PATHS = [
+  'autotrack.enabled',
+  'autotrack.lost_after',
+  'autotrack.max_duration',
+  'autotrack.dead_zone',
+  'autotrack.cooldown',
+] as const;
+
+/** Autotrack's settings a camera's panel edits: the global ones and its own. */
+export const AUTOTRACK_CAMERA_PATHS = [
+  ...AUTOTRACK_GLOBAL_PATHS,
+  'autotrack.move_mode',
+  'autotrack.return_preset',
+] as const;
+
+/** The settings under the group's closed Advanced: not for every setup. */
+const ADVANCED_PATHS = ['autotrack.dead_zone', 'autotrack.cooldown'];
+
+/** The Advanced of the group: last in it, opened by a refused row in it or a jump to one (as `PtzAxisAdvanced`). */
+function AutotrackAdvanced({
+  scope,
+  layer,
+  open,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  open: boolean;
+}) {
+  const { t } = useTranslation('core');
+  const forced =
+    ADVANCED_PATHS.some((path) => scope.errors[path] !== undefined) ||
+    (scope.focusRequest !== null && ADVANCED_PATHS.includes(scope.focusRequest));
+  return (
+    <Collapsible title={t('autotrackSettings.advanced')} defaultOpen={open} forceOpen={forced}>
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="autotrack.dead_zone"
+        label={t('autotrackSettings.deadZone')}
+        info={t('autotrackSettings.deadZoneInfo')}
+        unit={t('autotrackSettings.deadZoneUnit')}
+        min={0.05}
+        max={0.4}
+        step={0.01}
+      />
+      <DurationSetting
+        scope={scope}
+        layer={layer}
+        path="autotrack.cooldown"
+        label={t('autotrackSettings.cooldown')}
+        info={t('autotrackSettings.cooldownInfo')}
+        min={0}
+        max={600}
+      />
+    </Collapsible>
+  );
+}
+
+/** The switch and the two times of a follow, globally and on a camera alike. */
+function AutotrackSwitch({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  return (
+    <OnOffSetting
+      scope={scope}
+      layer={layer}
+      path="autotrack.enabled"
+      label={t('autotrackSettings.enabled')}
+      info={t('autotrackSettings.enabledInfo')}
+    />
+  );
+}
+
+function AutotrackTimes({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  return (
+    <>
+      <DurationSetting
+        scope={scope}
+        layer={layer}
+        path="autotrack.lost_after"
+        label={t('autotrackSettings.lostAfter')}
+        info={t('autotrackSettings.lostAfterInfo')}
+        min={1}
+        max={60}
+      />
+      <DurationSetting
+        scope={scope}
+        layer={layer}
+        path="autotrack.max_duration"
+        label={t('autotrackSettings.maxDuration')}
+        info={t('autotrackSettings.maxDurationInfo')}
+        min={0}
+        max={3600}
+      />
+    </>
+  );
+}
+
+/** Settings › Cameras › Autotrack: what every PTZ camera's follows take unless a camera sets its own. */
+export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; open?: boolean }) {
+  const { t } = useTranslation('core');
+  return (
+    <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
+      <AutotrackSwitch scope={scope} layer="global" />
+      <AutotrackTimes scope={scope} layer="global" />
+      <AutotrackAdvanced scope={scope} layer="global" open={open} />
+    </SettingGroup>
+  );
+}
+
+/** The measured figures, read-only. */
+function ResponseFigures({ response }: { response: PtzResponse }) {
+  const { t } = useTranslation('core');
+  const notMeasured = t('autotrackSettings.notMeasured');
+  /** Seconds from milliseconds, to a tenth ("0.6 s"). */
+  const seconds = (ms: number | null) =>
+    ms === null
+      ? notMeasured
+      : t('autotrackSettings.seconds', { seconds: Math.round(ms / 100) / 10 });
+  /**
+   * An axis's speeds, slowest first, in pictures a second. None while the view is not calibrated: the box measured the camera's own
+   * speeds but works out the picture's from the calibration, so that is what is said, not "Not measured".
+   */
+  const speeds = (steps: readonly PtzSpeedStep[]) => {
+    const first = steps[0];
+    const last = steps.at(-1);
+    const round = (value: number) => Math.round(value * 100) / 100;
+    if (!first || !last) {
+      return response.missing.calibration !== undefined
+        ? t('autotrackSettings.needsCalibration')
+        : notMeasured;
+    }
+    return steps.length === 1
+      ? t('autotrackSettings.oneSpeed', { speed: round(first.imageSpeed) })
+      : t('autotrackSettings.speeds', {
+          slowest: round(first.imageSpeed),
+          fastest: round(last.imageSpeed),
+          count: steps.length,
+        });
+  };
+  // What the measurement could not find, in the box's own words (calibration, continuous moves, steps, putting the camera back).
+  const reasons = Object.entries(response.missing);
+  return (
+    <>
+      <KeyValueList
+        items={[
+          {
+            key: 'at',
+            label: t('autotrackSettings.measured'),
+            value: formatDateTime(response.measuredAt),
+          },
+          {
+            key: 'delay',
+            label: t('autotrackSettings.stepDelay'),
+            value: seconds(response.stepDelayMs),
+          },
+          {
+            key: 'step',
+            label: t('autotrackSettings.stepTime'),
+            value: seconds(response.stepTimeMs),
+          },
+          {
+            key: 'continuous',
+            label: t('autotrackSettings.continuousDelay'),
+            value: seconds(response.continuousDelayMs),
+          },
+          {
+            key: 'pan',
+            label: t('autotrackSettings.panSpeeds'),
+            value: speeds(response.panSpeeds),
+          },
+          {
+            key: 'tilt',
+            label: t('autotrackSettings.tiltSpeeds'),
+            value: speeds(response.tiltSpeeds),
+          },
+        ]}
+      />
+      {reasons.map(([key, reason]) => (
+        <SettingNote key={key}>{reason}</SettingNote>
+      ))}
+    </>
+  );
+}
+
+/** The preset picker: Home (unset), then the camera's presets; a saved preset that is gone stays shown, marked. */
+function ReturnPresetSetting({
+  scope,
+  presets,
+}: {
+  scope: SettingsScope;
+  /** The camera's presets; null while they are not known (loading, not offered, or the list failed). */
+  presets: readonly PtzPreset[] | null;
+}) {
+  const { t } = useTranslation('core');
+  const path = 'autotrack.return_preset';
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const label = t('autotrackSettings.returnTo');
+  const value = choiceText(current(scope, path));
+  const options = [
+    { value: '', label: t('autotrackSettings.home') },
+    ...(presets ?? [])
+      .filter((preset) => !preset.isHome)
+      .map((preset) => ({ value: preset.key, label: preset.name })),
+  ];
+  if (value !== '' && !options.some((option) => option.value === value)) {
+    // Gone only once the list came and lacks it; until then the saved key shows as it is.
+    options.push({
+      value,
+      label: presets === null ? value : t('autotrackSettings.presetGone'),
+    });
+  }
+  return (
+    <SettingRow
+      label={label}
+      labelFor="group"
+      info={t('autotrackSettings.returnInfo')}
+      path={path}
+      error={scope.errors[path]}
+      {...caption(scope, 'camera', path, label)}
+    >
+      {(ids) => (
+        <Select
+          label={label}
+          hideLabel
+          options={options}
+          value={value}
+          invalid={ids.invalid}
+          describedBy={ids.describedBy}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === '') {
+              // Home is the setting unset: it leaves the camera's layer.
+              if (stored.source === 'camera') scope.reset(path);
+              else scope.discard([path]);
+            } else {
+              scope.setDraft(path, { wire: next, complete: true });
+            }
+          }}
+        />
+      )}
+    </SettingRow>
+  );
+}
+
+/** Whether a camera's response can be measured: it says where it points (or nobody has tested it yet). */
+const measurable = (caps: PtzCapabilities) => !caps.tested || caps.canReportPosition;
+
+/** One thing a camera still needs before it follows well, and the way to fix it. */
+interface Need {
+  key: string;
+  fix: string;
+  onFix: () => void;
+}
+
+/**
+ * A camera's Autotrack group, under its PTZ group: the switch; what the camera still needs, each with the way to fix it; its measured
+ * response and Measure response; how autotrack moves it and where it goes back to; the two times; the dead zone and the pause after
+ * a follow under Advanced.
+ */
+export function AutotrackGroup({
+  deviceId,
+  scope,
+  caps,
+  onResponse,
+}: {
+  deviceId: string;
+  scope: SettingsScope;
+  caps: PtzCapabilities;
+  /** The measurement finished: the capabilities carry its result from now on. */
+  onResponse: (response: PtzResponse) => void;
+}) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [measuring, setMeasuring] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [presets, setPresets] = useState<readonly PtzPreset[] | null>(null);
+  // Detection's rows are drawn only while detection is on somewhere; otherwise it is switched on in Settings › Modules.
+  const detectionDrawn = useDetectionShown();
+  const response = caps.response ?? null;
+  const listsPresets = caps.offer.presets;
+  const measureId = `${deviceId}-measure-response`;
+
+  useEffect(() => {
+    if (!listsPresets) return;
+    let live = true;
+    api.listPtzPresets(deviceId).then(
+      (answer) => {
+        if (live) setPresets(answer.presets);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, deviceId, listsPresets]);
+
+  const measure = () => {
+    setRefusal(null);
+    setMeasuring(true);
+    api.measurePtzResponse(deviceId).then(
+      (result) => {
+        setMeasuring(false);
+        onResponse(result);
+      },
+      (error: unknown) => {
+        setMeasuring(false);
+        setRefusal(
+          error instanceof ApiError
+            ? (error.problem.detail ?? error.problem.title)
+            : t('autotrackSettings.unreachable'),
+        );
+      },
+    );
+  };
+
+  const needs: Need[] = [];
+  if (current(scope, 'detection.enabled') !== true) {
+    needs.push({
+      key: 'detection',
+      fix: t('autotrackSettings.fixDetection'),
+      onFix: () => {
+        // A focus request for a row that is not drawn would wait for ever.
+        if (detectionDrawn) scope.requestFocus('detection.enabled');
+        else navigate(moduleHref(DETECTION));
+      },
+    });
+  }
+  if (
+    // The measurement says the speeds wait for the calibration (what holds Continuous back), or click to move aims with it.
+    response?.missing.calibration !== undefined ||
+    (caps.moveModes?.includes('absolute') === true &&
+      (current(scope, 'ptz.view_pan_share') === null ||
+        current(scope, 'ptz.view_tilt_share') === null))
+  ) {
+    needs.push({
+      key: 'calibration',
+      fix: t('autotrackSettings.fixCalibration'),
+      onFix: () => {
+        navigate(calibrateHref(deviceId));
+      },
+    });
+  }
+  if (response === null && measurable(caps)) {
+    needs.push({
+      key: 'response',
+      fix: t('autotrackSettings.fixResponse'),
+      onFix: () => {
+        document.getElementById(measureId)?.focus();
+      },
+    });
+  }
+  const on = current(scope, 'autotrack.enabled') === true;
+
+  return (
+    <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
+      <AutotrackSwitch scope={scope} layer="camera" />
+      {on && needs.length > 0 && (
+        <Callout
+          tone="warning"
+          action={
+            <ActionLinks divided={false} label={t('autotrackSettings.needsLinks')}>
+              {needs.map((need) => (
+                <Button key={need.key} variant="link" onClick={need.onFix}>
+                  {need.fix}
+                </Button>
+              ))}
+            </ActionLinks>
+          }
+        >
+          {t('autotrackSettings.needs', { count: needs.length })}
+        </Callout>
+      )}
+      {measurable(caps) && (
+        <SettingRow
+          label={t('autotrackSettings.response')}
+          labelFor="group"
+          info={t('autotrackSettings.responseInfo')}
+          note={refusal ?? undefined}
+        >
+          <Button id={measureId} waiting={measuring} onClick={measure}>
+            {response === null
+              ? t('autotrackSettings.measure')
+              : t('autotrackSettings.measureAgain')}
+          </Button>
+        </SettingRow>
+      )}
+      {response !== null && <ResponseFigures response={response} />}
+      <ChoiceSetting
+        scope={scope}
+        layer="camera"
+        path="autotrack.move_mode"
+        label={t('autotrackSettings.moveMode')}
+        info={t('autotrackSettings.moveModeInfo')}
+        choices={autotrackModeChoices(response, choiceText(current(scope, 'autotrack.move_mode')), {
+          auto: t('autotrackSettings.modeAuto'),
+          steps: t('autotrackSettings.modeSteps'),
+          continuous: t('autotrackSettings.modeContinuous'),
+          notMeasured: (mode) => t('autotrackSettings.modeNotMeasured', { mode }),
+        })}
+        look="radios"
+      />
+      <ReturnPresetSetting scope={scope} presets={presets} />
+      <AutotrackTimes scope={scope} layer="camera" />
+      <AutotrackAdvanced scope={scope} layer="camera" open={false} />
+    </SettingGroup>
+  );
+}

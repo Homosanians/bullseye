@@ -16,6 +16,7 @@ import { DeviceCards } from '../devices/DeviceCards';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { CameraPanel, type CameraPanelTab } from './CameraPanel';
 import { SectionForm } from './SectionForm';
+import { AutotrackCard } from './AutotrackSettings';
 import {
   CertificatesCard,
   FindingCamerasCard,
@@ -173,6 +174,7 @@ export function CamerasSection({
             <FindingCamerasCard scope={global} />
             <CertificatesCard scope={global} />
             <PtzCard scope={global} />
+            <AutotrackCard scope={global} />
             <WantedCameraSettingsCard scope={global} />
           </SectionForm>
         )}
