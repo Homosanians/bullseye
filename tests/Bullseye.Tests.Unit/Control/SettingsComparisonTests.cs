@@ -94,6 +94,7 @@ public class SettingsComparisonTests
         [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
         [SettingPaths.PlateFormats] = s => s with { PlateFormats = ["zz-car"] },
+        [SettingPaths.PlateOwnFormats] = s => s with { PlateOwnFormats = [new OwnPlateFormat("own-a", "A", null, "latin", "W9", null, [new OwnPlateSet("W", "Q")])] },
         [SettingPaths.Tier2HourlySeconds] = s => s with { Tier2HourlySeconds = 300 },
         [SettingPaths.OvernightFrom] = s => s with { OvernightFrom = "02:30" },
         [SettingPaths.OvernightTo] = s => s with { OvernightTo = "05:00" },

@@ -20,6 +20,8 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 /// <item>Its gap is the reader's own score (each slot's likeliest character) less the format's, over the slots, pad slots included: how
 /// far the read had to be pushed to fit. The reader's confidence is in it, since a sure character costs much to change and a doubtful one
 /// little.</item>
+/// <item>A format with a letter the reader can never give, directly or by its fold (<see cref="PlateFormat.Unreadable"/>: a Mongolian Ө
+/// to a Latin reader), is passed over: it needs a reader of its script.</item>
 /// <item>The format with the least gap wins: a foreign plate is never forced into the first format. Priority is a mild prior: a format
 /// within <see cref="TieMargin"/> of the least gap wins over one later in the admin's order.</item>
 /// <item>A read whose best gap is above <see cref="Gate"/> fits no format: it is kept as the reader's own read, of unknown format.</item>
@@ -60,7 +62,8 @@ public static class PlateDecoder
         var fits = new List<(PlateFormat Format, PlateRead Read, double Gap)>();
         foreach (PlateFormat format in formats)
         {
-            if (Fit(output, format, pad) is { } fit)
+            // A format with letters this reader can never give (a script it does not read) needs a reader of its own: never decoded with it.
+            if (format.Unreadable(output.Alphabet).Length == 0 && Fit(output, format, pad) is { } fit)
             {
                 fits.Add((format, fit.Read, Math.Max(0, (free - fit.Score) / slots)));
             }

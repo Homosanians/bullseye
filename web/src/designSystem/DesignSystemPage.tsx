@@ -2251,6 +2251,68 @@ function ModulesPattern() {
       <DoDont
         good={{
           example: (
+            <>
+              <SettingRow label="Plate formats" labelFor="group">
+                {(ids) => (
+                  <RankedList
+                    label="Plate formats"
+                    labelledBy={ids.labelId}
+                    choices={[
+                      { value: 'ru-car', label: 'Russia, car' },
+                      { value: 'de-car', label: 'Germany, car (Ä, Ö, Ü not read)' },
+                      {
+                        value: 'mn-car',
+                        label: 'Mongolia, car (needs a Cyrillic reader)',
+                        disabled: true,
+                      },
+                    ]}
+                    values={formats}
+                    empty="None: every read is kept as unknown format"
+                    onChange={setFormats}
+                  />
+                )}
+              </SettingRow>
+              <SettingRow label="Own plate formats" labelFor="group" wide>
+                <div className={styles.dsOwnFormats}>
+                  <span className={styles.dsOwnFormat}>
+                    <span>
+                      Depot passes
+                      <br />
+                      <small>L 99 LL, region 9 9?</small>
+                    </span>
+                    <Badge tone="warning">Needs a Cyrillic reader</Badge>
+                    <Button variant="link">Edit</Button>
+                    <Button variant="link">Remove</Button>
+                  </span>
+                  <Button variant="secondary">Add a format</Button>
+                </div>
+              </SettingRow>
+            </>
+          ),
+          why: "a format the reader cannot read listed but disabled, its words saying why; an admin's own formats a module's own row: each its name, its mask, a badge when the reader cannot give its letters, Edit and Remove, then Add a format, which opens a dialog.",
+        }}
+        bad={{
+          example: (
+            <>
+              <SettingRow label="Plate formats">
+                <span>Russia, car</span>
+              </SettingRow>
+              <SettingRow label="Own format mask">
+                <TextInput
+                  label="Own format mask"
+                  hideLabel
+                  value="L 99 LL"
+                  onChange={() => undefined}
+                />
+              </SettingRow>
+            </>
+          ),
+          why: "formats the reader cannot read hidden, so nobody learns why their country is missing; an own format's fields drawn inline in the card instead of a list and its dialog.",
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
             <EmptyState action={{ label: 'Open Modules', onClick: () => undefined }}>
               Object detection is off on every camera
             </EmptyState>

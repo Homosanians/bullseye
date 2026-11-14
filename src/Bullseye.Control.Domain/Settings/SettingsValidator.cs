@@ -177,6 +177,26 @@ public static class SettingLimits
 
     public const int MaxPlateFormatIdLength = 32;
 
+    /// <summary>
+    /// <c>plates.own_formats</c>: at most this many own formats; a name of at most this many characters; at most this many sets of at most
+    /// this many letters; a mask (its region's too) of at most this many characters, and of the two together at most the reader's slots of
+    /// positions (fpo-cct-xs-v2 reads 10), at most this many of them optional (each doubles the templates tried). The plates module's
+    /// <c>PlateMask</c> holds the same.
+    /// </summary>
+    public const int MaxOwnPlateFormats = 16;
+
+    public const int MaxOwnPlateFormatName = 40;
+
+    public const int MaxOwnPlateSets = 8;
+
+    public const int MaxOwnPlateSetLetters = 64;
+
+    public const int MaxOwnPlateMask = 24;
+
+    public const int MaxOwnPlatePositions = 10;
+
+    public const int MaxOwnPlateOptional = 4;
+
     /// <summary><c>analysis.tier2_hourly_seconds</c>: 0 to the hour's 3600 seconds.</summary>
     public const int MaxTier2HourlySeconds = 3600;
 
@@ -443,6 +463,8 @@ public static class SettingsValidator
         check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
         check.Level(SettingCatalog.PlateFormats, layer.PlateFormats is not null);
         check.FormatIds(SettingPaths.PlateFormats, layer.PlateFormats);
+        check.Level(SettingCatalog.PlateOwnFormats, layer.PlateOwnFormats is not null);
+        check.OwnPlateFormats(SettingPaths.PlateOwnFormats, layer.PlateOwnFormats);
         check.Level(SettingCatalog.Tier2HourlySeconds, layer.Tier2HourlySeconds is not null);
         check.Whole(SettingPaths.Tier2HourlySeconds, layer.Tier2HourlySeconds, 0, SettingLimits.MaxTier2HourlySeconds, " seconds");
         check.Level(SettingCatalog.OvernightFrom, layer.OvernightFrom is not null);
@@ -925,11 +947,168 @@ public static class SettingsValidator
             }
         }
 
-        /// <summary>Two lower-case letters, then one or more parts of lower-case letters and digits, each after a hyphen.</summary>
+        /// <summary>
+        /// The admin's own plate formats: each with an own id (<c>own-</c>, then lower-case letters and digits) and a
+        /// name, each once; a country, if any, ISO 3166-1 alpha-2; one of the scripts (<see cref="Tier2.EnrichmentText.LookAlikes"/>); its
+        /// sets, each a capital letter's name and letters or digits; its mask and region in the one syntax (a set's name, <c>9</c> a
+        /// digit, <c>?</c> after a position optional, space <c>-</c> <c>.</c> <c>/</c> separators), naming only its sets, with a position
+        /// that must be there, within the reader's slots. A letter the reader cannot give is not refused: the format is kept, said to need a
+        /// reader of its script, and never decoded with this one.
+        /// </summary>
+        public void OwnPlateFormats(string path, IReadOnlyList<OwnPlateFormat>? formats)
+        {
+            if (formats is null)
+            {
+                return;
+            }
+
+            if (formats.Count > SettingLimits.MaxOwnPlateFormats)
+            {
+                Add(path, $"At most {SettingLimits.MaxOwnPlateFormats} formats of your own.");
+                return;
+            }
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < formats.Count; i++)
+            {
+                OwnPlateFormat format = formats[i];
+                string at = Indexed(path, i);
+                if (!IsOwnFormatId(format.Id) || format.Id.Length > SettingLimits.MaxPlateFormatIdLength)
+                {
+                    Add($"{at}.id", "Must be an own format id: own-, then lower-case letters and digits.");
+                }
+                else if (!ids.Add(format.Id))
+                {
+                    Add($"{at}.id", "Each format may be listed once.");
+                }
+
+                string name = format.Name.Trim();
+                if (name.Length == 0 || name.Length > SettingLimits.MaxOwnPlateFormatName)
+                {
+                    Add($"{at}.name", $"Give it a name of at most {SettingLimits.MaxOwnPlateFormatName} characters.");
+                }
+                else if (!names.Add(name))
+                {
+                    Add($"{at}.name", "Another format of your own has this name.");
+                }
+
+                if (format.Country is not null && (format.Country.Length != 2 || !format.Country.All(char.IsAsciiLetterUpper)))
+                {
+                    Add($"{at}.country", "Must be a country code, such as DE.");
+                }
+
+                if (!Tier2.EnrichmentText.LookAlikes.ContainsKey(format.Script))
+                {
+                    Add($"{at}.script", $"Must be one of {string.Join(", ", Tier2.EnrichmentText.LookAlikes.Keys)}.");
+                }
+
+                var sets = new HashSet<char>();
+                if (format.Sets.Count is 0 or > SettingLimits.MaxOwnPlateSets)
+                {
+                    Add($"{at}.sets", $"Give it 1 to {SettingLimits.MaxOwnPlateSets} sets of letters.");
+                }
+
+                for (int s = 0; s < format.Sets.Count; s++)
+                {
+                    OwnPlateSet set = format.Sets[s];
+                    string setAt = $"{Indexed($"{at}.sets", s)}";
+                    if (set.Name.Length != 1 || !char.IsAsciiLetterUpper(set.Name[0]))
+                    {
+                        Add($"{setAt}.name", "Must be one capital letter, A to Z, as the mask names it.");
+                    }
+                    else if (!sets.Add(set.Name[0]))
+                    {
+                        Add($"{setAt}.name", "Each set may be named once.");
+                    }
+
+                    int letters = set.Characters.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).Distinct().Count();
+                    if (letters == 0 || letters > SettingLimits.MaxOwnPlateSetLetters || set.Characters.Any(c => !char.IsLetterOrDigit(c) && c is not (' ' or ',')))
+                    {
+                        Add($"{setAt}.characters", $"Must be 1 to {SettingLimits.MaxOwnPlateSetLetters} letters or digits, spaces and commas between them allowed.");
+                    }
+                }
+
+                (int positions, int optional)? main = MaskShape($"{at}.mask", format.Mask, sets, required: true);
+                (int positions, int optional)? region = format.Region is null ? (0, 0) : MaskShape($"{at}.region", format.Region, sets, required: false);
+                if (main is { } m && region is { } r)
+                {
+                    if (m.positions + r.positions > SettingLimits.MaxOwnPlatePositions)
+                    {
+                        Add($"{at}.mask", $"At most {SettingLimits.MaxOwnPlatePositions} characters with the region: the reader reads no more.");
+                    }
+                    else if (m.optional + r.optional > SettingLimits.MaxOwnPlateOptional)
+                    {
+                        Add($"{at}.mask", $"At most {SettingLimits.MaxOwnPlateOptional} characters marked ? with the region.");
+                    }
+                }
+            }
+        }
+
+        /// <summary>A mask's positions and optional ones; null, with the problem added, when it is not a mask. An empty region is none.</summary>
+        private (int Positions, int Optional)? MaskShape(string path, string mask, HashSet<char> sets, bool required)
+        {
+            if (!required && mask.Trim().Length == 0)
+            {
+                return (0, 0);
+            }
+
+            if (mask.Length > SettingLimits.MaxOwnPlateMask)
+            {
+                Add(path, $"At most {SettingLimits.MaxOwnPlateMask} characters.");
+                return null;
+            }
+
+            int positions = 0, optional = 0;
+            bool afterPosition = false;
+            foreach (char c in mask)
+            {
+                if (c == '?' && afterPosition)
+                {
+                    optional++;
+                    afterPosition = false;
+                }
+                else if (c == '9' || (char.IsAsciiLetterUpper(c) && sets.Contains(c)))
+                {
+                    positions++;
+                    afterPosition = true;
+                }
+                else if (c is ' ' or '-' or '.' or '/')
+                {
+                    afterPosition = false;
+                }
+                else
+                {
+                    Add(path, c == '?' ? "A ? must follow the letter or 9 it makes optional."
+                        : char.IsAsciiLetterUpper(c) ? $"{c} names no set of this format."
+                        : $"{c} is not part of a mask: use a set's letter, 9 for a digit, ? after either when it may be left out, and spaces or dashes.");
+                    return null;
+                }
+            }
+
+            if (positions == optional)
+            {
+                Add(path, "Needs a letter or digit that is always there.");
+                return null;
+            }
+
+            return (positions, optional);
+        }
+
+        private static bool IsOwnFormatId(string id)
+        {
+            string[] parts = id.Split('-');
+            return parts.Length >= 2 && parts[0] == "own" && parts.Skip(1).All(part => part.Length > 0 && part.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character)));
+        }
+
+        /// <summary>
+        /// Two lower-case letters (a country), or <c>own</c> (an admin's own format), then one or more parts of lower-case letters and
+        /// digits, each after a hyphen.
+        /// </summary>
         private static bool IsFormatId(string id)
         {
             string[] parts = id.Split('-');
-            return parts.Length >= 2 && parts[0].Length == 2 && parts[0].All(char.IsAsciiLetterLower)
+            return parts.Length >= 2 && (parts[0] == "own" || parts[0].Length == 2) && parts[0].All(char.IsAsciiLetterLower)
                 && parts.Skip(1).All(part => part.Length > 0 && part.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character)));
         }
 

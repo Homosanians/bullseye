@@ -77,6 +77,7 @@ test("a page's paths are its own plus what each module that is on contributes, a
     'plates.min_confidence',
     'plates.min_height',
     'plates.formats',
+    'plates.own_formats',
   ]);
   expect(cameraContributedPaths([plates(true)])).toEqual([
     'analysis.plates',
@@ -134,6 +135,7 @@ test("a module's field specs are its own: another module's folder cannot describ
     max: 99,
   });
   // The plate formats are an ordered preference (their choices: the plates module's own test).
+  expect(fieldOf('plates', 'plates.own_formats')).toMatchObject({ control: 'custom' });
   expect(fieldOf('plates', 'plates.formats')).toMatchObject({ control: 'ranked' });
   expect(fieldOf('plates', 'detection.model')).toBeUndefined();
   const specs = specsByModule({

@@ -20,16 +20,32 @@ public static partial class PlateFormats
     /// <summary>The file's name, as embedded.</summary>
     public const string FileName = "plate-formats.json";
 
-    private static readonly Lazy<IReadOnlyList<PlateFormat>> Shipped = new(() =>
+    /// <summary>The scripts a format's letters may be in, as the file's <c>scripts</c> lists them.</summary>
+    public static readonly IReadOnlyList<string> ScriptIds = ["latin", "cyrillic", "greek", "kana", "other"];
+
+    /// <summary>The most own formats an admin may define (<c>plates.own_formats</c>); the control host's validator holds the same.</summary>
+    public const int MaxOwn = 16;
+
+    private static readonly Lazy<string> ShippedText = new(() =>
     {
         using Stream stream = typeof(PlateFormats).Assembly.GetManifestResourceStream(FileName)
             ?? throw new PlateFormatException($"{FileName} is not part of this build.");
         using var reader = new StreamReader(stream);
-        return Parse(reader.ReadToEnd());
+        return reader.ReadToEnd();
     });
+
+    private static readonly Lazy<IReadOnlyList<PlateFormat>> Shipped = new(() => Parse(ShippedText.Value));
+
+    private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyDictionary<char, char>>> ShippedScripts = new(() => ParseScripts(ShippedText.Value));
 
     /// <summary>The formats that ship with this build, in the file's order.</summary>
     public static IReadOnlyList<PlateFormat> Builtin => Shipped.Value;
+
+    /// <summary>
+    /// Each script's letters that look like a Latin capital, as their Latin twins (the file's <c>scripts</c>): what an own format's letters
+    /// are written as, and what a read is shown back in its script by. The control host's search fold holds the same (a test keeps them equal).
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<char, char>> Scripts => ShippedScripts.Value;
 
     /// <summary>
     /// The formats <c>plates.formats</c> enables, in its order (the admin's priority): a JSON array of format ids. An id this build does
@@ -77,9 +93,9 @@ public static partial class PlateFormats
         using (document)
         {
             JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 1)
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement version) || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 2)
             {
-                throw new PlateFormatException("The plate formats must be an object of version 1.");
+                throw new PlateFormatException("The plate formats must be an object of version 2.");
             }
 
             if (!root.TryGetProperty("formats", out JsonElement formats) || formats.ValueKind != JsonValueKind.Array)
@@ -104,6 +120,134 @@ public static partial class PlateFormats
         }
     }
 
+    /// <summary>
+    /// An admin's own formats (<c>plates.own_formats</c>), as the control host passes the setting on: a JSON array of
+    /// <c>{id, name, country?, script, mask, region?, sets: [{name, characters}]}</c>. Each is compiled into a format like the file's: its
+    /// letters written as the reader writes them (a letter with a Latin twin in its script as the twin), its fold its script's twins of
+    /// them, its mask's positions its main field and the region's its region field (<see cref="PlateMask"/>). The control host refused any
+    /// entry that does not compile when it was saved; one that still does not (a setting from a newer box) is passed over, never fatal.
+    /// </summary>
+    public static IReadOnlyList<PlateFormat> Own(string? setting)
+    {
+        if (string.IsNullOrWhiteSpace(setting))
+        {
+            return [];
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(setting);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var own = new List<PlateFormat>();
+            foreach (JsonElement element in document.RootElement.EnumerateArray().Take(MaxOwn))
+            {
+                if (OwnFormat(element) is { } format && own.All(other => other.Id != format.Id))
+                {
+                    own.Add(format);
+                }
+            }
+
+            return own;
+        }
+    }
+
+    private static PlateFormat? OwnFormat(JsonElement element)
+    {
+        string? Read(string name) => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        string? id = Read("id"), name = Read("name"), script = Read("script"), mask = Read("mask"), region = Read("region");
+        string country = Read("country") ?? string.Empty;
+        if (id is null || !OwnIdPattern().IsMatch(id) || id.Length > 32 || name is null || script is null || !Scripts.TryGetValue(script, out IReadOnlyDictionary<char, char>? twins)
+            || mask is null || (country.Length > 0 && !CountryPattern().IsMatch(country))
+            || !element.TryGetProperty("sets", out JsonElement setsElement) || setsElement.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var sets = new Dictionary<char, string>();
+        foreach (JsonElement set in setsElement.EnumerateArray())
+        {
+            string? setName = set.ValueKind == JsonValueKind.Object && set.TryGetProperty("name", out JsonElement n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+            string? characters = set.ValueKind == JsonValueKind.Object && set.TryGetProperty("characters", out JsonElement c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (setName is not { Length: 1 } || characters is null || !sets.TryAdd(setName[0], PlateMask.Letters(characters, twins)))
+            {
+                return null;
+            }
+        }
+
+        if (PlateMask.Positions(mask, sets) is not { } main)
+        {
+            return null;
+        }
+
+        var fields = new List<PlateField> { new("main", main) };
+        if (!string.IsNullOrWhiteSpace(region))
+        {
+            if (PlateMask.Positions(region, sets) is not { } regionPositions)
+            {
+                return null;
+            }
+
+            fields.Add(new PlateField("region", regionPositions));
+        }
+
+        if (fields.Sum(field => field.Positions.Count) > PlateMask.MaxPositions || fields.Sum(field => field.Positions.Count(position => position.Optional)) > PlateMask.MaxOptional)
+        {
+            return null;
+        }
+
+        // The fold: the script's letters whose twin is one of the format's.
+        HashSet<char> letters = [.. fields.SelectMany(field => field.Positions).SelectMany(position => position.Characters)];
+        Dictionary<char, char> fold = twins.Where(pair => letters.Contains(pair.Value)).ToDictionary(pair => pair.Key, pair => pair.Value);
+        var layout = new PlateLayout(1, 4, fields.Count > 1 ? PlateRegionBox.Right : PlateRegionBox.None);
+        return new PlateFormat(id, country, PlateFormat.OwnKind, false, layout, fields, fold) { Script = script, Name = name };
+    }
+
+    private static Dictionary<string, IReadOnlyDictionary<char, char>> ParseScripts(string json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("scripts", out JsonElement scripts) || scripts.ValueKind != JsonValueKind.Array)
+        {
+            throw new PlateFormatException("The plate formats have no scripts list.");
+        }
+
+        var parsed = new Dictionary<string, IReadOnlyDictionary<char, char>>(StringComparer.Ordinal);
+        foreach (JsonElement script in scripts.EnumerateArray())
+        {
+            string id = Text(script, "id", "scripts");
+            var twins = new Dictionary<char, char>();
+            foreach (JsonElement pair in Property(script, "lookAlikes", id).EnumerateArray())
+            {
+                string from = Text(pair, "from", id), to = Text(pair, "to", id);
+                if (from.Length != 1 || to.Length != 1 || !char.IsAsciiLetterUpper(to[0]) || !twins.TryAdd(from[0], to[0]))
+                {
+                    throw new PlateFormatException($"scripts.{id}: a look-alike is one letter onto one Latin capital, each letter once.");
+                }
+            }
+
+            parsed[id] = twins;
+        }
+
+        if (!ScriptIds.SequenceEqual(parsed.Keys))
+        {
+            throw new PlateFormatException($"The plate formats' scripts must be {string.Join(", ", ScriptIds)}, in that order.");
+        }
+
+        return parsed;
+    }
+
     private static PlateFormat Format(JsonElement element, string where)
     {
         string id = Text(element, "id", where);
@@ -123,6 +267,28 @@ public static partial class PlateFormats
         if (kind is not ("car" or "motorcycle" or "trailer"))
         {
             throw new PlateFormatException($"{where}: the kind {kind} must be car, motorcycle or trailer.");
+        }
+
+        string script = Text(element, "script", where);
+        if (!ScriptIds.Contains(script))
+        {
+            throw new PlateFormatException($"{where}: the script {script} must be one of {string.Join(", ", ScriptIds)}.");
+        }
+
+        string source = Text(element, "source", where);
+        if (source.Trim().Length == 0)
+        {
+            throw new PlateFormatException($"{where}: the source must say where the format is stated, so it can be checked.");
+        }
+
+        string? subdivision = null;
+        if (element.TryGetProperty("subdivision", out _))
+        {
+            subdivision = Text(element, "subdivision", where);
+            if (!SubdivisionPattern().IsMatch(subdivision) || !subdivision.StartsWith(country + "-", StringComparison.Ordinal))
+            {
+                throw new PlateFormatException($"{where}: the subdivision {subdivision} must be ISO 3166-2 of its country ({country}-..).");
+            }
         }
 
         bool enabled = Property(element, "enabledByDefault", where).ValueKind switch
@@ -178,7 +344,13 @@ public static partial class PlateFormats
             parsed.Add(new PlateField(name, positions));
         }
 
-        return new PlateFormat(id, country, kind, enabled, layout, parsed, fold);
+        string leftOut = element.TryGetProperty("lettersLeftOut", out _) ? Text(element, "lettersLeftOut", where) : string.Empty;
+        if (leftOut.Any(letter => !char.IsLetter(letter) || sets.Values.Any(characters => characters.Contains(letter, StringComparison.Ordinal))))
+        {
+            throw new PlateFormatException($"{where}: lettersLeftOut lists letters the format's sets leave out, so none of them is in a set.");
+        }
+
+        return new PlateFormat(id, country, kind, enabled, layout, parsed, fold) { Script = script, Subdivision = subdivision, Source = source, LettersLeftOut = leftOut };
     }
 
     private static PlateLayout Layout(JsonElement element, string where)
@@ -264,6 +436,12 @@ public static partial class PlateFormats
             {
                 throw new PlateFormatException($"{where}: {from} is folded twice.");
             }
+
+            // A read is shown back in its script by the fold read backwards, which must then say one letter.
+            if (fold.Count(pair => pair.Value == to[0]) > 1)
+            {
+                throw new PlateFormatException($"{where}: two letters fold onto {to}, so a read could not be shown in its script.");
+            }
         }
 
         return fold;
@@ -287,4 +465,11 @@ public static partial class PlateFormats
 
     [GeneratedRegex("^[A-Z]{2}$")]
     private static partial Regex CountryPattern();
+
+    [GeneratedRegex("^[A-Z]{2}-[A-Z0-9]{1,3}$")]
+    private static partial Regex SubdivisionPattern();
+
+    [GeneratedRegex("^own(-[a-z0-9]+)+$")]
+    private static partial Regex OwnIdPattern();
+
 }

@@ -89,7 +89,7 @@ public class ModuleContributionTests
 
         Assert.Equal(2, plates.Schema);
         Assert.Equal(["intelligence", "camera.detection"], plates.Contributes.Settings.Select(contribution => contribution.Target));
-        Assert.Equal([SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats], plates.Contributes.Settings[0].Rows);
+        Assert.Equal([SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats, SettingPaths.PlateOwnFormats], plates.Contributes.Settings[0].Rows);
         Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight, SettingPaths.PlateFormats], plates.Contributes.Settings[1].Rows);
         Assert.Empty(ModuleRegistry.Builtin().Failed);
     }

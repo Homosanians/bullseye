@@ -124,6 +124,7 @@ public static class SettingsCodec
         new Plain<double>(SettingPaths.PlateMinConfidence, layer => layer.PlateMinConfidence, (layer, value) => layer with { PlateMinConfidence = value }, Kinds.Number, settings => settings.PlateMinConfidence),
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
         new Reference<IReadOnlyList<string>>(SettingPaths.PlateFormats, layer => layer.PlateFormats, (layer, value) => layer with { PlateFormats = value }, Kinds.Labels, settings => settings.PlateFormats),
+        new Reference<IReadOnlyList<OwnPlateFormat>>(SettingPaths.PlateOwnFormats, layer => layer.PlateOwnFormats, (layer, value) => layer with { PlateOwnFormats = value }, Kinds.OwnPlateFormats, settings => settings.PlateOwnFormats),
         new Plain<int>(SettingPaths.Tier2HourlySeconds, layer => layer.Tier2HourlySeconds, (layer, value) => layer with { Tier2HourlySeconds = value }, Kinds.Int, settings => settings.Tier2HourlySeconds),
         new Reference<string>(SettingPaths.OvernightFrom, layer => layer.OvernightFrom, (layer, value) => layer with { OvernightFrom = value }, Kinds.Text, settings => settings.OvernightFrom),
         new Reference<string>(SettingPaths.OvernightTo, layer => layer.OvernightTo, (layer, value) => layer with { OvernightTo = value }, Kinds.Text, settings => settings.OvernightTo),
@@ -617,6 +618,57 @@ public static class SettingsCodec
                 return shown;
             }));
 
+        private static readonly Codec<IReadOnlyList<OwnPlateSet>> OwnPlateSets = List(new Codec<OwnPlateSet>(
+            (JsonElement element, string path, ICollection<SettingProblem> problems, out OwnPlateSet value) =>
+            {
+                value = null!;
+                if (element.ValueKind != JsonValueKind.Object
+                    || !element.TryGetProperty("name", out JsonElement name) || name.ValueKind != JsonValueKind.String
+                    || !element.TryGetProperty("characters", out JsonElement characters) || characters.ValueKind != JsonValueKind.String
+                    || element.EnumerateObject().Count() != 2)
+                {
+                    return Wrong(path, "a set: an object with a name and its characters", problems);
+                }
+
+                value = new OwnPlateSet(name.GetString()!, characters.GetString()!);
+                return true;
+            },
+            (writer, value) =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("name", value.Name);
+                writer.WriteString("characters", value.Characters);
+                writer.WriteEndObject();
+            },
+            value => new Dictionary<string, object?> { ["name"] = value.Name, ["characters"] = value.Characters }));
+
+        public static readonly Codec<IReadOnlyList<OwnPlateFormat>> OwnPlateFormats = List(new Codec<OwnPlateFormat>(
+            ReadOwnPlateFormat,
+            (writer, value) =>
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                writer.WriteStartObject();
+                writer.WriteString("id", value.Id);
+                writer.WriteString("name", value.Name);
+                WriteIfSet(writer, "country", value.Country);
+                writer.WriteString("script", value.Script);
+                writer.WriteString("mask", value.Mask);
+                WriteIfSet(writer, "region", value.Region);
+                writer.WritePropertyName("sets");
+                OwnPlateSets.Write(writer, value.Sets);
+                writer.WriteEndObject();
+            },
+            value =>
+            {
+                var shown = new Dictionary<string, object?> { ["id"] = value.Id, ["name"] = value.Name };
+                AddIfSet(shown, "country", value.Country);
+                shown["script"] = value.Script;
+                shown["mask"] = value.Mask;
+                AddIfSet(shown, "region", value.Region);
+                shown["sets"] = OwnPlateSets.Show(value.Sets);
+                return shown;
+            }));
+
         private static Codec<T> Names<T>(params (string Name, T Value)[] names)
             where T : struct, Enum
         {
@@ -742,6 +794,67 @@ public static class SettingsCodec
             if (ok)
             {
                 value = new LogRuleSetting(level!.Value, categoryPrefix, attributeName, attributeValue);
+            }
+
+            return ok;
+        }
+
+        /// <summary>
+        /// An own plate format: <c>{"id", "name", "country"?, "script", "mask", "region"?, "sets": [{"name", "characters"}]}</c>, shown the
+        /// same (what the plates module reads, <c>PlateFormats.Own</c>). Its rules are the validator's.
+        /// </summary>
+        private static bool ReadOwnPlateFormat(JsonElement element, string path, ICollection<SettingProblem> problems, out OwnPlateFormat value)
+        {
+            value = null!;
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                return Wrong(path, "an object with an id, a name, a script, a mask and sets", problems);
+            }
+
+            var texts = new Dictionary<string, string?>(StringComparer.Ordinal);
+            IReadOnlyList<OwnPlateSet>? sets = null;
+            bool ok = Members(element, path, problems, member =>
+            {
+                string at = $"{path}.{member.Name}";
+                if (member.Name == "sets")
+                {
+                    if (!OwnPlateSets.Read(member.Value, at, problems, out IReadOnlyList<OwnPlateSet> read))
+                    {
+                        return false;
+                    }
+
+                    sets = read;
+                    return true;
+                }
+
+                if (member.Name is not ("id" or "name" or "country" or "script" or "mask" or "region"))
+                {
+                    return false;
+                }
+
+                string? text = null;
+                bool optional = member.Name is "country" or "region";
+                if (!(optional && member.Value.ValueKind == JsonValueKind.Null) && !Text.Read(member.Value, at, problems, out text))
+                {
+                    return false;
+                }
+
+                texts[member.Name] = text;
+                return true;
+            });
+            foreach (string required in (string[])["id", "name", "script", "mask"])
+            {
+                if (ok && !texts.ContainsKey(required))
+                {
+                    problems.Add(new SettingProblem($"{path}.{required}", $"{path}.{required} is required."));
+                    ok = false;
+                }
+            }
+
+            if (ok)
+            {
+                value = new OwnPlateFormat(
+                    texts["id"]!, texts["name"]!, texts.GetValueOrDefault("country"), texts["script"]!, texts["mask"]!, texts.GetValueOrDefault("region"), sets ?? []);
             }
 
             return ok;

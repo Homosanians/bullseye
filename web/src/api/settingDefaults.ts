@@ -96,6 +96,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'plates.min_height': 38,
   // The formats reads are fitted to, first preferred: the formats file's enabledByDefault ones.
   'plates.formats': ['ru-car'],
+  // The admin's own plate formats: none.
+  'plates.own_formats': [],
   'analysis.tier2_hourly_seconds': 600,
   'analysis.overnight_from': '01:00',
   'analysis.overnight_to': '06:00',

@@ -115,8 +115,8 @@ test('a read below the confidence setting is marked, a sure one says so in words
 test("a read's plate format is said in words: its country, Unknown format, or nothing for an older read", async () => {
   const { api } = await box();
   renderPlates(api);
-  // X000XX00 is generated from ru-car's sets, not a real plate.
-  expect(within(await rowOf('X000XX00')).getByText('Russia')).toBeInTheDocument();
+  // X000XX00 is generated from ru-car's sets, not a real plate; a Russian read is shown in Cyrillic.
+  expect(within(await rowOf('Х000ХХ00')).getByText('Russia')).toBeInTheDocument();
   expect(within(await rowOf('XQ5507')).getByText('Unknown format')).toBeInTheDocument();
   const older = await rowOf('ZZ1001');
   expect(within(older).queryByText('Unknown format')).toBeNull();

@@ -18,6 +18,9 @@ public static class PlateModule
     /// <summary>The setting of the formats tried, in the admin's order, as a JSON array of format ids (<c>plates.formats</c>).</summary>
     public const string FormatsSetting = "plates.formats";
 
+    /// <summary>The setting of the admin's own formats, as a JSON array (<c>plates.own_formats</c>, <see cref="PlateFormats.Own"/>).</summary>
+    public const string OwnFormatsSetting = "plates.own_formats";
+
     /// <summary>The model tasks of its catalogue entries (the manifest's <c>models</c>).</summary>
     public const string DetectTask = "plate_detect";
 

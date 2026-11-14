@@ -2,30 +2,68 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bullseye.local/schemas/plate-formats.schema.json",
   "title": "Plate formats",
-  "description": "The shape of plate-formats.json. What a schema cannot say (a pattern names only its format's sets, a fold lands on one of them, ids are unique) is checked when the file is loaded (PlateFormats.Parse).",
+  "description": "The shape of plate-formats.json. What a schema cannot say (a pattern names only its format's sets, a fold lands on one of them and no two letters fold onto one, ids are unique, a subdivision is of its country, the scripts are listed in order) is checked when the file is loaded (PlateFormats.Parse). That the reader is models.json's, that the scripts are the search fold's, and that every format's fold is its script's twins of its letters are checked by tests.",
   "type": "object",
-  "required": ["version", "formats"],
+  "required": ["version", "reader", "scripts", "formats"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
     "description": { "type": "string" },
-    "version": { "const": 1 },
+    "version": { "const": 2 },
+    "reader": {
+      "description": "The plate reader the formats are written for: its model and the characters it gives, its pad left out.",
+      "type": "object",
+      "required": ["model", "alphabet"],
+      "additionalProperties": false,
+      "properties": {
+        "model": { "type": "string", "minLength": 1 },
+        "alphabet": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scripts": {
+      "description": "Each script a format's letters may be in, with its letters that look like a Latin capital, as their twins.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "lookAlikes"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "enum": ["latin", "cyrillic", "greek", "kana", "other"] },
+          "lookAlikes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "additionalProperties": false,
+              "properties": {
+                "from": { "type": "string", "minLength": 1, "maxLength": 1 },
+                "to": { "type": "string", "pattern": "^[A-Z]$" }
+              }
+            }
+          }
+        }
+      }
+    },
     "formats": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "country", "kind", "enabledByDefault", "layout", "sets", "fold", "fields"],
+        "required": ["id", "country", "kind", "script", "enabledByDefault", "source", "layout", "sets", "fold", "fields"],
         "additionalProperties": false,
         "properties": {
           "id": {
-            "description": "Stable: stored on every read decoded with it. The country in lower case, then the kind.",
+            "description": "Stable: stored on every read decoded with it. The country in lower case, a subdivision's code when it has one, then the kind.",
             "type": "string",
             "pattern": "^[a-z]{2}(-[a-z0-9]+)+$",
             "maxLength": 32
           },
           "country": { "description": "ISO 3166-1 alpha-2.", "type": "string", "pattern": "^[A-Z]{2}$" },
+          "subdivision": { "description": "ISO 3166-2, for a country with no one format (a US state).", "type": "string", "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$" },
           "kind": { "type": "string", "enum": ["car", "motorcycle", "trailer"] },
+          "script": { "description": "The script its letters are in; one of scripts.", "type": "string", "enum": ["latin", "cyrillic", "greek", "kana", "other"] },
           "enabledByDefault": { "type": "boolean" },
+          "source": { "description": "Where the format is stated, so it can be checked: a regulation's name, a public page's address, or both.", "type": "string", "minLength": 1 },
+          "lettersLeftOut": { "description": "Letters the country prints that the reader cannot give, left out of the sets.", "type": "string", "minLength": 1 },
           "layout": {
             "type": "object",
             "required": ["lines", "aspect", "regionBox"],

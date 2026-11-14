@@ -276,6 +276,9 @@ public sealed record SettingsLayer
     /// <summary><c>plates.formats</c>: the plate format ids reads are fitted to, first preferred, each once; empty fits none.</summary>
     public IReadOnlyList<string>? PlateFormats { get; init; }
 
+    /// <summary><c>plates.own_formats</c>: the admin's own plate formats, global only; each joins <c>plates.formats</c>' choices.</summary>
+    public IReadOnlyList<OwnPlateFormat>? PlateOwnFormats { get; init; }
+
     /// <summary><c>analysis.tier2_hourly_seconds</c>: seconds of tier-2 work per rolling hour, 0 to 3600.</summary>
     public int? Tier2HourlySeconds { get; init; }
 
@@ -554,6 +557,9 @@ public sealed record EffectiveSettings
     /// <summary>The plate format ids reads are fitted to, first preferred (the plates module's <c>plate-formats.json</c> ids).</summary>
     public required IReadOnlyList<string> PlateFormats { get; init; }
 
+    /// <summary>The admin's own plate formats; none by default.</summary>
+    public IReadOnlyList<OwnPlateFormat> PlateOwnFormats { get; init; } = [];
+
     /// <summary>Seconds of tier-2 work (whole jobs, wall time) per rolling hour: the box's on the global level, a camera's on its own.</summary>
     public required int Tier2HourlySeconds { get; init; }
 
@@ -754,6 +760,7 @@ public sealed record EffectiveSettings
         PlateMinConfidence = PlateMinConfidence,
         PlateMinHeight = PlateMinHeight,
         PlateFormats = PlateFormats,
+        PlateOwnFormats = PlateOwnFormats,
         Tier2HourlySeconds = Tier2HourlySeconds,
         OvernightFrom = OvernightFrom,
         OvernightTo = OvernightTo,
@@ -945,3 +952,28 @@ public static class BuiltInDefaults
         AutotrackZoom = false,
     };
 }
+
+/// <summary>
+/// An admin's own plate format (<c>plates.own_formats</c>): its id (<c>own-</c>, then lower-case letters and digits, as
+/// <c>plates.formats</c> lists it), its name, its country if any (ISO 3166-1 alpha-2), the script its letters are in, its mask and its region's
+/// (one syntax: a set's name, <c>9</c> a digit, <c>?</c> after a position optional, space <c>-</c> <c>.</c> <c>/</c> separators), and its sets'
+/// letters, typed in its script. The plates module compiles it; the core keeps and checks it.
+/// </summary>
+public sealed record OwnPlateFormat(
+    string Id,
+    string Name,
+    string? Country,
+    string Script,
+    string Mask,
+    string? Region,
+    IReadOnlyList<OwnPlateSet> Sets)
+{
+    public bool Equals(OwnPlateFormat? other) =>
+        other is not null && Id == other.Id && Name == other.Name && Country == other.Country && Script == other.Script && Mask == other.Mask
+        && Region == other.Region && Sets.SequenceEqual(other.Sets);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Name, Mask);
+}
+
+/// <summary>One set of an own plate format: its name (one capital letter, as the mask names it) and its letters.</summary>
+public sealed record OwnPlateSet(string Name, string Characters);

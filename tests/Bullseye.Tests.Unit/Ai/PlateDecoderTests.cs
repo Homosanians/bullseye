@@ -90,11 +90,11 @@ public sealed class PlateDecoderTests
     public void The_reader_s_characters_that_fold_onto_one_count_for_it()
     {
         // An invented reader that reads ж, which the invented format folds onto Q: ж and Q together outweigh 1.
-        const string Alphabet = "123QWж_";
-        float[] slot1 = [0.40f, 0, 0, 0.25f, 0, 0.30f, 0.05f];
-        float[] digit3 = [0, 0, 0.95f, 0, 0, 0, 0.05f];
-        float[] letterW = [0, 0, 0, 0, 0.95f, 0, 0.05f];
-        float[] pad = [0, 0, 0, 0, 0, 0, 1];
+        const string Alphabet = "12345QWZж_";
+        float[] slot1 = [0.40f, 0, 0, 0, 0, 0.25f, 0, 0, 0.30f, 0.05f];
+        float[] digit3 = [0, 0, 0.95f, 0, 0, 0, 0, 0, 0, 0.05f];
+        float[] letterW = [0, 0, 0, 0, 0, 0, 0.95f, 0, 0, 0.05f];
+        float[] pad = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
         var output = new PlateOutput(Alphabet, '_', 5, [.. slot1, .. digit3, .. digit3, .. letterW, .. pad]);
 
         PlateDecoded decoded = PlateDecoder.Decode(output, [Zz]);

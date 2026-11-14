@@ -252,3 +252,91 @@
   gap: var(--space-2);
   max-width: 280px;
 }
+
+/* The own plate formats row: its formats as a bordered-less list with hairlines, then Add a format. */
+.own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ownList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ownItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+
+.ownItem + .ownItem {
+  border-top: 1px solid var(--color-border);
+}
+
+.ownAdd {
+  align-self: flex-start;
+}
+
+/* Its dialog: one column of fields; two short ones side by side where there is room. */
+.ownForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ownPair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-4);
+}
+
+.ownSets {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ownLegend {
+  margin-bottom: var(--space-1-5);
+  padding: 0;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary);
+}
+
+.ownSet {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.ownSetName {
+  min-width: 0;
+}
+
+.ownError {
+  margin: 0;
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+}
+
+.ownNote {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}

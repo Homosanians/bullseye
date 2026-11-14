@@ -6,8 +6,8 @@ namespace Bullseye.Control.Domain.Tier2;
 /// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates in 1f) as the box keeps, matches and
 /// logs it (1f Q4, D9):
 /// <list type="bullet">
-/// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped), the Cyrillic look-alikes of a
-/// Russian plate as their Latin twins: what a read is stored as.</item>
+/// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped), each script's look-alikes of a
+/// Latin capital as their Latin twins (<see cref="LookAlikes"/>): what a read is stored as.</item>
 /// <item><see cref="Fold"/>: the normalized text with the characters an OCR confuses folded to one (0/O/D/Q, 1/I/L, 2/Z, 5/S, 8/B,
 /// 6/G): the search key, and what alerts match on, never an edit distance (Q4).</item>
 /// <item><see cref="Matches"/>: a pattern with <c>?</c> (one character) and <c>*</c> (any run, none included), on the folded forms.</item>
@@ -209,25 +209,30 @@ public static class EnrichmentText
     }
 
     /// <summary>
-    /// The Cyrillic capitals a plate shares with Latin (the twelve of Russian plates: А В Е К М Н О Р С Т У Х) as their Latin twins, so a
-    /// read in either script is one text.
+    /// Each script's capitals that look like a Latin capital, as their Latin twins (plates of other countries and
+    /// alphabets), so a read typed in its plate's own script or in Latin is one text. Cyrillic: the twelve of Russian plates
+    /// (А В Е К М Н О Р С Т У Х, unchanged, so every stored key is the same) and І (Ukrainian, Belarusian, Kazakh), Ј (Serbian, Macedonian)
+    /// and Ѕ (Macedonian). Greek: the fourteen of Greek plates (Α Β Ε Ζ Η Ι Κ Μ Ν Ο Ρ Τ Υ Χ). A letter with no twin (Ж, Ө, Λ, a kana) stays
+    /// itself; one that looks like a twin only in some fonts (Ү, Ұ) is left out, so no two letters of a script land on one twin. Latin, kana
+    /// and other have none. The plates module's formats file states the same tables (<c>scripts</c>), kept equal by a test, and names a
+    /// format's script from these.
     /// </summary>
-    private static char Latin(char c) => c switch
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<char, char>> LookAlikes { get; } = new OrderedDictionary<string, IReadOnlyDictionary<char, char>>(StringComparer.Ordinal)
     {
-        'А' => 'A',
-        'В' => 'B',
-        'Е' => 'E',
-        'К' => 'K',
-        'М' => 'M',
-        'Н' => 'H',
-        'О' => 'O',
-        'Р' => 'P',
-        'С' => 'C',
-        'Т' => 'T',
-        'У' => 'Y',
-        'Х' => 'X',
-        _ => c,
+        ["latin"] = new Dictionary<char, char>(),
+        ["cyrillic"] = Pairs("АA", "ВB", "ЕE", "КK", "МM", "НH", "ОO", "РP", "СC", "ТT", "УY", "ХX", "ІI", "ЈJ", "ЅS"),
+        ["greek"] = Pairs("ΑA", "ΒB", "ΕE", "ΖZ", "ΗH", "ΙI", "ΚK", "ΜM", "ΝN", "ΟO", "ΡP", "ΤT", "ΥY", "ΧX"),
+        ["kana"] = new Dictionary<char, char>(),
+        ["other"] = new Dictionary<char, char>(),
     };
+
+    /// <summary>Every script's look-alikes in one map: a character is in one script only.</summary>
+    private static readonly Dictionary<char, char> Twins = LookAlikes.Values.SelectMany(table => table).ToDictionary(pair => pair.Key, pair => pair.Value);
+
+    private static Dictionary<char, char> Pairs(params string[] pairs) => pairs.ToDictionary(pair => pair[0], pair => pair[1]);
+
+    /// <summary>A capital's Latin twin when its script has one, else itself.</summary>
+    private static char Latin(char c) => Twins.TryGetValue(c, out char twin) ? twin : c;
 
     private static char FoldChar(char c) => c switch
     {

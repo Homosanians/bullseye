@@ -34,6 +34,48 @@ public sealed class EnrichmentTextTests
     }
 
     [Fact]
+    public void Look_alikes_of_cyrillic_beyond_russian_and_of_greek_are_their_latin_twins()
+    {
+        // Invented texts: Ukrainian and Belarusian І, Serbian Ј, Macedonian Ѕ; Greek capitals and small letters.
+        Assert.Equal("IJS", EnrichmentText.Normalize("ІЈЅ"));
+        Assert.Equal("ABEZHIKMNOPTYX", EnrichmentText.Normalize("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ"));
+        Assert.Equal("ABE", EnrichmentText.Normalize("αβε"));
+        Assert.True(EnrichmentText.Matches("ΑΒΕ1234", "ABE1234"));
+        Assert.True(EnrichmentText.Matches("AІ1234ВС", "AI1234BC"));
+
+        // A letter with no Latin twin stays itself: typed in its script, it finds only itself.
+        Assert.Equal("Ж1Ө2Λ", EnrichmentText.Normalize("ж1ө2λ"));
+    }
+
+    [Fact]
+    public void A_key_stored_before_the_scripts_still_matches_and_is_the_same_key()
+    {
+        // An existing-style row: the text as the reader gave it (Latin), its search key as stored then: Fold of the Latin text.
+        const string StoredText = "A123BE77";
+        const string StoredKey = "A1238E77";
+
+        Assert.Equal(StoredKey, EnrichmentText.Fold(StoredText));
+        Assert.Equal(StoredKey, EnrichmentText.Fold("А123ВЕ77"));
+        Assert.Equal(StoredKey, EnrichmentText.FoldPattern("а123ве77"));
+        Assert.True(EnrichmentText.Matches("А123ВЕ77", StoredText));
+        Assert.True(EnrichmentText.Matches("A12?BE77", StoredText));
+    }
+
+    [Fact]
+    public void Each_script_s_look_alikes_land_on_distinct_latin_capitals()
+    {
+        foreach ((string script, IReadOnlyDictionary<char, char> table) in EnrichmentText.LookAlikes)
+        {
+            Assert.All(table, pair => Assert.True(char.IsAsciiLetterUpper(pair.Value), $"{script}: {pair.Key} lands on {pair.Value}"));
+            Assert.Equal(table.Count, table.Values.Distinct().Count());
+        }
+
+        // No character is in two scripts' tables, so the fold over every script is one map.
+        Assert.Equal(EnrichmentText.LookAlikes.Sum(script => script.Value.Count), EnrichmentText.LookAlikes.SelectMany(script => script.Value.Keys).Distinct().Count());
+        Assert.Equal(["latin", "cyrillic", "greek", "kana", "other"], EnrichmentText.LookAlikes.Keys);
+    }
+
+    [Fact]
     public void Normalizing_keeps_letters_and_digits_upper_case()
     {
         Assert.Equal("QX7KZ93", EnrichmentText.Normalize(" qx7-kz.93 "));

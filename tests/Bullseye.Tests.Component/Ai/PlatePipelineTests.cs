@@ -94,14 +94,14 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
     {
         IEnumerable<string> formats = PlateRenderer.Formats.Select((layout, i) => $$"""
             {
-              "id": "zz-made{{i}}", "country": "ZZ", "kind": "car", "enabledByDefault": true,
+              "id": "zz-made{{i}}", "country": "ZZ", "kind": "car", "script": "latin", "source": "invented for a test", "enabledByDefault": true,
               "layout": { "lines": 1, "aspect": 4, "regionBox": "none" },
               "sets": [ { "name": "L", "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }, { "name": "D", "characters": "0123456789" } ],
               "fold": [],
               "fields": [ { "name": "main", "pattern": [{{string.Join(", ", layout.Where(c => c != ' ').Select(c => $"\"{c}\""))}}] } ]
             }
             """);
-        return PlateFormats.Parse($$"""{"version": 1, "formats": [{{string.Join(", ", formats)}}]}""");
+        return PlateFormats.Parse($$"""{"version": 2, "formats": [{{string.Join(", ", formats)}}]}""");
     }
 
     private static string Checked(string folder, ModelEntry entry)

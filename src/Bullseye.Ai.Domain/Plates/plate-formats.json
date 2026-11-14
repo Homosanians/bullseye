@@ -1,35 +1,1501 @@
 {
   "$schema": "./plate-formats.schema.json",
-  "description": "The plate formats the plates module decodes reads into (a format is data, not code). Each format is one country's kind of plate: its fields, each a pattern of named character sets, a position ending in ? being optional; its layout (lines, the plate's width over its height, where a separate region box sits); and its fold, the reader's characters that stand for one of its own (for Russia, the twelve Cyrillic letters that look Latin). enabledByDefault lists it in plates.formats' default. A new country is a new entry here, never new code. The web app's copy (web/src/modules/plates/plate-formats.json) is kept equal by a test.",
-  "version": 1,
+  "description": "The plate formats the plates module decodes reads into (a format is data, not code; 2026-11-15: other countries, own formats, alphabets). reader is the plate reader the formats are written for (models.json's plate_ocr entry, kept equal by a test): its characters, without its pad. scripts are each script's letters that look like a Latin capital, as their twins (the control host's search fold holds the same, kept equal by a test). Each format is one country's (or one part of a country's) kind of plate: its script; where it is stated (source, so it can be checked); its fields, each a pattern of named character sets, a position ending in ? being optional; its sets written as the reader writes them, a letter with a twin as its Latin twin and one without as itself, which only a reader of that script can read, so the format is listed but not decoded with this reader; the letters the country prints that this reader cannot give and the format leaves out (lettersLeftOut); its layout (lines, the plate's width over its height, where a separate region box sits); and its fold, its script's twins of its letters, by which a read is shown back in its script. enabledByDefault lists it in plates.formats' default. A new country is a new entry here, never new code. The web app's copy (web/src/modules/plates/plate-formats.json) is kept equal by a test.",
+  "version": 2,
+  "reader": {
+    "model": "fpo-cct-xs-v2",
+    "alphabet": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  },
+  "scripts": [
+    {
+      "id": "latin",
+      "lookAlikes": []
+    },
+    {
+      "id": "cyrillic",
+      "lookAlikes": [
+        {
+          "from": "А",
+          "to": "A"
+        },
+        {
+          "from": "В",
+          "to": "B"
+        },
+        {
+          "from": "Е",
+          "to": "E"
+        },
+        {
+          "from": "К",
+          "to": "K"
+        },
+        {
+          "from": "М",
+          "to": "M"
+        },
+        {
+          "from": "Н",
+          "to": "H"
+        },
+        {
+          "from": "О",
+          "to": "O"
+        },
+        {
+          "from": "Р",
+          "to": "P"
+        },
+        {
+          "from": "С",
+          "to": "C"
+        },
+        {
+          "from": "Т",
+          "to": "T"
+        },
+        {
+          "from": "У",
+          "to": "Y"
+        },
+        {
+          "from": "Х",
+          "to": "X"
+        },
+        {
+          "from": "І",
+          "to": "I"
+        },
+        {
+          "from": "Ј",
+          "to": "J"
+        },
+        {
+          "from": "Ѕ",
+          "to": "S"
+        }
+      ]
+    },
+    {
+      "id": "greek",
+      "lookAlikes": [
+        {
+          "from": "Α",
+          "to": "A"
+        },
+        {
+          "from": "Β",
+          "to": "B"
+        },
+        {
+          "from": "Ε",
+          "to": "E"
+        },
+        {
+          "from": "Ζ",
+          "to": "Z"
+        },
+        {
+          "from": "Η",
+          "to": "H"
+        },
+        {
+          "from": "Ι",
+          "to": "I"
+        },
+        {
+          "from": "Κ",
+          "to": "K"
+        },
+        {
+          "from": "Μ",
+          "to": "M"
+        },
+        {
+          "from": "Ν",
+          "to": "N"
+        },
+        {
+          "from": "Ο",
+          "to": "O"
+        },
+        {
+          "from": "Ρ",
+          "to": "P"
+        },
+        {
+          "from": "Τ",
+          "to": "T"
+        },
+        {
+          "from": "Υ",
+          "to": "Y"
+        },
+        {
+          "from": "Χ",
+          "to": "X"
+        }
+      ]
+    },
+    {
+      "id": "kana",
+      "lookAlikes": []
+    },
+    {
+      "id": "other",
+      "lookAlikes": []
+    }
+  ],
   "formats": [
     {
       "id": "ru-car",
       "country": "RU",
       "kind": "car",
+      "script": "cyrillic",
       "enabledByDefault": true,
-      "layout": { "lines": 1, "aspect": 4.6, "regionBox": "right" },
+      "source": "GOST R 50577-2018, type 1; https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Russia",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.6,
+        "regionBox": "right"
+      },
       "sets": [
-        { "name": "L", "characters": "ABEKMHOPCTYX" },
-        { "name": "D", "characters": "0123456789" }
+        {
+          "name": "L",
+          "characters": "ABEKMHOPCTYX"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
       ],
       "fold": [
-        { "from": "А", "to": "A" },
-        { "from": "В", "to": "B" },
-        { "from": "Е", "to": "E" },
-        { "from": "К", "to": "K" },
-        { "from": "М", "to": "M" },
-        { "from": "Н", "to": "H" },
-        { "from": "О", "to": "O" },
-        { "from": "Р", "to": "P" },
-        { "from": "С", "to": "C" },
-        { "from": "Т", "to": "T" },
-        { "from": "У", "to": "Y" },
-        { "from": "Х", "to": "X" }
+        {
+          "from": "А",
+          "to": "A"
+        },
+        {
+          "from": "В",
+          "to": "B"
+        },
+        {
+          "from": "Е",
+          "to": "E"
+        },
+        {
+          "from": "К",
+          "to": "K"
+        },
+        {
+          "from": "М",
+          "to": "M"
+        },
+        {
+          "from": "Н",
+          "to": "H"
+        },
+        {
+          "from": "О",
+          "to": "O"
+        },
+        {
+          "from": "Р",
+          "to": "P"
+        },
+        {
+          "from": "С",
+          "to": "C"
+        },
+        {
+          "from": "Т",
+          "to": "T"
+        },
+        {
+          "from": "У",
+          "to": "Y"
+        },
+        {
+          "from": "Х",
+          "to": "X"
+        }
       ],
       "fields": [
-        { "name": "main", "pattern": ["L", "D", "D", "D", "L", "L"] },
-        { "name": "region", "pattern": ["D", "D", "D?"] }
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        },
+        {
+          "name": "region",
+          "pattern": [
+            "D",
+            "D",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ua-car",
+      "country": "UA",
+      "kind": "car",
+      "script": "cyrillic",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Ukraine",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABEIKMHOPCTX"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [
+        {
+          "from": "А",
+          "to": "A"
+        },
+        {
+          "from": "В",
+          "to": "B"
+        },
+        {
+          "from": "Е",
+          "to": "E"
+        },
+        {
+          "from": "К",
+          "to": "K"
+        },
+        {
+          "from": "М",
+          "to": "M"
+        },
+        {
+          "from": "Н",
+          "to": "H"
+        },
+        {
+          "from": "О",
+          "to": "O"
+        },
+        {
+          "from": "Р",
+          "to": "P"
+        },
+        {
+          "from": "С",
+          "to": "C"
+        },
+        {
+          "from": "Т",
+          "to": "T"
+        },
+        {
+          "from": "Х",
+          "to": "X"
+        },
+        {
+          "from": "І",
+          "to": "I"
+        }
+      ],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "by-car",
+      "country": "BY",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Belarus",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "AEIOBCHKPTX"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "R",
+          "characters": "12345678"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "D",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        },
+        {
+          "name": "region",
+          "pattern": [
+            "R"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bg-car",
+      "country": "BG",
+      "kind": "car",
+      "script": "cyrillic",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Bulgaria",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABEKMHOPCTYX"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [
+        {
+          "from": "А",
+          "to": "A"
+        },
+        {
+          "from": "В",
+          "to": "B"
+        },
+        {
+          "from": "Е",
+          "to": "E"
+        },
+        {
+          "from": "К",
+          "to": "K"
+        },
+        {
+          "from": "М",
+          "to": "M"
+        },
+        {
+          "from": "Н",
+          "to": "H"
+        },
+        {
+          "from": "О",
+          "to": "O"
+        },
+        {
+          "from": "Р",
+          "to": "P"
+        },
+        {
+          "from": "С",
+          "to": "C"
+        },
+        {
+          "from": "Т",
+          "to": "T"
+        },
+        {
+          "from": "У",
+          "to": "Y"
+        },
+        {
+          "from": "Х",
+          "to": "X"
+        }
+      ],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L?",
+            "D",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gr-car",
+      "country": "GR",
+      "kind": "car",
+      "script": "greek",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Greece",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABEZHIKMNOPTYX"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [
+        {
+          "from": "Α",
+          "to": "A"
+        },
+        {
+          "from": "Β",
+          "to": "B"
+        },
+        {
+          "from": "Ε",
+          "to": "E"
+        },
+        {
+          "from": "Ζ",
+          "to": "Z"
+        },
+        {
+          "from": "Η",
+          "to": "H"
+        },
+        {
+          "from": "Ι",
+          "to": "I"
+        },
+        {
+          "from": "Κ",
+          "to": "K"
+        },
+        {
+          "from": "Μ",
+          "to": "M"
+        },
+        {
+          "from": "Ν",
+          "to": "N"
+        },
+        {
+          "from": "Ο",
+          "to": "O"
+        },
+        {
+          "from": "Ρ",
+          "to": "P"
+        },
+        {
+          "from": "Τ",
+          "to": "T"
+        },
+        {
+          "from": "Υ",
+          "to": "Y"
+        },
+        {
+          "from": "Χ",
+          "to": "X"
+        }
+      ],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "de-car",
+      "country": "DE",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "Fahrzeug-Zulassungs-Verordnung (FZV); https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Germany",
+      "lettersLeftOut": "ÄÖÜ",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L?",
+            "L?",
+            "L",
+            "L?",
+            "D",
+            "D?",
+            "D?",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fr-car",
+      "country": "FR",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "Arrêté du 9 février 2009 (SIV); https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_France",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNPQRSTVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "it-car",
+      "country": "IT",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Italy",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNPRSTVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "es-car",
+      "country": "ES",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Spain",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "BCDFGHJKLMNPRSTVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "D",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gb-car",
+      "country": "GB",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "The Road Vehicles (Display of Registration Marks) Regulations 2001; https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_the_United_Kingdom",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "M",
+          "characters": "ABCDEFGHJKLMNOPRSTUVWXY"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNOPRSTUVWXYZ"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "M",
+            "M",
+            "D",
+            "D",
+            "L",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fi-car",
+      "country": "FI",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Finland",
+      "lettersLeftOut": "ÅÄÖ",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "N",
+          "characters": "123456789"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L?",
+            "N",
+            "D?",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "se-car",
+      "country": "SE",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Sweden",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNOPRSTUWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "E",
+          "characters": "0123456789ABCDEFGHJKLMNPRSTUWXYZ"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "E"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-car",
+      "country": "NO",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Norway",
+      "lettersLeftOut": "ÆØÅ",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFHJKLMNPRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "D",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pt-car",
+      "country": "PT",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Portugal",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ch-car",
+      "country": "CH",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Switzerland",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "C",
+          "characters": "ABFGJLNOSTUVZ"
+        },
+        {
+          "name": "K",
+          "characters": "DEGHILORSUWZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "C",
+            "K",
+            "D",
+            "D?",
+            "D?",
+            "D?",
+            "D?",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "be-car",
+      "country": "BE",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Belgium",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "N",
+          "characters": "123456789"
+        },
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "N",
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cz-car",
+      "country": "CZ",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_the_Czech_Republic",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "R",
+          "characters": "ABCEHJKLMPSTUZ"
+        },
+        {
+          "name": "X",
+          "characters": "0123456789ABCDEFHIJKLMNPRSTUVXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "D",
+            "R",
+            "X",
+            "D",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tr-car",
+      "country": "TR",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Turkey",
+      "lettersLeftOut": "ÇĞİÖŞÜ",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPRSTUVYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "D",
+            "D",
+            "L",
+            "L?",
+            "L?",
+            "D",
+            "D",
+            "D?",
+            "D?",
+            "D?"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ge-car",
+      "country": "GE",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Georgia_(country)",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "uz-car",
+      "country": "UZ",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Uzbekistan",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "region",
+          "pattern": [
+            "D",
+            "D"
+          ]
+        },
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "us-ny-car",
+      "country": "US",
+      "subdivision": "US-NY",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_New_York",
+      "layout": {
+        "lines": 1,
+        "aspect": 2,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNPRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "us-tx-car",
+      "country": "US",
+      "subdivision": "US-TX",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Texas",
+      "layout": {
+        "lines": 1,
+        "aspect": 2,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "BCDFGHJKLMNPRSTVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ca-on-car",
+      "country": "CA",
+      "subdivision": "CA-ON",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Ontario",
+      "layout": {
+        "lines": 1,
+        "aspect": 2,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFHJKLMNPRSTVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "L",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "br-car",
+      "country": "BR",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Brazil",
+      "layout": {
+        "lines": 1,
+        "aspect": 3.1,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "L",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "X",
+          "characters": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "L",
+            "L",
+            "L",
+            "D",
+            "X",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "in-car",
+      "country": "IN",
+      "kind": "car",
+      "script": "latin",
+      "enabledByDefault": false,
+      "source": "Motor Vehicles Act, 1988; https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_India",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "S",
+          "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        },
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "L",
+          "characters": "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "S",
+            "S",
+            "D",
+            "D",
+            "L?",
+            "L?",
+            "L?",
+            "D",
+            "D",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mn-car",
+      "country": "MN",
+      "kind": "car",
+      "script": "cyrillic",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Mongolia",
+      "layout": {
+        "lines": 1,
+        "aspect": 4.7,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "L",
+          "characters": "ABEKMHPCTYXБГДЭӨҮЗ"
+        }
+      ],
+      "fold": [
+        {
+          "from": "А",
+          "to": "A"
+        },
+        {
+          "from": "В",
+          "to": "B"
+        },
+        {
+          "from": "Е",
+          "to": "E"
+        },
+        {
+          "from": "К",
+          "to": "K"
+        },
+        {
+          "from": "М",
+          "to": "M"
+        },
+        {
+          "from": "Н",
+          "to": "H"
+        },
+        {
+          "from": "Р",
+          "to": "P"
+        },
+        {
+          "from": "С",
+          "to": "C"
+        },
+        {
+          "from": "Т",
+          "to": "T"
+        },
+        {
+          "from": "У",
+          "to": "Y"
+        },
+        {
+          "from": "Х",
+          "to": "X"
+        }
+      ],
+      "fields": [
+        {
+          "name": "main",
+          "pattern": [
+            "D",
+            "D",
+            "D",
+            "D",
+            "L",
+            "L",
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jp-car",
+      "country": "JP",
+      "kind": "car",
+      "script": "kana",
+      "enabledByDefault": false,
+      "source": "https://en.wikipedia.org/wiki/Vehicle_registration_plates_of_Japan",
+      "layout": {
+        "lines": 2,
+        "aspect": 2,
+        "regionBox": "none"
+      },
+      "sets": [
+        {
+          "name": "D",
+          "characters": "0123456789"
+        },
+        {
+          "name": "H",
+          "characters": "さすせそたちつてとなにぬねのはひふほまみむめもやゆよらりるろ"
+        }
+      ],
+      "fold": [],
+      "fields": [
+        {
+          "name": "class",
+          "pattern": [
+            "D",
+            "D?",
+            "D?"
+          ]
+        },
+        {
+          "name": "main",
+          "pattern": [
+            "H",
+            "D?",
+            "D?",
+            "D?",
+            "D"
+          ]
+        }
       ]
     }
   ]

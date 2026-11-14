@@ -135,6 +135,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
         new(SettingCatalog.PlateFormats, (l, n) => l with { PlateFormats = PlateFormatLists[n - 1] }, s => s.PlateFormats, n => PlateFormatLists[n - 1]),
+        new(SettingCatalog.PlateOwnFormats, (l, n) => l with { PlateOwnFormats = OwnFormats(n) }, s => string.Join(",", s.PlateOwnFormats.Select(f => f.Id + f.Mask)), n => string.Join(",", OwnFormats(n).Select(f => f.Id + f.Mask))),
         new(SettingCatalog.Tier2HourlySeconds, (l, n) => l with { Tier2HourlySeconds = 100 + n }, s => s.Tier2HourlySeconds, n => 100 + n),
         new(SettingCatalog.OvernightFrom, (l, n) => l with { OvernightFrom = $"0{n % 10}:15" }, s => s.OvernightFrom, n => $"0{n % 10}:15"),
         new(SettingCatalog.OvernightTo, (l, n) => l with { OvernightTo = $"1{n % 10}:45" }, s => s.OvernightTo, n => $"1{n % 10}:45"),
@@ -510,6 +511,8 @@ public class SettingsResolverTests
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
 
     private static LogRuleSetting[] Rules(int n) => [new LogRuleSetting((LogSeverity)n, CategoryPrefix: "Bullseye.Media")];
+
+    private static OwnPlateFormat[] OwnFormats(int n) => [new OwnPlateFormat($"own-f{n}", $"F{n}", null, "latin", new string('9', n), null, [new OwnPlateSet("W", "Q")])];
 
     private static string[] AlertRules(int n) => [$"rule-{n}"];
 

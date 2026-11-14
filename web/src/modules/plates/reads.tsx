@@ -6,7 +6,7 @@ import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { regionNames } from './fields';
 import manifest from './manifest.json';
-import { formatWords } from './readWords';
+import { formatWords, readText } from './readWords';
 import { useReadOf } from './readsOf';
 import { useAddToList } from './useAddToList';
 import styles from './plates.module.css';
@@ -44,7 +44,7 @@ function PlateOfObject({ objectId, label, source, kind, place }: ReadProps) {
       <span className={styles.resultRead} data-place={place} data-testid="module-read">
         <span className={styles.resultPlate}>
           <span className="sr-only">{t('plates.plate')} </span>
-          {read.text}
+          {readText(read)}
         </span>
         <span className={styles.resultFacts}>
           {format !== null && <span className={styles.meta}>{format}</span>}
@@ -61,7 +61,7 @@ function PlateOfObject({ objectId, label, source, kind, place }: ReadProps) {
           {
             key: 'plate',
             label: t('plates.plate'),
-            value: <span className={styles.resultPlate}>{read.text}</span>,
+            value: <span className={styles.resultPlate}>{readText(read)}</span>,
           },
           ...(format === null ? [] : [{ key: 'format', label: t('plates.format'), value: format }]),
           { key: 'sure', label: t('plates.confidence'), value: sure },
