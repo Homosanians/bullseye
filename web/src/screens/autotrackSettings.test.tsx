@@ -1,0 +1,268 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createApiClient, type ApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import type { PtzResponse } from '../api/types';
+import { PHONE_QUERY } from '../components/useMediaQuery';
+import { autotrackModeChoices } from './settings/autotrackModes';
+import { calibrateHref } from './liveAddress';
+import { Settings } from './Settings';
+
+/*
+ * 1k Task 9: the Autotrack group of a PTZ camera's settings, against the mock box, at desktop width and at 375 px (a phone, where the
+ * camera's panel opens over the page). What it still needs links to the fix; Measure response is busy on its button, then shows the
+ * figures; Continuous is offered only once the measurement found it.
+ */
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+vi.setConfig({ testTimeout: 15_000 });
+
+afterEach(() => {
+  window.location.hash = '';
+  vi.unstubAllGlobals();
+});
+
+/** A window this wide: at 375 px the phone's media query matches. */
+function viewport(width: 375 | 1440) {
+  vi.stubGlobal('innerWidth', width);
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: width === 375 && query === PHONE_QUERY,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+  }));
+}
+
+/** Opens a camera's Settings tab straight from its address, as a link would. */
+async function openCamera(
+  id: string,
+  name: string,
+  prepare?: (client: ApiClient) => Promise<void>,
+) {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  await prepare?.(client);
+  window.location.hash = `#/settings/cameras/${id}/settings`;
+  render(
+    <ApiContext value={client}>
+      <Routed />
+    </ApiContext>,
+  );
+  // The phone's sheet comes in with a transition that jsdom never ends.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const panel = await screen.findByRole(
+    width() === 375 ? 'dialog' : 'complementary',
+    { name },
+    { timeout: 5_000 },
+  );
+  const form = await within(panel).findByRole('form', { name: `${name} settings` });
+  return { user, form, client };
+}
+
+const width = () => window.innerWidth;
+
+const autotrackOn = async (client: ApiClient) => {
+  await client.updateCameraSettings('yard', { values: { 'autotrack.enabled': true } });
+};
+
+describe.each([1440, 375] as const)('at %i px', (px) => {
+  test('the group is absent on a camera without PTZ', async () => {
+    viewport(px);
+    const { form } = await openCamera('gate', 'Gate');
+    await within(form).findByRole('region', { name: 'Live view' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(within(form).queryByRole('region', { name: 'Autotrack' })).toBeNull();
+    expect(within(form).queryByRole('switch', { name: 'Autotrack' })).toBeNull();
+  });
+
+  test('missing prerequisites link to their fix', async () => {
+    viewport(px);
+    const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const fixes = await within(group).findAllByRole('button', {
+      name: /turn on detection|calibrate click to move|measure the response/,
+    });
+    expect(fixes.map((fix) => fix.textContent)).toEqual([
+      'turn on detection',
+      'calibrate click to move',
+      'measure the response',
+    ]);
+
+    await user.click(within(group).getByRole('button', { name: 'measure the response' }));
+    expect(within(group).getByRole('button', { name: 'Measure response' })).toHaveFocus();
+
+    await user.click(within(group).getByRole('button', { name: 'turn on detection' }));
+    await waitFor(() => {
+      expect(form.querySelector('[data-setting-path="detection.enabled"]')).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+    });
+
+    // Detection switched on in the same panel: its need goes before any save.
+    await user.click(within(form).getByRole('switch', { name: 'Object detection' }));
+    expect(within(group).queryByRole('button', { name: 'turn on detection' })).toBeNull();
+
+    // Back as it was, so that leaving the panel asks nothing.
+    await user.click(within(form).getByRole('switch', { name: 'Object detection' }));
+    await user.click(within(group).getByRole('button', { name: 'calibrate click to move' }));
+    expect(window.location.hash).toBe(calibrateHref('yard'));
+  });
+
+  test('measure response shows busy on the button then the figures', async () => {
+    viewport(px);
+    const first: { response?: PtzResponse } = {};
+    const { user, form, client } = await openCamera('yard', 'Yard', async (box) => {
+      await autotrackOn(box);
+      first.response = await box.measurePtzResponse('yard');
+    });
+    const measured = first.response;
+    if (!measured) throw new Error('not measured');
+    let finish: (result: PtzResponse) => void = () => undefined;
+    vi.spyOn(client, 'measurePtzResponse').mockReturnValue(
+      new Promise<PtzResponse>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const measure = within(group).getByRole('button', { name: 'Measure again' });
+    await user.click(measure);
+    // Past the busy delay the button itself is busy; no line says it runs.
+    fireEvent(measure, new Event('webkitAnimationEnd', { bubbles: true }));
+    expect(measure).toHaveAttribute('aria-busy', 'true');
+    expect(within(group).queryByText(/Measuring/)).toBeNull();
+
+    await act(async () => {
+      finish({ ...measured, stepTimeMs: 1200 });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(measure).not.toHaveAttribute('aria-busy');
+    });
+    const figures = within(group).getByText('Step time').closest('div');
+    expect(figures).toHaveTextContent('1.2 s');
+    expect(within(group).getByText('Delay before a step').closest('div')).toHaveTextContent(
+      '0.6 s',
+    );
+  });
+
+  test('continuous is not offered without a measurement', async () => {
+    viewport(px);
+    const { user, form } = await openCamera('yard', 'Yard', async (client) => {
+      await autotrackOn(client);
+      // Calibrated, so a measurement can work out the speeds of continuous moves.
+      await client.updateCameraSettings('yard', {
+        values: { 'ptz.view_pan_share': 0.25, 'ptz.view_tilt_share': 0.15 },
+      });
+    });
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    expect(
+      within(modes)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('value')),
+    ).toEqual(['auto', 'steps']);
+    expect(within(group).queryByText('Step time')).toBeNull();
+
+    await user.click(within(group).getByRole('button', { name: 'Measure response' }));
+    await within(group).findByText('Step time');
+    expect(within(modes).getByRole('radio', { name: 'Continuous' })).toBeEnabled();
+    expect(within(group).getByRole('button', { name: 'Measure again' })).toBeInTheDocument();
+    // Measured: that need is met.
+    expect(within(group).queryByRole('button', { name: 'measure the response' })).toBeNull();
+  });
+
+  test('no sideways scroll at 375 px: the rows wrap, nothing is set wider than the panel', async () => {
+    viewport(px);
+    const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    await user.click(within(group).getByRole('button', { name: 'Measure response' }));
+    await within(group).findByText('Step time');
+    await user.click(within(group).getByRole('button', { name: 'Advanced' }));
+    await within(group).findByRole('spinbutton', { name: 'Dead zone' });
+    // jsdom lays nothing out: what can make a phone scroll sideways is a width written on an element; the group writes none.
+    const fixed = Array.from(group.querySelectorAll<HTMLElement>('[style]')).filter((element) =>
+      /(^|;)\s*(min-)?width\s*:/.test(element.getAttribute('style') ?? ''),
+    );
+    expect(fixed).toEqual([]);
+    // The figures are a list of label and value, which wraps; never a table.
+    expect(within(group).queryByRole('table')).toBeNull();
+  });
+});
+
+test('a camera that does not report where it points is not offered the measurement or its need', async () => {
+  viewport(1440);
+  const { form } = await openCamera('orchard', 'Orchard', async (client) => {
+    await client.testPtz('orchard', true);
+    await client.updateCameraSettings('orchard', { values: { 'autotrack.enabled': true } });
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  expect(within(group).queryByRole('button', { name: /Measure/ })).toBeNull();
+  expect(within(group).queryByRole('button', { name: 'measure the response' })).toBeNull();
+  // Orchard detects already (the mock box's last camera): nothing is left to do.
+  expect(within(group).queryByText(/Still to do/)).toBeNull();
+});
+
+test('Return to is Home until a preset is chosen, and Home again unsets it', async () => {
+  viewport(1440);
+  const { user, form } = await openCamera('yard', 'Yard', async (client) => {
+    await client.updateCameraSettings('yard', { values: { 'autotrack.return_preset': 'slot:1' } });
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  const picker = await within(group).findByRole('combobox', { name: 'Return to' });
+  await waitFor(() => {
+    expect(picker).toHaveTextContent('Door');
+  });
+  await user.click(picker);
+  await user.click(await screen.findByRole('option', { name: 'Home' }));
+  expect(picker).toHaveTextContent('Home');
+});
+
+describe('autotrackModeChoices', () => {
+  const measured: PtzResponse = {
+    measuredAt: '2026-11-14T10:00:00Z',
+    stepDelayMs: 600,
+    stepTimeMs: 700,
+    continuousDelayMs: 550,
+    panSpeeds: [{ velocity: 1, imageSpeed: 1 }],
+    tiltSpeeds: [],
+    panContinuous: true,
+    tiltContinuous: false,
+    missing: {},
+  };
+  const values = (choices: readonly { value: string; disabled?: boolean }[]) =>
+    choices.filter((choice) => choice.disabled !== true).map((choice) => choice.value);
+
+  test('Continuous is offered once continuous moves were measured on one axis or both', () => {
+    expect(values(autotrackModeChoices(null, 'auto'))).toEqual(['auto', 'steps']);
+    expect(values(autotrackModeChoices(measured, 'auto'))).toEqual(['auto', 'steps', 'continuous']);
+    expect(values(autotrackModeChoices({ ...measured, panContinuous: false }, 'auto'))).toEqual([
+      'auto',
+      'steps',
+    ]);
+  });
+
+  test('a saved Continuous the camera lacks stays shown, marked and not choosable', () => {
+    expect(autotrackModeChoices(undefined, 'continuous').at(-1)).toEqual({
+      value: 'continuous',
+      label: 'Continuous (not measured)',
+      disabled: true,
+    });
+  });
+});

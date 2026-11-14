@@ -8,6 +8,7 @@ import ptzStyles from '../ptz/ptz.module.css';
 import { navigate } from '../../navigation';
 import { calibrateHref } from '../liveAddress';
 import { PtzAxisAdvanced, PtzControlRows, ReturnHomeSetting } from './sections';
+import { AutotrackGroup } from './AutotrackSettings';
 import { formatDateTime } from '../../time/boxTime';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -23,7 +24,7 @@ export const CALIBRATE_INFO =
 
 /**
  * The PTZ section of a camera's Settings: what the camera does (the capability record, as the box tested it), the
- * self-test, and the camera's own return-home time. A camera without PTZ, or a user who may not control it, sees
+ * self-test, and the camera's own return-home time; then its Autotrack group (1k Task 9). A camera without PTZ, or a user who may not control it, sees
  * nothing here.
  */
 export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
@@ -42,50 +43,60 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
 
   if (caps === null || !caps.hasPtz) return null;
   return (
-    <SettingGroup title="PTZ">
-      <div className={ptzStyles.ptzRecord}>
-        <p className={ptzStyles.ptzHint}>{testedText(caps)}</p>
-        <PtzCapabilityList caps={caps} />
-        {caps.offer.selfTest && (
-          <Button
-            onClick={() => {
-              setTesting(true);
-            }}
-          >
-            Run PTZ self-test…
-          </Button>
-        )}
-      </div>
-      <ReturnHomeSetting scope={scope} layer="camera" />
-      <PtzControlRows
-        scope={scope}
-        layer="camera"
-        moveModes={caps.moveModes}
-        calibrate={
-          // A row like the others: its words behind the (i), the button as its control.
-          <SettingRow label="Calibration" info={CALIBRATE_INFO} labelFor="group">
+    <>
+      <SettingGroup title="PTZ">
+        <div className={ptzStyles.ptzRecord}>
+          <p className={ptzStyles.ptzHint}>{testedText(caps)}</p>
+          <PtzCapabilityList caps={caps} />
+          {caps.offer.selfTest && (
             <Button
               onClick={() => {
-                navigate(calibrateHref(deviceId));
+                setTesting(true);
               }}
             >
-              Calibrate click to move…
+              Run PTZ self-test…
             </Button>
-          </SettingRow>
-        }
-      />
-      <PtzAxisAdvanced scope={scope} layer="camera" />
-      {testing && (
-        <PtzSelfTestDialog
-          deviceId={deviceId}
-          onClose={() => {
-            setTesting(false);
-          }}
-          onDone={(result) => {
-            setCaps(result.capabilities);
-          }}
+          )}
+        </div>
+        <ReturnHomeSetting scope={scope} layer="camera" />
+        <PtzControlRows
+          scope={scope}
+          layer="camera"
+          moveModes={caps.moveModes}
+          calibrate={
+            // A row like the others: its words behind the (i), the button as its control.
+            <SettingRow label="Calibration" info={CALIBRATE_INFO} labelFor="group">
+              <Button
+                onClick={() => {
+                  navigate(calibrateHref(deviceId));
+                }}
+              >
+                Calibrate click to move…
+              </Button>
+            </SettingRow>
+          }
         />
-      )}
-    </SettingGroup>
+        <PtzAxisAdvanced scope={scope} layer="camera" />
+        {testing && (
+          <PtzSelfTestDialog
+            deviceId={deviceId}
+            onClose={() => {
+              setTesting(false);
+            }}
+            onDone={(result) => {
+              setCaps(result.capabilities);
+            }}
+          />
+        )}
+      </SettingGroup>
+      <AutotrackGroup
+        deviceId={deviceId}
+        scope={scope}
+        caps={caps}
+        onResponse={(response) => {
+          setCaps({ ...caps, response });
+        }}
+      />
+    </>
   );
 }

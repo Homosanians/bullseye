@@ -16,6 +16,7 @@ import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { ModuleSettings } from '../../../modules/ModuleSettings';
 import { ModuleSwitchesCard } from '../ModulesSection';
+import { AutotrackCard } from '../AutotrackSettings';
 import { modulesOn, useModules } from '../../../modules/useModules';
 import { DeliveryCards } from '../DeliveryCards';
 import {
@@ -210,6 +211,8 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} open />;
+    case 'cameras.autotrack':
+      return <AutotrackCard scope={scope} open />;
     case 'cameras.wanted':
       return <WantedCameraSettingsCard scope={scope} />;
     case 'intelligence.model':

@@ -127,6 +127,7 @@ import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
+import { AutotrackSpecimen } from './AutotrackSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -422,6 +423,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
       ['analysis-budget', 'Analysis budget and re-analysis'],
+      ['autotrack', 'Autotrack settings'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
@@ -761,6 +763,7 @@ export function DesignSystemPage() {
         <CheckboxListsPattern />
         <ModulesPattern />
         <AnalysisBudgetPattern />
+        <AutotrackPattern />
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
@@ -2651,6 +2654,18 @@ function PictureSwapPattern() {
       rule="A picture is replaced only by a loaded one (a phone's slow drag flickered the background between two pictures). The grid's scrub preview and the keyframes of 32× and above load and decode the next picture off the screen and draw it over the last on one canvas (HeldPicture); the canvas is shown only once it holds a picture and is never cleared between two; a picture that comes late or cannot be decoded is dropped and the last one stays. Never an <img> whose address is swapped in place, and never a loading text."
     >
       <PictureSwapSpecimen />
+    </Block>
+  );
+}
+
+function AutotrackPattern() {
+  return (
+    <Block
+      id="autotrack"
+      title="Autotrack settings"
+      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, each need a link to its fix; Measure response is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced."
+    >
+      <AutotrackSpecimen />
     </Block>
   );
 }

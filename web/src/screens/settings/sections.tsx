@@ -1265,6 +1265,11 @@ export const CAMERAS_PATHS = [
   'ptz.invert_tilt',
   'ptz.pad',
   'ptz.button_speed',
+  'autotrack.enabled',
+  'autotrack.lost_after',
+  'autotrack.max_duration',
+  'autotrack.dead_zone',
+  'autotrack.cooldown',
   'camera.prefer.video_codecs',
   'camera.prefer.audio_codecs',
 ] as const;
