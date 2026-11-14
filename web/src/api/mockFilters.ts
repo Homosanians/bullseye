@@ -463,7 +463,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         .filter(
           (one) =>
             one.ownerUserId === null &&
-            !isSystem(one) &&
+            one.builtIn === null &&
             one.conditions !== null &&
             mockCovers(one, cameraId),
         )
@@ -471,7 +471,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         .map((one) => ({ filterId: one.id, name: one.name })),
     };
   };
-  /** As the box's `FollowRuleRefused`: a camera the filter covers, that may follow, that no other filter starts. */
+  /** As the box's `FollowRuleRefused`: no built-in, a camera the filter covers, that may follow, that no other filter starts. */
   const followRuleRefused = (
     filter: SavedFilter,
     cameraId: string,
@@ -482,6 +482,10 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     const field = (message: string) =>
       invalid('The request cannot be used as it is', [{ path: 'params.camera_id', message }]);
     if (name === undefined) return field('Pick a camera of this box.');
+    if (filter.builtIn !== null)
+      return field(
+        `${filter.name} is built in, so it cannot start a follow. Make a filter for ${name} and pick that one.`,
+      );
     if (!mockCovers(filter, cameraId))
       return field(
         `This filter leaves out ${name}, so it could never start a follow there. Pick a camera the filter covers, or add ${name} to its cameras.`,

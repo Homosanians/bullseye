@@ -449,6 +449,14 @@ public class AutotrackRuleStarterTests
         Assert.Contains(none.Filters, choice => choice.FilterId == everyone.Id);
         Assert.DoesNotContain(none.Filters, choice => choice.Name == "Yard people");
 
+        // A built-in is never offered and never takes the rule: the filter's rules card, where the rule shows too, is not drawn on one.
+        Assert.DoesNotContain(none.Filters, choice => choice.FilterId == BuiltInFilters.DetectionsId);
+        using (HttpResponseMessage builtIn = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = BuiltInFilters.DetectionsId }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, builtIn.StatusCode);
+            Assert.Contains("is built in, so it cannot start a follow", await builtIn.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
         using (HttpResponseMessage set = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = rig.Filter }))
         {
             Assert.Equal(HttpStatusCode.OK, set.StatusCode);

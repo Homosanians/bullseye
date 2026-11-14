@@ -250,6 +250,21 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
   });
 });
 
+/** A public filter of the yard's people (1k D13): one a camera's follows may start from. */
+const yardPeople = async (client: ApiClient) => {
+  await client.createFilter({
+    name: 'Yard people',
+    visibility: 'public',
+    conditions: {
+      version: 1,
+      all: [
+        { kind: 'camera', include: ['yard'], leaveOut: [] },
+        { kind: 'label', include: ['person'], leaveOut: [] },
+      ],
+    },
+  });
+};
+
 describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
   test('a filter that covers the camera starts its follows: the rule is written on the filter at once, and Off takes it away', async () => {
     viewport(px);
@@ -257,21 +272,24 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       await box.updateCameraSettings('yard', {
         values: { 'autotrack.enabled': true, 'detection.enabled': true },
       });
+      await yardPeople(box);
     });
     const group = await within(form).findByRole('region', { name: 'Autotrack' });
     const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
     expect(picker).toHaveTextContent('Off');
     const before = await client.getCameraFollowRule('yard');
-    const detections = before.filters.find((choice) => choice.name === 'Detections');
-    expect(detections).toBeDefined();
+    const mine = before.filters.find((choice) => choice.name === 'Yard people');
+    expect(mine).toBeDefined();
+    // A built-in is never offered: its rules card is not drawn, so the rule could not be seen on it.
+    expect(before.filters.map((choice) => choice.name)).not.toContain('Detections');
 
     await user.click(picker);
-    await user.click(await screen.findByRole('option', { name: 'Detections' }));
+    await user.click(await screen.findByRole('option', { name: 'Yard people' }));
     await waitFor(() => {
-      expect(picker).toHaveTextContent('Detections');
+      expect(picker).toHaveTextContent('Yard people');
     });
     // One source of truth: the same rule, on the filter.
-    const [rule] = await client.listFilterRules(detections?.filterId ?? '');
+    const [rule] = await client.listFilterRules(mine?.filterId ?? '');
     expect(rule).toMatchObject({ kind: 'ptz_autotrack', params: { camera_id: 'yard' } });
     // Saved at once: the settings' Save bar has nothing to save.
     expect(within(form).queryByRole('button', { name: 'Discard' })).toBeNull();
@@ -279,18 +297,21 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
     await user.click(picker);
     await user.click(await screen.findByRole('option', { name: 'Off' }));
     await waitFor(async () => {
-      expect(await client.listFilterRules(detections?.filterId ?? '')).toEqual([]);
+      expect(await client.listFilterRules(mine?.filterId ?? '')).toEqual([]);
     });
   });
 });
 
 test('a camera that may not follow is refused on the Follow automatically picker in plain words', async () => {
   viewport(1440);
-  const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+  const { user, form } = await openCamera('yard', 'Yard', async (box) => {
+    await autotrackOn(box);
+    await yardPeople(box);
+  });
   const group = await within(form).findByRole('region', { name: 'Autotrack' });
   const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
   await user.click(picker);
-  await user.click(await screen.findByRole('option', { name: 'Detections' }));
+  await user.click(await screen.findByRole('option', { name: 'Yard people' }));
   await waitFor(() => {
     expect(picker).toHaveAccessibleDescription(/Detection is off for Yard/);
   });

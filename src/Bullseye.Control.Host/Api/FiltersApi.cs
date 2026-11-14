@@ -1560,7 +1560,10 @@ public static class FiltersApi
         return subscription => Model(subscription, FilterRuleReader.UrgencyOf(rules, subscription.FilterId));
     }
 
-    /// <summary>The camera's follow rule, if any, and the public filters (built-ins too, never a system one) that cover it.</summary>
+    /// <summary>
+    /// The camera's follow rule, if any, and the public filters that cover it. Never a built-in: the filter's own rules card, where the rule shows too, is not drawn
+    /// on a built-in, so a rule there could not be seen or taken away on the filter.
+    /// </summary>
     private static CameraFollowRuleModel FollowRuleOf(string cameraId, FilterStore filters, FilterRuleStore rules)
     {
         FilterRule? rule = rules.All().FirstOrDefault(one => one.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal));
@@ -1568,8 +1571,7 @@ public static class FiltersApi
         AutotrackRuleChoice[] choices =
         [
             .. filters.All()
-                .Where(one => one.Visibility == FilterVisibility.Public
-                    && !(one.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) ?? false)
+                .Where(one => one.Visibility == FilterVisibility.Public && one.BuiltIn is null
                     && one.Conditions is { } conditions && conditions.Covers(cameraId))
                 .OrderBy(one => one.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(one => new AutotrackRuleChoice(one.Id, one.Name)),
@@ -1669,8 +1671,8 @@ public static class FiltersApi
         kind is FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage or FilterRuleKinds.PtzAutotrack;
 
     /// <summary>
-    /// Why a follow rule (1k D13) may not go on <paramref name="filter"/>, in plain words; null when it may. Its camera is a camera of the box that the filter
-    /// covers, that may follow (autotrack and detection on, a PTZ that moves), and that no other filter's rule starts already (the camera's Autotrack card
+    /// Why a follow rule (1k D13) may not go on <paramref name="filter"/>, in plain words; null when it may. The filter is not a built-in (whose rules card is
+    /// not drawn, so the rule could not be seen there); its camera is a camera of the box that the filter covers, that may follow (autotrack and detection on, a PTZ that moves), and that no other filter's rule starts already (the camera's Autotrack card
     /// shows the one filter that starts it).
     /// </summary>
     internal static IResult? FollowRuleRefused(Filter filter, PtzAutotrackParams target, string? ruleId, FilterRuleStore rules, FilterStore filters, CameraStore cameras, SettingsStore settings, PtzStore ptz, bool replacing = false)
@@ -1680,6 +1682,11 @@ public static class FiltersApi
         if (cameras.Find(target.CameraId) is not { } camera)
         {
             return Problems.Invalid(new FieldError("params.camera_id", "Pick a camera of this box."));
+        }
+
+        if (filter.BuiltIn is not null)
+        {
+            return Problems.Invalid(new FieldError("params.camera_id", $"{filter.Name} is built in, so it cannot start a follow. Make a filter for {camera.Name} and pick that one."));
         }
 
         if (filter.Conditions is not { } conditions || !conditions.Covers(camera.Id))
