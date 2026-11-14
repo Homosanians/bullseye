@@ -159,8 +159,7 @@ button.rowBody:focus-visible {
   outline-offset: 0;
 }
 
-/* Under .rowBody so that it outranks the slot's own width of 100%, whatever order the sheets load in. */
-.rowBody .rowPicture {
+.rowPicture {
   flex: none;
   width: 96px;
 }

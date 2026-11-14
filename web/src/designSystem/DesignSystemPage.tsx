@@ -1486,6 +1486,21 @@ function StillSpecimen() {
           />
           <span className={styles.caption}>{time}: written under it, so no chip.</span>
         </div>
+        <div className={styles.stack}>
+          <StillImage
+            className={styles.stillCaller}
+            aspect="4 / 1"
+            cameraName="Gate"
+            time={time}
+            still={stillOf(STILL_SPECIMEN_MS)}
+            timeChip={false}
+          />
+          <span className={styles.caption}>
+            A caller&apos;s class sets its size (a plate&apos;s crop, 112 px, 4 / 1) and always
+            wins, whatever order the sheets load in. Don&apos;t: a longer selector to outrank the
+            slot.
+          </span>
+        </div>
       </div>
     </StillLoaderContext>
   );
