@@ -262,6 +262,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Autotrack on device {Id}: the image motion of a command was not sent to the AI host ({Why})")]
     public static partial void AutotrackMotionNotSent(ILogger logger, string id, string why);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of autotrack on device {Id} failed ({ErrorType})")]
+    public static partial void AutotrackListenerFailed(ILogger logger, string id, string errorType);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Autotrack's loop on device {Id} failed ({ErrorType}); the follow ends")]
     public static partial void AutotrackFailed(ILogger logger, string id, string errorType);
 

@@ -365,13 +365,28 @@ public class AutotrackServiceTests
     {
         await using Rig rig = await FollowingAsync();
         int stopsBefore = rig.Count("Stop");
+        DateTimeOffset started = rig.Host.Time.GetUtcNow();
+
+        // The AI host stops answering: no box comes, and the picks that look for the lost target go unanswered (its client reconnects its watch by
+        // itself, so that is where the follow hears it). Well within the lost-target timeout of 10 s.
+        rig.Ai.FollowReply = null;
+        await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0 && Ended(rig) is not null, "the return home");
+
+        Assert.Equal("ai_gone", Ended(rig)!.Reason);
+        Assert.True(rig.Count("Stop") > stopsBefore, string.Join(", ", rig.Calls));
+        Assert.True(rig.Calls.ToList().LastIndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
+        Assert.True(Ended(rig)!.At - started < TimeSpan.FromSeconds(5), $"ended after {(Ended(rig)!.At - started).TotalSeconds} s");
+    }
+
+    [Fact]
+    public async Task The_end_of_the_ai_hosts_watch_ends_the_follow_as_the_ai_host_gone()
+    {
+        await using Rig rig = await FollowingAsync();
 
         rig.Host.Services.GetRequiredService<AutotrackSignals>().RaiseAiGone();
         await rig.UntilAsync(() => rig.Count("GotoHomePosition") > 0 && Ended(rig) is not null, "the return home", TimeSpan.Zero);
 
         Assert.Equal("ai_gone", Ended(rig)!.Reason);
-        Assert.True(rig.Count("Stop") > stopsBefore, string.Join(", ", rig.Calls));
-        Assert.True(rig.Calls.ToList().IndexOf("Stop") < rig.Calls.ToList().LastIndexOf("GotoHomePosition"));
     }
 
     [Fact]

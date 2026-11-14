@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Autotrack;
@@ -14,7 +15,15 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Autotrack;
 
 /// <summary>The events socket's word of a follow (<c>{"type":"autotrack","autotrack":…}</c>): started or ended, with the reason and the person where one did it.</summary>
-public sealed record AutotrackChangeModel(string CameraId, string State, string TrackId, string Label, string StartedBy, string? Reason, string? By, DateTimeOffset At);
+public sealed record AutotrackChangeModel(
+    string CameraId,
+    string State,
+    string TrackId,
+    string Label,
+    string StartedBy,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? By,
+    DateTimeOffset At);
 
 /// <summary>A text message of the event stream about a follow. Added in 1k; a reader ignores a type it does not know.</summary>
 public sealed record AutotrackStreamMessage(string Type, AutotrackChangeModel Autotrack);
@@ -44,6 +53,9 @@ public sealed class AutotrackService : BackgroundService
 
     /// <summary>How often the lease is renewed while the camera goes back to its return point, a script of up to 10 s (a plain constant).</summary>
     private static readonly TimeSpan RenewDuringReturn = TimeSpan.FromSeconds(1);
+
+    /// <summary>How many calls of a follow in a row the AI host may leave unanswered before it counts as gone (a plain constant; one may be a timeout).</summary>
+    private const int AiGoneAfter = 2;
 
     /// <summary>How many inputs a follow's loop keeps waiting; past it the oldest go (a newer box says more).</summary>
     private const int InboxLength = 16;
@@ -435,12 +447,7 @@ public sealed class AutotrackService : BackgroundService
             return failed;
         }
 
-        if (decision.Retake)
-        {
-            await RetakeAsync(runner, now).ConfigureAwait(false);
-        }
-
-        return null;
+        return decision.Retake ? await RetakeAsync(runner, now).ConfigureAwait(false) : null;
     }
 
     /// <summary>Renews autotrack's lease; the end as taken over when a person or a rule has the camera.</summary>
@@ -507,9 +514,9 @@ public sealed class AutotrackService : BackgroundService
             return null;
         }
 
-        if (motion is not null)
+        if (motion is not null && Reached(runner, await SendMotionAsync(motion, token).ConfigureAwait(false)) is { } gone)
         {
-            await SendMotionAsync(motion, token).ConfigureAwait(false);
+            return gone;
         }
 
         // Where the camera points now, for the end of its range: a move that way would turn nothing (own motion comes from the reported position there).
@@ -522,29 +529,43 @@ public sealed class AutotrackService : BackgroundService
         return null;
     }
 
-    /// <summary>Tells the AI host the image motion of a command; its segments are checked first, since a refusal comes back as the AI host unavailable.</summary>
-    private async Task SendMotionAsync(PtzMotion motion, CancellationToken cancellationToken)
+    /// <summary>
+    /// Tells the AI host the image motion of a command; its segments are checked first, since a refusal comes back as the AI host unavailable. False when the
+    /// AI host could not be reached; one motion lost only leaves its tracker unshifted for a moment.
+    /// </summary>
+    private async Task<bool> SendMotionAsync(PtzMotion motion, CancellationToken cancellationToken)
     {
         if (motion.Segments.Any(segment => segment.ToUnixMs < segment.FromUnixMs || !float.IsFinite(segment.DxPerS) || !float.IsFinite(segment.DyPerS) || !float.IsFinite(segment.ScalePerS)))
         {
             ControlLog.AutotrackMotionNotSent(_logger, motion.CameraId, "bad segment");
-            return;
+            return true;
         }
 
         try
         {
             await _ai.SetPtzMotionAsync(motion, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (AiHostUnavailableException error)
         {
-            // The AI host going away ends the follow through its watch; one motion lost only leaves its tracker unshifted for a moment.
             string why = (error.InnerException ?? error).GetType().Name;
             ControlLog.AutotrackMotionNotSent(_logger, motion.CameraId, why);
+            return false;
         }
     }
 
-    /// <summary>A new pick where the lost target's path leads: a track the session takes there becomes the target.</summary>
-    private async Task RetakeAsync(Runner runner, DateTimeOffset now)
+    /// <summary>
+    /// Counts the AI host not answering a call of this follow: <see cref="AiGoneAfter"/> in a row is the AI host gone (the client reconnects its watch by itself,
+    /// so a link that dropped shows here first). An answer starts the count again.
+    /// </summary>
+    private static Input.End? Reached(Runner runner, bool reached)
+    {
+        runner.Unreached = reached ? 0 : runner.Unreached + 1;
+        return runner.Unreached >= AiGoneAfter ? new Input.End(FollowEnd.AiGone, null, null) : null;
+    }
+
+    /// <summary>A new pick where the lost target's path leads: a track the session takes there becomes the target. The end it comes to, or null.</summary>
+    private async Task<Input.End?> RetakeAsync(Runner runner, DateTimeOffset now)
     {
         AutotrackFollow follow = runner.Follow;
         (double x, double y) = follow.RetakePoint(now);
@@ -558,10 +579,13 @@ public sealed class AutotrackService : BackgroundService
             {
                 ControlLog.AutotrackRetook(_logger, follow.CameraId, before, follow.TrackId);
             }
+
+            return Reached(runner, reached: true);
         }
         catch (AiHostUnavailableException)
         {
-            // Tried again at the next retake; the AI host gone ends the follow through its watch.
+            // Tried again at the next retake, a second later; not reached twice in a row, the AI host is gone.
+            return Reached(runner, reached: false);
         }
     }
 
@@ -738,7 +762,7 @@ public sealed class AutotrackService : BackgroundService
 
         foreach (Action<AutotrackChangeModel> listener in listeners)
         {
-            listener(change);
+            Safely(change.CameraId, () => listener(change));
         }
     }
 
@@ -752,7 +776,22 @@ public sealed class AutotrackService : BackgroundService
 
         foreach (Action<object> listener in listeners)
         {
-            listener(message);
+            Safely(cameraId, () => listener(message));
+        }
+    }
+
+    /// <summary>A listener (a socket going away meanwhile) never breaks a follow: what it throws is logged.</summary>
+    private void Safely(string cameraId, Action call)
+    {
+        try
+        {
+            call();
+        }
+#pragma warning disable CA1031 // A socket's listener is never the follow's to stop.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.AutotrackListenerFailed(_logger, cameraId, error.GetType().Name);
         }
     }
 
@@ -801,6 +840,9 @@ public sealed class AutotrackService : BackgroundService
         public AxisBlocks Blocked { get; set; }
 
         public PtzPoint? LastPosition { get; set; }
+
+        /// <summary>How many of the follow's calls in a row the AI host left unanswered.</summary>
+        public int Unreached { get; set; }
 
         /// <summary>The end sends nothing on the follow socket: a new start replaced it.</summary>
         public bool Quiet { get; set; }
