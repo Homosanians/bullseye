@@ -159,6 +159,11 @@
   width: calc(4.375 * var(--size-control));
 }
 
+/* A caller's own size for a `StillImage` (a plate's crop): it wins over the slot's width of 100%. */
+.stillCaller {
+  width: 112px;
+}
+
 /* The Don't only: a field whose value is spread over several lines, the field growing with it. */
 .fieldOverLines > * {
   height: auto;
