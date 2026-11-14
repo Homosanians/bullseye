@@ -388,6 +388,12 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
       if (timer.current !== null) clearTimeout(timer.current);
     };
   }, [phone]);
+  // Click to move or Follow turned on (from the bar or its tray, outside the overlay), or something to say: the controls and
+  // their line come back into sight, so a tap that found nothing to follow says so where it can be read.
+  const picking = control.clickToMove || control.followMode;
+  useEffect(() => {
+    if (picking || notice !== null) wakeRef.current();
+  }, [picking, notice]);
 
   if (offer === null) return null;
   const onHomeKey = (event: KeyboardEvent<HTMLDivElement>) => {

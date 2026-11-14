@@ -827,6 +827,7 @@ export const english = {
       endAiGone: 'Detection stopped answering; going back',
       endTakenOver: '{name} took control',
       endTakenOverUnnamed: 'Someone else took control',
+      endTakenOverRule: 'A rule took control',
       endStopped: '{name} stopped following',
       endStoppedUnnamed: 'The follow was stopped',
       endCameraGone: 'The camera went offline; the follow ended',

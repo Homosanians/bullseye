@@ -85,8 +85,8 @@ test('a take-over says who took control, once, and a lost end says the camera is
   await expect(page.getByTestId('follow-bracket')).toBeVisible();
 
   expect(await endFollow(page, 'taken_over', 'Anna')).toBe(true);
-  const said = page.getByText('Anna took control');
-  await expect(said).toBeVisible();
+  const said = page.getByTestId('follow-end');
+  await expect(said).toHaveText('Anna took control');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   // Said once: it goes by itself.
   await expect(said).toHaveCount(0, { timeout: 10_000 });
@@ -94,7 +94,7 @@ test('a take-over says who took control, once, and a lost end says the camera is
   await clickAt(page, { x: 0.5, y: 0.5 });
   await expect(page.getByTestId('follow-bracket')).toBeVisible();
   await endFollow(page, 'lost');
-  await expect(page.getByText('Lost the person; going back')).toBeVisible();
+  await expect(page.getByTestId('follow-end')).toHaveText('Lost the person; going back');
 });
 
 test('another viewer’s follow shows the Following badge on the camera’s tile in the grid', async ({

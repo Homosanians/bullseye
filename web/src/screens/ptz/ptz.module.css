@@ -892,10 +892,6 @@
   line-height: var(--line-height-sm);
 }
 
-.followEnd:empty {
-  display: none;
-}
-
 /* The bracket on the target: four accent corners around its box, in the zoom layer, with the point mark's line and edge. */
 .followBracket {
   position: absolute;

@@ -311,14 +311,18 @@ test('a take-over shows who took control, once', async () => {
   });
   say(socket, { type: 'end', reason: 'taken_over' });
 
-  expect(await screen.findByText('Anna took control')).toBeInTheDocument();
+  expect(await screen.findByTestId('follow-end')).toHaveTextContent('Anna took control');
+  // Read out once by the polite region, as well as shown.
+  expect(
+    screen.getAllByRole('status').some((region) => region.textContent === 'Anna took control'),
+  ).toBe(true);
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   expect(screen.queryByTestId('follow-bracket')).toBeNull();
 
   act(() => {
     vi.advanceTimersByTime(FOLLOW_END_MS + 100);
   });
-  expect(screen.queryByText('Anna took control')).toBeNull();
+  expect(screen.queryByTestId('follow-end')).toBeNull();
 });
 
 test('a lost end says the camera is going back', async () => {
@@ -327,7 +331,7 @@ test('a lost end says the camera is going back', async () => {
 
   say(socket, { type: 'end', reason: 'lost' });
 
-  expect(await screen.findByText('Lost the person; going back')).toBeInTheDocument();
+  expect(await screen.findByTestId('follow-end')).toHaveTextContent('Lost the person; going back');
   expect(screen.queryByTestId('follow-badge')).toBeNull();
 });
 
@@ -349,4 +353,53 @@ test('a follow already under way when the view opens shows at once', async () =>
   ).toBeInTheDocument();
   expect(read).toHaveBeenCalledWith('yard');
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+});
+
+test('a rule taking the camera says so in plain words', async () => {
+  const { client, sockets } = await renderYard();
+  const socket = await startFollow(sockets, client);
+  const events = await socketOf(sockets, '/events/stream');
+
+  say(events, {
+    type: 'autotrack',
+    autotrack: {
+      cameraId: 'yard',
+      state: 'ended',
+      trackId: 'track-1',
+      label: 'person',
+      startedBy: 'person',
+      reason: 'taken_over',
+      by: 'a rule',
+      at: new Date().toISOString(),
+    },
+  });
+  say(socket, { type: 'end', reason: 'taken_over' });
+
+  expect(await screen.findByTestId('follow-end')).toHaveTextContent('A rule took control');
+});
+
+test('this person taking the camera from their own follow says nothing more', async () => {
+  const { client, sockets } = await renderYard();
+  const socket = await startFollow(sockets, client);
+  const events = await socketOf(sockets, '/events/stream');
+
+  say(events, {
+    type: 'autotrack',
+    autotrack: {
+      cameraId: 'yard',
+      state: 'ended',
+      trackId: 'track-1',
+      label: 'person',
+      startedBy: 'person',
+      reason: 'taken_over',
+      by: ADMIN_ME.name,
+      at: new Date().toISOString(),
+    },
+  });
+  say(socket, { type: 'end', reason: 'taken_over' });
+
+  await waitFor(() => {
+    expect(screen.queryByTestId('follow-badge')).toBeNull();
+  });
+  expect(screen.queryByTestId('follow-end')).toBeNull();
 });

@@ -10,6 +10,9 @@ import type { FollowControl, FollowEnd, FollowTarget } from './useFollow';
 
 type Translate = ReturnType<typeof useTranslation<'core'>>['t'];
 
+/** What the box says as `by` when a rule, not a person, took the camera. */
+const RULE = 'a rule';
+
 /** The words of a follow's end, said once (1k D12); null where the end is no news (this person's own Stop or take-over). */
 export function followEndText(end: FollowEnd, t: Translate): string | null {
   if (end.mine) return null;
@@ -23,6 +26,8 @@ export function followEndText(end: FollowEnd, t: Translate): string | null {
     case 'ai_gone':
       return t('liveFollow.endAiGone');
     case 'taken_over':
+      // The box names the person who took the camera, or says "a rule".
+      if (end.by === RULE) return t('liveFollow.endTakenOverRule');
       return end.by === null
         ? t('liveFollow.endTakenOverUnnamed')
         : t('liveFollow.endTakenOver', { name: end.by });
@@ -147,10 +152,13 @@ export function FollowBadge({
           {t('liveFollow.stop')}
         </Button>
       )}
-      {/* Kept while the view is, so that the end is read out when it comes; empty, it takes no room. */}
-      {follow !== undefined && (
-        <Status className={styles.followEnd}>{following ? null : endText}</Status>
+      {follow !== undefined && !following && endText !== null && (
+        <p className={styles.followEnd} aria-hidden="true" data-testid="follow-end">
+          {endText}
+        </p>
       )}
+      {/* Kept while the view is, so that the end is read out once when it comes. */}
+      {follow !== undefined && <Status className="sr-only">{following ? null : endText}</Status>}
     </div>
   );
 }
