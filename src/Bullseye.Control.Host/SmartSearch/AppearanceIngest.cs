@@ -119,6 +119,9 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>Whether the module is on for a camera, by camera and module id (the enqueuer's word). Without it, the module's switch alone.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
+    /// <summary>The vector index the crops' vectors are read into once stored (D12); none when null.</summary>
+    public VectorSearch? Index { get; init; }
+
     /// <summary>The event's message: what it names is in its data.</summary>
     public string Message => $"{_module.Name}: seen";
 
@@ -189,6 +192,19 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex))
         {
             return;
+        }
+
+        // A re-index replaced the object's vectors: the index reads them again either way. The answer is stored: a failure here never
+        // fails the job or has it tried again.
+        try
+        {
+            Index?.Refresh(OwnerKind, [objectId]);
+        }
+#pragma warning disable CA1031 // see the comment above
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
         Event(row, reindex);

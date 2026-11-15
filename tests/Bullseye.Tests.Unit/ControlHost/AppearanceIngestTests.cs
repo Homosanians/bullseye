@@ -173,6 +173,48 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.Equal(["lower_color:black", "upper_color:red"], AttributeRows(job.ObjectId!).Select(row => row.SearchKey).Order());
     }
 
+    private AppearanceIngest WithIndex(VectorSearch index) =>
+        new(ModuleRegistry.Builtin().Find(Module)!, _enrichments, _objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
+        {
+            Index = index,
+        };
+
+    private static VectorQuery Ask(int axis) =>
+        new(Unit(axis), "siglip2-b16-224", "1", null, B.AddHours(-1), B.AddHours(1), 10);
+
+    [Fact]
+    public void A_stored_answers_vectors_are_read_into_the_index()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        var index = new VectorSearch(_harness.Database, Module, () => true);
+        Assert.Empty(index.Query(Ask(1)));
+        using AppearanceIngest appearance = WithIndex(index);
+
+        appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("blue", 0.6)), Crop(2, Unit(1), Top("red", 0.83))));
+
+        RankedOwner hit = Assert.Single(index.Query(Ask(1)));
+        Assert.Equal(job.ObjectId, hit.OwnerId);
+        Assert.Equal(B.AddSeconds(2), hit.At);
+        Assert.Equal(2, index.ResidentRows);
+    }
+
+    [Fact]
+    public void An_index_that_cannot_read_the_vectors_again_never_fails_the_stored_answer()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        bool broken = false;
+        var index = new VectorSearch(_harness.Database, Module, () => broken ? throw new InvalidOperationException("settings unreadable") : true);
+        Assert.Empty(index.Query(Ask(0)));
+        using AppearanceIngest appearance = WithIndex(index);
+        broken = true;
+
+        appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.83))));
+
+        Assert.Single(_enrichments.ByKey(AppearanceIngest.AttributeKind, "upper_color:red", 10));
+        Assert.Single(AppearanceEvents());
+        Assert.Contains("vector index could not read", _harness.Logs.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_red_top_seen_on_one_crop_of_three_is_found_at_that_crops_score()
     {

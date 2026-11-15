@@ -432,6 +432,12 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX embeddings_by_module_time ON embeddings (module, owner_kind, kind, created_ms, owner_id);
         DROP INDEX embeddings_by_module;  -- its one column leads embeddings_by_module_time, which serves a module's data delete as well
         """,
+
+        // Phase 1g Task 8 (D12): the vector index reads the scenes older than it holds by their end, so a query for the last hour reads
+        // no scene that ended before it (VectorSearch.OlderScenes); the camera rides along for a query of some cameras.
+        """
+        CREATE INDEX smart_search_scenes_by_end ON smart_search_scenes (to_ms, camera_id);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

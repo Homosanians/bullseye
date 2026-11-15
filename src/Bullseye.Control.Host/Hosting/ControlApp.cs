@@ -682,7 +682,57 @@ public static class ControlApp
                 services.GetRequiredService<IMediaCore>(),
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())
+            {
+                Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
+            }
             : new NothingToRun());
+        // 1g Task 8 (D12): the vector index of the module whose tier-2 answers are image vectors (its manifest's tier2.kind), built on
+        // its first query while the module is on; the events purge and a source's deletion drop the objects they delete. None when no
+        // manifest declares that kind.
+        builder.Services.AddSingleton<IReadOnlyList<VectorSearch>>(services =>
+        {
+            ModuleRegistry registry = services.GetRequiredService<ModuleRegistry>();
+            if (registry.All.FirstOrDefault(module => module.Tier2?.Kind == AppearanceIngest.Tier2Kind) is not { } images)
+            {
+                return [];
+            }
+
+            var search = new VectorSearch(services.GetRequiredService<LogDatabase>(), images.Id, () => ModuleGate.IsOn(services, registry, images));
+            services.GetRequiredService<EventStore>().ObjectsGone += ids =>
+            {
+                try
+                {
+                    search.Remove(QuantizedVectorIndex.ObjectOwner, ids);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // Reading whether the module is on failed: the purge has committed all the same, and the index is rebuilt at the next start.
+                }
+            };
+            // A switch turned off, or the cameras it was on for gone: the index goes now, not at its next use. The handlers only take
+            // note (they run on the saving thread); the check runs on the pool.
+            void Recheck()
+            {
+                if (search.IsBuilt)
+                {
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            search.Recheck();
+                        }
+                        catch (Microsoft.Data.Sqlite.SqliteException)
+                        {
+                            // The next query or write checks again.
+                        }
+                    });
+                }
+            }
+
+            services.GetRequiredService<SettingsStore>().Changed += Recheck;
+            services.GetRequiredService<CameraStore>().Changed += Recheck;
+            return [search];
+        });
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<AnalysisResultsIngest>(),
@@ -869,6 +919,7 @@ public static class ControlApp
                     services.GetRequiredService<ILoggerFactory>())
                 {
                     ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+                    Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
                 }]
                 : []);
         builder.Services.AddSingleton<IHostedService>(services =>

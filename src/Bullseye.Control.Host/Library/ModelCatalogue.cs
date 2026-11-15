@@ -77,6 +77,20 @@ public sealed class ModelCatalogue
 
     public CatalogueModel? Find(string name) => _byName.GetValueOrDefault(name);
 
+    /// <summary>
+    /// The score bands of the vectors one embedding model makes (1g D13): those of the entry whose <c>embedModel</c> and <c>version</c> are
+    /// the vectors' own and which carries <c>scoreBands</c>. Null when no entry has them: such a score earns no word.
+    /// </summary>
+    public Domain.SmartSearch.ScoreBands? ScoreBands(string embedModel, string version)
+    {
+        ArgumentNullException.ThrowIfNull(embedModel);
+        ArgumentNullException.ThrowIfNull(version);
+        return Models
+            .Where(model => model.Version == version && Text(model.Entry, "embedModel") == embedModel)
+            .Select(model => Domain.SmartSearch.ScoreBands.Parse(model.Entry["scoreBands"]))
+            .FirstOrDefault(bands => bands is not null);
+    }
+
     /// <summary>Whether a file name is a plain one: never a path, never hidden, never one of the library's own.</summary>
     public static bool IsPlainFileName(string? file) =>
         file is { Length: > 0 and <= 128 }

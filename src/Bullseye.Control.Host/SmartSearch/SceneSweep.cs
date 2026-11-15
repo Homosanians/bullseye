@@ -54,6 +54,9 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
     private string _ownCameras = string.Empty;
     private DateTimeOffset _windowsSince = DateTimeOffset.MinValue;
 
+    /// <summary>The vector index told what each sweep deleted (D12); none when null.</summary>
+    public VectorSearch? Index { get; init; }
+
     /// <summary>The clock the sweeps are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by it.</summary>
     public TimeProvider Pace { get; init; } = TimeProvider.System;
 
@@ -64,7 +67,16 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                await SweepOnceAsync(stoppingToken).ConfigureAwait(false);
+                SceneSweepResult swept = await SweepOnceAsync(stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    Index?.Swept(swept);
+                }
+                catch (SqliteException error)
+                {
+                    // The index reads the swept objects' remaining vectors again; failing that, it is rebuilt at the next start.
+                    ControlLog.ScenesNotSwept(_logger, "-", error.GetType().Name);
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
