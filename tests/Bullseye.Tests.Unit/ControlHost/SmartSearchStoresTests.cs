@@ -151,6 +151,123 @@ public sealed class SmartSearchStoresTests : IDisposable
         Assert.Equal("1", Scalar(_logs.Database, "SELECT COUNT(*) FROM enrichments WHERE object_id = 'gate_old';"));
     }
 
+    /// <summary><paramref name="count"/> objects on <paramref name="camera"/>, each with one smart search image vector made at <paramref name="at"/>.</summary>
+    private void ManyVectors(string camera, int count, DateTimeOffset at)
+    {
+        byte[] vector = EmbeddingVectors.Encode(Vector(1));
+        _logs.Database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < $count)
+                INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) SELECT $camera || '_' || i, $camera, 'server_analytics', 'person', 1, 1 FROM n;
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < $count)
+                INSERT INTO embeddings (id, owner_kind, owner_id, module, kind, model, model_version, dim, vector, created_ms)
+                SELECT $camera || '_v' || i, 'object', $camera || '_' || i, 'smart_search', 'image', 'siglip2-b16-224', '1', 8, $vector, $at FROM n;
+                """;
+            command.Parameters.AddWithValue("$count", count);
+            command.Parameters.AddWithValue("$camera", camera);
+            command.Parameters.AddWithValue("$vector", vector);
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    private string? ImageVectorsOn(string camera) =>
+        Scalar(_logs.Database, $"SELECT COUNT(*) FROM embeddings e JOIN objects o ON o.id = e.owner_id WHERE o.camera_id = '{camera}' AND e.kind = 'image';");
+
+    [Fact]
+    public async Task A_second_sweep_reads_no_object_vector_rows_with_one_camera_at_7_days()
+    {
+        ACamera("gate");
+        Assert.True(_settings.SaveCamera("gate", new SettingsLayer { SmartSearchVectorDays = 7 }).IsSaved);
+        DateTimeOffset old = LogsHarness.Start.AddDays(-10);
+        ManyVectors("gate", SceneSweep.Batch + 50, old);
+        ManyVectors("door", 300, old);
+        using SceneSweep sweep = Sweep(new FakeMediaCore());
+
+        SceneSweepResult first = await sweep.SweepOnceAsync(CancellationToken.None);
+        _logs.Time.Advance(SceneSweep.Every);
+        SceneSweepResult second = await sweep.SweepOnceAsync(CancellationToken.None);
+
+        // Every one of the gate's goes, in more than one batch; the door's stay, and the next sweep reads none of them again.
+        Assert.Equal(SceneSweep.Batch + 50, first.ObjectOwners.Count);
+        Assert.Contains("gate_0", first.ObjectOwners);
+        Assert.Equal("0", ImageVectorsOn("gate"));
+        Assert.Equal("300", ImageVectorsOn("door"));
+        Assert.Equal(0, second.ObjectVectorRowsRead);
+        Assert.Empty(second.ObjectOwners);
+    }
+
+    [Fact]
+    public async Task A_second_sweep_reads_no_object_vector_rows_with_the_box_at_30_days_and_one_camera_at_0()
+    {
+        Assert.True(_settings.SaveGlobal(new SettingsLayer { SmartSearchVectorDays = 30 }).IsSaved);
+        ACamera("door");
+        Assert.True(_settings.SaveCamera("door", new SettingsLayer { SmartSearchVectorDays = 0 }).IsSaved);
+        DateTimeOffset old = LogsHarness.Start.AddDays(-40);
+        ManyVectors("gate", 20, old);
+        ManyVectors("door", 300, old);
+        using SceneSweep sweep = Sweep(new FakeMediaCore());
+
+        SceneSweepResult first = await sweep.SweepOnceAsync(CancellationToken.None);
+        _logs.Time.Advance(SceneSweep.Every);
+        SceneSweepResult second = await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal(20, first.ObjectOwners.Count);
+        Assert.Equal("0", ImageVectorsOn("gate"));
+        Assert.Equal("300", ImageVectorsOn("door"));
+        Assert.Equal(0, second.ObjectVectorRowsRead);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_object_vector_sweep_reads_only_indexes(bool oneCamera)
+    {
+        foreach (bool resume in new[] { false, true })
+        {
+            string plan = Plan(SceneSweep.ObjectVectorCandidates(oneCamera, resume));
+
+            Assert.Contains("COVERING INDEX embeddings_by_module_time", plan, StringComparison.Ordinal);
+            Assert.Contains("COVERING INDEX objects_by_camera", plan, StringComparison.Ordinal);
+            Assert.DoesNotContain("TEMP B-TREE", plan, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_scene_of_an_unknown_trigger_is_refused()
+    {
+        var scene = new Scene(_scenes.NewId(), "gate", LogsHarness.Start, LogsHarness.Start, "bogus", null, string.Empty, 1, "m", "1", LogsHarness.Start);
+
+        Assert.Throws<ArgumentException>(() => _scenes.Add(scene, Vector(1)));
+        Assert.Null(_scenes.Find(scene.Id));
+    }
+
+    /// <summary>The query plan of a candidates statement, its details one per line.</summary>
+    private string Plan(string sql)
+    {
+        using SqliteConnection connection = _logs.Database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+#pragma warning disable CA2100 // The sweep's own statement.
+        command.CommandText = "EXPLAIN QUERY PLAN " + sql;
+#pragma warning restore CA2100
+        foreach (string name in new[] { "$module", "$kind", "$from", "$to", "$batch", "$camera", "$except", "$c", "$o", "$r" })
+        {
+            command.Parameters.AddWithValue(name, name is "$from" or "$to" or "$batch" or "$c" or "$r" ? 1L : "x");
+        }
+
+        var lines = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return string.Join("\n", lines);
+    }
+
     [Fact]
     public async Task Vector_days_on_the_box_reaches_cameras_without_their_own_layer()
     {

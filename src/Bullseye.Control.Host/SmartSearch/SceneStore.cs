@@ -12,6 +12,9 @@ public static class SceneTriggers
     public const string Event = "event";
     public const string Motion = "motion";
     public const string Change = "change";
+
+    /// <summary>Every trigger a scene may carry.</summary>
+    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal) { Interval, Event, Motion, Change };
 }
 
 /// <summary>
@@ -54,10 +57,16 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time)
     public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
 
     /// <summary>Adds a scene and its vector, both or neither. False when a scene of that id is already there: nothing is written.</summary>
+    /// <exception cref="ArgumentException">The scene's trigger is not one of <see cref="SceneTriggers"/>.</exception>
     public bool Add(Scene scene, IReadOnlyList<float> vector)
     {
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(vector);
+        if (!SceneTriggers.All.Contains(scene.Trigger))
+        {
+            throw new ArgumentException($"A scene's trigger is one of {string.Join(", ", SceneTriggers.All)}, not {scene.Trigger}.", nameof(scene));
+        }
+
         byte[] bytes = EmbeddingVectors.Encode(vector);
         string vectorId = GlobalIds.New(time.GetUtcNow(), Random);
         return database.Write((connection, transaction) =>

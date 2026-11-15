@@ -400,17 +400,19 @@ public sealed class LogDatabase : IDisposable
         // Phase 1g Task 5 (D9, D11), smart search's own tables (ModuleTableRules: named after its id, so its data delete takes every
         // row). A scene is a span of one camera's picture that one vector describes (the vector is in embeddings, owner_kind scene); a
         // still picture moves its to_ms forward rather than adding a row (D8). Its trigger is what made it: the interval timer, an event,
-        // the end of a motion episode, or a picture change (D7). cost_ms is the job's wall time, for a scene's cost per camera. Scenes go
+        // the end of a motion episode, or a picture change (D7), checked by SceneStore rather than a CHECK, which a WITHOUT ROWID table
+        // could only widen by a rebuild. cost_ms is the job's wall time, for a scene's cost per camera. Scenes go
         // when their footage goes or after smart_search.vector_days (SceneSweep). The text vectors are the encoded queries by the hash
         // of their text (never the text), at most 1,000, the least recently used going first (TextVectorCache). A plain rowid table: a
-        // vector is too large a row for WITHOUT ROWID.
+        // vector is too large a row for WITHOUT ROWID. embeddings_by_module_time covers vector_days' sweep of a module's object vectors
+        // by age (SceneSweep), so a vector that stays is never fetched.
         """
         CREATE TABLE smart_search_scenes (
             id TEXT PRIMARY KEY,
             camera_id TEXT NOT NULL,
             from_ms INTEGER NOT NULL,
             to_ms INTEGER NOT NULL CHECK (to_ms >= from_ms),
-            trigger TEXT NOT NULL CHECK (trigger IN ('interval', 'event', 'motion', 'change')),
+            trigger TEXT NOT NULL,
             event_id TEXT,
             mask_revision TEXT NOT NULL DEFAULT '',
             cost_ms INTEGER NOT NULL,
@@ -427,6 +429,7 @@ public sealed class LogDatabase : IDisposable
             last_used_ms INTEGER NOT NULL,
             UNIQUE (text_hash, model, model_version));
         CREATE INDEX smart_search_text_vectors_by_use ON smart_search_text_vectors (last_used_ms);
+        CREATE INDEX embeddings_by_module_time ON embeddings (module, owner_kind, kind, created_ms, owner_id);
         """,
     ];
 
