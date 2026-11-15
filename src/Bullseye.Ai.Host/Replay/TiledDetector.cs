@@ -21,14 +21,31 @@ internal sealed class TiledDetector
     /// <summary>How near a tile's inner edge (in fractions of the tile) a box ends to count as cut by it.</summary>
     internal const float CutMargin = 0.01f;
 
+    /// <summary>The share of a cut box that must lie in a whole box of its label for it to go as part of that object.</summary>
+    internal const float CutInside = 0.8f;
+
+    /// <summary>The share of the shorter side two cut halves must have in common across their cut to be one object.</summary>
+    internal const float HalvesAlign = 0.5f;
+
     private byte[] _tile = [];
+
+    /// <summary>The inner tile edges a box reaches.</summary>
+    [Flags]
+    internal enum Side
+    {
+        None = 0,
+        Left = 1,
+        Top = 2,
+        Right = 4,
+        Bottom = 8,
+    }
 
     /// <summary>The whole frame first, then the grid's tiles row by row, in pixels of a <paramref name="width"/> × <paramref name="height"/> frame.</summary>
     public static IReadOnlyList<Rect> Tiles(int width, int height)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        int tileWidth = Side(width), tileHeight = Side(height);
+        int tileWidth = TileSide(width), tileHeight = TileSide(height);
         var tiles = new List<Rect>(1 + (Grid * Grid)) { new(0, 0, width, height) };
         for (int row = 0; row < Grid; row++)
         {
@@ -42,29 +59,35 @@ internal sealed class TiledDetector
     }
 
     /// <summary>
-    /// The boxes found on each tile, in fractions of that tile, as one list in fractions of the frame. Of two boxes of one label
-    /// that overlap by at least <paramref name="nmsIoU"/>, the higher score stays. A box that ends at a tile's inner edge is the
-    /// part of an object that tile cut: it goes when most of it lies in a box of its label that another tile, or the whole frame,
-    /// saw whole. Two cut halves of one object are left as they are.
+    /// The boxes found on each tile, in fractions of that tile, as one list in fractions of the frame. A box that ends at a tile's
+    /// inner edge is the part of an object that tile cut. First, two cut boxes of one label from neighbouring tiles, each cut
+    /// toward the other and meeting in the band the tiles share, are one object larger than a tile: they become their union.
+    /// Then, of two boxes of one label that overlap by at least <paramref name="nmsIoU"/>, the higher score stays; and a cut box
+    /// goes when nearly all of it (<see cref="CutInside"/>) lies in a box of its label seen whole, so a small object beside a
+    /// larger one at a tile's edge stays.
     /// </summary>
     public static IReadOnlyList<Detection> Merge(IReadOnlyList<(Box Tile, IReadOnlyList<Detection> Found)> found, float nmsIoU)
     {
         ArgumentNullException.ThrowIfNull(found);
-        var candidates = new List<(Detection Detection, bool Cut)>();
+        var candidates = new List<Piece>();
         foreach ((Box tile, IReadOnlyList<Detection> boxes) in found)
         {
             foreach (Detection detection in boxes)
             {
-                candidates.Add((detection with { Box = ToFrame(tile, detection.Box) }, IsCut(tile, detection.Box)));
+                candidates.Add(new Piece(detection with { Box = ToFrame(tile, detection.Box) }, tile));
             }
         }
 
+        Fuse(candidates);
+
         // Whole boxes first, each by score: a cut box is weighed against the whole ones, never the other way round.
         var kept = new List<Detection>(candidates.Count);
-        foreach ((Detection candidate, bool cut) in candidates.OrderBy(c => c.Cut).ThenByDescending(c => c.Detection.Score))
+        foreach (Piece piece in candidates.OrderBy(c => c.Cut != Side.None).ThenByDescending(c => c.Detection.Score))
         {
+            Detection candidate = piece.Detection;
+            bool cut = piece.Cut != Side.None;
             bool merged = kept.Exists(k => k.Label == candidate.Label
-                && (Box.IoU(k.Box, candidate.Box) >= nmsIoU || (cut && Inside(candidate.Box, k.Box) >= nmsIoU)));
+                && (Box.IoU(k.Box, candidate.Box) >= nmsIoU || (cut && Inside(candidate.Box, k.Box) >= CutInside)));
             if (!merged)
             {
                 kept.Add(candidate);
@@ -120,17 +143,78 @@ internal sealed class TiledDetector
     }
 
     // A tile of a side: two tiles cover it, overlapping by Overlap of a tile.
-    private static int Side(int length) => Math.Clamp((int)Math.Round(length / (Grid - ((Grid - 1) * Overlap))), 1, length);
+    private static int TileSide(int length) => Math.Clamp((int)Math.Round(length / (Grid - ((Grid - 1) * Overlap))), 1, length);
 
     private static int Start(int index, int length, int side) => Grid == 1 ? 0 : (int)Math.Round((double)index * (length - side) / (Grid - 1));
 
     private static Box ToFrame(Box tile, Box box) => new(
         tile.X1 + (box.X1 * tile.Width), tile.Y1 + (box.Y1 * tile.Height), tile.X1 + (box.X2 * tile.Width), tile.Y1 + (box.Y2 * tile.Height));
 
-    // An edge of the tile inside the frame (not the frame's own) that the box reaches.
-    private static bool IsCut(Box tile, Box box) =>
-        (tile.X1 > 0f && box.X1 <= CutMargin) || (tile.Y1 > 0f && box.Y1 <= CutMargin)
-        || (tile.X2 < 1f && box.X2 >= 1f - CutMargin) || (tile.Y2 < 1f && box.Y2 >= 1f - CutMargin);
+    // Joins the cut halves of objects larger than a tile, again and again, so the four quarters of one become one box.
+    private static void Fuse(List<Piece> pieces)
+    {
+        bool fused = true;
+        while (fused)
+        {
+            fused = false;
+            for (int i = 0; i < pieces.Count && !fused; i++)
+            {
+                for (int j = i + 1; j < pieces.Count && !fused; j++)
+                {
+                    if (Halves(pieces[i], pieces[j]))
+                    {
+                        Piece a = pieces[i], b = pieces[j];
+                        Detection best = a.Detection.Score >= b.Detection.Score ? a.Detection : b.Detection;
+                        pieces[i] = new Piece(best with { Box = Union(a.Detection.Box, b.Detection.Box) }, Union(a.Tile, b.Tile));
+                        pieces.RemoveAt(j);
+                        fused = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Two cut boxes of one label from different tiles, one cut on its right (or bottom) toward the other's tile and the other cut
+    // on its left (or top), that overlap in the band the tiles share and line up across the cut.
+    private static bool Halves(Piece a, Piece b)
+    {
+        if (a.Detection.Label != b.Detection.Label || a.Tile == b.Tile || a.Cut == Side.None || b.Cut == Side.None
+            || Box.IoU(a.Detection.Box, b.Detection.Box) <= 0f)
+        {
+            return false;
+        }
+
+        Box ab = a.Detection.Box, bb = b.Detection.Box;
+        bool across = Toward(a, b, Side.Right) || Toward(b, a, Side.Right);
+        bool down = Toward(a, b, Side.Bottom) || Toward(b, a, Side.Bottom);
+        return (across && Shared(ab.Y1, ab.Y2, bb.Y1, bb.Y2) >= HalvesAlign) || (down && Shared(ab.X1, ab.X2, bb.X1, bb.X2) >= HalvesAlign);
+    }
+
+    // a is cut on its right (or bottom), b's tile lies further that way, and b is cut on its left (or top).
+    private static bool Toward(Piece a, Piece b, Side side) => side == Side.Right
+        ? (a.Cut & Side.Right) != 0 && b.Tile.X1 > a.Tile.X1 && b.Tile.X2 > a.Tile.X2 && (b.Cut & Side.Left) != 0
+        : (a.Cut & Side.Bottom) != 0 && b.Tile.Y1 > a.Tile.Y1 && b.Tile.Y2 > a.Tile.Y2 && (b.Cut & Side.Top) != 0;
+
+    // What two spans have in common, over the shorter.
+    private static float Shared(float a1, float a2, float b1, float b2)
+    {
+        float shorter = Math.Min(a2 - a1, b2 - b1);
+        return shorter <= 0f ? 0f : Math.Max(0f, Math.Min(a2, b2) - Math.Max(a1, b1)) / shorter;
+    }
+
+    private static Box Union(Box a, Box b) => new(Math.Min(a.X1, b.X1), Math.Min(a.Y1, b.Y1), Math.Max(a.X2, b.X2), Math.Max(a.Y2, b.Y2));
+
+    /// <summary>The edges of <paramref name="tile"/> inside the frame (not the frame's own) that <paramref name="box"/> reaches, both in frame fractions.</summary>
+    internal static Side CutSidesOf(Box tile, Box box)
+    {
+        float marginX = CutMargin * tile.Width, marginY = CutMargin * tile.Height;
+        Side cut = Side.None;
+        cut |= tile.X1 > 0f && box.X1 <= tile.X1 + marginX ? Side.Left : Side.None;
+        cut |= tile.Y1 > 0f && box.Y1 <= tile.Y1 + marginY ? Side.Top : Side.None;
+        cut |= tile.X2 < 1f && box.X2 >= tile.X2 - marginX ? Side.Right : Side.None;
+        cut |= tile.Y2 < 1f && box.Y2 >= tile.Y2 - marginY ? Side.Bottom : Side.None;
+        return cut;
+    }
 
     // The share of a that lies in b.
     private static float Inside(Box a, Box b)
@@ -140,6 +224,12 @@ internal sealed class TiledDetector
         float area = a.Width * a.Height;
         return width <= 0f || height <= 0f || area <= 0f ? 0f : width * height / area;
     }
+}
+
+/// <summary>A box in frame fractions, the tile (or tiles, once fused) that saw it, and the tile's inner edges that cut it.</summary>
+internal readonly record struct Piece(Detection Detection, Box Tile)
+{
+    public TiledDetector.Side Cut { get; } = TiledDetector.CutSidesOf(Tile, Detection.Box);
 }
 
 /// <summary>A tile, in pixels of its frame.</summary>

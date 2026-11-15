@@ -119,6 +119,78 @@ public class TiledDetectorTests
     }
 
     [Fact]
+    public void A_small_object_a_tile_cuts_beside_a_larger_one_of_its_label_stays()
+    {
+        // A child at the top left tile's right edge, half of it in front of an adult the whole frame saw.
+        Box topLeft = new(0f, 0f, 0.55f, 0.55f);
+        var adult = new Detection(new Box(0.40f, 0.1f, 0.52f, 0.5f), 0.8f, "person", null);
+        var child = new Detection(OnTile(topLeft, new Box(0.48f, 0.3f, 0.55f, 0.45f)), 0.6f, "person", null);
+
+        IReadOnlyList<Detection> merged = TiledDetector.Merge([(Whole, [adult]), (topLeft, [child])], Iou);
+
+        Assert.Equal(2, merged.Count);
+    }
+
+    [Fact]
+    public void The_two_halves_of_an_object_larger_than_a_tile_become_one_box()
+    {
+        // The whole frame missed a bus; the top two tiles each saw the half on their side, cut where the other tile goes on.
+        IReadOnlyList<Rect> tiles = TiledDetector.Tiles(1800, 1000);
+        Box left = tiles[1].Fraction(1800, 1000), right = tiles[2].Fraction(1800, 1000);
+        var bus = new Box(0.3f, 0.1f, 0.7f, 0.4f);
+
+        IReadOnlyList<Detection> merged = TiledDetector.Merge(
+            [(Whole, []), (left, [new Detection(OnTile(left, bus), 0.5f, "vehicle", null)]), (right, [new Detection(OnTile(right, bus), 0.7f, "vehicle", null)])], Iou);
+
+        Detection one = Assert.Single(merged);
+        Assert.Equal(0.7f, one.Score);
+        Assert.Equal(bus.X1, one.Box.X1, 3);
+        Assert.Equal(bus.X2, one.Box.X2, 3);
+        Assert.Equal(bus.Y1, one.Box.Y1, 3);
+        Assert.Equal(bus.Y2, one.Box.Y2, 3);
+    }
+
+    [Fact]
+    public void The_four_quarters_of_an_object_over_the_middle_become_one_box()
+    {
+        IReadOnlyList<Rect> tiles = TiledDetector.Tiles(1800, 1000);
+        var truck = new Box(0.3f, 0.3f, 0.7f, 0.7f);
+        var found = new List<(Box Tile, IReadOnlyList<Detection> Found)> { (Whole, []) };
+        foreach (Rect tile in tiles.Skip(1))
+        {
+            Box fraction = tile.Fraction(1800, 1000);
+            found.Add((fraction, [new Detection(OnTile(fraction, truck), 0.6f, "vehicle", null)]));
+        }
+
+        Detection one = Assert.Single(TiledDetector.Merge(found, Iou));
+        Assert.Equal(truck.X1, one.Box.X1, 3);
+        Assert.Equal(truck.Y2, one.Box.Y2, 3);
+    }
+
+    [Fact]
+    public void Two_cut_objects_that_do_not_line_up_across_the_cut_stay_two()
+    {
+        // A person cut by the left tile's right edge, and another, lower, cut by the right tile's left edge: they touch, but do not
+        // share the band's height.
+        IReadOnlyList<Rect> tiles = TiledDetector.Tiles(1800, 1000);
+        Box left = tiles[1].Fraction(1800, 1000), right = tiles[2].Fraction(1800, 1000);
+        var high = new Box(0.40f, 0.05f, 0.5556f, 0.2f);
+        var low = new Box(0.4444f, 0.18f, 0.6f, 0.5f);
+
+        IReadOnlyList<Detection> merged = TiledDetector.Merge(
+            [(Whole, []), (left, [new Detection(OnTile(left, high), 0.6f, "person", null)]), (right, [new Detection(OnTile(right, low), 0.6f, "person", null)])], Iou);
+
+        Assert.Equal(2, merged.Count);
+    }
+
+    // What a tile sees of a box in frame fractions, in fractions of the tile: cut at its edges.
+    private static Box OnTile(Box tile, Box box) => new(
+        Math.Clamp((box.X1 - tile.X1) / tile.Width, 0f, 1f),
+        Math.Clamp((box.Y1 - tile.Y1) / tile.Height, 0f, 1f),
+        Math.Clamp((box.X2 - tile.X1) / tile.Width, 0f, 1f),
+        Math.Clamp((box.Y2 - tile.Y1) / tile.Height, 0f, 1f));
+
+    [Fact]
     public void Main_full_never_runs_for_live()
     {
         // The tiles are a diagnostic: the type is internal, and only the replay job names it.
