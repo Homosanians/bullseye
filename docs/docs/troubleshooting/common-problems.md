@@ -4,8 +4,14 @@ title: Common problems
 
 # Common problems
 
-Problems with users, notifications, share links, camera events and camera clocks, and where each is
-explained.
+Problems with detection, users, notifications, share links, camera events and camera clocks, and
+where each is explained.
+
+## Detection
+
+- **A person was missed**, or something was reported that should not have been: an administrator
+  can run that span of the recording through the camera's detection again and see which step lost
+  it. See [Analysis replay](./analysis-replay.md).
 
 ## Push notifications
 
