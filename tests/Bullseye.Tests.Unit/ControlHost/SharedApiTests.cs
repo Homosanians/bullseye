@@ -159,6 +159,33 @@ public sealed class SharedApiTests
     }
 
     [Fact]
+    public async Task A_clip_of_a_camera_with_a_privacy_mask_is_not_played_to_a_share_only_listed_with_its_masks()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace(Gate,
+            [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
+                [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
+        (string caseId, string[] clips) = await CaseAsync(host.Client, Clip(Gate, 0, 5), Clip(Yard, 0, 5));
+        (_, string token, _) = await ShareAsync(host.Client, caseId);
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.64"));
+
+        (HttpStatusCode opened, JsonElement shared, _) = await SendAsync(viewer, HttpMethod.Get, "shared", token);
+        (HttpStatusCode gateSegments, JsonElement refused, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[0]}/segments", token);
+        (HttpStatusCode gateRecording, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[0]}/recordings/{Ms(0)}.mp4", token);
+        (HttpStatusCode yardSegments, _, _) = await SendAsync(viewer, HttpMethod.Get, $"shared/clips/{clips[1]}/segments", token);
+
+        Assert.Equal(HttpStatusCode.OK, opened);
+        JsonElement[] listed = [.. shared.GetProperty("clips").EnumerateArray()];
+        JsonElement gate = listed.Single(clip => clip.GetProperty("cameraName").GetString() == "Front gate");
+        JsonElement yard = listed.Single(clip => clip.GetProperty("cameraName").GetString() == "Back yard");
+        Assert.Single(gate.GetProperty("privacyMasks").EnumerateArray());
+        Assert.True(!yard.TryGetProperty("privacyMasks", out JsonElement none) || none.ValueKind == JsonValueKind.Null);
+        Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (gateSegments, Type(refused)));
+        Assert.Equal(HttpStatusCode.Forbidden, gateRecording);
+        Assert.Equal(HttpStatusCode.OK, yardSegments);
+    }
+
+    [Fact]
     public async Task A_link_opens_on_at_most_its_number_of_devices()
     {
         await using ControlHostFixture host = await HostAsync();

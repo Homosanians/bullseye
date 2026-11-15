@@ -44,6 +44,15 @@ public sealed class Tier2ExecutorTests : IDisposable
     public void Dispose() => _pool.Dispose();
 
     [Fact]
+    public void A_window_says_the_part_the_cut_took_clamped_into_the_frame_and_even()
+    {
+        float[] window = Tier2Executor.Window(new PixelRect(-3, 5, 101, 51), 100, 60);
+
+        Assert.Equal([0f, 5f / 60, 98f / 100, 50f / 60], window);
+        Assert.Empty(Tier2Executor.Window(new PixelRect(99, 0, 5, 5), 100, 60));
+    }
+
+    [Fact]
     public async Task A_moment_whose_own_unit_gives_no_frame_runs_the_frame_before_it()
     {
         // 1.25 s is unit 12; it does not decode, so unit 11, decoded whole, is the frame run.
@@ -75,6 +84,10 @@ public sealed class Tier2ExecutorTests : IDisposable
         Assert.Equal("fake-plates", first.Model);
         Assert.False(first.CropJpeg.IsEmpty);
         Assert.False(first.ContextJpeg.IsEmpty);
+        // Where each picture was cut from, in fractions of the frame, for the privacy masks the control host lays over them.
+        Assert.Equal(4, first.ContextWindow.Count);
+        Assert.Equal(4, first.CropWindow.Count);
+        Assert.All(first.ContextWindow.Concat(first.CropWindow), value => Assert.InRange(value, 0f, 1f));
     }
 
     [Fact]

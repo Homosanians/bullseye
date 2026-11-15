@@ -150,7 +150,8 @@ public sealed class EnrichmentIngest : ITier2Results
                     : _crops.Write(_module.Id, row.CameraId, row.Start, id, read.CropJpeg.Span, i == best ? read.ContextJpeg.Span : default);
                 rows.Add(new Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, read.Model, read.ModelVersion, value,
                     read.Confidence, text is null ? null : EnrichmentText.Fold(text), crop,
-                    read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : null, _time.GetUtcNow()));
+                    read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : null, _time.GetUtcNow(),
+                    EnrichmentWindows.Of(read.CropWindow, i == best ? read.ContextWindow : null).Text));
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

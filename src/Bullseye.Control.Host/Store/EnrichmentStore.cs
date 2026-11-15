@@ -10,6 +10,8 @@ namespace Bullseye.Control.Host.Store;
 /// </summary>
 /// <param name="Source">What the enrichment was made from, e.g. <c>recorded</c> for the recorded main stream.</param>
 /// <param name="At">The moment of the footage it was read at, when it was one.</param>
+/// <param name="Windows">Where its crop and context picture were cut from, as <c>{"crop":[x,y,w,h],"context":[x,y,w,h]}</c> in fractions of the
+/// frame (<see cref="EnrichmentWindows"/>); null from an older AI host. A camera's privacy masks are laid over the pictures by it.</param>
 public sealed record Enrichment(
     string Id,
     string ObjectId,
@@ -23,7 +25,8 @@ public sealed record Enrichment(
     string? SearchKey,
     string? CropRef,
     DateTimeOffset? At,
-    DateTimeOffset Created);
+    DateTimeOffset Created,
+    string? Windows = null);
 
 /// <summary>Where the crops an enrichment names are deleted, after the rows naming them are gone (Task 12's crop store).</summary>
 public interface IEnrichmentCrops
@@ -195,8 +198,8 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
-            INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO enrichments ({Columns})
-            SELECT $id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created
+            INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO enrichments ({Columns}, windows)
+            SELECT $id, $object, $module, $kind, $source, $model, $version, $value, $confidence, $key, $crop, $at, $created, $windows
             WHERE EXISTS (SELECT 1 FROM objects WHERE id = $object);
             """;
         command.Parameters.AddWithValue("$id", row.Id);
@@ -212,7 +215,19 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         command.Parameters.AddWithValue("$crop", (object?)row.CropRef ?? DBNull.Value);
         command.Parameters.AddWithValue("$at", (object?)row.At?.ToUnixTimeMilliseconds() ?? DBNull.Value);
         command.Parameters.AddWithValue("$created", row.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$windows", (object?)row.Windows ?? DBNull.Value);
         return command.ExecuteNonQuery() == 1;
+    }
+
+    /// <summary>Where the enrichment's crop and context picture were cut from (<see cref="Enrichment.Windows"/>); none for no such row or an older one.</summary>
+    public EnrichmentWindows WindowsOf(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT windows FROM enrichments WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return EnrichmentWindows.Parse(command.ExecuteScalar() as string);
     }
 
     private static List<Enrichment> Read(SqliteCommand command)

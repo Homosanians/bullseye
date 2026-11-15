@@ -82,6 +82,22 @@
   stroke-width: calc(var(--border-width) * 3);
 }
 
+/*
+ * A privacy mask is drawn as it will be shown everywhere: opaque black in both themes, its edge in
+ * its colour so it can be found and chosen.
+ */
+.zonePrivacy .zoneShape,
+.zonePrivacy.zoneChosen .zoneShape {
+  fill: var(--color-privacy-mask);
+  fill-opacity: 1;
+}
+
+/* What a privacy mask does, where a zone has its size and labels. */
+.zonePrivacyNote {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
 /* The inside and a wide band along the edges take the pointer: drag it, or tap an edge. */
 .zoneHit {
   fill: transparent;

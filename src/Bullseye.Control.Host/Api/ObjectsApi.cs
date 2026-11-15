@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -24,10 +25,11 @@ public static class ObjectsApi
             .WithName("GetObjectBestFrame").WithTags("Objects")
             .RequireAccess(AccessAction.UseApp)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg")
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
-    private static IResult BestFrame(string id, HttpContext context, ObjectStore objects, BestFrameStore frames)
+    private static async Task<IResult> BestFrame(string id, HttpContext context, ObjectStore objects, BestFrameStore frames)
     {
         if (context.Principal() is not { } principal)
         {
@@ -51,6 +53,18 @@ public static class ObjectsApi
 
         // A better frame can replace it while the object is open.
         context.Response.Headers.CacheControl = "private, no-cache";
-        return Results.File(path, "image/jpeg");
+        if (context.RequestServices.GetService<MaskedPictures>() is not { } masked)
+        {
+            return Results.File(path, "image/jpeg");
+        }
+
+        // The camera's privacy masks are laid over it on the box: no answer has what is under one.
+        return await masked.GetAsync(row.CameraId, path, context.RequestAborted).ConfigureAwait(false) switch
+        {
+            MaskedPicture.AsKept kept => Results.File(kept.Path, "image/jpeg"),
+            MaskedPicture.Masked made => Results.File(made.Jpeg, "image/jpeg"),
+            MaskedPicture.Busy => FootageSearchApi.Busy(context),
+            _ => Problems.Missing("The best frame"),
+        };
     }
 }

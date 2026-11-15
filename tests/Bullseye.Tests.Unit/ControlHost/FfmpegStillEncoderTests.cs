@@ -48,6 +48,29 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     }
 
     [Fact]
+    public async Task Privacy_masks_go_to_ffmpeg_as_a_second_input_that_is_a_data_address_and_never_a_file()
+    {
+        const string Mask = "data:image/png;base64,iVBORw0KGgo=";
+
+        StillEncoding still = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, Mask, CancellationToken.None).WaitAsync(Soon);
+        IReadOnlyList<string> stillArguments = [.. _ffmpeg.Arguments];
+
+        Assert.IsType<StillEncoding.Jpeg>(still);
+        Assert.Equal(
+            ["-hide_banner", "-loglevel", "error", "-f", "mp4", "-i", "pipe:0", "-f", "png_pipe", "-i", Mask, "-frames:v", "1",
+             "-filter_complex", "[0:v]scale=320:-2,split[v][r];" + FfmpegStillEncoder.MaskOver, "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+            stillArguments);
+        Assert.Equal(FfmpegStillEncoder.Arguments, FfmpegStillEncoder.ArgumentsFor(320, null));
+        Assert.Contains("lut=a='if(gt(val,0),255,0)'", FfmpegStillEncoder.MaskOver, StringComparison.Ordinal);
+
+        StillEncoding crop = await _encoder.MaskAsync([0xFF, 0xD8, 1, 2], Mask, CancellationToken.None).WaitAsync(Soon);
+        Assert.IsType<StillEncoding.Jpeg>(crop);
+        Assert.Equal(["-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0"], _ffmpeg.Arguments.Skip(3).Take(6));
+        Assert.Throws<ArgumentException>(() => FfmpegStillEncoder.ArgumentsFor(320, "/data/mask.png"));
+        Assert.Throws<ArgumentException>(() => FfmpegStillEncoder.MaskArgumentsFor("file:mask.png"));
+    }
+
+    [Fact]
     public async Task A_still_of_six_hundred_forty_pixels_asks_ffmpeg_to_scale_to_that_width_and_no_other_is_made()
     {
         StillEncoding result = await _encoder.EncodeAsync(Slice(), StillWidths.Large, CancellationToken.None).WaitAsync(Soon);

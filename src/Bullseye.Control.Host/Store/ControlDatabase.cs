@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 30;
+    public const int SchemaVersion = 31;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -865,6 +865,41 @@ public sealed class ControlDatabase : IDisposable
             FROM zones ORDER BY rowid;
         DROP TABLE zones;
         ALTER TABLE zones_places RENAME TO zones;
+        CREATE INDEX zones_by_camera ON zones (camera_id);
+        CREATE TRIGGER zones_limits_insert BEFORE INSERT ON zones
+        BEGIN
+            SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
+                WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
+            SELECT RAISE(ABORT, 'A camera has at most 16 zones and masks together.')
+                WHERE (SELECT count(*) FROM zones WHERE camera_id = NEW.camera_id) >= 16;
+        END;
+        CREATE TRIGGER zones_limits_update BEFORE UPDATE OF points ON zones
+        BEGIN
+            SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
+                WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
+        END;
+        """,
+
+        // 31: The privacy mask, the fourth kind: blacked out wherever the picture is shown. A rebuild again, as the CHECK
+        // names the kinds; the copy keeps the order (rowid), and the index and the limit triggers, which go with the old table, are made anew.
+        """
+        CREATE TABLE zones_privacy (
+            id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('zone', 'object_mask', 'motion_mask', 'privacy_mask')),
+            points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
+            labels TEXT NOT NULL DEFAULT '[]',
+            schedule TEXT,                 -- an alert zone's from before a project decision, for day one only
+            min_box_height REAL,
+            color TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (camera_id, name)
+        );
+        INSERT INTO zones_privacy (id, camera_id, name, kind, points, labels, schedule, min_box_height, color, updated_ms)
+            SELECT id, camera_id, name, kind, points, labels, schedule, min_box_height, color, updated_ms FROM zones ORDER BY rowid;
+        DROP TABLE zones;
+        ALTER TABLE zones_privacy RENAME TO zones;
         CREATE INDEX zones_by_camera ON zones (camera_id);
         CREATE TRIGGER zones_limits_insert BEFORE INSERT ON zones
         BEGIN

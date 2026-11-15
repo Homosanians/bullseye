@@ -241,4 +241,15 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.Equal("exclude", sent.Kind);
         Assert.Equal([DetectorLabels.Vehicle], sent.Labels);
     }
+
+    [Fact]
+    public void A_privacy_mask_never_goes_to_the_ai_host_which_detects_on_the_whole_picture()
+    {
+        // The spec masks at display: detection sees what is under a privacy mask, and an older AI host would refuse the kind.
+        Zone window = new("z-window", "Window", ZoneKind.PrivacyMask, Dune.Points, [], null, null, "muted");
+
+        AnalysisPlan plan = AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(), Ptz: false, [Dune, window])]);
+
+        Assert.Equal([Dune.Id], Assert.Single(plan.Cameras).Zones.Select(zone => zone.Id));
+    }
 }

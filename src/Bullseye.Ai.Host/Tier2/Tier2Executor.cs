@@ -662,9 +662,15 @@ public sealed class Tier2Executor
                     AtUnixMs = subMoment.ToUnixTimeMilliseconds(),
                     ContextJpeg = Google.Protobuf.ByteString.CopyFrom(context),
                 };
+                if (context.Length > 0)
+                {
+                    enrichment.ContextWindow.AddRange(Window(area.Source, frame.Width, frame.Height));
+                }
+
                 if (finding.Crop.Width > 0 && finding.Crop.Height > 0 && owner._jpeg is { } jpeg)
                 {
                     enrichment.CropJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg.Encode(frame, finding.Crop));
+                    enrichment.CropWindow.AddRange(Window(finding.Crop, frame.Width, frame.Height));
                 }
 
                 _found.Add(finding);
@@ -672,6 +678,15 @@ public sealed class Tier2Executor
             }
         }
     }
+
+    /// <summary>
+    /// A part of a frame in fractions of it, x, y, width and height: where a crop or a context picture was cut from, so the control host
+    /// can lay the camera's privacy masks over that part.
+    /// </summary>
+    internal static float[] Window(PixelRect rect, int width, int height) =>
+        width <= 0 || height <= 0 || FfmpegCropEncoder.CutRect(width, height, rect) is not { } cut
+            ? []
+            : [(float)cut.X / width, (float)cut.Y / height, (float)cut.Width / width, (float)cut.Height / height];
 
     /// <summary>A box in fractions of a frame as whole pixels of it.</summary>
     private static PixelRect Pixels(Box box, int width, int height)

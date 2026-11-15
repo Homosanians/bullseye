@@ -4,6 +4,7 @@ import { useApi } from '../../api/context';
 import { ZONES_MAX, type Zone } from '../../api/types';
 import { describeError, type ErrorMessage } from '../errors';
 import { centredRectangle } from './polygon';
+import { forgetPrivacyMasks } from '../../video/privacyMasks';
 
 /*
  * A camera's zones while they are edited: the list as kept and the list as edited, each zone with
@@ -25,8 +26,9 @@ export function zoneColour(name: string): string {
 }
 
 /**
- * A zone as the server takes it: labels only for an object mask, and never `usedBy` (the filters
- * that refer to it are the server's to say; a save touches none).
+ * A zone as the server takes it: labels only for an object mask, no size for a privacy mask (it
+ * hides no detection), and never `usedBy` (the filters that refer to it are the server's to say; a
+ * save touches none).
  */
 export function toWire(zone: EditZone): Zone {
   return {
@@ -35,7 +37,7 @@ export function toWire(zone: EditZone): Zone {
     kind: zone.kind,
     points: zone.points.map((point) => ({ x: point.x, y: point.y })),
     labels: zone.kind === 'object_mask' ? [...zone.labels] : [],
-    minBoxHeight: zone.minBoxHeight,
+    minBoxHeight: zone.kind === 'privacy_mask' ? null : zone.minBoxHeight,
     color: zone.color,
   };
 }
@@ -207,6 +209,8 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
     setSaveFailure(null);
     try {
       const kept = await api.putZones(deviceId, sent.map(toWire));
+      // A privacy mask drawn or moved: every player reads the masks again.
+      forgetPrivacyMasks(api);
       // The answer keeps the order sent: each zone keeps its key, a new one now with its id.
       keep(
         kept,

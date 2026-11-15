@@ -790,6 +790,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: exit code {ExitCode}, {ErrorBytes} bytes on its error output")]
     public static partial void StillEncoderFailed(ILogger logger, int exitCode, int errorBytes);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg could not burn the privacy masks into an export: exit code {ExitCode}, {ErrorBytes} bytes on its error output")]
+    public static partial void ClipMaskFailed(ILogger logger, int exitCode, int errorBytes);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "ffmpeg made no still: {PictureBytes} bytes on its output that are not a picture, {ErrorBytes} bytes on its error output")]
     public static partial void StillEncoderNoFrame(ILogger logger, int pictureBytes, int errorBytes);
 

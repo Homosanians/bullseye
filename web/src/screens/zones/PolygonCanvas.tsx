@@ -298,6 +298,7 @@ export function PolygonCanvas({
               className={cx(
                 styles.zoneGroup,
                 zone.kind !== 'zone' && styles.zoneMasked,
+                zone.kind === 'privacy_mask' && styles.zonePrivacy,
                 zone.key === selected && styles.zoneChosen,
               )}
             >

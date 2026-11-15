@@ -1,3 +1,4 @@
+import { onPrivacyMasksChanged } from '../video/privacyMasks';
 import { KeyRound, LayoutGrid, List, ListFilter, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
@@ -364,10 +365,13 @@ export function Devices({
     const timer = setInterval(whenShown, refreshMs);
     document.addEventListener('visibilitychange', whenShown);
     window.addEventListener('focus', whenShown);
+    // A privacy mask just drawn in a camera's panel is shown on its card at once.
+    const masksChanged = onPrivacyMasksChanged(refresh);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', whenShown);
       window.removeEventListener('focus', whenShown);
+      masksChanged();
     };
   }, [refresh, refreshMs]);
 
@@ -787,6 +791,7 @@ export function Devices({
                         codec={playing?.codec}
                         frameRate={playing?.frameRate}
                         offline={isUnreachable(device.status)}
+                        privacyMasks={device.privacyMasks ?? []}
                         order={index}
                         href={hrefOf(device.id)}
                         linkTitle={`Details of ${device.name}`}

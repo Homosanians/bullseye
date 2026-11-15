@@ -42,6 +42,38 @@ public sealed class ObjectsApiTests
     }
 
     [Fact]
+    public async Task A_best_frame_of_a_camera_with_a_privacy_mask_is_answered_with_the_mask_laid_over_it_on_the_box()
+    {
+        var encoder = new FakeStillEncoder();
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<Bullseye.Control.Host.Stills.IStillEncoder>(encoder));
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        string gate = Object(host, "gate", 1);
+        string yard = Object(host, "yard", 2);
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone("p1", "Window", ZoneKind.PrivacyMask, [new ZonePoint(0.1, 0.1), new ZonePoint(0.4, 0.1), new ZonePoint(0.4, 0.5)], [], null, null, "series-2")]));
+        await host.SignInAsync();
+
+        byte[] masked = await host.Client.GetByteArrayAsync($"api/v1/objects/{gate}/best-frame");
+        byte[] again = await host.Client.GetByteArrayAsync($"api/v1/objects/{gate}/best-frame");
+        byte[] plain = await host.Client.GetByteArrayAsync($"api/v1/objects/{yard}/best-frame");
+
+        Assert.Equal([.. Jpeg, .. FakeStillEncoder.MaskedMark], masked);
+        Assert.Equal(masked, again);
+        Assert.Equal(Jpeg, plain);
+        // Made once, then kept: a page of best frames costs one run each.
+        Assert.Single(encoder.Masked);
+        Assert.StartsWith("data:image/png;base64,", Assert.Single(encoder.Masks), StringComparison.Ordinal);
+
+        // A change of the masks makes it again; the encoder full is asked again later, never the frame unmasked.
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone("p1", "Window", ZoneKind.PrivacyMask, [new ZonePoint(0.2, 0.1), new ZonePoint(0.4, 0.1), new ZonePoint(0.4, 0.5)], [], null, null, "series-2")]));
+        encoder.MaskAnswer = new Bullseye.Control.Host.Stills.StillEncoding.Busy();
+        using HttpResponseMessage busy = await host.Client.GetAsync($"api/v1/objects/{gate}/best-frame");
+        Assert.Equal(HttpStatusCode.TooManyRequests, busy.StatusCode);
+    }
+
+    [Fact]
     public async Task A_live_only_user_is_refused_the_best_frame()
     {
         (ControlHostFixture host, string gate, string yard) = await HostAsync();

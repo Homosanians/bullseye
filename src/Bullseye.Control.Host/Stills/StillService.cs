@@ -56,8 +56,10 @@ public sealed class StillService : IStillReadiness
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<Flight, Lazy<Task<StillResult>>> _flights = new();
+    private readonly PrivacyMasks? _masks;
 
-    public StillService(IMediaCore media, MediaTickets tickets, IStillEncoder encoder, StillCache cache, StillMeasurements measurements, TimeProvider time, ILogger logger)
+    /// <param name="masks">The cameras' privacy masks, laid over every picture made; none when null (a test's).</param>
+    public StillService(IMediaCore media, MediaTickets tickets, IStillEncoder encoder, StillCache cache, StillMeasurements measurements, TimeProvider time, ILogger logger, PrivacyMasks? masks = null)
     {
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(tickets);
@@ -73,6 +75,22 @@ public sealed class StillService : IStillReadiness
         _measurements = measurements;
         _time = time;
         _logger = logger;
+        _masks = masks;
+        if (masks is not null)
+        {
+            // A picture made with the old masks may show what a new one hides: every picture of the camera goes.
+            masks.Changed += camera => cache.DeleteCamera(camera);
+
+            // A mask saved before this service was made (after a restart, before the first still) has not emptied the cache: the
+            // pictures on disk of every camera with masks may be from before them, so they go now.
+            foreach (string camera in cache.Streams().Select(stream => stream.Camera).Distinct(StringComparer.Ordinal))
+            {
+                if (masks.Revision(camera).Length > 0)
+                {
+                    cache.DeleteCamera(camera);
+                }
+            }
+        }
     }
 
     /// <param name="viewer">The user's name, for the log line only.</param>
@@ -185,12 +203,24 @@ public sealed class StillService : IStillReadiness
 
             bytes.Position = 0;
             long started = _time.GetTimestamp();
-            StillEncoding encoding = await _encoder.EncodeAsync(bytes, key.WidthPx, cancellation).ConfigureAwait(false);
+            long generation = _cache.Generation(camera);
+            string revision = _masks?.Revision(camera) ?? string.Empty;
+            StillEncoding encoding = await _encoder.EncodeAsync(bytes, key.WidthPx, _masks?.StillAddress(camera), cancellation).ConfigureAwait(false);
             switch (encoding)
             {
                 case StillEncoding.Jpeg jpeg:
                     _measurements.Encoded(_time.GetElapsedTime(started));
-                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes, key.WidthPx);
+                    // The masks changed while it was made: it may show what a new mask hides, so it is neither kept nor served, and the
+                    // page asks again as it does when the box is busy.
+                    if ((_masks?.Revision(camera) ?? string.Empty) != revision)
+                    {
+                        _measurements.Refused("busy");
+                        return new StillResult.Busy();
+                    }
+
+                    // Kept only if the camera's pictures were not thrown away meanwhile (a mask saved between the check above and here).
+                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes, key.WidthPx, generation);
+
                     _measurements.Served();
                     ControlLog.StillServed(_logger, camera, stream, "encoder", jpeg.Bytes.Length, viewer);
                     return new StillResult.Picture(jpeg.Bytes, sliceKeyframeMs);

@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -230,12 +231,12 @@ public static class ModuleListsApi
         group.MapGet("reads/{id}/crop", (string id, HttpContext context, TextReadStore reads, EnrichmentCropStore crops) =>
                 Picture(context, module, tier2, reads, crops, id, wantContext: false))
             .WithName($"Get{name}ReadCrop").Reading(feature)
-            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapGet("reads/{id}/context", (string id, HttpContext context, TextReadStore reads, EnrichmentCropStore crops) =>
                 Picture(context, module, tier2, reads, crops, id, wantContext: true))
             .WithName($"Get{name}ReadContext").Reading(feature)
-            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     /// <summary>
@@ -685,7 +686,7 @@ public static class ModuleListsApi
         return null;
     }
 
-    private static IResult Picture(HttpContext context, ModuleManifest module, ModuleTier2 tier2, TextReadStore reads, EnrichmentCropStore crops, string id, bool wantContext)
+    private static async Task<IResult> Picture(HttpContext context, ModuleManifest module, ModuleTier2 tier2, TextReadStore reads, EnrichmentCropStore crops, string id, bool wantContext)
     {
         if (context.Principal() is not { } principal)
         {
@@ -709,6 +710,26 @@ public static class ModuleListsApi
         }
 
         context.Response.Headers.CacheControl = "private, no-cache";
-        return Results.File(path, "image/jpeg");
+        if (context.RequestServices.GetService<PrivacyMasks>() is not { } masks || masks.Revision(read.CameraId).Length == 0)
+        {
+            return Results.File(path, "image/jpeg");
+        }
+
+        // A camera with privacy masks: the masks are laid over the part of the frame the picture was cut from, on the box.
+        // A picture whose place is not known (cut by an older AI host) is not shown at all. The read's text is a detection's, made on the
+        // whole picture, and stays.
+        EnrichmentWindows windows = context.RequestServices.GetRequiredService<EnrichmentStore>().WindowsOf(read.Id);
+        if ((wantContext ? windows.Context : windows.Crop) is not { } window)
+        {
+            return Problems.Missing("The picture");
+        }
+
+        return await context.RequestServices.GetRequiredService<MaskedPictures>().GetAsync(read.CameraId, path, window, context.RequestAborted).ConfigureAwait(false) switch
+        {
+            MaskedPicture.AsKept kept => Results.File(kept.Path, "image/jpeg"),
+            MaskedPicture.Masked made => Results.File(made.Jpeg, "image/jpeg"),
+            MaskedPicture.Busy => FootageSearchApi.Busy(context),
+            _ => Problems.Missing("The picture"),
+        };
     }
 }

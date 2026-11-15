@@ -68,6 +68,8 @@ import { usePtz } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
 import type { RangeSession } from './timeline/useRangeSelect';
+import { PrivacyMaskLayer } from '../video/PrivacyMaskLayer';
+import { usePrivacyMasks, type PrivacyMasks } from '../video/privacyMasks';
 
 /**
  * A pointer resting on a tile, or the keyboard's focus staying on it, this long starts opening
@@ -171,6 +173,12 @@ export interface LiveTileProps {
    * for the grid, and is false for the thumbnails beside the large view.
    */
   zoomable?: boolean;
+  /**
+   * The camera's privacy masks, blacked out over every picture of the tile; the
+   * device's `privacyMasks` where the screen has it, `[]` for a picture that has none (an adoption's
+   * preview). Left out, the tile reads them, its picture covered until they are known.
+   */
+  privacyMasks?: PrivacyMasks | null;
   /**
    * Given while a tile of the grid on its sub stream may go to main for a zoom (live quality
    * auto, the camera has both streams): called once when the zoom passes 1.5×, if the grid has a
@@ -613,6 +621,7 @@ export function LiveTile({
   dim = false,
   fit = DEFAULT_FIT,
   zoomable = false,
+  privacyMasks,
   zoomUpgrade,
   zoomRelease,
   sound = false,
@@ -751,6 +760,8 @@ export function LiveTile({
     zoomStore.lock(calibrating);
   }, [zoomStore, calibrating]);
   const zoomedIn = useZoomedIn(zoomStore);
+  const readMasks = usePrivacyMasks(privacyMasks === undefined ? deviceId : null);
+  const masks = privacyMasks === undefined ? readMasks : (privacyMasks ?? []);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
   const autoSwitched = useRef(false);
@@ -1508,6 +1519,8 @@ export function LiveTile({
           {calibrating && calibration.mark !== null && (
             <PtzCalibrationMark at={calibration.mark} place={(point) => zoomStore.boxAt(point)} />
           )}
+          {/* Last: over every picture of the box, and moved by the zoom with them. */}
+          <PrivacyMaskLayer masks={masks} place={(point) => zoomStore.boxAt(point)} />
         </div>
         {onOpen && !staged && (
           <button

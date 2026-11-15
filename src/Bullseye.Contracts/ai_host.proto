@@ -285,6 +285,10 @@ message Enrichment {
   bytes crop_jpeg = 6;               // the finding (the plate); the control host owns the files (VMS-1)
   bytes context_jpeg = 7;            // the cut-out around the object (the vehicle)
   int64 at_unix_ms = 8;              // on the sub stream's timeline, like the job's window
+  // Where crop_jpeg and context_jpeg were cut from, as x, y, width and height in fractions of the frame (4 values each; none from an
+  // older AI host): the control host lays a camera's privacy masks over them for that part of the picture.
+  repeated float crop_window = 9;
+  repeated float context_window = 10;
 }
 
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.

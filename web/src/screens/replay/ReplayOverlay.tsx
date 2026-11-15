@@ -80,7 +80,13 @@ function useZoneShapes(zones: readonly ReplayZone[]) {
  */
 export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverlayProps) {
   const { t, i18n } = useTranslation('core');
-  const shapes = useZoneShapes(zones);
+  // A privacy mask is no outline to switch off: it is blacked out over everything, boxes too ("a
+  // privacy mask over everything").
+  const places = useMemo(() => zones.filter((zone) => zone.kind !== 'privacy_mask'), [zones]);
+  const privacy = useZoneShapes(
+    useMemo(() => zones.filter((zone) => zone.kind === 'privacy_mask'), [zones]),
+  );
+  const shapes = useZoneShapes(places);
   const cells = layers.motion ? decodeCells(frame?.motion?.cells) : [];
   const boxes = frame === null ? [] : frameBoxes(frame, { weak: layers.weak });
   const scores = useMemo(
@@ -212,6 +218,24 @@ export function ReplayOverlay({ frame, layers, zones, tracks = [] }: ReplayOverl
           </div>
         );
       })}
+      {privacy.length > 0 && (
+        <svg
+          className={styles.privacy}
+          viewBox="0 0 1 1"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          data-testid="replay-privacy"
+        >
+          {privacy.map((mask) => (
+            <polygon
+              key={mask.id}
+              className={styles.privacyShape}
+              points={mask.points}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </svg>
+      )}
     </div>
   );
 }

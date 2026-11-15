@@ -130,6 +130,7 @@ import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
+import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { FollowSpecimen } from './FollowSpecimen';
 
@@ -772,6 +773,7 @@ export function DesignSystemPage() {
         <AiLoadPattern />
         <AutotrackPattern />
         <ZonesPattern />
+        <PrivacyMaskPattern />
         <PtzStepsPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -2769,12 +2771,24 @@ function AutotrackPattern() {
   );
 }
 
+function PrivacyMaskPattern() {
+  return (
+    <Block
+      id="privacy-mask"
+      title="Privacy mask"
+      rule="A privacy mask is blacked out wherever its camera's picture is shown (a privacy mask over everything): PrivacyMaskLayer, the last child of the box that holds the picture, in --color-privacy-mask, opaque black in both themes, with an edge of the same black so no rim is blended; it moves with the digital zoom and covers the held frames and keyframes too. While a player does not know the masks yet, the whole picture is black. Pictures the box makes (stills, the zone editor's picture, best frames, exports) carry the same black, burned in on the box. In the zone editor a privacy mask is drawn as it will show, black with its edge in its colour, and its form says what it does in place of size and labels. A camera that turns takes none yet."
+    >
+      <PrivacyMaskSpecimen />
+    </Block>
+  );
+}
+
 function ZonesPattern() {
   return (
     <Block
       id="zones"
       title="Zones and masks"
-      rule="Zones are places, masks hide (patterns/devices.md, Zones tab). The kind is a SegmentedControl of Zone, Object mask and Motion mask. A zone carries no labels, hours, priority or push: its Used by row lists the filters I may use that refer to it, one link a line, then the link button Make a filter for this zone, which opens a new filter on Events with the camera and the zone chosen, saved only by its Save. An object mask's Hides is a Checklist of the types, none for every type. Saving zones never makes, changes or removes a filter. A dragged corner snaps to another shape's corner, else its edge, else the picture's edge, a ring on the target; Alt places it freely."
+      rule="Zones are places, masks hide (patterns/devices.md, Zones tab). The kind is a SegmentedControl of Zone, Object mask, Motion mask and Privacy mask. A zone carries no labels, hours, priority or push: its Used by row lists the filters I may use that refer to it, one link a line, then the link button Make a filter for this zone, which opens a new filter on Events with the camera and the zone chosen, saved only by its Save. An object mask's Hides is a Checklist of the types, none for every type. Saving zones never makes, changes or removes a filter. A dragged corner snaps to another shape's corner, else its edge, else the picture's edge, a ring on the target; Alt places it freely."
     >
       <ZonesSpecimen />
     </Block>

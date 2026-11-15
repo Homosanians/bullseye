@@ -121,6 +121,7 @@ import {
   type AiLoad,
   type MetricsSeries,
   type Zone,
+  type PrivacyMasksAnswer,
   type ZonePoint,
   type FootageExtent,
   type FieldError,
@@ -1867,6 +1868,11 @@ export function isZone(value: unknown): value is Zone {
         value.usedBy.every((user) => isRecord(user) && isString(user.id) && isString(user.name))))
   );
 }
+
+export const isPrivacyMasksAnswer = (value: unknown): value is PrivacyMasksAnswer =>
+  isRecord(value) &&
+  Array.isArray(value.masks) &&
+  value.masks.every((mask) => Array.isArray(mask) && mask.every(isZonePoint));
 
 export const isZoneList = (value: unknown): value is Zone[] =>
   Array.isArray(value) && value.every(isZone);

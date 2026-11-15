@@ -185,7 +185,19 @@ public static class ControlApp
             services.GetRequiredService<StillCache>(),
             services.GetRequiredService<StillMeasurements>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<PrivacyMasks>()));
+        // Every picture the box makes is made with the cameras' privacy masks over it.
+        builder.Services.AddSingleton(services => new PrivacyMasks(services.GetRequiredService<ZoneStore>()));
+        builder.Services.AddSingleton(services => new MaskedPictures(services.GetRequiredService<PrivacyMasks>(), services.GetRequiredService<IStillEncoder>()));
+        // Exports of a camera with privacy masks are encoded again with the masks burned in; copies a stopped box left go at the first use.
+        builder.Services.AddSingleton<IClipMasker>(services => new FfmpegClipMasker(services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddSingleton(services =>
+        {
+            var masking = new ClipMasking(services.GetRequiredService<PrivacyMasks>(), services.GetRequiredService<IClipMasker>(), options.DataDirectory);
+            masking.Sweep();
+            return masking;
+        });
         // A camera event's notice asks whether its still can be made before it carries the picture's address.
         builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
         builder.Services.AddHostedService<StillSweeper>();
