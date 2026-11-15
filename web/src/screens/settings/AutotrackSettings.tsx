@@ -413,9 +413,13 @@ function AutoStartRow({ deviceId }: { deviceId: string }) {
         {t('autotrackSettings.autoStartUncovered', { filter: rule.filterName ?? '' })} {make}
       </>
     ) : rule.filterId !== null && !rule.on ? (
-      t('autotrackSettings.autoStartRuleOff')
+      <>
+        {t('autotrackSettings.autoStartRuleOff')} {make}
+      </>
     ) : rule.waitingForReturn ? (
-      t('autotrackSettings.autoStartWaiting')
+      <>
+        {t('autotrackSettings.autoStartWaiting')} {make}
+      </>
     ) : rule.filters.length === 0 ? (
       <>
         {t('autotrackSettings.autoStartNone')} {make}
