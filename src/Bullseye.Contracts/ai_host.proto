@@ -306,10 +306,11 @@ message Enrichment {
   repeated float crop_window = 9;
   repeated float context_window = 10;
   // 1g D3: the finding's picture as a vector of the module's image model, unit length; empty for none.
-  // Smart search answers an object job with one kind "image" enrichment per kept crop (its best k <= 3 by size, never averaged), each
-  // with its own vector, at_unix_ms and pictures, value_json "{}", confidence 1; and one kind "attribute" enrichment per attribute value
-  // at or above the floor 0.2, value_json {"attribute": "upper_color", "value": "red"}, confidence its highest probability over the
-  // kept crops, with that crop's moment and pictures and no vector. A scene job (no object) answers one "image" enrichment only.
+  // Smart search answers an object job with one kind "appearance" enrichment per kept crop (its best k <= 3 by size), each with its
+  // own vector, never averaged; at_unix_ms its moment; model and model_version what made its attributes (the image tower, zero-shot);
+  // value_json {"attributes": {"upper_color": {"red": 0.83}}}, the track label's values at or above the floor 0.2; confidence the
+  // crop's quality (its size against the tower's input, 1 at or above it). A scene job (no object) answers one kind "scene"
+  // enrichment: the whole frame's vector, value_json "{}".
   repeated float vector = 11;
   string vector_model = 12;
   string vector_model_version = 13;

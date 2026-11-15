@@ -12,11 +12,14 @@ public static class SmartSearchModule
     /// <summary>The model library's task of a text tower.</summary>
     public const string TextTask = "text_embed";
 
-    /// <summary>A crop's or a scene's vector (1g D3).</summary>
+    /// <summary>A frame's finding before the job's reduction: one crop's or one scene's vector and attributes.</summary>
     public const string ImageKind = "image";
 
-    /// <summary>One attribute value of an object (1g D3).</summary>
-    public const string AttributeKind = "attribute";
+    /// <summary>One kept crop of a track as the job answers it (1g D3, Task 6's ingest): its own vector and its own attributes.</summary>
+    public const string AppearanceKind = "appearance";
+
+    /// <summary>A scene job's one answer (1g D7): the whole frame's vector, no attributes.</summary>
+    public const string SceneKind = "scene";
 
     /// <summary>D3: the best this many crops of a job each keep their own vector (Task 1 V5: k = 3, accepted 2026-11-15).</summary>
     public const int BestCrops = 3;

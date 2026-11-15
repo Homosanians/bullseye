@@ -4,10 +4,11 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.SmartSearch;
 
 /// <summary>
-/// A smart search job's answer (1g D3), pure: each of the job's best <c>k</c> crops keeps its own unit vector, never averaged (owner,
-/// 2026-11-15: an average hides what shows on one crop only), and each attribute value takes its highest probability over those crops,
-/// with that crop's moment. A scene (a finding with no crop) answers one vector and no attributes. The wire shape is written in
-/// <c>ai_host.proto</c> (<c>Enrichment.vector</c>).
+/// A smart search job's answer (1g D3), pure: each of the job's best <c>k</c> crops (the largest) is one <c>appearance</c> answer with its
+/// own unit vector, never averaged (an average hides what shows on one crop only), its own moment and its own
+/// attributes at or above the floor, its confidence the crop's quality; the control host takes each value's best over the crops (Task 6).
+/// A scene (a finding with no crop) answers one <c>scene</c> vector and no attributes. The wire shape is written in <c>ai_host.proto</c>
+/// (<c>Enrichment.vector</c>).
 /// </summary>
 public static class TrackVector
 {
@@ -83,7 +84,7 @@ public static class TrackVector
         // A scene has no crop: its one picture is the whole frame.
         if (crops.All(i => found[i].Crop.Width <= 0 || found[i].Crop.Height <= 0))
         {
-            return [Image(crops[0], found[crops[0]])];
+            return [Scene(crops[0], found[crops[0]])];
         }
 
         int[] kept = [.. crops.Where(i => found[i].Crop.Width > 0 && found[i].Crop.Height > 0)
@@ -91,42 +92,46 @@ public static class TrackVector
             .ThenBy(i => i)
             .Take(k)
             .Order()];
-        var answer = new List<Tier2Conclusion>(kept.Length + 8);
-        answer.AddRange(kept.Select(i => Image(i, found[i])));
-
-        // Each value's highest probability over the kept crops, and the crop that gave it.
-        var best = new SortedDictionary<(string Attribute, string Value), (double Probability, int Finding)>(Comparer<(string Attribute, string Value)>.Create(
-            (a, b) => string.CompareOrdinal(a.Attribute, b.Attribute) is var byAttribute and not 0 ? byAttribute : string.CompareOrdinal(a.Value, b.Value)));
-        foreach (int i in kept)
-        {
-            foreach ((string attribute, Dictionary<string, double> values) in Attributes(found[i].ValueJson))
-            {
-                foreach ((string value, double probability) in values)
-                {
-                    if (double.IsFinite(probability) && (!best.TryGetValue((attribute, value), out var held) || probability > held.Probability))
-                    {
-                        best[(attribute, value)] = (probability, i);
-                    }
-                }
-            }
-        }
-
-        foreach (((string attribute, string value), (double probability, int finding)) in best)
-        {
-            if (probability >= SmartSearchModule.AttributeFloor)
-            {
-                answer.Add(new Tier2Conclusion(finding, JsonSerializer.Serialize(new AttributeValue(attribute, value), Json), Math.Min(1.0, probability))
-                {
-                    Kind = SmartSearchModule.AttributeKind,
-                });
-            }
-        }
-
-        return answer;
+        return [.. kept.Select(i => Appearance(i, found[i]))];
     }
 
-    private static Tier2Conclusion Image(int index, Tier2Finding finding) =>
-        new(index, "{}", 1.0) { Kind = SmartSearchModule.ImageKind, Vector = finding.Vector };
+    /// <summary>
+    /// A crop's quality, its conclusion's confidence: its size against the image tower's input, 1 at or above it (a smaller crop is
+    /// padded, never enlarged, so it shows the model less).
+    /// </summary>
+    public static double Quality(PixelRect crop) =>
+        crop.Width <= 0 || crop.Height <= 0 ? 0 : Math.Min(1.0, Math.Sqrt((double)crop.Width * crop.Height) / SmartSearchModule.CutOutInput);
+
+    /// <summary>A kept crop: its own vector and its own attributes, the values under the floor left out.</summary>
+    private static Tier2Conclusion Appearance(int index, Tier2Finding finding)
+    {
+        var attributes = new SortedDictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal);
+        foreach ((string attribute, Dictionary<string, double> values) in Attributes(finding.ValueJson))
+        {
+            var kept = new SortedDictionary<string, double>(StringComparer.Ordinal);
+            foreach ((string value, double probability) in values)
+            {
+                if (double.IsFinite(probability) && probability >= SmartSearchModule.AttributeFloor)
+                {
+                    kept[value] = Math.Min(1.0, probability);
+                }
+            }
+
+            if (kept.Count > 0)
+            {
+                attributes[attribute] = kept;
+            }
+        }
+
+        return new Tier2Conclusion(index, JsonSerializer.Serialize(new CropValue(attributes), Json), Quality(finding.Crop))
+        {
+            Kind = SmartSearchModule.AppearanceKind,
+            Vector = finding.Vector,
+        };
+    }
+
+    private static Tier2Conclusion Scene(int index, Tier2Finding finding) =>
+        new(index, "{}", 1.0) { Kind = SmartSearchModule.SceneKind, Vector = finding.Vector };
 
     private static Dictionary<string, Dictionary<string, double>> Attributes(string valueJson)
     {
@@ -145,6 +150,4 @@ public static class TrackVector
     /// <summary>A crop finding's value: its label's attributes.</summary>
     private sealed record CropValue(IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>>? Attributes);
 
-    /// <summary>An attribute conclusion's value.</summary>
-    private sealed record AttributeValue(string Attribute, string Value);
 }

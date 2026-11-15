@@ -47,20 +47,23 @@ public sealed class SmartSearchFamilyTests : IDisposable
         Tier2Reply reply = await _executor.RunAsync(Job("person", moments: [1000, 2000]), default);
 
         Assert.Equal(Tier2States.Done, reply.State);
-        Enrichment[] images = [.. reply.Enrichments.Where(e => e.Kind == SmartSearchModule.ImageKind)];
-        Assert.Equal(2, images.Length);
-        Assert.All(images, image =>
+        // Task 6's shape: one "appearance" answer per kept crop, nothing else.
+        Assert.All(reply.Enrichments, e => Assert.Equal(SmartSearchModule.AppearanceKind, e.Kind));
+        Assert.Equal(2, reply.Enrichments.Count);
+        Assert.All(reply.Enrichments, crop =>
         {
-            Assert.Equal(4, image.Vector.Count);
-            Assert.Equal(1.0, Math.Sqrt(image.Vector.Sum(v => (double)v * v)), 5);
-            Assert.Equal("fake-embed", image.VectorModel);
-            Assert.Equal("1", image.VectorModelVersion);
-            Assert.Equal("fake-embed", image.Model);
+            Assert.Equal(4, crop.Vector.Count);
+            Assert.Equal(1.0, Math.Sqrt(crop.Vector.Sum(v => (double)v * v)), 5);
+            Assert.Equal("fake-embed", crop.VectorModel);
+            Assert.Equal("1", crop.VectorModelVersion);
+            Assert.Equal("fake-embed", crop.Model);
+            Assert.Equal("1", crop.ModelVersion);
+            Assert.InRange(crop.Confidence, 0.0, 1.0);
+            Assert.All(Attributes(crop.ValueJson).Keys, key => Assert.Matches("^(upper_color|lower_color):", key));
         });
 
-        // Each crop keeps its own moment; an attribute carries no vector.
-        Assert.Equal(2, images.Select(image => image.AtUnixMs).Distinct().Count());
-        Assert.All(reply.Enrichments.Where(e => e.Kind == SmartSearchModule.AttributeKind), attribute => Assert.Empty(attribute.Vector));
+        // Each crop keeps its own moment.
+        Assert.Equal(2, reply.Enrichments.Select(crop => crop.AtUnixMs).Distinct().Count());
         Assert.Contains(reply.Figures, figure => figure.Id == "object_jobs" && figure.Value == 1);
     }
 
@@ -76,10 +79,14 @@ public sealed class SmartSearchFamilyTests : IDisposable
             Crop([0f, 0f, 0f, 1f], new PixelRect(0, 0, 20, 20)),
         ];
 
-        Tier2Conclusion[] images = [.. TrackVector.Conclude(found).Where(c => c.Kind == SmartSearchModule.ImageKind)];
+        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found));
 
-        Assert.Equal([1, 2, 3], images.Select(c => c.Finding));
-        Assert.All(images, image => Assert.Equal(found[image.Finding].Vector, image.Vector));
+        Assert.Equal([1, 2, 3], crops.Select(c => c.Finding));
+        Assert.All(crops, crop => Assert.Equal(found[crop.Finding].Vector, crop.Vector));
+
+        // Confidence is the crop's quality: its size against the tower's input.
+        Assert.Equal(40.0 / SmartSearchModule.CutOutInput, crops[0].Confidence, 6);
+        Assert.Equal(1.0, TrackVector.Quality(new PixelRect(0, 0, 300, 500)), 6);
     }
 
     [Fact]
@@ -91,12 +98,13 @@ public sealed class SmartSearchFamilyTests : IDisposable
             Crop([0f, 1f, 0f, 0f], new PixelRect(0, 0, 40, 80), Upper(("red", 0.05), ("blue", 0.95))),
         ];
 
-        Dictionary<string, Tier2Conclusion> attributes = Attributes(TrackVector.Conclude(found));
+        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found));
 
-        Assert.Equal(0.9, attributes["upper_color:red"].Confidence, 6);
-        Assert.Equal(0, attributes["upper_color:red"].Finding);
-        Assert.Equal(0.95, attributes["upper_color:blue"].Confidence, 6);
-        Assert.Equal(1, attributes["upper_color:blue"].Finding);
+        // Each crop answers its own probabilities: red stays 0.9 on the first, never blended with the second's.
+        Assert.Equal(2, crops.Length);
+        Assert.Equal(0.9, Attributes(crops[0].ValueJson)["upper_color:red"], 6);
+        Assert.DoesNotContain("upper_color:red", Attributes(crops[1].ValueJson).Keys);
+        Assert.Equal(0.95, Attributes(crops[1].ValueJson)["upper_color:blue"], 6);
     }
 
     [Fact]
@@ -108,10 +116,9 @@ public sealed class SmartSearchFamilyTests : IDisposable
         using ITier2Models models = _family.Load(default);
 
         IReadOnlyList<Tier2Finding> found = models.Run(new Tier2Frame(frame, new CutOutArea(box, 1f), T0) { Target = box, Label = "person" }, default);
-        Dictionary<string, Tier2Conclusion> attributes = Attributes(models.Conclude(found));
+        Dictionary<string, double> attributes = Attributes(Assert.Single(Appearances(models.Conclude(found))).ValueJson);
 
-        string best = attributes.Values.Where(c => Value(c).Attribute == "upper_color").MaxBy(c => c.Confidence) is { } top ? Value(top).Value : "none";
-        Assert.Equal("red", best);
+        Assert.Equal("upper_color:red", attributes.Where(pair => pair.Key.StartsWith("upper_color:", StringComparison.Ordinal)).MaxBy(pair => pair.Value).Key);
 
         // A person's colours only: the vehicle's attribute is not asked of a person.
         Assert.DoesNotContain(attributes.Keys, key => key.StartsWith("color:", StringComparison.Ordinal));
@@ -122,10 +129,10 @@ public sealed class SmartSearchFamilyTests : IDisposable
     {
         Tier2Finding[] found = [Crop([1f, 0f, 0f, 0f], new PixelRect(0, 0, 40, 80), Upper(("red", 0.5), ("blue", 0.3), ("green", 0.19), ("black", 0.01)))];
 
-        Dictionary<string, Tier2Conclusion> attributes = Attributes(TrackVector.Conclude(found));
+        Dictionary<string, double> attributes = Attributes(Assert.Single(Appearances(TrackVector.Conclude(found))).ValueJson);
 
         Assert.Equal(["upper_color:blue", "upper_color:red"], attributes.Keys.Order(StringComparer.Ordinal));
-        Assert.All(attributes.Values, attribute => Assert.True(attribute.Confidence >= SmartSearchModule.AttributeFloor));
+        Assert.All(attributes.Values, probability => Assert.True(probability >= SmartSearchModule.AttributeFloor));
     }
 
     [Fact]
@@ -139,9 +146,10 @@ public sealed class SmartSearchFamilyTests : IDisposable
         Tier2Reply reply = await _executor.RunAsync(job, default);
 
         Assert.Equal(Tier2States.Done, reply.State);
-        Enrichment image = Assert.Single(reply.Enrichments);
-        Assert.Equal(SmartSearchModule.ImageKind, image.Kind);
-        Assert.Equal(4, image.Vector.Count);
+        Enrichment scene = Assert.Single(reply.Enrichments);
+        Assert.Equal(SmartSearchModule.SceneKind, scene.Kind);
+        Assert.Equal(4, scene.Vector.Count);
+        Assert.Equal("{}", scene.ValueJson);
         Assert.Equal(new PixelRect(0, 0, 1920, 1080), Assert.Single(_family.Parts));
         Assert.Contains(reply.Figures, figure => figure.Id == "scene_jobs" && figure.Value == 1);
     }
@@ -163,8 +171,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
     {
         Tier2Reply reply = await _executor.RunAsync(Job("vehicle", moments: [1000]), default);
 
-        string[] attributes = [.. reply.Enrichments.Where(e => e.Kind == SmartSearchModule.AttributeKind)
-            .Select(e => JsonDocument.Parse(e.ValueJson).RootElement.GetProperty("attribute").GetString()!).Distinct()];
+        string[] attributes = [.. reply.Enrichments.SelectMany(e => Attributes(e.ValueJson).Keys).Select(key => key.Split(':')[0]).Distinct()];
         Assert.Equal(["color"], attributes);
     }
 
@@ -247,14 +254,27 @@ public sealed class SmartSearchFamilyTests : IDisposable
     private static Dictionary<string, IReadOnlyDictionary<string, double>> Upper(params (string Value, double Probability)[] values) =>
         new() { ["upper_color"] = values.ToDictionary(v => v.Value, v => v.Probability) };
 
-    private static Dictionary<string, Tier2Conclusion> Attributes(IReadOnlyList<Tier2Conclusion> conclusions) =>
-        conclusions.Where(c => c.Kind == SmartSearchModule.AttributeKind).ToDictionary(c => $"{Value(c).Attribute}:{Value(c).Value}");
-
-    private static (string Attribute, string Value) Value(Tier2Conclusion conclusion)
+    /// <summary>A crop answer's attributes as Task 6 reads them: <c>{"attributes":{"&lt;attr&gt;":{"&lt;value&gt;":p}}}</c>, by "attr:value".</summary>
+    private static Dictionary<string, double> Attributes(string valueJson)
     {
-        using JsonDocument document = JsonDocument.Parse(conclusion.ValueJson);
-        return (document.RootElement.GetProperty("attribute").GetString()!, document.RootElement.GetProperty("value").GetString()!);
+        using JsonDocument document = JsonDocument.Parse(valueJson);
+        var answer = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (document.RootElement.TryGetProperty("attributes", out JsonElement attributes))
+        {
+            foreach (JsonProperty attribute in attributes.EnumerateObject())
+            {
+                foreach (JsonProperty value in attribute.Value.EnumerateObject())
+                {
+                    answer[$"{attribute.Name}:{value.Name}"] = value.Value.GetDouble();
+                }
+            }
+        }
+
+        return answer;
     }
+
+    private static Tier2Conclusion[] Appearances(IReadOnlyList<Tier2Conclusion> conclusions) =>
+        [.. conclusions.Where(c => c.Kind == SmartSearchModule.AppearanceKind)];
 
     private static DecodedFrame Frame(int width, int height, Func<int, int, (byte B, byte G, byte R)> pixel)
     {
