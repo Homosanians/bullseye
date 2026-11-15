@@ -379,10 +379,13 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
             else if (stored.BoxPath is not { Length: > 1 } boxPath)
             {
+                // 1g Task 4: the label goes even without a path, so a family knows the job is a track's and not a scene's.
+                wire.Label = stored.Label;
                 missing = "empty path";
             }
             else
             {
+                wire.Label = stored.Label;
                 (int Width, int Height)? size = SubSize?.Invoke(wire.CameraId);
                 wire.BoxPath = Google.Protobuf.ByteString.CopyFrom(boxPath);
                 wire.PathStartUnixMs = stored.Start.ToUnixTimeMilliseconds();

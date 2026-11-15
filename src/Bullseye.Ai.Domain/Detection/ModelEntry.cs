@@ -34,6 +34,10 @@ namespace Bullseye.Ai.Domain.Detection;
 /// <param name="Alphabet">A fixed-slot reader's characters, in the order of its output (1f Task 11: the plate OCR's); null for other models.</param>
 /// <param name="Slots">A fixed-slot reader's slot count; 0 for other models.</param>
 /// <param name="Pad">The character of <see cref="Alphabet"/> that marks an empty slot; null for other models.</param>
+/// <param name="EmbedModel">
+/// An embedding tower's model (1g Task 4): the name its vectors carry, shared by the image and the text tower of one model, which must
+/// also share <see cref="Version"/>; null for other models.
+/// </param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -47,7 +51,8 @@ public sealed record ModelEntry(
     string? Task = null,
     string? Alphabet = null,
     int Slots = 0,
-    string? Pad = null)
+    string? Pad = null,
+    string? EmbedModel = null)
 {
     /// <summary>The task of the detector, and of an entry that names none.</summary>
     public const string DetectTask = "detect";

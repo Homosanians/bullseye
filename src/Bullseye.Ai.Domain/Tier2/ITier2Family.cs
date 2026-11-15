@@ -59,7 +59,20 @@ public readonly record struct Tier2Figure(string Id, double Value);
 /// <summary>One thing a job answers with (<see cref="ITier2Models.Conclude"/>).</summary>
 /// <param name="Finding">The index, in the job's findings, of the one whose kind, picture and moment it keeps.</param>
 /// <param name="ValueJson">Its value.</param>
-public sealed record Tier2Conclusion(int Finding, string ValueJson, double Confidence);
+public sealed record Tier2Conclusion(int Finding, string ValueJson, double Confidence)
+{
+    /// <summary>
+    /// Its enrichment's kind when not its finding's (1g D3: a smart search job answers <c>appearance</c> per kept crop, and a scene
+    /// job <c>scene</c>); null keeps the finding's.
+    /// </summary>
+    public string? Kind { get; init; }
+
+    /// <summary>
+    /// Its picture as a vector of the models' image model (1g D3), sent as the enrichment's vector with the models' name and version;
+    /// null for none. The executor makes it unit length.
+    /// </summary>
+    public float[]? Vector { get; init; }
+}
 
 /// <summary>A full-resolution main-stream frame and where in it to look.</summary>
 /// <param name="Frame">The frame, valid only during the call.</param>
@@ -78,10 +91,20 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// shows (a neighbour's plate). Null when the job has no box path and the whole frame is searched.
     /// </summary>
     public PixelRect? Target { get; init; }
+
+    /// <summary>The track's label (<c>person</c>, <c>vehicle</c>, ...) as the job names it; empty for a scene or from an older control host.</summary>
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>Whether the job is a scene's (1g D7): no object, the whole frame searched.</summary>
+    public bool Scene { get; init; }
 }
 
 /// <summary>One thing a family found.</summary>
 /// <param name="Kind">The enrichment's kind: <c>plate</c>, <c>face</c>.</param>
 /// <param name="ValueJson">Its value as the module defines it.</param>
 /// <param name="Crop">Where in the frame it is, for its picture; empty for none.</param>
-public sealed record Tier2Finding(string Kind, string ValueJson, double Confidence, PixelRect Crop);
+public sealed record Tier2Finding(string Kind, string ValueJson, double Confidence, PixelRect Crop)
+{
+    /// <summary>Its picture as a vector (1g D3), for the module's <see cref="ITier2Models.Conclude"/>; null for none.</summary>
+    public float[]? Vector { get; init; }
+}

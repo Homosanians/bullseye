@@ -575,6 +575,25 @@ public sealed class Tier2Executor
                 Enrichment enrichment = _enrichments[conclusion.Finding].Clone();
                 enrichment.ValueJson = conclusion.ValueJson;
                 enrichment.Confidence = conclusion.Confidence;
+                if (conclusion.Kind is { Length: > 0 } kind)
+                {
+                    enrichment.Kind = kind;
+                }
+
+                // 1g D3: a picture's vector goes out unit length, with the models that made it.
+                if (conclusion.Vector is { Length: > 0 } vector)
+                {
+                    double length = Math.Sqrt(vector.Sum(value => (double)value * value));
+                    if (!double.IsFinite(length) || length <= 0)
+                    {
+                        throw new ModelFault(new InvalidOperationException("A conclusion's vector has no length."));
+                    }
+
+                    enrichment.Vector.AddRange(vector.Select(value => (float)(value / length)));
+                    enrichment.VectorModel = _models!.Model;
+                    enrichment.VectorModelVersion = _models.ModelVersion;
+                }
+
                 answer.Add(enrichment);
             }
 
@@ -712,7 +731,7 @@ public sealed class Tier2Executor
             long started = owner._time.GetTimestamp();
             try
             {
-                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target }, cancellation);
+                findings = _models!.Run(new Tier2Frame(frame, area, subMoment) { Settings = _settings, Target = target, Label = job.Label, Scene = IsScene(job) }, cancellation);
             }
             catch (OperationCanceledException)
             {
