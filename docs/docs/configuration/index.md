@@ -136,3 +136,13 @@ How the login is sent to the camera, and what happens when the camera rejects it
 | 3 | The segment index (`index.sqlite` under `volumeRoot`) cannot be used: another recorder has it open, it was written by another version, it is another program's database, or it cannot be made. The message says which. Nothing was recorded. |
 
 Stop the recorder with Ctrl+C or SIGTERM. It completes the open segments first, within about 8 seconds in all.
+
+## Analysis replay settings
+
+These are not keys of the recorder's file. An administrator sets them in the web app, under **Settings › Intelligence**, in the **Analysis replay** card. They apply to the whole box, not per camera, and take effect for the next replay. See [Analysis replay](../troubleshooting/analysis-replay.md).
+
+| Setting | Key | Default | Range | Meaning |
+| --- | --- | --- | --- | --- |
+| Longest replay | `analysis.replay_max_seconds` | 120 s | 10 to 600 s | The longest span one replay runs. A longer span is refused, and an event longer than this is replayed from its start for this long. |
+| Warm-up before the span | `analysis.replay_preroll_seconds` | 5 s | 0 to 30 s | How far before the span the replay starts, so objects already in the picture are followed from the span's first frame. The warm-up is not shown and does not count toward **Longest replay**. |
+| Most it may slow live analysis | `analysis.replay_live_impact_percent` | 10 % | 1 to 100 % | How much a replay may slow live analysis, as a share of its pace. Stored now and enforced from a later release; until then a replay simply yields to live analysis. |

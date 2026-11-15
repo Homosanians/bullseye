@@ -37,7 +37,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Troubleshooting',
       collapsible: false,
-      items: ['troubleshooting/logging', 'troubleshooting/common-problems'],
+      items: ['troubleshooting/logging', 'troubleshooting/common-problems', 'troubleshooting/analysis-replay'],
     },
     {
       type: 'category',
