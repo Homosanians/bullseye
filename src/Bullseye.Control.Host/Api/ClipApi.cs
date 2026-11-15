@@ -99,6 +99,16 @@ public static class ClipApi
         });
 
         int written = 0;
+        // A camera with privacy masks: the clip is copied to a file of the box's own, then encoded again with the masks burned in
+        //; nothing of it goes out unmasked.
+        await using MaskedClip? masked = context.RequestServices.GetService<ClipMasking>()?.For(id);
+        bool outputTaken = false;
+        Stream Output()
+        {
+            outputTaken = true;
+            return masked is null ? response.Body : masked.Stream;
+        }
+
         try
         {
             string asked = stream ?? "main";
@@ -114,9 +124,9 @@ public static class ClipApi
             MediaUnavailableException? unread = null;
             try
             {
-                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+                result = await ClipMp4Writer.WriteAsync(id, chosen, listed, start, end, segments, (_, _) => ValueTask.FromResult(Output()), context.RequestAborted).ConfigureAwait(false);
             }
-            catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && !response.HasStarted && chosen != other)
+            catch (MediaUnavailableException missing) when (missing.SegmentFileMissing && !outputTaken && !response.HasStarted && chosen != other)
             {
                 // Nothing went out yet: the whole span may still come from the other stream, never a part of it from this one.
                 // HasStarted is false exactly while no byte was written: the writer asks for the body only for its first kept
@@ -141,11 +151,15 @@ public static class ClipApi
                     chosen = other;
                     ControlLog.ClipDownloadStarted(logger, userId, id, chosen, theirs.Count);
                     file = FileName(camera.Name, start, time.LocalTimeZone, chosen);
-                    result = await ClipMp4Writer.WriteAsync(id, chosen, theirs, start, end, segments, (_, _) => ValueTask.FromResult(response.Body), context.RequestAborted).ConfigureAwait(false);
+                    result = await ClipMp4Writer.WriteAsync(id, chosen, theirs, start, end, segments, (_, _) => ValueTask.FromResult(Output()), context.RequestAborted).ConfigureAwait(false);
                 }
             }
 
             written = result.Fragments;
+            if (masked is not null && written > 0)
+            {
+                await masked.EncodeIntoAsync(context.RequestServices.GetRequiredService<ClipMasking>().Masker, response.Body, context.RequestAborted).ConfigureAwait(false);
+            }
             if (result.Rest.Count > 0)
             {
                 // The file is the span up to the change; it is 200, not a refusal, so the log is where this is told.

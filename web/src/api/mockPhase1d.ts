@@ -55,6 +55,7 @@ import {
   type ObjectModel,
   type ReviewItemModel,
   type Zone,
+  type ZonePoint,
 } from './types';
 import type { MockEventFacts } from './mockFilters';
 import { mockOverlapsTimeOfDay, mockTimeOfDayOf } from './mockTimeOfDay';
@@ -290,7 +291,10 @@ function zoneErrors(zones: Zone[]): FieldError[] {
     }
     ids.add(zone.id);
     if (!ZONE_KINDS.includes(zone.kind)) {
-      errors.push({ path: path('kind'), message: 'Must be zone, object_mask or motion_mask.' });
+      errors.push({
+        path: path('kind'),
+        message: 'Must be zone, object_mask, motion_mask or privacy_mask.',
+      });
     }
     const points = Array.isArray(zone.points) ? zone.points : [];
     if (
@@ -306,7 +310,7 @@ function zoneErrors(zones: Zone[]): FieldError[] {
     const labels = Array.isArray(zone.labels) ? zone.labels : [];
     if (labels.some((label) => !DETECTOR_LABELS.includes(label))) {
       errors.push({ path: path('labels'), message: 'Choose person, vehicle or animal.' });
-    } else if (zone.kind === 'motion_mask' && labels.length > 0) {
+    } else if ((zone.kind === 'motion_mask' || zone.kind === 'privacy_mask') && labels.length > 0) {
       errors.push({ path: path('labels'), message: 'Only an object mask has labels.' });
     }
     if (
@@ -419,6 +423,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   feedEvent: (eventId: string) => FeedRow | undefined;
   /** A zone's name by its id, on any camera; the id when there is none. */
   zoneName: (zoneId: string) => string;
+  /** A camera's privacy masks, as `GET devices` answers them; null for none. */
+  privacyMasksOf: (cameraId: string) => ZonePoint[][] | null;
   /** Whether the model library has a model present for every task (1f Q7). */
   modelsPresent: (tasks: readonly string[]) => boolean;
   /** Whether the model catalogue has a model of every task, present or not. */
@@ -1162,6 +1168,12 @@ export function createMockPhase1d(env: Phase1dEnv): {
     feedViews: () => views,
     feedEvent,
     zoneName,
+    privacyMasksOf: (cameraId) => {
+      const masks = (zones.get(cameraId) ?? []).filter((zone) => zone.kind === 'privacy_mask');
+      return masks.length === 0
+        ? null
+        : masks.map((zone) => zone.points.map((point) => ({ x: point.x, y: point.y })));
+    },
     modelsPresent: models.present,
     modelsCatalogued: models.catalogued,
   };

@@ -1,0 +1,106 @@
+import { render, waitFor } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import { ApiContext } from '../api/context';
+import type { ApiClient } from '../api/client';
+import type { Device } from '../api/types';
+import { toWire, type EditZone } from '../screens/zones/zoneDraft';
+import { PrivacyMaskLayer } from './PrivacyMaskLayer';
+import { forgetPrivacyMasks, usePrivacyMasks } from './privacyMasks';
+
+const WINDOW = [
+  [
+    { x: 0.5, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 0.5 },
+  ],
+];
+
+test('a mask is drawn on the picture where place puts it, in the privacy black', () => {
+  const { getByTestId } = render(
+    <div>
+      <PrivacyMaskLayer
+        masks={WINDOW}
+        place={(point) => ({ x: point.x * 200, y: point.y * 100 })}
+      />
+    </div>,
+  );
+  const layer = getByTestId('privacy-mask-layer');
+  const polygon = layer.querySelector('polygon');
+  expect(polygon?.getAttribute('points')).toBe('100,0 200,0 200,50');
+  expect(layer.getAttribute('aria-hidden')).toBe('true');
+  expect(layer.hasAttribute('data-pending')).toBe(false);
+});
+
+test('masks not known yet cover the whole picture, and none draws nothing', () => {
+  const pending = render(
+    <div>
+      <PrivacyMaskLayer masks={null} />
+    </div>,
+  );
+  const layer = pending.getByTestId('privacy-mask-layer');
+  expect(layer.hasAttribute('data-pending')).toBe(true);
+  expect(layer.querySelector('rect')?.getAttribute('width')).toBe('100%');
+
+  const none = render(
+    <div>
+      <PrivacyMaskLayer masks={[]} />
+    </div>,
+  );
+  expect(none.container.querySelector('[data-testid="privacy-mask-layer"]')).toBeNull();
+});
+
+function Probe({ cameraId }: { cameraId: string }) {
+  const masks = usePrivacyMasks(cameraId);
+  return <span data-testid="probe">{masks === null ? 'pending' : String(masks.length)}</span>;
+}
+
+test('a player reads the masks with the devices, covered until then, and reads again after a save', async () => {
+  const devices: Device[] = [{ id: 'gate', privacyMasks: WINDOW } as unknown as Device];
+  const listDevices = vi.fn(() => Promise.resolve(devices));
+  const api = { listDevices } as unknown as ApiClient;
+  const view = render(
+    <ApiContext.Provider value={api}>
+      <Probe cameraId="gate" />
+    </ApiContext.Provider>,
+  );
+  expect(view.getByTestId('probe').textContent).toBe('pending');
+  await waitFor(() => {
+    expect(view.getByTestId('probe').textContent).toBe('1');
+  });
+
+  forgetPrivacyMasks(api);
+  view.rerender(
+    <ApiContext.Provider value={api}>
+      <Probe cameraId="yard" />
+    </ApiContext.Provider>,
+  );
+  await waitFor(() => {
+    expect(view.getByTestId('probe').textContent).toBe('0');
+  });
+  expect(listDevices).toHaveBeenCalledTimes(2);
+});
+
+test('a list that cannot be read keeps the picture covered', async () => {
+  const api = { listDevices: () => Promise.reject(new Error('offline')) } as unknown as ApiClient;
+  const view = render(
+    <ApiContext.Provider value={api}>
+      <Probe cameraId="gate" />
+    </ApiContext.Provider>,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(view.getByTestId('probe').textContent).toBe('pending');
+});
+
+test('a privacy mask goes to the box with no labels and no size', () => {
+  const zone: EditZone = {
+    key: 'k',
+    id: '',
+    name: 'Window',
+    kind: 'privacy_mask',
+    points: WINDOW[0] ?? [],
+    labels: ['person'],
+    minBoxHeight: 4,
+    color: 'series-2',
+  };
+  expect(toWire(zone)).toMatchObject({ kind: 'privacy_mask', labels: [], minBoxHeight: null });
+});

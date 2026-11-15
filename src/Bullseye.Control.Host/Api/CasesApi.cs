@@ -557,7 +557,7 @@ public static class CasesApi
         try
         {
             started();
-            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, forShare ? SharedApi.RemovedCamera : id), id => names.ContainsKey(id), services.GetRequiredService<SegmentReader>(), services.GetRequiredService<TimeProvider>(), leftOut, response.Body, forShare, context.RequestAborted).ConfigureAwait(false);
+            await CaseArchiveWriter.WriteAsync(found, clips, id => names.GetValueOrDefault(id, forShare ? SharedApi.RemovedCamera : id), id => names.ContainsKey(id), services.GetRequiredService<SegmentReader>(), services.GetRequiredService<TimeProvider>(), leftOut, response.Body, forShare, context.RequestAborted, services.GetService<ClipMasking>()).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {

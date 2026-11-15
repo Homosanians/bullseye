@@ -204,6 +204,21 @@ public sealed class StillCache
         }
     }
 
+    /// <summary>Deletes every picture of a camera, both streams and every width: its privacy masks changed, and a picture may show what one now hides. Returns how many.</summary>
+    public int DeleteCamera(string camera)
+    {
+        lock (_gate)
+        {
+            List<LinkedListNode<Entry>> made = [.. _entries.Values.Where(node => node.Value.Key.Camera == camera)];
+            foreach (LinkedListNode<Entry> node in made)
+            {
+                Forget(node);
+            }
+
+            return made.Count;
+        }
+    }
+
     private static bool Valid(string camera, string stream) => CameraIds.IsCanonical(camera) && stream is "main" or "sub";
 
     /// <summary>A picture's file: <c>&lt;ms&gt;.jpg</c> at the default width, as 1c named them, and <c>&lt;ms&gt;-&lt;width&gt;.jpg</c> at another.</summary>

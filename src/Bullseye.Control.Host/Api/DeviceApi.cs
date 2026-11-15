@@ -4,6 +4,7 @@ using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Media;
 
@@ -35,7 +36,8 @@ public static class DeviceApi
             return new ListModel<DeviceModel>([.. cameras.List()
                 .Where(camera => AccessControl.Decide(who, AccessAction.ViewLive, camera.Id).Allowed)
                 .Select(camera => states.Model(camera, known, stored.Resolve(camera.Id).Settings))
-                .Select(model => AccessControl.Decide(who, AccessAction.EditCamera, model.Id).Allowed ? model : model with { Address = string.Empty, Certificate = null, OfferedCertificate = null })]);
+                .Select(model => AccessControl.Decide(who, AccessAction.EditCamera, model.Id).Allowed ? model : model with { Address = string.Empty, Certificate = null, OfferedCertificate = null })
+                .Select(model => WithMasks(context, model))]);
         })
         .WithName("ListDevices").WithTags("Devices")
 
@@ -166,8 +168,17 @@ public static class DeviceApi
             return Problems.Missing("The device");
         }
 
-        return Results.Ok(states.Model(camera, known, settings.Resolve(id).Settings));
+        return Results.Ok(WithMasks(context, states.Model(camera, known, settings.Resolve(id).Settings)));
     }
+
+    /// <summary>
+    /// The device with its privacy masks, for the browser to black out its live and recorded video at display: every
+    /// viewer of the camera gets them, as every viewer must have them laid over. None when it has none.
+    /// </summary>
+    internal static DeviceModel WithMasks(HttpContext context, DeviceModel model) =>
+        context.RequestServices.GetService<PrivacyMasks>()?.Of(model.Id) is { Count: > 0 } masks
+            ? model with { PrivacyMasks = [.. masks.Select(mask => (IReadOnlyList<ZonePointModel>)[.. mask.Select(point => new ZonePointModel(point.X, point.Y))])] }
+            : model;
 
     /// <summary>One device as the API shows it. Also what confirming an adoption answers with (Task 26).</summary>
     /// <param name="camera">The stored camera.</param>
@@ -304,7 +315,7 @@ public static class DeviceApi
         // The media core does not know names; the push is harmless and keeps one rule: every change is followed by one.
         link.Changed();
         MediaLinkSnapshot known = link.Snapshot;
-        return Results.Ok(states.Model(camera, known, settings.Snapshot().Resolve(id).Settings));
+        return Results.Ok(WithMasks(context, states.Model(camera, known, settings.Snapshot().Resolve(id).Settings)));
     }
 
     private static async Task<IResult> ReplaceLoginAsync(string id, HttpContext context, CameraStore cameras, MediaLink link, KeyframeRequests keyframes, ILoggerFactory loggers)

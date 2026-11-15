@@ -157,6 +157,43 @@ public sealed class ZoneStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_privacy_mask_is_kept_and_the_zones_from_before_it_keep_their_order_and_limits()
+    {
+        using var directory = new TempDirectory();
+        string path = Path.Combine(directory.Path, ControlDatabase.FileName);
+        using (ControlDatabase old = ControlDatabase.Open(path, [.. ControlDatabase.Migrations.Take(30)]))
+        using (SqliteConnection connection = old.Connect())
+        {
+            Execute(connection, $"""
+                INSERT INTO zones (id, camera_id, name, kind, points, labels, color, updated_ms) VALUES
+                    ('m1', 'gate', 'Clock', 'motion_mask', '{PointsText(5)}', '[]', 'series-3', 3),
+                    ('z1', 'gate', 'Drive', 'zone', '{PointsText(3)}', '[]', 'series-1', 1);
+                """);
+            Assert.Throws<SqliteException>(() => Execute(connection, $"INSERT INTO zones (id, camera_id, name, kind, points, color, updated_ms) VALUES ('p0', 'gate', 'Window', 'privacy_mask', '{PointsText(3)}', 'series-2', 0);"));
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(path);
+        var zones = new ZoneStore(database, new ManualTimeProvider(Now), new CapturedLogs().CreateLogger("test"));
+        Assert.Equal(["m1", "z1"], zones.List("gate").Select(zone => zone.Id));
+
+        new CameraStore(database, new SecretBox(Key, SecretPurposes.CameraCredential), _time).Add(Camera("gate"), Secret());
+        Assert.True(zones.Replace("gate", [.. zones.List("gate"), Zone("p1", "Window", ZoneKind.PrivacyMask)]));
+        Zone mask = zones.List("gate")[^1];
+        Assert.Equal(("p1", ZoneKind.PrivacyMask), (mask.Id, mask.Kind));
+        Assert.Empty(mask.Labels);
+
+        // The rebuild made the limits anew.
+        using SqliteConnection after = database.Connect();
+        Assert.Throws<SqliteException>(() => Execute(after, $"INSERT INTO zones (id, camera_id, name, kind, points, color, updated_ms) VALUES ('p2', 'gate', 'Big', 'privacy_mask', '{PointsText(25)}', 'series-2', 0);"));
+        for (int i = 4; i <= 16; i++)
+        {
+            Execute(after, $"INSERT INTO zones (id, camera_id, name, kind, points, color, updated_ms) VALUES ('p{i}', 'gate', 'P{i}', 'privacy_mask', '{PointsText(3)}', 'series-2', 0);");
+        }
+
+        Assert.Throws<SqliteException>(() => Execute(after, $"INSERT INTO zones (id, camera_id, name, kind, points, color, updated_ms) VALUES ('p17', 'gate', 'P17', 'privacy_mask', '{PointsText(3)}', 'series-2', 0);"));
+    }
+
+    [Fact]
     public void The_database_refuses_a_zone_of_more_than_twenty_four_points_and_a_seventeenth_zone()
     {
         using SqliteConnection connection = _database.Connect();

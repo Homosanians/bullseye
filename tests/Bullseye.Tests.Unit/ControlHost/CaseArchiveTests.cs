@@ -132,6 +132,47 @@ public sealed class CaseArchiveTests
         Assert.DoesNotContain("No footage was found", readme, StringComparison.Ordinal);
     }
 
+    /// <summary>A masker that sends a mark and then the copied clip, and counts its runs.</summary>
+    private sealed class MarkingMasker : IClipMasker
+    {
+        public int Runs;
+
+        public async Task EncodeAsync(string clipPath, string maskAddress, Stream output, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref Runs);
+            await output.WriteAsync("MASKED"u8.ToArray(), cancellation);
+            await output.WriteAsync(await File.ReadAllBytesAsync(clipPath, cancellation), cancellation);
+        }
+    }
+
+    [Fact]
+    public async Task A_clip_of_a_camera_with_a_privacy_mask_goes_into_the_archive_encoded_again_and_another_cameras_by_copy()
+    {
+        var masker = new MarkingMasker();
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IClipMasker>(masker));
+        Serve(host, "gate", "yard");
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
+                [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
+        (CaseRecord found, ClipRecord[] clips) = await MakeCaseAsync(host, ("yard", 10, 11, string.Empty), ("gate", 0, 2, string.Empty));
+
+        using var output = new MemoryStream();
+        await CaseArchiveWriter.WriteAsync(found, clips, id => id, _ => true, host.Services.GetRequiredService<SegmentReader>(), host.Time, 0, output, false, CancellationToken.None, host.Services.GetRequiredService<ClipMasking>());
+
+        using var archive = new ZipArchive(new MemoryStream(output.ToArray()), ZipArchiveMode.Read);
+        string Start(string name)
+        {
+            using Stream stream = archive.GetEntry(name)!.Open();
+            byte[] head = new byte[6];
+            stream.ReadExactly(head);
+            return Encoding.ASCII.GetString(head);
+        }
+
+        Assert.Equal("MASKED", Start("clips/01-gate/20261013-120000Z-main.mp4"));
+        Assert.NotEqual("MASKED", Start("clips/02-yard/20261013-121000Z-main.mp4"));
+        Assert.Equal(1, masker.Runs);
+    }
+
     [Fact]
     public async Task A_clip_without_footage_is_listed_with_no_files_and_said_so_in_the_readme()
     {

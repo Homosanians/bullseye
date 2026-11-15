@@ -211,3 +211,27 @@ test('each layer has its chip, weak detections off by default', async () => {
   await user.click(screen.getByRole('button', { name: 'Weak detections' }));
   expect(layers.weak).toBe(true);
 });
+
+test('a privacy mask is blacked out over everything, whatever layers are on, and never outlined or named', () => {
+  const mask = {
+    id: 'mask-window',
+    name: 'Window',
+    kind: 'privacy_mask' as const,
+    points: [
+      { x: 0.1, y: 0.1 },
+      { x: 0.2, y: 0.1 },
+      { x: 0.2, y: 0.2 },
+    ],
+    color: 'series-2',
+  };
+  const { container } = render(
+    <ReplayOverlay
+      frame={frameAtFive()}
+      layers={{ ...DEFAULT_REPLAY_LAYERS, zones: false }}
+      zones={[...ZONES, mask]}
+    />,
+  );
+  expect(screen.getByTestId('replay-privacy').querySelectorAll('polygon')).toHaveLength(1);
+  expect(container.querySelector('[data-kind="privacy_mask"]')).toBeNull();
+  expect(screen.queryByText('Window')).toBeNull();
+});

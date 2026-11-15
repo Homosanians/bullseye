@@ -1319,7 +1319,12 @@ export function createMockControlPlane(
           connectingSince.delete(id);
         }
       }
-      return ok(200, { items: devices });
+      return ok(200, {
+        items: devices.map((device) => ({
+          ...device,
+          privacyMasks: phase1d.privacyMasksOf(device.id),
+        })),
+      });
     },
 
     'DELETE devices/{id}': (_request, id) => {

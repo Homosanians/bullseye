@@ -10,8 +10,11 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Api;
 
-/// <summary>One clip of a shared case. A share never answers a camera id, a user name or an address.</summary>
-public sealed record SharedClipModel(string Id, string CameraName, string Stream, DateTimeOffset Start, DateTimeOffset End, string Note);
+/// <summary>
+/// One clip of a shared case. A share never answers a camera id, a user name or an address. <paramref name="PrivacyMasks"/> are its
+/// camera's privacy masks, which the page lays over the video in opaque black; null when it has none.
+/// </summary>
+public sealed record SharedClipModel(string Id, string CameraName, string Stream, DateTimeOffset Start, DateTimeOffset End, string Note, IReadOnlyList<IReadOnlyList<ZonePointModel>>? PrivacyMasks = null);
 
 /// <summary>A shared case as its link's devices see it.</summary>
 public sealed record SharedCaseModel(string Title, string Summary, DateTimeOffset ExpiresAt, IReadOnlyList<SharedClipModel> Clips);
@@ -119,8 +122,22 @@ public static class SharedApi
             entered.Case.Title,
             entered.Case.Summary,
             entered.Link.ExpiresUtc,
-            [.. entered.Clips.Select(clip => new SharedClipModel(clip.Id, names.GetValueOrDefault(clip.CameraId, RemovedCamera), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note))]));
+            [.. entered.Clips.Select(clip => new SharedClipModel(clip.Id, names.GetValueOrDefault(clip.CameraId, RemovedCamera), clip.Stream, clip.StartUtc, clip.EndUtc, clip.Note, MasksOf(context, clip.CameraId)))]));
     }
+
+    /// <summary>
+    /// A clip of a camera with privacy masks is not played to a share link's recipient: its segments are the camera's
+    /// whole picture, masked only by the page, and the recipient has no right to the camera. The archive download has them burned in.
+    /// </summary>
+    private static IResult? MaskedRefusal(HttpContext context, string cameraId) =>
+        context.RequestServices.GetService<Stills.PrivacyMasks>()?.Of(cameraId) is { Count: > 0 }
+            ? Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "This clip is only downloaded", "Its camera has a privacy mask: download the case to watch it with the mask burned in.")
+            : null;
+
+    private static IReadOnlyList<IReadOnlyList<ZonePointModel>>? MasksOf(HttpContext context, string cameraId) =>
+        context.RequestServices.GetService<Stills.PrivacyMasks>()?.Of(cameraId) is { Count: > 0 } masks
+            ? [.. masks.Select(mask => (IReadOnlyList<ZonePointModel>)[.. mask.Select(point => new ZonePointModel(point.X, point.Y))])]
+            : null;
 
     private static async Task<IResult> SegmentsAsync(string clipId, HttpContext context, CameraStore cameras, SegmentReader segments)
     {
@@ -132,6 +149,11 @@ public static class SharedApi
         if (entered.Clips.FirstOrDefault(clip => clip.Id == clipId) is not { } found)
         {
             return Problems.Missing("The clip");
+        }
+
+        if (MaskedRefusal(context, found.CameraId) is { } masked)
+        {
+            return masked;
         }
 
         try
@@ -155,6 +177,11 @@ public static class SharedApi
         if (entered.Clips.FirstOrDefault(clip => clip.Id == clipId) is not { } found)
         {
             return Problems.Missing("The recording");
+        }
+
+        if (MaskedRefusal(context, found.CameraId) is { } masked)
+        {
+            return masked;
         }
 
         // Only a segment the clip's window holds: the start must be one the index lists for that window.

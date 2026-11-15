@@ -108,6 +108,58 @@ public sealed class ClipApiTests
         Assert.Contains("downloaded a clip of", row.Description, StringComparison.Ordinal);
     }
 
+    /// <summary>A masker that sends a mark and then the copied clip as it was, and says what it was given.</summary>
+    private sealed class FakeClipMasker : IClipMasker
+    {
+        public static readonly byte[] Mark = "MASKED"u8.ToArray();
+
+        public List<(byte[] Clip, string Mask)> Runs { get; } = [];
+
+        public bool Fail { get; set; }
+
+        public async Task EncodeAsync(string clipPath, string maskAddress, Stream output, CancellationToken cancellation)
+        {
+            byte[] clip = await File.ReadAllBytesAsync(clipPath, cancellation);
+            Runs.Add((clip, maskAddress));
+            if (Fail)
+            {
+                throw new IOException("The encoder failed.");
+            }
+
+            await output.WriteAsync(Mark, cancellation);
+            await output.WriteAsync(clip, cancellation);
+        }
+    }
+
+    [Fact]
+    public async Task A_clip_of_a_camera_with_a_privacy_mask_is_encoded_again_with_the_mask_and_never_goes_out_unmasked()
+    {
+        var masker = new FakeClipMasker();
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IClipMasker>(masker));
+        Serve(host);
+        string query = $"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(5.5), Noon.AddSeconds(24.5))}";
+        byte[] copied = await host.Client.GetByteArrayAsync(query);
+        Assert.Empty(masker.Runs);
+
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
+                [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
+        byte[] masked = await host.Client.GetByteArrayAsync(query);
+
+        // The copy as before went to the encoder, with the masks' picture; what went out is what it made.
+        (byte[] clip, string mask) = Assert.Single(masker.Runs);
+        Assert.Equal(copied, clip);
+        Assert.StartsWith("data:image/png;base64,", mask, StringComparison.Ordinal);
+        Assert.Equal([.. FakeClipMasker.Mark, .. copied], masked);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(host.DataDirectory, "exports")));
+
+        // An encoder that fails: refused before a byte, never the copy instead.
+        masker.Fail = true;
+        using HttpResponseMessage failed = await host.Client.GetAsync(query);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.DoesNotContain("ftyp", System.Text.Encoding.ASCII.GetString(await failed.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_moov_durations_are_the_sum_of_the_samples_in_mvhd_tkhd_and_mdhd()
     {

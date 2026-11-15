@@ -55,6 +55,72 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
             ]
             : throw new ArgumentOutOfRangeException(nameof(widthPx), widthPx, "A still is 320 or 640 pixels wide.");
 
+    /// <summary>
+    /// The arguments of a run at <paramref name="widthPx"/> with the camera's privacy masks laid over the frame: <paramref name="maskAddress"/>
+    /// is their picture (<see cref="Bullseye.Control.Domain.Analysis.PrivacyMaskPicture.ToDataAddress"/>), a second input that is no file.
+    /// <see cref="ArgumentsFor(int)"/> exactly when it is null.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The width is not one of <see cref="StillWidths"/>.</exception>
+    public static IReadOnlyList<string> ArgumentsFor(int widthPx, string? maskAddress)
+    {
+        if (maskAddress is null)
+        {
+            return ArgumentsFor(widthPx);
+        }
+
+        if (!StillWidths.IsAllowed(widthPx))
+        {
+            throw new ArgumentOutOfRangeException(nameof(widthPx), widthPx, "A still is 320 or 640 pixels wide.");
+        }
+
+        return
+        [
+            "-hide_banner", "-loglevel", "error",
+            "-f", "mp4", "-i", "pipe:0",
+            "-f", "png_pipe", "-i", RequireMask(maskAddress),
+            "-frames:v", "1",
+            "-filter_complex", string.Create(CultureInfo.InvariantCulture, $"[0:v]scale={widthPx}:-2,split[v][r];{MaskOver}"),
+            "-q:v", "5",
+            "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+        ];
+    }
+
+    /// <summary>The arguments that lay the privacy masks' picture over a JPEG kept on the box (a best frame, a crop), as a JPEG of the same size.</summary>
+    public static IReadOnlyList<string> MaskArgumentsFor(string maskAddress) =>
+    [
+        "-hide_banner", "-loglevel", "error",
+        "-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0",
+        "-f", "png_pipe", "-i", RequireMask(maskAddress),
+        "-frames:v", "1",
+        "-filter_complex", "[0:v]split[v][r];" + MaskOver,
+        "-q:v", "3",
+        "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+    ];
+
+    /// <summary>
+    /// The filter that lays input 1, the masks' picture, over <c>[v]</c> at the size of <c>[r]</c>: scaled by area, then every pixel any
+    /// part of a mask reached made wholly black, so that no rim is ever blended whatever size the frame comes at. Laid over in RGB, so
+    /// the black is black whatever range the frame's YUV is in (a JPEG's full range would show it dark grey).
+    /// </summary>
+    public const string MaskOver = MaskPicture + "[v][m]overlay=0:0:format=rgb";
+
+    /// <summary>
+    /// <see cref="MaskOver"/> for video: laid over in the video's own YUV, which costs no conversion a frame; a recording's limited range
+    /// makes the mask's black black.
+    /// </summary>
+    public const string VideoMaskOver = MaskPicture + "[v][m]overlay=0:0";
+
+    private const string MaskPicture = "[1:v]format=rgba[c];[c][r]scale=rw:rh:flags=area,lut=a='if(gt(val,0),255,0)'[m];";
+
+    /// <summary>A mask's picture is only ever a <c>data:</c> address of a PNG: ffmpeg is still given no file.</summary>
+    public static string RequireMask(string maskAddress)
+    {
+        ArgumentNullException.ThrowIfNull(maskAddress);
+        return maskAddress.StartsWith("data:image/png;base64,", StringComparison.Ordinal)
+            ? maskAddress
+            : throw new ArgumentException("A mask is a data address of a PNG, never a file.", nameof(maskAddress));
+    }
+
     private readonly SemaphoreSlim _places = new(MaxRuns, MaxRuns);
     private readonly Lock _gate = new();
     private readonly TimeProvider _time;
@@ -88,10 +154,24 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
 
     public void Dispose() => _places.Dispose();
 
-    public async Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation)
+    public Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation) => EncodeAsync(slice, widthPx, null, cancellation);
+
+    public Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, string? maskAddress, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(slice);
-        IReadOnlyList<string> arguments = ArgumentsFor(widthPx);
+        return RunAsync(ArgumentsFor(widthPx, maskAddress), slice, cancellation);
+    }
+
+    public async Task<StillEncoding> MaskAsync(byte[] jpeg, string maskAddress, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(jpeg);
+        IReadOnlyList<string> arguments = MaskArgumentsFor(maskAddress);
+        using var input = new MemoryStream(jpeg, writable: false);
+        return await RunAsync(arguments, input, cancellation).ConfigureAwait(false);
+    }
+
+    private async Task<StillEncoding> RunAsync(IReadOnlyList<string> arguments, Stream slice, CancellationToken cancellation)
+    {
         using IDisposable? place = await EnterAsync(cancellation).ConfigureAwait(false);
         if (place is null)
         {

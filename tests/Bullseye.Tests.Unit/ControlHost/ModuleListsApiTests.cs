@@ -42,13 +42,13 @@ public sealed class ModuleListsApiTests
 
     /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
     private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true, bool low = false,
-        string? format = null, string? country = null, string? script = null)
+        string? format = null, string? country = null, string? script = null, byte[]? boxPath = null)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
         var objects = host.Services.GetRequiredService<ObjectStore>();
         string objectId = GlobalIds.New(start, Random);
         LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), objects,
-            new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Vehicle, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start));
+            new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Vehicle, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start, BoxPath: boxPath));
         var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
         string id = enrichments.NewId();
         string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
@@ -160,6 +160,37 @@ public sealed class ModuleListsApiTests
         Assert.Contains(audit, entry => entry.Action == "list_changed" && entry.Description.Contains("made the list Banned", StringComparison.Ordinal));
         // The plate texts are personal data: no audit row carries one.
         Assert.DoesNotContain(audit, entry => entry.Description.Contains("QX7KZ9", StringComparison.Ordinal));
+    }
+
+    /// <summary>A box path of one box, as the AI host writes it (D8).</summary>
+    private static byte[] OneBox(double x1, double y1, double x2, double y2)
+    {
+        var bytes = new byte[13];
+        bytes[0] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(5), (ushort)(x1 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(7), (ushort)(y1 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(9), (ushort)(x2 * 65535));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(11), (ushort)(y2 * 65535));
+        return bytes;
+    }
+
+    [Fact]
+    public async Task A_crop_of_an_object_that_was_near_a_privacy_mask_or_whose_place_is_unknown_is_not_shown()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { Plates = true });
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone("p1", "Window", ZoneKind.PrivacyMask, [new ZonePoint(0, 0), new ZonePoint(0.5, 0), new ZonePoint(0.5, 1), new ZonePoint(0, 1)], [], null, null, "series-2")]));
+        string under = Read(host, "gate", "QX7KZ93", 0.9, 30, boxPath: OneBox(0.3, 0.4, 0.45, 0.6));
+        string clear = Read(host, "gate", "QX7KZ94", 0.9, 25, boxPath: OneBox(0.8, 0.4, 0.9, 0.5));
+        string unknown = Read(host, "gate", "WW1234", 0.9, 20);
+        string elsewhere = Read(host, "yard", "WW1235", 0.9, 15);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{under}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{under}/context")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{unknown}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{Reads}/{clear}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{Reads}/{elsewhere}/crop")).StatusCode);
     }
 
     [Fact]

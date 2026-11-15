@@ -1,3 +1,4 @@
+import { onPrivacyMasksChanged } from '../video/privacyMasks';
 import {
   useCallback,
   useEffectEvent,
@@ -357,10 +358,13 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     };
     const timer = setInterval(refresh, DEVICES_REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
+    // A privacy mask just drawn in a camera's panel is shown at once, not at the next reading.
+    const masksChanged = onPrivacyMasksChanged(refresh);
     return () => {
       current = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
+      masksChanged();
     };
   }, [api]);
 
@@ -1729,6 +1733,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           frameRate={playing?.frameRate}
                           offline={isUnreachable(device.status)}
                           deviceStatus={device.status}
+                          privacyMasks={device.privacyMasks ?? []}
                           order={index}
                           prepareMain={preparesMain(setting)}
                           // The first open waits for the live settings, 300 ms at most: no sub

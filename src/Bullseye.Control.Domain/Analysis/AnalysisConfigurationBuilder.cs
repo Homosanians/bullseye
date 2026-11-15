@@ -101,7 +101,8 @@ public static class AnalysisConfigurationBuilder
             settings.PtzAwayAlerts,
 
             // A camera off the detector needs no zones: nothing of it is analysed.
-            detector ? [.. camera.Zones.Select(Zone)] : [],
+            // A privacy mask hides at display only: detection sees under it, so the AI host never hears of it.
+            detector ? [.. camera.Zones.Where(zone => zone.Kind != ZoneKind.PrivacyMask).Select(Zone)] : [],
             settings.DetectionKeepWeak ? settings.DetectionWeakFloor : 0,
             [.. modules.Where(module => ModuleState.IsOnIn(module, settings)).Select(module => module.Id).Order(StringComparer.Ordinal)],
             settings.MotionLookbackSeconds);

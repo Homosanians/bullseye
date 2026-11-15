@@ -415,6 +415,11 @@ export interface Device {
    * (`POST devices/{id}/certificate`); null or absent when there is none.
    */
   offeredCertificate?: CameraCertificate | null;
+  /**
+   * The camera's privacy masks, each a polygon of fractions of the picture: every
+   * picture of the camera is shown with them blacked out. Null or absent when it has none.
+   */
+  privacyMasks?: ZonePoint[][] | null;
 }
 
 /**
@@ -2141,6 +2146,8 @@ export interface SharedClip {
   start: string;
   end: string;
   note: string;
+  /** The camera's privacy masks, blacked out over the video; null or absent when it has none. */
+  privacyMasks?: ZonePoint[][] | null;
 }
 export interface SharedCase {
   title: string;
@@ -2931,12 +2938,19 @@ export interface ApiRoutes {
 /**
  * What a zone does, named by what it does: a zone is a place (it tags detections and
  * filters refer to it), an object mask hides objects of its labels (every label when none), a
- * motion mask hides movement from the box's motion. The server still reads the older names
- * `alert` and `exclude` as `zone` and `object_mask`.
+ * motion mask hides movement from the box's motion, and a privacy mask is blacked out wherever the
+ * picture is shown (live, playback, stills and exports; detection still sees under it). The server
+ * still reads the older names `alert` and `exclude` as `zone` and `object_mask`. A privacy mask is
+ * refused on a camera that turns (422 on its `kind`).
  */
-export type ZoneKind = 'zone' | 'object_mask' | 'motion_mask';
+export type ZoneKind = 'zone' | 'object_mask' | 'motion_mask' | 'privacy_mask';
 export type DetectorLabel = 'person' | 'vehicle' | 'animal';
-export const ZONE_KINDS: readonly ZoneKind[] = ['zone', 'object_mask', 'motion_mask'];
+export const ZONE_KINDS: readonly ZoneKind[] = [
+  'zone',
+  'object_mask',
+  'motion_mask',
+  'privacy_mask',
+];
 export const DETECTOR_LABELS: readonly DetectorLabel[] = ['person', 'vehicle', 'animal'];
 export interface ZonePoint {
   x: number;

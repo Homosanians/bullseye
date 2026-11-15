@@ -22,7 +22,8 @@ public sealed record ZoneUserModel(string Id, string Name);
 
 /// <summary>
 /// A zone (1d D9), as the zones routes answer it. <paramref name="Kind"/> is <c>zone</c> (a place: it tags detections, and
-/// filters refer to it), <c>object_mask</c> (an object of its <paramref name="Labels"/>, every label when none, is no detection there) or
+/// filters refer to it), <c>object_mask</c> (an object of its <paramref name="Labels"/>, every label when none, is no detection there),
+/// <c>privacy_mask</c> (blacked out wherever the picture is shown; refused on a camera that turns) or
 /// <c>motion_mask</c>. A zone carries no labels or schedule: they live on filters, so a zone and a motion mask answer no
 /// labels. <paramref name="MinBoxHeight"/> is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>;
 /// <paramref name="Color"/> names a colour token. <paramref name="UsedBy"/>: the filters the signed-in user may use (the built-in and
@@ -74,6 +75,9 @@ public sealed record ZoneRequest(
 /// </summary>
 public static class ZonesApi
 {
+    /// <summary>Why a privacy mask on a camera that turns is refused.</summary>
+    public const string PtzPrivacyMaskRefused = "A camera that turns cannot have a privacy mask yet: once it turns, the mask would cover the wrong place.";
+
     /// <summary>16 zones of 24 points, with names and labels (and an older client's schedules), fit well within this.</summary>
     public const int MaxBodyBytes = 64 * 1024;
 
@@ -128,6 +132,20 @@ public static class ZonesApi
         if (check.Problems.Count > 0)
         {
             return Problems.Invalid([.. check.Problems.Select(found => new FieldError(found.Path, found.Message))]);
+        }
+
+        // A privacy mask is drawn on one picture of the camera. A camera that turns shows other pictures, where the mask would cover the
+        // wrong place, and the box keeps no record of where it pointed for playback and exports: none is taken until it can follow it.
+        if (context.RequestServices.GetService<PtzStore>()?.Capabilities(id)?.CanMove == true)
+        {
+            FieldError[] turning = [.. check.Zones
+                .Select((zone, index) => (zone, index))
+                .Where(each => each.zone.Kind == ZoneKind.PrivacyMask)
+                .Select(each => new FieldError(string.Create(CultureInfo.InvariantCulture, $"zones[{each.index}].kind"), PtzPrivacyMaskRefused))];
+            if (turning.Length > 0)
+            {
+                return Problems.Invalid(turning);
+            }
         }
 
         // Zones are places: the save touches no filter and no rule, whatever it adds, changes or removes.

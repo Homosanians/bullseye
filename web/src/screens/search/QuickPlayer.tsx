@@ -46,6 +46,8 @@ import { holdFrame } from '../StageControls';
 import { usePictureHold } from '../usePictureHold';
 import { StageMenuButton } from '../StageMenuButton';
 import { pictureLabel, useStageZoom } from '../useStageZoom';
+import { PrivacyMaskLayer } from '../../video/PrivacyMaskLayer';
+import { usePrivacyMasks } from '../../video/privacyMasks';
 import { useZoneClock } from '../useZoneClock';
 import { ZoomBadge, ZoomControl } from '../ZoomControl';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from './clipDownload';
@@ -469,6 +471,7 @@ function PlayerBody({
     },
     'contain',
   );
+  const masks = usePrivacyMasks(cameraId);
   // Kept for the next item of this camera; written before the old picture's zoom is let go (a
   // layout effect's cleanup runs before the hook's, which puts it back to 1×).
   useLayoutEffect(
@@ -668,6 +671,8 @@ function PlayerBody({
                 data-testid="picture-hold"
                 aria-hidden="true"
               />
+              {/* Last: the camera's privacy masks over every picture, moved by the zoom with them. */}
+              <PrivacyMaskLayer masks={masks} place={(point) => zoom.boxAt(point)} />
             </div>
           </div>
           {pictureBusy.mark}

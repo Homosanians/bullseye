@@ -1637,6 +1637,7 @@ function TestStep({
                 url={api.previewUrl(adoption.id, previewStream)}
                 streams={previewable}
                 onStreamChange={setChosen}
+                privacyMasks={[]}
               />
             </div>
           )}

@@ -17180,6 +17180,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -23839,6 +23849,18 @@
           "dropped": {
             "type": "boolean",
             "default": false
+          },
+          "privacyMasks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ZonePointModel"
+              }
+            }
           }
         }
       },
@@ -29207,6 +29229,18 @@
           },
           "note": {
             "type": "string"
+          },
+          "privacyMasks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ZonePointModel"
+              }
+            }
           }
         }
       },

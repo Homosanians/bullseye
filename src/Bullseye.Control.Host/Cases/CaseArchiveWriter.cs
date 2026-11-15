@@ -45,7 +45,7 @@ public static class CaseArchiveWriter
     /// Each clip's folder is named by its camera's label (<paramref name="cameraName"/>) and its number, which keeps two cameras
     /// of one label apart, and <c>case.json</c> holds the fields of the shared case's answer only. Without it, the owner's archive.
     /// </summary>
-    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, bool forShare, CancellationToken cancellation)
+    public static async Task WriteAsync(CaseRecord @case, IReadOnlyList<ClipRecord> clips, Func<string, string> cameraName, Func<string, bool> cameraExists, SegmentReader segments, TimeProvider time, int leftOut, Stream output, bool forShare, CancellationToken cancellation, ClipMasking? masking = null)
     {
         ArgumentNullException.ThrowIfNull(cameraExists);
         ArgumentNullException.ThrowIfNull(@case);
@@ -86,7 +86,7 @@ public static class CaseArchiveWriter
             for (int index = 0; index < ordered.Length; index++)
             {
                 ClipRecord clip = ordered[index];
-                (written[index], MediaUnavailableException? unread) = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                (written[index], MediaUnavailableException? unread) = await WriteClipAsync(zip, index + 1, clip, streams[index], listed[index], cameraName, segments, forShare, cancellation, masking).ConfigureAwait(false);
 
                 // The stream's segments are listed, but none could be read: the other stream is tried, and taken only if it gave a file.
                 // When one of them is listed and its file is gone, the other is taken only if it covers the clip whole: never a part of it.
@@ -97,7 +97,7 @@ public static class CaseArchiveWriter
                     List<string> files = [];
                     if (theirs.Count > 0 && (unread is null || CoversWhole(theirs, clip)))
                     {
-                        (files, MediaUnavailableException? theirsUnread) = await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation).ConfigureAwait(false);
+                        (files, MediaUnavailableException? theirsUnread) = await WriteClipAsync(zip, index + 1, clip, other, theirs, cameraName, segments, forShare, cancellation, masking).ConfigureAwait(false);
                         if (theirsUnread is not null)
                         {
                             ExceptionDispatchInfo.Throw(theirsUnread);
@@ -147,13 +147,17 @@ public static class CaseArchiveWriter
     /// is listed and whose file is gone before anything of the clip was written is answered (<c>Unread</c>, with no file), so that the
     /// other stream may give the clip whole; after that it is thrown, and the archive is not finished.
     /// </summary>
-    private static async Task<(List<string> Files, MediaUnavailableException? Unread)> WriteClipAsync(StoredZipWriter zip, int number, ClipRecord clip, string stream, IReadOnlyList<Wire.Segment> listed, Func<string, string> cameraName, SegmentReader segments, bool forShare, CancellationToken cancellation)
+    private static async Task<(List<string> Files, MediaUnavailableException? Unread)> WriteClipAsync(StoredZipWriter zip, int number, ClipRecord clip, string stream, IReadOnlyList<Wire.Segment> listed, Func<string, string> cameraName, SegmentReader segments, bool forShare, CancellationToken cancellation, ClipMasking? masking = null)
     {
         List<string> written = [];
         IReadOnlyList<Wire.Segment> rest = listed;
         while (rest.Count > 0)
         {
             string? name = null;
+            DateTimeOffset started = default;
+            // A camera with privacy masks: the file is copied to the box first, then encoded again into the archive with the masks
+            // burned in.
+            await using MaskedClip? masked = masking?.For(clip.CameraId);
             ClipMp4Writer.Result result;
             try
             {
@@ -164,10 +168,11 @@ public static class CaseArchiveWriter
                     clip.StartUtc,
                     clip.EndUtc,
                     segments,
-                    async (started, token) =>
+                    async (first, token) =>
                     {
-                        name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, started) : FileName(number, clip.CameraId, stream, started);
-                        return await zip.BeginEntryAsync(name, started, token).ConfigureAwait(false);
+                        started = first;
+                        name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, first) : FileName(number, clip.CameraId, stream, first);
+                        return masked is null ? await zip.BeginEntryAsync(name, first, token).ConfigureAwait(false) : masked.Stream;
                     },
                     cancellation).ConfigureAwait(false);
             }
@@ -177,6 +182,12 @@ public static class CaseArchiveWriter
             }
             if (name is not null)
             {
+                if (masked is not null)
+                {
+                    Stream entry = await zip.BeginEntryAsync(name, started, cancellation).ConfigureAwait(false);
+                    await masked.EncodeIntoAsync(masking!.Masker, entry, cancellation).ConfigureAwait(false);
+                }
+
                 await zip.EndEntryAsync(cancellation).ConfigureAwait(false);
                 written.Add(name);
             }

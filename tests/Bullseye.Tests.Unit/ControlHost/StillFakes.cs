@@ -61,7 +61,32 @@ internal sealed class FakeStillEncoder : IStillEncoder
         return null;
     }
 
-    public async Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation)
+    /// <summary>The privacy masks' pictures each call was given (null for none), oldest first.</summary>
+    public List<string?> Masks { get; } = [];
+
+    /// <summary>The JPEGs <see cref="MaskAsync"/> was given, oldest first.</summary>
+    public List<byte[]> Masked { get; } = [];
+
+    /// <summary>What <see cref="MaskAsync"/> answers: its input with these bytes after it unless set.</summary>
+    public StillEncoding? MaskAnswer { get; set; }
+
+    /// <summary>The bytes <see cref="MaskAsync"/> adds to say it masked.</summary>
+    public static readonly byte[] MaskedMark = [0xFF, 0xFE, 0x4D];
+
+    public Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation) => EncodeAsync(slice, widthPx, null, cancellation);
+
+    public Task<StillEncoding> MaskAsync(byte[] jpeg, string maskAddress, CancellationToken cancellation)
+    {
+        lock (Slices)
+        {
+            Masked.Add(jpeg);
+            Masks.Add(maskAddress);
+        }
+
+        return Task.FromResult(MaskAnswer ?? new StillEncoding.Jpeg([.. jpeg, .. MaskedMark]));
+    }
+
+    public async Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, string? maskAddress, CancellationToken cancellation)
     {
         using var copy = new MemoryStream();
         await slice.CopyToAsync(copy, cancellation);
@@ -69,6 +94,7 @@ internal sealed class FakeStillEncoder : IStillEncoder
         {
             Slices.Add(copy.ToArray());
             Widths.Add(widthPx);
+            Masks.Add(maskAddress);
         }
 
         Interlocked.Increment(ref _calls);

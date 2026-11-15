@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -704,6 +705,14 @@ public static class ModuleListsApi
 
         // A crop taken by the cap, or a context picture only the job's best read kept, is gone: the read says so (cropKept, contextKept).
         if (!EnrichmentCropStore.IsCrop(read.CropRef) || crops.PathOf(wantContext ? EnrichmentCropStore.ContextOf(read.CropRef!) : read.CropRef!) is not { } path)
+        {
+            return Problems.Missing("The picture");
+        }
+
+        // A crop's place in the frame is not kept: one of an object that was ever near a privacy mask (or whose path is not known) is
+        // not shown at all. The read's text is a detection's, made on the whole picture, and stays.
+        if (context.RequestServices.GetService<PrivacyMasks>() is { } masks
+            && masks.HidesObject(read.CameraId, context.RequestServices.GetService<ObjectStore>()?.Find(read.ObjectId)?.BoxPath))
         {
             return Problems.Missing("The picture");
         }
