@@ -57,6 +57,9 @@ public static class AutotrackFigures
     /// <summary>A box edge this near the edge of the picture is cut off there: the object goes on past it, and the edge is not its own.</summary>
     public const double EdgeTouch = 0.01;
 
+    /// <summary>Framing by the edges: the least zoom in worth sending when the box's place in the safe area allows only a little; below it, none.</summary>
+    public const double EdgeZoomLeast = 1.1;
+
     /// <summary>
     /// How far ahead a lost target is carried by its last velocity; past this it is held where it would be then. A target is looked for anywhere between where it
     /// was last seen and that point, so a walker who stopped behind cover is found where it stopped, and one who walked on is found ahead.
@@ -716,9 +719,10 @@ public sealed class AutotrackController
         DateTimeOffset at = now + _tuning.CommandDelay;
         if (_tuning.Aim == AutotrackAim.Edges)
         {
-            bool moving = Moving(now);
+            // The way the view shifts in the picture: a pan right toward its right, a tilt up toward its top.
+            (double Pan, double Tilt) turning = Moving(now) && _sent is { } sent ? sent : (0, 0);
             return EdgeFraming.Aim(
-                target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, moving && _sent is { Pan: not 0 }, moving && _sent is { Tilt: not 0 });
+                target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, Math.Sign(turning.Pan), -Math.Sign(turning.Tilt));
         }
 
         (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim);
@@ -804,6 +808,18 @@ public sealed class AutotrackController
         }
 
         double factor = Math.Clamp((low + high) / 2 / height, 1 / AutotrackFigures.ZoomMostPerStep, AutotrackFigures.ZoomMostPerStep);
+        if (factor > 1 && _tuning.Aim == AutotrackAim.Edges && aim.Box is { } box)
+        {
+            // Framing by the edges leaves the box anywhere in the safe area: a zoom in, about the middle, goes only as far as keeps it there.
+            double most = EdgeFraming.MostZoom(box, _tuning.DeadZone);
+            if (most < AutotrackFigures.EdgeZoomLeast)
+            {
+                return null;
+            }
+
+            factor = Math.Min(factor, most);
+        }
+
         double wanted = Math.Clamp(PtzGeometry.Narrowing(level) * factor, 1, PtzGeometry.Narrowing(1));
         double to = (wanted - 1) / PtzGeometry.ZoomGain;
         if (_zoom.Done is { } done && Math.Sign(to - level) != _zoom.Sign && now < done + AutotrackFigures.ZoomReverseHold)

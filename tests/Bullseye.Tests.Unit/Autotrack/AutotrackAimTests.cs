@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Autotrack;
+using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Autotrack;
@@ -198,5 +199,120 @@ public class AutotrackAimTests
         Assert.True(start.Tilt < 0);
         Assert.True(on.Tilt < 0);
         Assert.Null(still);
+    }
+
+    [Fact]
+    public void Edges_zooms_in_only_as_far_as_keeps_the_box_inside_the_safe_area()
+    {
+        AutotrackTuning zooming = Tuning(AutotrackMoveKind.Steps, AutotrackAim.Edges) with { Zoom = true };
+
+        // Inside the safe area but near its left edge: a zoom about the middle would throw it out of the picture.
+        var nearEdge = new AutotrackController(zooming) { ZoomLevel = 0 };
+        AutotrackCommand? edge = nearEdge.Next(Seen(DetectorLabels.Person, 0.08, 0.45, 0.13, 0.55, T0), T0);
+        Assert.False(edge is AutotrackZoom { Velocity: > 0 }, "zoomed in on a box at the edge of the safe area");
+
+        // Part way out: the zoom in is cut short so the box's edge stays inside the safe area.
+        var partWay = new AutotrackController(zooming) { ZoomLevel = 0 };
+        AutotrackZoom some = Assert.IsType<AutotrackZoom>(partWay.Next(Seen(DetectorLabels.Person, 0.2, 0.45, 0.25, 0.55, T0), T0));
+        Assert.True(some.Velocity > 0);
+        double factor = PtzGeometry.Narrowing(partWay.ZoomLevel) / PtzGeometry.Narrowing(0);
+        Assert.True(0.5 + (factor * (0.2 - 0.5)) >= Margin - 1e-9, $"left edge at {0.5 + (factor * (0.2 - 0.5))}");
+
+        // A centred box still zooms in as before.
+        var centred = new AutotrackController(zooming) { ZoomLevel = 0 };
+        Assert.True(Assert.IsType<AutotrackZoom>(centred.Next(Seen(DetectorLabels.Person, 0.48, 0.45, 0.52, 0.55, T0), T0)).Velocity > 0);
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.006)]
+    [InlineData(0.7, 0.003)]
+    [InlineData(0.5, 0.006)]
+    public void Edges_continuous_a_box_just_narrower_than_the_inner_band_does_not_hunt(double speedScale, double shake)
+    {
+        // About 0.77 wide, 0.005 narrower than the inner band; the right end starts out of the safe area. The box shakes, and the camera turns at other
+        // speeds than its tuning says, so a move may overshoot: the far end must not turn it back.
+        double width = 1 - (2 * Inner) - 0.005;
+        List<(double At, AutotrackCommand Command)> sent = RunContinuous(0.95 - width, 0.95, 30, frame => shake * Math.Sin(frame * 1.7), out _, speedScale);
+
+        Assert.Contains(sent, command => command.Command is AutotrackVelocity { Pan: > 0 });
+        Assert.True(PanReversals(sent) <= 1, $"{PanReversals(sent)} reversals");
+    }
+
+    [Fact]
+    public void Edges_continuous_a_cut_off_box_that_settled_stays_still_through_jitter()
+    {
+        // A car too wide to fit, cut off at the right: the camera turns right until its left end reaches the inner band, then rests.
+        List<(double At, AutotrackCommand Command)> sent = RunContinuous(0.32, 1.4, 30, frame => frame % 2 == 0 ? 0.01 : -0.01, out double camera);
+
+        Assert.Contains(sent, command => command.Command is AutotrackVelocity { Pan: > 0 });
+        Assert.True(PanReversals(sent) == 0, $"{PanReversals(sent)} reversals");
+        int settled = sent.FindIndex(command => command.Command is AutotrackStop);
+        Assert.True(settled >= 0, "never stopped");
+        Assert.DoesNotContain(sent.Skip(settled), command => command.Command is AutotrackVelocity);
+        Assert.True(0.32 - camera > Margin, $"left end at {0.32 - camera}");
+    }
+
+    /// <summary>How many times the pan sent changed sign (stops left out).</summary>
+    private static int PanReversals(List<(double At, AutotrackCommand Command)> sent)
+    {
+        int[] signs = [.. sent.Select(command => command.Command).OfType<AutotrackVelocity>().Select(velocity => Math.Sign(velocity.Pan)).Where(sign => sign != 0)];
+        return signs.Zip(signs.Skip(1)).Count(pair => pair.First != pair.Second);
+    }
+
+    /// <summary>
+    /// A vehicle standing still that really spans <paramref name="left"/> to <paramref name="right"/> of the home picture (cut off at the picture's edges), followed
+    /// by continuous moves for <paramref name="seconds"/>: a frame every 100 ms, each move taking effect after the command delay at its speed's image speed, and
+    /// running out after the timeout, the camera <paramref name="speedScale"/> times as fast as its tuning says. <paramref name="jitter"/> shakes the box by frame. <paramref name="camera"/>: how far the view turned right in the end.
+    /// </summary>
+    private static List<(double At, AutotrackCommand Command)> RunContinuous(double left, double right, double seconds, Func<int, double> jitter, out double camera, double speedScale = 1)
+    {
+        AutotrackTuning tuning = Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges);
+        var controller = new AutotrackController(tuning);
+        var sent = new List<(double At, AutotrackCommand Command)>();
+        const double tick = 0.01;
+        camera = 0;
+        int frame = 0;
+        for (double t = 0; t < seconds; t += tick)
+        {
+            if (Math.Abs((t * 10) - Math.Round(t * 10)) < tick * 5)
+            {
+                if (frame == (int)Math.Round(t * 10))
+                {
+                    DateTimeOffset now = T0 + TimeSpan.FromSeconds(t);
+                    double shake = jitter(frame);
+                    double seenLeft = Math.Clamp(left - camera + shake, 0, 1);
+                    double seenRight = Math.Clamp(right - camera + shake, 0, 1);
+                    if (controller.Next(Seen(DetectorLabels.Vehicle, seenLeft, 0.4, seenRight, 0.7, now), now) is { } command)
+                    {
+                        sent.Add((t, command));
+                    }
+
+                    frame++;
+                }
+            }
+
+            camera += Speed(sent, t, tuning) * speedScale * tick;
+        }
+
+        return sent;
+    }
+
+    /// <summary>The image speed the view turns right at, at <paramref name="t"/>: the last command that has reached the camera, while it has not run out.</summary>
+    private static double Speed(List<(double At, AutotrackCommand Command)> sent, double t, AutotrackTuning tuning)
+    {
+        double delay = tuning.CommandDelay.TotalSeconds;
+        foreach ((double at, AutotrackCommand command) in Enumerable.Reverse(sent))
+        {
+            if (at + delay > t)
+            {
+                continue;
+            }
+
+            return command is AutotrackVelocity velocity && t < at + delay + velocity.Timeout.TotalSeconds && velocity.Pan != 0
+                ? Math.Sign(velocity.Pan) * tuning.PanSpeeds.MinBy(step => Math.Abs(step.Velocity - Math.Abs(velocity.Pan))).ImageSpeed
+                : 0;
+        }
+
+        return 0;
     }
 }
