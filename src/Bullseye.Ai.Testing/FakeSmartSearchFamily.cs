@@ -36,7 +36,8 @@ public sealed class FakeSmartSearchFamily : ITier2Family
 
     public string ModuleId => _family.ModuleId;
 
-    public int InputSize => _family.InputSize;
+    /// <summary>Its tower's input side, which a crop's quality is measured against; SigLIP 2's 224 by default.</summary>
+    public int InputSize { get; init; } = SmartSearchModule.CutOutInput;
 
     public string Model { get; }
 
@@ -74,6 +75,8 @@ public sealed class FakeSmartSearchFamily : ITier2Family
         public string Device => "fake";
 
         public IAttributeSource Attributes => Prompts;
+
+        public int InputSize => family.InputSize;
 
         public float[] Embed(DecodedFrame frame, PixelRect part, CancellationToken cancellation)
         {

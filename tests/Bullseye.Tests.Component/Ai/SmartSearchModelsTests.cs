@@ -26,6 +26,12 @@ public sealed class SmartSearchModelsTests
         { "siglip2-b16-224", "человек в красной куртке", [2102, 127114, 975, 12077, 55315, 8434, 10980, 5726, 1] },
         { "siglip2-b16-224", "A Black SUV parked by the gate", [235250, 2656, 96652, 52487, 731, 573, 13639, 1] },
         { "siglip2-b16-224", "Ёжик в тумане, 2 часа ночи", [235874, 189256, 975, 13709, 218781, 235269, 235248, 235284, 80899, 152285, 1] },
+        // Typed text as phones and editors write it: guillemets, dashes, a smart apostrophe and quotes, the ellipsis, № and a no-break space.
+        { "siglip2-b16-224", "куртка «Adidas» — красная", [156005, 2312, 18754, 235481, 2062, 12077, 58891, 1] },
+        { "siglip2-b16-224", "man’s red jacket", [1066, 235349, 235256, 3118, 12350, 1] },
+        { "siglip2-b16-224", "“red car” – parked… №5", [235366, 854, 1226, 235369, 1157, 52487, 235417, 22168, 235308, 1] },
+        { "siglip2-b16-224", "дом №7 — «синий» фургон, 18:00", [17933, 22168, 235324, 2062, 2312, 2937, 6120, 235481, 192811, 113795, 235269, 235248, 235274, 235321, 235292, 235276, 235276, 1] },
+        { "siglip2-b16-224", "красная машина", [9106, 58891, 236338, 2176, 85923, 1] },
         { "mobileclip2-s0", "a person in a red jacket", [49406, 320, 2533, 530, 320, 736, 6164, 49407] },
         { "mobileclip2-s0", "A Black SUV parked by the gate", [49406, 320, 1449, 15985, 16487, 638, 518, 3302, 49407] },
         { "mobileclip2-s0", "it's 2 o'clock, isn't it", [49406, 585, 568, 273, 334, 262, 6716, 267, 2923, 713, 585, 49407] },
@@ -85,24 +91,20 @@ public sealed class SmartSearchModelsTests
     }
 
     /// <summary>
-    /// The C# preprocessing (area averaging, never scaled up) against the spike bench's (<c>to_input</c>: OpenCV's INTER_AREA letterbox) on
-    /// the same synthetic pictures, larger than the input, so the spike's recall and bands carry over. The bench's vectors are in
+    /// The C# preprocessing against the spike bench's (<c>to_input</c>: OpenCV's letterbox, INTER_AREA down and INTER_LINEAR up) on
+    /// the same synthetic pictures, larger and smaller than the input, so the spike's recall and bands carry over. The bench's vectors are in
     /// <c>image-parity.json</c> beside the files (<c>.superpowers/t4/parity.py</c>, local); the test is skipped without it.
     /// </summary>
-    [SmartSearchModelsTheory]
+    [SmartSearchModelsTheory(needsParity: true)]
     [InlineData("siglip2-b16-224", 448, 448, 0.999)]
     [InlineData("siglip2-b16-224", 1920, 1080, 0.99)]
     [InlineData("mobileclip2-s0", 448, 448, 0.999)]
     [InlineData("mobileclip2-s0", 1920, 1080, 0.99)]
+    [InlineData("siglip2-b16-224", 80, 160, 0.99)]
+    [InlineData("mobileclip2-s0", 80, 160, 0.99)]
     public void The_image_vector_matches_the_spikes_preprocessing(string model, int width, int height, double least)
     {
-        string? reference = Directory.EnumerateFiles(SmartSearchModelsTheoryAttribute.Folder!, "image-parity.json", SearchOption.AllDirectories).FirstOrDefault();
-        if (reference is null)
-        {
-            return;
-        }
-
-        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(reference));
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(SmartSearchModelsTheoryAttribute.Parity!));
         float[] expected = [.. document.RootElement.GetProperty($"{model} {width}x{height}").EnumerateArray().Select(value => value.GetSingle())];
         (ModelEntry entry, string path) = Tower(model, SmartSearchModule.ImageTask);
         using IImageTower image = ImageEmbedFamily.Create(entry, path, new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, default);
@@ -147,13 +149,21 @@ public sealed class SmartSearchModelsTests
 /// <summary>A theory over the smart search picks' real files, skipped when they are not on this machine (<c>BULLSEYE_SMART_SEARCH_MODELS</c>).</summary>
 internal sealed class SmartSearchModelsTheoryAttribute : TheoryAttribute
 {
-    public SmartSearchModelsTheoryAttribute()
+    public SmartSearchModelsTheoryAttribute(bool needsParity = false)
     {
         if (Folder is null)
         {
             Skip = "The smart search model files are not in git: set BULLSEYE_SMART_SEARCH_MODELS to a folder holding siglip2-b16-224-*.onnx and mobileclip2-s0-*.onnx.";
         }
+        else if (needsParity && Parity is null)
+        {
+            Skip = "The spike bench's reference vectors are not beside the model files: put image-parity.json there (.superpowers/t4/parity.py).";
+        }
     }
+
+    /// <summary>The spike bench's image vectors of the parity pictures, beside the model files; null when they are not there.</summary>
+    public static string? Parity =>
+        Folder is { } folder ? Directory.EnumerateFiles(folder, "image-parity.json", SearchOption.AllDirectories).FirstOrDefault() : null;
 
     public static string? Folder =>
         Environment.GetEnvironmentVariable("BULLSEYE_SMART_SEARCH_MODELS") is { Length: > 0 } path && Directory.Exists(path)

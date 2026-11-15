@@ -22,9 +22,12 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 SPACE = "▁"
-# TRIM: the characters a lower-case English or Russian sentence is made of. Every piece made only of them is kept, with every
-# merge that makes one; the 256 byte pieces and the special pieces are kept too. Any other character falls back to its bytes.
-TRIM = set(SPACE) | set(string.ascii_lowercase) | set(string.digits) | set(string.punctuation) \
+# TRIM: the characters a lower-case English or Russian sentence is made of, typographic punctuation included (a phone's smart
+# quotes and apostrophe, guillemets, dashes, the ellipsis, the numero sign, a no-break space). Every piece made only of them is
+# kept, with every merge that makes one; the 256 byte pieces and the special pieces are kept too. Any other character falls back
+# to its bytes. Nothing is folded to ASCII: the upstream tokenizer's ids are the reference.
+TYPOGRAPHY = set("«»—–‐‑−…№’‘‚“”„ ")
+TRIM = set(SPACE) | set(string.ascii_lowercase) | set(string.digits) | set(string.punctuation) | TYPOGRAPHY \
     | {chr(c) for c in range(0x430, 0x450)} | {"ё", "і", "ї", "є", "ґ", "ў"}
 SPECIAL = ("<pad>", "<eos>", "<bos>", "<unk>")
 

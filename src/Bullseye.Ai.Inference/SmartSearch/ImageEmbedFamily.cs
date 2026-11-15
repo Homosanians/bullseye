@@ -88,6 +88,8 @@ public static class ImageEmbedFamily
 
         public IAttributeSource Attributes { get; }
 
+        public int InputSize => _entry.InputWidth;
+
         public float[] Embed(DecodedFrame frame, PixelRect part, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);

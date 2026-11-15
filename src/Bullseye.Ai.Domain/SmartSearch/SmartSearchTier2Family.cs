@@ -18,6 +18,9 @@ public interface IImageTower : IDisposable
     /// <summary>Where its attributes come from (zero-shot since Task 1).</summary>
     IAttributeSource Attributes { get; }
 
+    /// <summary>Its square input's side in pixels (224 for SigLIP 2, 256 for MobileCLIP2-S0): what a crop's quality is measured against.</summary>
+    int InputSize { get; }
+
     /// <summary>The part's vector, of any length the tower gives (the family makes it unit length).</summary>
     float[] Embed(DecodedFrame frame, PixelRect part, CancellationToken cancellation);
 }
@@ -76,19 +79,27 @@ public sealed class SmartSearchTier2Family : ITier2Family
 
     public ITier2Models Load(CancellationToken cancellation) => new Models(_load(cancellation), Counters);
 
-    /// <summary>The track's box inside the frame, or the whole frame for a scene (no box) or a box that misses it.</summary>
-    public static PixelRect Part(Tier2Frame frame)
+    /// <summary>
+    /// The whole frame for a scene; else the track's box inside the frame, or null when there is none or it has no pixels inside the
+    /// frame (a track's job never embeds the whole frame in place of its crop).
+    /// </summary>
+    public static PixelRect? Part(Tier2Frame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
         int width = frame.Frame.Width, height = frame.Frame.Height;
-        if (frame.Scene || frame.Target is not { } box)
+        if (frame.Scene)
         {
             return new PixelRect(0, 0, width, height);
         }
 
+        if (frame.Target is not { } box)
+        {
+            return null;
+        }
+
         int x1 = Math.Clamp(box.X, 0, width), y1 = Math.Clamp(box.Y, 0, height);
         int x2 = Math.Clamp(box.X + box.Width, 0, width), y2 = Math.Clamp(box.Y + box.Height, 0, height);
-        return x2 > x1 && y2 > y1 ? new PixelRect(x1, y1, x2 - x1, y2 - y1) : new PixelRect(0, 0, width, height);
+        return x2 > x1 && y2 > y1 ? new PixelRect(x1, y1, x2 - x1, y2 - y1) : null;
     }
 
     private sealed class Models(IImageTower tower, SmartSearchCounters counters) : ITier2Models
@@ -105,14 +116,14 @@ public sealed class SmartSearchTier2Family : ITier2Family
         {
             ArgumentNullException.ThrowIfNull(frame);
 
-            // A scene has no track: the whole frame, no crop and no attributes. A track's job whose box path is gone has no crop to embed.
+            // A scene has no track: the whole frame, no crop and no attributes. A track's job whose box path is gone, or whose box has
+            // no pixels in the frame, has no crop to embed.
             bool scene = frame.Scene;
-            if (!scene && frame.Target is null)
+            if (Part(frame) is not { } part)
             {
                 return [];
             }
 
-            PixelRect part = Part(frame);
             float[] vector = TrackVector.Unit(tower.Embed(frame.Frame, part, cancellation));
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> attributes = scene
                 ? new Dictionary<string, IReadOnlyDictionary<string, double>>()
@@ -122,7 +133,7 @@ public sealed class SmartSearchTier2Family : ITier2Family
 
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
         {
-            IReadOnlyList<Tier2Conclusion> answer = TrackVector.Conclude(found);
+            IReadOnlyList<Tier2Conclusion> answer = TrackVector.Conclude(found, tower.InputSize);
             if (answer.Count > 0)
             {
                 if (found[answer[0].Finding].Crop.Width > 0)

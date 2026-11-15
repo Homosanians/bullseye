@@ -70,10 +70,12 @@ public static class TrackVector
 
     /// <summary>The job's answer from its findings (see the class).</summary>
     /// <param name="found">The job's findings, in the order found; only <c>image</c> findings with a vector count.</param>
+    /// <param name="inputSize">The image tower's square input side, which a crop's quality is measured against.</param>
     /// <param name="k">How many crops keep a vector: the largest ones, the earlier on a tie.</param>
-    public static IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, int k = SmartSearchModule.BestCrops)
+    public static IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, int inputSize, int k = SmartSearchModule.BestCrops)
     {
         ArgumentNullException.ThrowIfNull(found);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(inputSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(k);
         int[] crops = [.. Enumerable.Range(0, found.Count).Where(i => found[i].Kind == SmartSearchModule.ImageKind && found[i].Vector is { Length: > 0 })];
         if (crops.Length == 0)
@@ -92,18 +94,18 @@ public static class TrackVector
             .ThenBy(i => i)
             .Take(k)
             .Order()];
-        return [.. kept.Select(i => Appearance(i, found[i]))];
+        return [.. kept.Select(i => Appearance(i, found[i], inputSize))];
     }
 
     /// <summary>
-    /// A crop's quality, its conclusion's confidence: its size against the image tower's input, 1 at or above it (a smaller crop is
-    /// padded, never enlarged, so it shows the model less).
+    /// A crop's quality, its conclusion's confidence: its size against the image tower's input (<paramref name="inputSize"/>), 1 at or
+    /// above it; a smaller crop holds fewer of the model's pixels.
     /// </summary>
-    public static double Quality(PixelRect crop) =>
-        crop.Width <= 0 || crop.Height <= 0 ? 0 : Math.Min(1.0, Math.Sqrt((double)crop.Width * crop.Height) / SmartSearchModule.CutOutInput);
+    public static double Quality(PixelRect crop, int inputSize) =>
+        crop.Width <= 0 || crop.Height <= 0 || inputSize <= 0 ? 0 : Math.Min(1.0, Math.Sqrt((double)crop.Width * crop.Height) / inputSize);
 
     /// <summary>A kept crop: its own vector and its own attributes, the values under the floor left out.</summary>
-    private static Tier2Conclusion Appearance(int index, Tier2Finding finding)
+    private static Tier2Conclusion Appearance(int index, Tier2Finding finding, int inputSize)
     {
         var attributes = new SortedDictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal);
         foreach ((string attribute, Dictionary<string, double> values) in Attributes(finding.ValueJson))
@@ -123,7 +125,7 @@ public static class TrackVector
             }
         }
 
-        return new Tier2Conclusion(index, JsonSerializer.Serialize(new CropValue(attributes), Json), Quality(finding.Crop))
+        return new Tier2Conclusion(index, JsonSerializer.Serialize(new CropValue(attributes), Json), Quality(finding.Crop, inputSize))
         {
             Kind = SmartSearchModule.AppearanceKind,
             Vector = finding.Vector,

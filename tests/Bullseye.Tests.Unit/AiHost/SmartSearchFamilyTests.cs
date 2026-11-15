@@ -79,14 +79,37 @@ public sealed class SmartSearchFamilyTests : IDisposable
             Crop([0f, 0f, 0f, 1f], new PixelRect(0, 0, 20, 20)),
         ];
 
-        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found));
+        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found, 224));
 
         Assert.Equal([1, 2, 3], crops.Select(c => c.Finding));
         Assert.All(crops, crop => Assert.Equal(found[crop.Finding].Vector, crop.Vector));
 
         // Confidence is the crop's quality: its size against the tower's input.
-        Assert.Equal(40.0 / SmartSearchModule.CutOutInput, crops[0].Confidence, 6);
-        Assert.Equal(1.0, TrackVector.Quality(new PixelRect(0, 0, 300, 500)), 6);
+        Assert.Equal(40.0 / 224, crops[0].Confidence, 6);
+        Assert.Equal(1.0, TrackVector.Quality(new PixelRect(0, 0, 300, 500), 224), 6);
+    }
+
+    [Fact]
+    public void A_crops_quality_is_measured_against_its_own_towers_input()
+    {
+        // MobileCLIP2-S0 takes 256 px: the same 224 px crop is full quality for SigLIP 2 and less for it.
+        Tier2Finding[] found = [Crop([1f, 0f, 0f, 0f], new PixelRect(0, 0, 224, 224))];
+
+        Assert.Equal(1.0, Assert.Single(Appearances(TrackVector.Conclude(found, 224))).Confidence, 6);
+        Assert.Equal(224.0 / 256, Assert.Single(Appearances(TrackVector.Conclude(found, 256))).Confidence, 6);
+    }
+
+    [Fact]
+    public void A_box_with_no_pixels_in_the_frame_answers_no_finding_and_never_the_whole_frame()
+    {
+        DecodedFrame frame = Frame(64, 64, (_, _) => (128, 128, 128));
+        using ITier2Models models = _family.Load(default);
+        var outside = new PixelRect(80, 10, 20, 20);
+        var empty = new PixelRect(10, 10, 0, 30);
+
+        Assert.Empty(models.Run(new Tier2Frame(frame, new CutOutArea(new PixelRect(0, 0, 64, 64), 1f), T0) { Target = outside, Label = "person" }, default));
+        Assert.Empty(models.Run(new Tier2Frame(frame, new CutOutArea(new PixelRect(0, 0, 64, 64), 1f), T0) { Target = empty, Label = "person" }, default));
+        Assert.Empty(_family.Parts);
     }
 
     [Fact]
@@ -98,7 +121,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
             Crop([0f, 1f, 0f, 0f], new PixelRect(0, 0, 40, 80), Upper(("red", 0.05), ("blue", 0.95))),
         ];
 
-        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found));
+        Tier2Conclusion[] crops = Appearances(TrackVector.Conclude(found, 224));
 
         // Each crop answers its own probabilities: red stays 0.9 on the first, never blended with the second's.
         Assert.Equal(2, crops.Length);
@@ -129,7 +152,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
     {
         Tier2Finding[] found = [Crop([1f, 0f, 0f, 0f], new PixelRect(0, 0, 40, 80), Upper(("red", 0.5), ("blue", 0.3), ("green", 0.19), ("black", 0.01)))];
 
-        Dictionary<string, double> attributes = Attributes(Assert.Single(Appearances(TrackVector.Conclude(found))).ValueJson);
+        Dictionary<string, double> attributes = Attributes(Assert.Single(Appearances(TrackVector.Conclude(found, 224))).ValueJson);
 
         Assert.Equal(["upper_color:blue", "upper_color:red"], attributes.Keys.Order(StringComparer.Ordinal));
         Assert.All(attributes.Values, probability => Assert.True(probability >= SmartSearchModule.AttributeFloor));
@@ -176,9 +199,11 @@ public sealed class SmartSearchFamilyTests : IDisposable
     }
 
     [Fact]
-    public void Crops_are_never_upscaled()
+    public void Small_crops_are_scaled_up_to_fill_the_input_as_the_spike_measured()
     {
-        // A white 20 x 40 crop: drawn at its own size in the middle of 224, the rest the mean's grey (0 after normalising).
+        // The plan's "crops are never upscaled" was reversed (Task 4 review): the spike scaled small crops up, and padding them cost
+        // 7 to 8 points of R@10 on 64 px tall people. A white 20 x 40 crop fills the input's height: 112 x 224, centred, the rest the
+        // mean's grey (0 after normalising).
         DecodedFrame frame = Frame(100, 100, (_, _) => (255, 255, 255));
         float[] input = new float[224 * 224 * 3];
         float[] half = [0.5f, 0.5f, 0.5f];
@@ -192,9 +217,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
             if (red[i] > 0.9f)
             {
                 drawn++;
-                int x = i % 224, y = i / 224;
-                Assert.InRange(x, 102, 121);
-                Assert.InRange(y, 92, 131);
+                Assert.InRange(i % 224, 56, 167);
             }
             else
             {
@@ -202,11 +225,30 @@ public sealed class SmartSearchFamilyTests : IDisposable
             }
         }
 
-        Assert.Equal(20 * 40, drawn);
+        Assert.Equal(112 * 224, drawn);
+        Assert.Equal(5.6, EmbedInput.ScaleOf(new PixelRect(0, 0, 20, 40), 224), 6);
 
         // A larger part is scaled down to fit, keeping its aspect.
         Assert.Equal(0.5, EmbedInput.ScaleOf(new PixelRect(0, 0, 448, 200), 224), 6);
-        Assert.Equal(1.0, EmbedInput.ScaleOf(new PixelRect(0, 0, 20, 40), 224), 6);
+    }
+
+    [Fact]
+    public void A_scaled_up_crop_is_sampled_between_its_pixels()
+    {
+        // Two columns, black and white, scaled up 4 times: OpenCV's centre-aligned bilinear ramps between them.
+        DecodedFrame frame = Frame(2, 1, (x, _) => x == 0 ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
+        float[] input = new float[8 * 8 * 3];
+        float[] zero = [0f, 0f, 0f];
+        float[] one = [1f, 1f, 1f];
+
+        EmbedInput.Fill(frame.Bgr.Span, 2, 1, new PixelRect(0, 0, 2, 1), 8, input, zero, one);
+
+        // Row 4 holds the 8 x 4 picture's middle; its pixels at x = 0, 3, 4, 7 are 0, 0.375, 0.625, 1.
+        Span<float> row = input.AsSpan(4 * 8, 8);
+        Assert.Equal(0f, row[0], 0.001f);
+        Assert.Equal(0.375f, row[3], 0.001f);
+        Assert.Equal(0.625f, row[4], 0.001f);
+        Assert.Equal(1f, row[7], 0.001f);
     }
 
     [Fact]

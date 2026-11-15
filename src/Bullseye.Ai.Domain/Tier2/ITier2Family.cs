@@ -62,8 +62,8 @@ public readonly record struct Tier2Figure(string Id, double Value);
 public sealed record Tier2Conclusion(int Finding, string ValueJson, double Confidence)
 {
     /// <summary>
-    /// Its enrichment's kind when not its finding's (1g D3: a smart search job answers <c>image</c> and <c>attribute</c>); null keeps
-    /// the finding's.
+    /// Its enrichment's kind when not its finding's (1g D3: a smart search job answers <c>appearance</c> per kept crop, and a scene
+    /// job <c>scene</c>); null keeps the finding's.
     /// </summary>
     public string? Kind { get; init; }
 

@@ -11,8 +11,10 @@ namespace Bullseye.Ai.Domain.SmartSearch;
 /// <list type="bullet">
 /// <item><c>sentencepiece-bpe</c> (SigLIP 2, Gemma's vocabulary as Hugging Face runs it): lower case, each space a <c>▁</c>, the whole
 /// sentence one word, merges by rank, a character not in the vocabulary as its UTF-8 byte pieces, then <c>&lt;eos&gt;</c>; no
-/// <c>&lt;bos&gt;</c>. A trimmed vocabulary keeps every piece an English or Russian sentence can reach, so those sentences get the same
-/// ids as the full one.</item>
+/// <c>&lt;bos&gt;</c>. A trimmed vocabulary keeps every piece made only of its export's characters (<c>TRIM</c> in
+/// <c>tools/ModelExport/smart_search.py</c>: Latin a to z, Cyrillic, digits, ASCII punctuation, « » — – ‐ ‑ − … № ’ ‘ ‚ “ ” „ and the
+/// no-break space, after lower-casing), so a sentence of only those characters gets exactly the upstream ids and vectors. Any other
+/// character (é, ü, CJK, emoji) falls back to its bytes, where the upstream tokenizer may have had a piece: its vector differs.</item>
 /// <item><c>clip-bpe</c> (MobileCLIP2, open_clip's <c>SimpleTokenizer</c>): spaces collapsed, lower case, the CLIP word pattern, each
 /// word's bytes as CLIP's byte characters with <c>&lt;/w&gt;</c> on its last, merges by rank, between start and end of text. Not done
 /// here: ftfy's mojibake repair and HTML unescaping, which a typed sentence does not need.</item>
