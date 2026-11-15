@@ -38,13 +38,15 @@ public sealed record Scene(
 /// <summary>
 /// Smart search's scenes, <c>smart_search_scenes</c> in <c>logs.sqlite</c> (1g Task 5, D9), each with its vector in <c>embeddings</c>
 /// (owner kind <c>scene</c>, kind <c>image</c>). A scene and its vector are written and deleted together, in one transaction. Scenes
-/// go when their footage goes or after <c>smart_search.vector_days</c> (<see cref="SceneSweep"/>), and with the module's data. May be
-/// used from several threads at once.
+/// go when their footage goes or after the module's <c>vector_days</c> setting (<see cref="SceneSweep"/>), and with the module's data. May
+/// be used from several threads at once.
 /// </summary>
-public sealed class SceneStore(LogDatabase database, TimeProvider time)
+/// <param name="module">The module whose scenes these are, by its manifest id: the one whose manifest declares <c>scenes</c> (D7). Core
+/// code never names a module; its id comes from its manifest.</param>
+public sealed class SceneStore(LogDatabase database, TimeProvider time, string module)
 {
     /// <summary>The module whose scenes these are: its vectors carry it, so its data delete takes them.</summary>
-    public const string Module = "smart_search";
+    public string Module { get; } = string.IsNullOrEmpty(module) ? throw new ArgumentException("A module id is needed.", nameof(module)) : module;
 
     /// <summary>The embedding kind of a scene's vector and of an object's image vector.</summary>
     public const string VectorKind = "image";
