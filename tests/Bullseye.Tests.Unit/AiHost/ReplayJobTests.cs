@@ -431,6 +431,23 @@ public class ReplayJobTests
     }
 
     [Fact]
+    public async Task Main_full_sends_each_due_frame_whole_and_in_four_tiles()
+    {
+        using var sub = new ReplayRig { Scene = Walking };
+        sub.Recording.Add(0, 4);
+        await sub.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 4, stream: ReplayJob.Sub));
+        using var full = new ReplayRig { Scene = Walking };
+        full.Recording.Add(0, 4);
+        await full.RunAsync(ReplayRig.Request(RuntimeRig.Camera("gate"), 0, 4, stream: ReplayJob.MainFull));
+
+        Assert.Equal(ReplayStates.Done, full.End!.State);
+        Assert.All(sub.Factory.Built[0].Seen.CountBy(at => at), seen => Assert.Equal(1, seen.Value));
+        Assert.NotEmpty(full.Factory.Built[0].Seen);
+        Assert.All(full.Factory.Built[0].Seen.CountBy(at => at), seen => Assert.Equal(5, seen.Value));
+        Assert.Contains(full.Records, r => r.Stage == TraceCodes.Stage.Track);
+    }
+
+    [Fact]
     public async Task Each_stream_is_decoded_at_its_width()
     {
         using var rig = new ReplayRig();
