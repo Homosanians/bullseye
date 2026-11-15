@@ -47,7 +47,7 @@ export function Sparkline({ label, values, summary, color = 1, max }: SparklineP
   const y = (value: number) => 1 - Math.min(value, top) / top;
   return (
     <svg
-      className={cx(styles.sparkline, styles[`series${String(color)}`])}
+      className={cx(styles.sparkline, styles[`sparklineSeries${String(color)}`])}
       viewBox={`0 0 ${String(width)} 1`}
       preserveAspectRatio="none"
       role="img"
@@ -61,7 +61,7 @@ export function Sparkline({ label, values, summary, color = 1, max }: SparklineP
           return (
             <line
               key={first[0]}
-              className={styles.dot}
+              className={styles.sparklineDot}
               x1={first[0]}
               x2={first[0]}
               y1={y(first[1])}
@@ -73,10 +73,10 @@ export function Sparkline({ label, values, summary, color = 1, max }: SparklineP
         return (
           <g key={first[0]}>
             <path
-              className={styles.area}
+              className={styles.sparklineArea}
               d={`M${String(first[0])},1 L${line} L${String(last[0])},1 Z`}
             />
-            <path className={styles.edge} d={`M${line}`} />
+            <path className={styles.sparklineEdge} d={`M${line}`} />
           </g>
         );
       })}

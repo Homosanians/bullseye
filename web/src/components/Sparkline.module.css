@@ -11,34 +11,34 @@
   overflow: visible;
 }
 
-.series1 {
+.sparklineSeries1 {
   color: var(--color-series-1);
 }
 
-.series2 {
+.sparklineSeries2 {
   color: var(--color-series-2);
 }
 
-.series3 {
+.sparklineSeries3 {
   color: var(--color-series-3);
 }
 
-.series4 {
+.sparklineSeries4 {
   color: var(--color-series-4);
 }
 
-.series5 {
+.sparklineSeries5 {
   color: var(--color-series-5);
 }
 
-.area {
+.sparklineArea {
   fill: currentColor;
   fill-opacity: 0.3;
   stroke: none;
 }
 
-.edge,
-.dot {
+.sparklineEdge,
+.sparklineDot {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
