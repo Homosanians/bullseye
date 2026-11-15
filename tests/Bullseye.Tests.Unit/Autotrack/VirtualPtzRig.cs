@@ -72,6 +72,9 @@ internal sealed record RigCamera
 
     /// <summary>From a frame to its target box at the controller.</summary>
     public TimeSpan Latency { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How fast the zoom goes at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of the zoom range a second (1k Task 12).</summary>
+    public double ZoomRate { get; init; } = AutotrackFigures.ZoomRate;
 }
 
 /// <summary>What a run of the rig measured.</summary>
@@ -80,6 +83,18 @@ internal sealed record RigRun(int Frames, int InPicture, int InMiddleThird, int 
     public double MiddleThirdShare => Frames == 0 ? 0 : (double)InMiddleThird / Frames;
 
     public double InPictureShare => Frames == 0 ? 0 : (double)InPicture / Frames;
+
+    /// <summary>The target's real height in the picture at the end of the run, a share of the picture's height.</summary>
+    public double Height { get; init; }
+
+    /// <summary>The camera's real zoom at the end of the run, a share of its range (0 the widest).</summary>
+    public double Zoom { get; init; }
+
+    /// <summary>The camera's real zoom when the follow ended (null: it did not end).</summary>
+    public double? ZoomAtEnd { get; init; }
+
+    /// <summary>The highest the camera's real zoom went during the run.</summary>
+    public double MostZoom { get; init; }
 }
 
 /// <summary>
@@ -87,7 +102,8 @@ internal sealed record RigRun(int Frames, int InPicture, int InMiddleThird, int 
 /// tilt, a picture worked out from its view shares, a command delay, snapped speeds, maybe one axis at a time, a step time, and noise on the boxes. A step is
 /// applied through <see cref="PtzGeometry.Absolute"/> with the same shares, as the service will send it, so the picture here is that function's exact inverse.
 /// The tracker is ideal apart from the noise: it reports the target while its box is in the picture, with the velocity of the box in the scene (compensated for
-/// the camera's own motion, as Task 4's shift does).
+/// the camera's own motion, as Task 4's shift does). The camera zooms too (1k Task 12): zoomed in by <see cref="PtzGeometry.Narrowing"/>, the picture is that
+/// much narrower and the boxes that much larger, and the controller is told the zoom as the service reads it.
 /// </summary>
 internal sealed class VirtualPtzRig
 {
@@ -107,6 +123,10 @@ internal sealed class VirtualPtzRig
     private double _tiltSpeed;
     private DateTimeOffset _velocityUntil = DateTimeOffset.MaxValue;
     private (DateTimeOffset From, DateTimeOffset To, double FromPan, double FromTilt, double ToPan, double ToTilt)? _step;
+    private double _zoom;
+    private double _zoomSpeed;
+    private DateTimeOffset _zoomUntil = DateTimeOffset.MinValue;
+    private double _mostZoom;
 
     public VirtualPtzRig(RigCamera camera, int seed = 1)
     {
@@ -116,10 +136,18 @@ internal sealed class VirtualPtzRig
 
     private DateTimeOffset Now => _time.GetUtcNow();
 
-    /// <summary>The width of the picture in pan units, at the widest zoom.</summary>
-    private double PictureWidth => _camera.PanShare * Range.Width;
+    /// <summary>The width of the picture in pan units, at the widest zoom: the camera's speeds turn it by this many units a second for each picture a second.</summary>
+    private double WideWidth => _camera.PanShare * Range.Width;
 
-    private double PictureHeight => _camera.TiltShare * Range.Width;
+    private double WideHeight => _camera.TiltShare * Range.Width;
+
+    /// <summary>How many times narrower the picture is than at the widest zoom.</summary>
+    private double Narrowing => PtzGeometry.Narrowing(_zoom);
+
+    /// <summary>The width of the picture in pan units now.</summary>
+    private double PictureWidth => WideWidth / Narrowing;
+
+    private double PictureHeight => WideHeight / Narrowing;
 
     /// <summary>
     /// Follows <paramref name="target"/> for <paramref name="seconds"/>, with <paramref name="others"/> walking about too. The camera starts pointing at the home
@@ -142,6 +170,7 @@ internal sealed class VirtualPtzRig
         int signChanges = 0;
         int diagonal = 0;
         int lastPanSign = 0;
+        double? zoomAtEnd = null;
         DateTimeOffset nextFrame = start;
         while (Now - start < TimeSpan.FromSeconds(seconds))
         {
@@ -188,6 +217,9 @@ internal sealed class VirtualPtzRig
                     session.Observe(Now, mine, rest, controller.OwnMotion);
                 }
 
+                // The service reads the zoom after each command; the rig tells it at each decision.
+                controller.ZoomLevel = _zoom;
+                zoomAtEnd ??= session.State == FollowState.Ended ? _zoom : null;
                 AutotrackCommand? command = session.State switch
                 {
                     // The controller acts on a fresh sighting of the target only.
@@ -231,7 +263,13 @@ internal sealed class VirtualPtzRig
             _time.Advance(Tick);
         }
 
-        return new RigRun(frameCount, inPicture, middle, signChanges, diagonal, commands, session ?? throw new InvalidOperationException("The target was never seen."));
+        return new RigRun(frameCount, inPicture, middle, signChanges, diagonal, commands, session ?? throw new InvalidOperationException("The target was never seen."))
+        {
+            Height = Sight(target, seconds, noisy: false).Box.Height,
+            Zoom = _zoom,
+            ZoomAtEnd = zoomAtEnd,
+            MostZoom = _mostZoom,
+        };
     }
 
     /// <summary>
@@ -280,6 +318,7 @@ internal sealed class VirtualPtzRig
                     continue;
                 }
 
+                follow.Controller.ZoomLevel = _zoom;
                 AutotrackDecision decision = box is null ? follow.Tick(Now) : follow.Target(box, Now);
                 if (decision.Command is not { } command)
                 {
@@ -294,7 +333,12 @@ internal sealed class VirtualPtzRig
             _time.Advance(Tick);
         }
 
-        return new RigRun(frameCount, inPicture, middle, 0, 0, commands, follow?.Session ?? throw new InvalidOperationException("The target was never seen."));
+        return new RigRun(frameCount, inPicture, middle, 0, 0, commands, follow?.Session ?? throw new InvalidOperationException("The target was never seen."))
+        {
+            Height = Sight(target, seconds, noisy: false).Box.Height,
+            Zoom = _zoom,
+            MostZoom = _mostZoom,
+        };
     }
 
     /// <summary>A sighting as the AI host sends it: the box by its corners, the time in Unix milliseconds.</summary>
@@ -321,17 +365,19 @@ internal sealed class VirtualPtzRig
     {
         (double left, double top, double vx, double vy) = walker.At(seconds);
 
-        // Shares of the home picture to the camera's units: the home picture is centred on pan 0, tilt 0.
-        double scenePan = (left + (walker.Width / 2) - 0.5) * PictureWidth;
-        double sceneTilt = (0.5 - (top + (walker.Height / 2))) * PictureHeight;
+        // Shares of the home picture (at the widest zoom) to the camera's units: the home picture is centred on pan 0, tilt 0.
+        double scenePan = (left + (walker.Width / 2) - 0.5) * WideWidth;
+        double sceneTilt = (0.5 - (top + (walker.Height / 2))) * WideHeight;
 
-        // The exact inverse of PtzGeometry.Absolute at the widest zoom.
+        // The exact inverse of PtzGeometry.Absolute at the zoom now: zoomed in, the picture is narrower and everything in it larger.
         double x = 0.5 + ((scenePan - _pan) / PictureWidth);
         double y = 0.5 - ((sceneTilt - _tilt) / PictureHeight);
+        double width = walker.Width * Narrowing;
+        double height = walker.Height * Narrowing;
         double boxNoise = noisy ? _camera.BoxNoise : 0;
         double speedNoise = noisy ? _camera.SpeedNoise : 0;
-        var box = new PictureBox(x - (walker.Width / 2) + Noise(boxNoise), y - (walker.Height / 2) + Noise(boxNoise), walker.Width, walker.Height);
-        return new TargetSighting(walker.TrackId, walker.Label, box, vx + Noise(speedNoise), vy + Noise(speedNoise), Now);
+        var box = new PictureBox(x - (width / 2) + Noise(boxNoise), y - (height / 2) + Noise(boxNoise), width, height);
+        return new TargetSighting(walker.TrackId, walker.Label, box, (vx * Narrowing) + Noise(speedNoise), (vy * Narrowing) + Noise(speedNoise), Now);
     }
 
     private double Noise(double spread)
@@ -354,7 +400,7 @@ internal sealed class VirtualPtzRig
         {
             case AutotrackStep step:
                 // The camera works out the position when the command arrives, from where it points then, as the service does.
-                PtzPoint? to = PtzGeometry.Absolute(step.X, step.Y, new PtzPoint(_pan, _tilt, 0), Range, Range, 0, _camera.PanShare, _camera.TiltShare);
+                PtzPoint? to = PtzGeometry.Absolute(step.X, step.Y, new PtzPoint(_pan, _tilt, _zoom), Range, Range, _zoom, _camera.PanShare, _camera.TiltShare);
                 Assert.NotNull(to);
                 _pending.Add(new Pending(at, command, to.Value, Now + _camera.StepTime));
                 break;
@@ -373,6 +419,7 @@ internal sealed class VirtualPtzRig
             switch (due.Command)
             {
                 case AutotrackStep:
+                    // The step was worked out at the zoom then; the zoom does not change while autotrack steps.
                     _panSpeed = 0;
                     _tiltSpeed = 0;
                     _step = (Now, due.SettledAt > Now ? due.SettledAt : Now, _pan, _tilt, due.To.Pan!.Value, due.To.Tilt!.Value);
@@ -388,16 +435,35 @@ internal sealed class VirtualPtzRig
                         tilt = 0;
                     }
 
-                    _panSpeed = Math.Sign(pan) * Snap(Math.Abs(pan)) * PictureWidth;
-                    _tiltSpeed = Math.Sign(tilt) * Snap(Math.Abs(tilt)) * PictureHeight;
+                    // A velocity turns the camera by an angle a second, whatever the zoom; zoomed in, that crosses more of the picture.
+                    _panSpeed = Math.Sign(pan) * Snap(Math.Abs(pan)) * WideWidth;
+                    _tiltSpeed = Math.Sign(tilt) * Snap(Math.Abs(tilt)) * WideHeight;
                     _velocityUntil = Now + velocity.Timeout;
+                    break;
+                case AutotrackPulse { Plan: var plan }:
+                    // A short timed turn: a velocity for the pulse's length.
+                    _step = null;
+                    _panSpeed = Math.Sign(plan.Pan) * Snap(Math.Abs(plan.Pan)) * WideWidth;
+                    _tiltSpeed = Math.Sign(plan.Tilt) * Snap(Math.Abs(plan.Tilt)) * WideHeight;
+                    _velocityUntil = Now + plan.Length;
+                    break;
+                case AutotrackZoom zoom:
+                    _zoomSpeed = Math.Sign(zoom.Velocity) * _camera.ZoomRate * Math.Abs(zoom.Velocity) / AutotrackFigures.ZoomVelocity;
+                    _zoomUntil = Now + zoom.Length;
                     break;
                 default:
                     _step = null;
                     _panSpeed = 0;
                     _tiltSpeed = 0;
+                    _zoomUntil = Now;
                     break;
             }
+        }
+
+        if (Now < _zoomUntil)
+        {
+            _zoom = Math.Clamp(_zoom + (_zoomSpeed * Tick.TotalSeconds), 0, 1);
+            _mostZoom = Math.Max(_mostZoom, _zoom);
         }
 
         if (_step is { } s)

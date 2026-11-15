@@ -3,6 +3,7 @@ using System.Globalization;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Autotrack;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -21,7 +22,11 @@ public sealed record PtzActionResult(bool Ok, bool Verified, string Note, PtzPre
 public sealed record PtzTiming(TimeSpan Prepare, TimeSpan Queue, TimeSpan Send);
 
 /// <summary>Where a camera points (<paramref name="Position"/>) on its absolute pan and tilt ranges.</summary>
-public sealed record PtzPlace(PtzPoint Position, PtzSpan Pan, PtzSpan Tilt);
+public sealed record PtzPlace(PtzPoint Position, PtzSpan Pan, PtzSpan Tilt)
+{
+    /// <summary>How far the camera is zoomed, a share of its absolute zoom range (0 the widest); null where it does not say (1k Task 12).</summary>
+    public double? ZoomLevel { get; init; }
+}
 
 /// <summary>A preset as the API shows it.</summary>
 public sealed record PtzPresetView(string Key, string Name, string Kind, string? Token, bool Missing, string? CameraName, PtzPoint? Position, DateTimeOffset? LastSeen, bool IsHome);
@@ -44,7 +49,8 @@ public sealed record PtzOffer(
     bool SelfTest,
     bool Nudge = false,
     bool CenterApproximate = false,
-    bool Follow = false);
+    bool Follow = false,
+    bool FollowZoom = false);
 
 public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer)
 {
@@ -335,7 +341,9 @@ public sealed partial class PtzService(
             CenterApproximate: move && clickRoute == PtzStepRoute.Pulses,
             // A camera nothing turns cannot follow; the box refuses it too (AutotrackApi.Off). The test's "does not move" takes Follow and
             // click to move away, unlike the pad, whose buttons stay (2026-10-29).
-            Follow: hasPtz && route != PtzStepRoute.None);
+            Follow: hasPtz && route != PtzStepRoute.None,
+            // Autotrack zooms by timed continuous zooms whatever turns the camera (1k Task 12): offered where it zooms and says how far.
+            FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
@@ -1253,7 +1261,7 @@ public sealed partial class PtzService(
                 return null;
             }
 
-            return new PtzPlace(Point(position), new PtzSpan(pan.Min, pan.Max), new PtzSpan(tilt.Min, tilt.Max));
+            return new PtzPlace(Point(position), new PtzSpan(pan.Min, pan.Max), new PtzSpan(tilt.Min, tilt.Max)) { ZoomLevel = AbsoluteZoomLevel(ptz.Node, position) };
         }
         catch (PtzProblemException)
         {

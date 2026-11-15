@@ -788,6 +788,11 @@ export interface PtzOffer {
   centerApproximate?: boolean;
   /** Something turns the camera, so it can follow; false: nothing does, and Follow is not offered. Older boxes leave it out (true). */
   follow?: boolean;
+  /**
+   * A follow can zoom to keep the target's size (1k Task 12): the camera zooms continuously and says how far, whatever turns it (steps or short timed turns).
+   * The Autotrack card offers `autotrack.zoom` only then. Older boxes leave it out (false).
+   */
+  followZoom?: boolean;
 }
 
 /** How a click to move and an autotrack step turn the camera now: its own steps, short timed turns, or nothing. */

@@ -28,9 +28,10 @@ public sealed record TargetSighting(long TrackId, string Label, PictureBox Box, 
 
 /// <summary>
 /// The camera's own commanded motion over a stretch of time, as the picture sees it: how fast the view turns, in shares of the picture a second, pan right and
-/// tilt up positive. A view turning right moves what stands still to the left.
+/// tilt up positive. A view turning right moves what stands still to the left. <paramref name="Scale"/> is the zoom (1k Task 12): the rate of the logarithm of
+/// the picture's size, so over t seconds everything grows by exp(Scale × t) about the middle of the picture; 0 is no zoom, negative a zoom out.
 /// </summary>
-public readonly record struct ImageMotion(DateTimeOffset From, DateTimeOffset To, double Pan, double Tilt);
+public readonly record struct ImageMotion(DateTimeOffset From, DateTimeOffset To, double Pan, double Tilt, double Scale = 0);
 
 /// <summary>Where a target will be: its aim point carried forward by its own velocity, less the camera's own motion (1k D7).</summary>
 public static class MotionPredictor
@@ -62,8 +63,37 @@ public static class MotionPredictor
             seconds = Math.Min(seconds, cap.TotalSeconds);
         }
 
-        (double pan, double tilt) = OwnShift(target.At, at, own);
-        return (x + (target.Vx * seconds) - pan, y + (target.Vy * seconds) + tilt);
+        return Carry(x + (target.Vx * seconds), y + (target.Vy * seconds), target.At, at, own);
+    }
+
+    /// <summary>
+    /// Where a point of the picture that stands still in the scene is at <paramref name="to"/>, from where it was at <paramref name="from"/>: grown away from the
+    /// middle by the camera's own zoom, and moved against its own pan and tilt. Autotrack never zooms while it turns the camera, so the order of the two does
+    /// not matter.
+    /// </summary>
+    public static (double X, double Y) Carry(double x, double y, DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ImageMotion>? own)
+    {
+        (double pan, double tilt) = OwnShift(from, to, own);
+        double scale = Math.Exp(OwnScale(from, to, own));
+        return (0.5 + (scale * (x - 0.5)) - pan, 0.5 + (scale * (y - 0.5)) + tilt);
+    }
+
+    /// <summary>The logarithm of how much the camera's own zoom grew the picture between <paramref name="from"/> and <paramref name="to"/> (0: no zoom).</summary>
+    public static double OwnScale(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ImageMotion>? own)
+    {
+        double scale = 0;
+        foreach (ImageMotion motion in own ?? [])
+        {
+            DateTimeOffset start = motion.From > from ? motion.From : from;
+            DateTimeOffset end = motion.To < to ? motion.To : to;
+            double overlap = (end - start).TotalSeconds;
+            if (overlap > 0)
+            {
+                scale += motion.Scale * overlap;
+            }
+        }
+
+        return scale;
     }
 
     /// <summary>

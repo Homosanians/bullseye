@@ -943,6 +943,9 @@ export const english = {
       maxDuration: 'Longest follow',
       maxDurationInfo:
         'The longest a follow lasts before the camera goes back, up to an hour. 0 means no limit.',
+      zoom: 'Zoom to keep the size',
+      zoomInfo:
+        "While following, the camera zooms in on a small person or vehicle and out of a large one, so it fills about a third of the picture's height. It zooms only while the target is in the middle, and all the way out when it loses the target, before it goes back. Only on cameras that zoom. Off unless switched on.",
       advanced: 'Advanced',
       deadZone: 'Dead zone',
       deadZoneInfo:

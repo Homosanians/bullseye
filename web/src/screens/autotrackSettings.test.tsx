@@ -231,6 +231,46 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(group).queryByRole('button', { name: 'Measure the response' })).toBeNull();
   });
 
+  test('zoom to keep the size is a switch, off by default, only on a camera that can zoom', async () => {
+    viewport(px);
+    const { form } = await openCamera('yard', 'Yard', autotrackOn);
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    expect(within(group).getByRole('switch', { name: 'Zoom to keep the size' })).not.toBeChecked();
+    cleanup();
+
+    // The same camera, as a box says it cannot zoom for a follow: no switch that would do nothing there.
+    const mock = createMockControlPlane(Date.now());
+    const client = createApiClient({
+      fetch: async (input, init) => {
+        const response = await mock.fetch(input, init);
+        if (!input.endsWith('/ptz/capabilities')) return response;
+        const body = (await response.json()) as { offer: Record<string, unknown> };
+        return new Response(
+          JSON.stringify({ ...body, offer: { ...body.offer, followZoom: false } }),
+          {
+            status: response.status,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      },
+    });
+    await autotrackOn(client);
+    window.location.hash = '#/settings/cameras/yard/settings';
+    render(
+      <ApiContext value={client}>
+        <Routed />
+      </ApiContext>,
+    );
+    const panel = await screen.findByRole(
+      width() === 375 ? 'dialog' : 'complementary',
+      { name: 'Yard' },
+      { timeout: 5_000 },
+    );
+    const plain = await within(panel).findByRole('region', { name: 'Autotrack' });
+    await within(plain).findByRole('switch', { name: 'Autotrack' });
+    expect(within(plain).queryByRole('switch', { name: 'Zoom to keep the size' })).toBeNull();
+  });
+
   test('no sideways scroll at 375 px: the rows wrap, nothing is set wider than the panel', async () => {
     viewport(px);
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);

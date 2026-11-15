@@ -125,7 +125,8 @@ public sealed record PtzRewrittenModel(PtzActionModel Result, IReadOnlyList<PtzU
 /// <summary>
 /// What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics. <paramref name="CenterApproximate"/>: click to
 /// move turns the camera by short timed turns, as its steps were seen not to turn it (2026-11-15). <paramref name="Follow"/>: the camera can follow (something
-/// turns it); autotrack's settings decide the rest.
+/// turns it); autotrack's settings decide the rest. <paramref name="FollowZoom"/>: a follow can zoom to keep the target's size (1k Task 12: the camera zooms
+/// continuously and says how far), so the Autotrack card offers <c>autotrack.zoom</c>.
 /// </summary>
 public sealed record PtzOfferModel(
     bool Move,
@@ -141,7 +142,8 @@ public sealed record PtzOfferModel(
     bool SelfTest,
     bool Nudge,
     bool CenterApproximate,
-    bool Follow);
+    bool Follow,
+    bool FollowZoom);
 
 /// <summary>
 /// What click to move's moves were seen to do (2026-11-15). <paramref name="Route"/>: how a click and an autotrack step turn the camera now, <c>steps</c>,
@@ -990,7 +992,7 @@ public static class PtzApi
             caps.CanMoveDiagonally,
             caps.Reasons,
             caps.LeftoverTestPreset,
-            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge, offer.CenterApproximate, offer.Follow),
+            new PtzOfferModel(offer.Move, offer.Zoom, offer.Center, offer.Presets, offer.SavePreset, offer.SaveStorage, offer.RemovePreset, offer.GoHome, offer.SetHome, offer.HomeKind, offer.SelfTest, offer.Nudge, offer.CenterApproximate, offer.Follow, offer.FollowZoom),
             node is null ? null : new PtzNodeModel(node.ContinuousPanTilt, node.ContinuousZoom, node.RelativePanTilt, node.RelativeFov, node.RelativeZoom, node.Absolute, node.MaxPresets, node.HomeClaimed),
             new PtzHomeModel(offer.GoHome, offer.SetHome),
             node is null ? [] : new PtzStepSpaces(node.RelativeFov, node.RelativePanTilt, node.Absolute && (caps.CanReportPosition || !view.Tested)).Modes,

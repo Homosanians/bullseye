@@ -466,6 +466,7 @@ export function createMockPtz(
       nudge: true,
       centerApproximate: state.stepsIgnored,
       follow: turns,
+      followZoom: turns,
     };
     return {
       hasPtz: true,
