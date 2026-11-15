@@ -71,7 +71,12 @@ async function start() {
       100_000,
       Number(new URLSearchParams(window.location.search).get('events') ?? 0) || 0,
     );
+    // ?modules=<id>,<id> starts with those modules on (below); the demo has their models.
+    const startOn = (new URLSearchParams(window.location.search).get('modules') ?? '')
+      .split(',')
+      .filter((id) => id !== '');
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
+      ...(startOn.length > 0 ? { modelsFor: startOn } : {}),
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(signedInAs !== null ? { as: signedInAs } : {}),
       // ?cameras=<n> gives the demo box n cameras: more than its 10 for a grid taller than the
@@ -110,9 +115,6 @@ async function start() {
     // ?modules=<id>,<id> starts with those modules on, each by the switch the box lists for it, so
     // their screens show the demo's data (?modules=plates lists the demo's plate reads). The ids
     // come from the address: core code names no module.
-    const startOn = (new URLSearchParams(window.location.search).get('modules') ?? '')
-      .split(',')
-      .filter((id) => id !== '');
     if (startOn.length > 0) {
       const listed = (await (await box.fetch('api/v1/modules')).json()) as ModuleInfo[];
       const values = Object.fromEntries(

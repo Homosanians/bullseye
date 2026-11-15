@@ -31,7 +31,12 @@
   "metrics": [
     { "id": "object_jobs", "label": "metrics.objectJobs", "unit": "count", "kind": "counter" },
     { "id": "scene_jobs", "label": "metrics.sceneJobs", "unit": "count", "kind": "counter" },
-    { "id": "scenes_extended", "label": "metrics.scenesExtended", "unit": "count", "kind": "counter" },
+    {
+      "id": "scenes_extended",
+      "label": "metrics.scenesExtended",
+      "unit": "count",
+      "kind": "counter"
+    },
     { "id": "query_ms", "label": "metrics.queryMs", "unit": "ms", "kind": "gauge" },
     { "id": "index_rows", "label": "metrics.indexRows", "unit": "count", "kind": "gauge" },
     { "id": "text_encodes", "label": "metrics.textEncodes", "unit": "count", "kind": "counter" }
@@ -68,7 +73,11 @@
         "target": "intelligence",
         "title": "Smart search",
         "order": 120,
-        "rows": ["smart_search.min_confidence", "smart_search.scene_interval", "smart_search.vector_days"]
+        "rows": [
+          "smart_search.min_confidence",
+          "smart_search.scene_interval",
+          "smart_search.vector_days"
+        ]
       },
       {
         "target": "camera.detection",

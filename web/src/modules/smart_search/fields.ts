@@ -13,7 +13,16 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'analysis.smart_search': {
     control: 'onoff',
     label: 'Smart search',
-    keywords: ['search', 'describe', 'description', 'colour', 'color', 'clothing', 'sentence', 'module'],
+    keywords: [
+      'search',
+      'describe',
+      'description',
+      'colour',
+      'color',
+      'clothing',
+      'sentence',
+      'module',
+    ],
   },
   'smart_search.min_confidence': {
     control: 'number',

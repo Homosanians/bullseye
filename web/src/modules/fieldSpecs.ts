@@ -87,11 +87,7 @@ export interface FieldWords {
 }
 
 export type FieldSpec =
-  | NumberFieldSpec
-  | DurationFieldSpec
-  | OnOffFieldSpec
-  | RankedFieldSpec
-  | CustomFieldSpec;
+  NumberFieldSpec | DurationFieldSpec | OnOffFieldSpec | RankedFieldSpec | CustomFieldSpec;
 
 /** What a module's `fields.ts` exports. */
 export interface FieldsModule {

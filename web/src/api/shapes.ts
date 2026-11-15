@@ -260,6 +260,20 @@ import {
   type ReplayValues,
   type TraceBox,
   type TraceRecord,
+  SMART_SEARCH_ITEM_KINDS,
+  SMART_SEARCH_NOT_SEARCHED,
+  SMART_SEARCH_REASON_KINDS,
+  SMART_SEARCH_SCENE_TRIGGERS,
+  SMART_SEARCH_TEXT_NOT_READ,
+  SMART_SEARCH_WORDS,
+  type SmartSearchAnswer,
+  type SmartSearchAttribute,
+  type SmartSearchItem,
+  type SmartSearchObject,
+  type SmartSearchReason,
+  type SmartSearchScene,
+  type SmartSearchVocabulary,
+  type SmartSearchVocabularyEntry,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -3059,3 +3073,79 @@ export function readReplayTraceMessage(value: unknown): ReplayTraceMessage | nul
 /** Whether a value is a message of a replay's socket, as `readReplayTraceMessage` reads it. */
 export const isReplayTraceMessage = (value: unknown): value is ReplayTraceMessage =>
   readReplayTraceMessage(value) !== null;
+
+// ---------- Phase 1g: Smart search ----------
+
+const isSmartSearchReason = (value: unknown): value is SmartSearchReason =>
+  isRecord(value) &&
+  isOneOf(SMART_SEARCH_REASON_KINDS, value.kind) &&
+  isString(value.label) &&
+  isNumber(value.score) &&
+  isOneOf(SMART_SEARCH_WORDS, value.word);
+
+const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
+  isRecord(value) &&
+  isOneOf(SMART_SEARCH_ITEM_KINDS, value.kind) &&
+  isString(value.id) &&
+  isString(value.cameraId) &&
+  isIso(value.from) &&
+  isIso(value.to) &&
+  isNumber(value.score) &&
+  Array.isArray(value.reasons) &&
+  value.reasons.every(isSmartSearchReason);
+
+export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer =>
+  isRecord(value) &&
+  Array.isArray(value.items) &&
+  value.items.every(isSmartSearchItem) &&
+  Array.isArray(value.notSearched) &&
+  value.notSearched.every(
+    (one) =>
+      isRecord(one) &&
+      isString(one.cameraId) &&
+      isIso(one.from) &&
+      isIso(one.to) &&
+      isOneOf(SMART_SEARCH_NOT_SEARCHED, one.why),
+  ) &&
+  (value.textNotRead === null || isOneOf(SMART_SEARCH_TEXT_NOT_READ, value.textNotRead));
+
+const isSmartSearchAttribute = (value: unknown): value is SmartSearchAttribute =>
+  isRecord(value) &&
+  isString(value.attribute) &&
+  isString(value.value) &&
+  isNumber(value.confidence) &&
+  (value.word === null || isOneOf(SMART_SEARCH_WORDS, value.word)) &&
+  isString(value.model) &&
+  isString(value.modelVersion);
+
+export const isSmartSearchObject = (value: unknown): value is SmartSearchObject =>
+  isRecord(value) &&
+  Array.isArray(value.attributes) &&
+  value.attributes.every(isSmartSearchAttribute) &&
+  (value.vector === null ||
+    (isRecord(value.vector) &&
+      isString(value.vector.model) &&
+      isString(value.vector.modelVersion)));
+
+export const isSmartSearchScene = (value: unknown): value is SmartSearchScene =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  isIso(value.from) &&
+  isIso(value.to) &&
+  isOneOf(SMART_SEARCH_SCENE_TRIGGERS, value.trigger) &&
+  isString(value.stillUrl);
+
+const isSmartSearchVocabularyEntry = (value: unknown): value is SmartSearchVocabularyEntry =>
+  isRecord(value) &&
+  isString(value.attribute) &&
+  isString(value.word) &&
+  Array.isArray(value.labels) &&
+  value.labels.every(isString) &&
+  Array.isArray(value.values) &&
+  value.values.every((one) => isRecord(one) && isString(one.value) && isString(one.word));
+
+export const isSmartSearchVocabulary = (value: unknown): value is SmartSearchVocabulary =>
+  isRecord(value) &&
+  isNumber(value.version) &&
+  Array.isArray(value.items) &&
+  value.items.every(isSmartSearchVocabularyEntry);

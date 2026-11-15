@@ -3470,6 +3470,23 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Stays at least / Stays at least [ The came ] min</span>])}
       />
       <FilterDoDont
+        title="A module's length of time"
+        why="A module's field spec drew a length of time as a number with a fixed unit: 300 s where the core's own rows say 5 min, and an hour typed as 3600."
+        good={
+          <SettingRow label="Describe the whole picture every" labelFor="group">
+            <DurationField
+              label="Describe the whole picture every"
+              hideLabel
+              min={0}
+              max={3600}
+              seconds={300}
+              onChange={() => undefined}
+            />
+          </SettingRow>
+        }
+        bad={bad([<span key="a">Describe the whole picture every [ 300 ] s</span>])}
+      />
+      <FilterDoDont
         title="One segmented look"
         why="Two looks side by side: Only | All except a raised pill in a track, Everyone | Chosen people an outlined box with dividers. SegmentedControl has one look, no variant."
         good={

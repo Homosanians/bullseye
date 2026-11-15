@@ -34,7 +34,8 @@ public sealed class ReindexApiTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"api/v1/reindex/{id}/cancel", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/reindex/none")).StatusCode);
         JsonElement stale = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/reindex/stale");
-        Assert.Equal("plates", Assert.Single(stale.GetProperty("items").EnumerateArray()).GetProperty("module").GetString());
+        // Every module with tier-2 work is listed, plates among them.
+        Assert.Contains(stale.GetProperty("items").EnumerateArray(), item => item.GetProperty("module").GetString() == "plates");
 
         // A run still going: cancelled once and audited once; the admin is shown by name, stored by id.
         LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
