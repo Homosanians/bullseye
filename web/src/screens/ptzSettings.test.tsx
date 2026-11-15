@@ -279,6 +279,45 @@ test('a PTZ setting a camera has set can go back to the global value, with the r
   expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
+test('taking the global value back by hand on a camera leaves no override and nothing to save', async () => {
+  const { user, form, panel } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  await user.click(within(section).getByRole('radio', { name: 'Buttons' }));
+  expect(
+    within(section).getByRole('button', { name: /Use the global value for PTZ control/ }),
+  ).toBeInTheDocument();
+
+  // The same value as the global one is no override: no mark, no reset, nothing to save.
+  await user.click(within(section).getByRole('radio', { name: 'Joystick' }));
+  expect(within(section).getByRole('radio', { name: 'Joystick' })).toBeChecked();
+  expect(
+    within(section).queryByRole('button', { name: /Use the global value for PTZ control/ }),
+  ).toBeNull();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('a saved camera value taken back to the global one by hand follows the global value once saved', async () => {
+  const { user, form, panel } = await openCamera('Yard');
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  await user.click(within(section).getByRole('radio', { name: 'Buttons' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  await user.click(within(section).getByRole('radio', { name: 'Joystick' }));
+  expect(
+    within(section).getByText('Follows the global setting again when saved.'),
+  ).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+  expect(
+    within(section).queryByRole('button', { name: /Use the global value for PTZ control/ }),
+  ).toBeNull();
+});
+
 test('the global PTZ card holds the same rows, with a button speed between 0.1 and 1 that is refused outside it', async () => {
   window.location.hash = '#/settings/cameras';
   const box = createMockControlPlane();

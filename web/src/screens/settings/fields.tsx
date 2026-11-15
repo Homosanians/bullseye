@@ -135,8 +135,8 @@ export function caption(
   const stored = scope.stored(path);
   if (!stored) return { marked: false };
   const words = format ?? ((value: SettingData | null) => describeValue(value, stored.unit));
-  const edit = scope.draft[path];
-  if (edit?.inherit) {
+  const draft = scope.draft[path];
+  if (draft?.inherit && stored.source === layer) {
     return {
       description:
         layer === 'global'
@@ -145,6 +145,8 @@ export function caption(
       marked: false,
     };
   }
+  // An edit back to the inherited value, on a layer that holds nothing, changes nothing.
+  const edit = draft?.inherit ? undefined : draft;
   const own = edit !== undefined || stored.source === layer;
   const inherited = scope.inherited(path);
   const effective = edit !== undefined ? edit.wire : stored.value;

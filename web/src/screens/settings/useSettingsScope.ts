@@ -253,7 +253,13 @@ export function useSettingsScope({
     stored,
     draft,
     setDraft: (path, next) => {
-      setDraftState((was) => ({ ...was, [path]: next }));
+      // On a camera, taking the value it would inherit anyway is no override: it returns to
+      // following the global setting, so a later global change still reaches it.
+      const inherited =
+        layer === 'camera' && !next.inherit && next.complete ? inheritedValue(path) : undefined;
+      const edit =
+        inherited !== undefined && same(next.wire, inherited) ? { ...next, inherit: true } : next;
+      setDraftState((was) => ({ ...was, [path]: edit }));
       // The message was about the old value.
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
     },
