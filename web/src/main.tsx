@@ -11,7 +11,7 @@ import { chooseLocale } from './i18n/locale';
 import { CATALOG_WAIT_MS, startI18n } from './i18n/startI18n';
 import { createApiClient, createShareClient, type Fetch } from './api/client';
 import { ApiContext, ShareClientContext } from './api/context';
-import type { BoxEventModel } from './api/types';
+import type { BoxEventModel, ModuleInfo } from './api/types';
 import { BoxTimeProvider } from './time/boxTime';
 import { browserZone } from './screens/zoneClock';
 import { sessionLost } from './api/sessionLost';
@@ -107,12 +107,23 @@ async function start() {
         body: JSON.stringify({ values: { 'autotrack.enabled': true, 'detection.enabled': true } }),
       });
     }
-    // ?plates=on starts with the licence plates module on, so the Plates screen lists the demo's reads.
-    if (new URLSearchParams(window.location.search).get('plates') === 'on') {
+    // ?modules=<id>,<id> starts with those modules on, each by the switch the box lists for it, so
+    // their screens show the demo's data (?modules=plates lists the demo's plate reads). The ids
+    // come from the address: core code names no module.
+    const startOn = (new URLSearchParams(window.location.search).get('modules') ?? '')
+      .split(',')
+      .filter((id) => id !== '');
+    if (startOn.length > 0) {
+      const listed = (await (await box.fetch('api/v1/modules')).json()) as ModuleInfo[];
+      const values = Object.fromEntries(
+        listed
+          .filter((module) => startOn.includes(module.id) && module.switch !== '')
+          .map((module) => [module.switch, true]),
+      );
       await box.fetch('api/v1/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: { 'analysis.plates': true } }),
+        body: JSON.stringify({ values }),
       });
     }
     // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
