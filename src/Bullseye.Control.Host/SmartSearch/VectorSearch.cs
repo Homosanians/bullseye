@@ -58,6 +58,12 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     public IReadOnlyList<RankedOwner> Query(VectorQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
+        float[] q = QuantizedVectorIndex.Unit(query.Vector, nameof(query));
+        if (QuantizedVectorIndex.IsZero(q))
+        {
+            return [];
+        }
+
         QuantizedVectorIndex index;
         lock (_gate)
         {
@@ -70,14 +76,12 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
             index = _index ??= Build();
         }
 
-        var ranking = new VectorRanking();
-        DateTimeOffset? residentFrom = index.Scan(query, ranking);
-        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, line, ranking) : 0);
-
         // The int8 scores pick the candidates; the answer's scores, which its words are read from, are float32. An int8 score is within
-        // about 0.005 of the float one, so the best twice k (at least k + RescoreMargin) are scored again and the best k of those answered.
-        IReadOnlyList<RankedOwner> candidates = ranking.Top(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
-        return Rescore(query, candidates);
+        // about 0.005 of the float one, so the best twice k (at least k + RescoreMargin) are held and scored again, and the best k answered.
+        var ranking = new VectorRanking(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
+        DateTimeOffset? residentFrom = index.Scan(query, q, ranking);
+        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, q, line, ranking) : 0);
+        return Rescore(query, q, ranking.Top());
     }
 
     /// <summary>How many candidates beyond k are scored again in float, at least.</summary>
@@ -90,14 +94,18 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     public IReadOnlyList<RankedOwner> Rescore(VectorQuery query, IReadOnlyList<RankedOwner> candidates)
     {
         ArgumentNullException.ThrowIfNull(query);
+        return Rescore(query, QuantizedVectorIndex.Unit(query.Vector, nameof(query)), candidates);
+    }
+
+    private IReadOnlyList<RankedOwner> Rescore(VectorQuery query, float[] q, IReadOnlyList<RankedOwner> candidates)
+    {
         ArgumentNullException.ThrowIfNull(candidates);
-        if (candidates.Count == 0)
+        if (candidates.Count == 0 || QuantizedVectorIndex.IsZero(q))
         {
             return [];
         }
 
-        float[] q = QuantizedVectorIndex.Unit(query.Vector, nameof(query));
-        var ranking = new VectorRanking();
+        var ranking = new VectorRanking(query.K);
         using SqliteConnection connection = logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
         string cameras = query.Cameras is null ? string.Empty : " AND camera IN (SELECT value FROM json_each($cameras))";
@@ -132,7 +140,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
             }
         }
 
-        return ranking.Top(query.K);
+        return ranking.Top();
     }
 
     /// <summary>The cosine of a unit query and a stored vector, in float32.</summary>
@@ -148,7 +156,10 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         return score;
     }
 
-    /// <summary>Reads these owners' rows again from the database, after they were written or changed; nothing while the index is not built.</summary>
+    /// <summary>
+    /// Reads these owners' rows again from the database, after they were written or changed, and puts them in the index in place of the
+    /// ones it held, in one step (a query never sees the owners missing); nothing while the index is not built.
+    /// </summary>
     public void Refresh(string ownerKind, IReadOnlyCollection<string> ownerIds)
     {
         ArgumentNullException.ThrowIfNull(ownerKind);
@@ -160,7 +171,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
                 return;
             }
 
-            index.Remove(ownerKind, ownerIds);
+            var rows = new List<VectorRow>();
             using SqliteConnection connection = logs.Connect();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = $"""
@@ -176,9 +187,11 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
             {
                 if (Row(reader) is { } row)
                 {
-                    index.Add(row);
+                    rows.Add(row);
                 }
             }
+
+            index.Replace(ownerKind, ownerIds, rows);
         }
     }
 
@@ -269,34 +282,14 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// Scores the rows before <paramref name="line"/> from the database: objects whose moment is in the query's time, and scenes whose span
     /// meets it. Returns how many rows it read.
     /// </summary>
-    private int ReadOlder(VectorQuery query, DateTimeOffset line, VectorRanking ranking)
+    private int ReadOlder(VectorQuery query, float[] q, DateTimeOffset line, VectorRanking ranking)
     {
-        float[] q = QuantizedVectorIndex.Unit(query.Vector, nameof(query));
         long from = query.From.ToUnixTimeMilliseconds(), to = query.To.ToUnixTimeMilliseconds(), before = line.ToUnixTimeMilliseconds();
-        string cameras = query.Cameras is null ? string.Empty : " AND camera IN (SELECT value FROM json_each($cameras))";
         using SqliteConnection connection = logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        // Objects through embeddings_by_module_time by their moment (only when the time reaches before the line); scenes by their span.
-        string objects = from < before
-            ? $"""
-                SELECT * FROM (
-                    SELECT 'object' AS owner_kind, e.owner_id, o.camera_id AS camera, e.created_ms AS at_ms, e.vector, e.dim
-                    FROM embeddings e INDEXED BY embeddings_by_module_time JOIN objects o ON o.id = e.owner_id
-                    WHERE e.module = $module AND e.owner_kind = 'object' AND e.kind = $kind AND e.created_ms >= $from AND e.created_ms <= $to
-                        AND e.created_ms < $before AND e.model = $model AND e.model_version = $version)
-                WHERE 1 = 1{cameras}
-                UNION ALL
-                """
-            : string.Empty;
-        command.CommandText = $"""
-            {objects}
-            SELECT * FROM (
-                SELECT 'scene' AS owner_kind, e.owner_id, s.camera_id AS camera, s.from_ms AS at_ms, e.vector, e.dim
-                FROM embeddings e INDEXED BY embeddings_by_module_time JOIN smart_search_scenes s ON s.id = e.owner_id
-                WHERE e.module = $module AND e.owner_kind = 'scene' AND e.kind = $kind AND e.created_ms < $before
-                    AND e.model = $model AND e.model_version = $version AND s.from_ms <= $to AND s.to_ms >= $from)
-            WHERE 1 = 1{cameras};
-            """;
+        // Objects by their moment, only when the time reaches before the line; scenes by their span.
+        command.CommandText = (from < before ? OlderObjects(query.Cameras is not null) + " UNION ALL " : string.Empty)
+            + OlderScenes(query.Cameras is not null) + ";";
         command.Parameters.AddWithValue("$module", _module);
         command.Parameters.AddWithValue("$kind", Kind);
         command.Parameters.AddWithValue("$from", from);
@@ -320,6 +313,32 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
 
         return read;
     }
+
+    /// <summary>
+    /// The objects' rows before the line (<c>$before</c>) whose moment is in the query's time, through <c>embeddings_by_module_time</c>: a
+    /// range on the moment, so a row outside it is never read.
+    /// </summary>
+    internal static string OlderObjects(bool cameras) => $"""
+        SELECT * FROM (
+            SELECT 'object' AS owner_kind, e.owner_id, o.camera_id AS camera, e.created_ms AS at_ms, e.vector, e.dim
+            FROM embeddings e INDEXED BY embeddings_by_module_time JOIN objects o ON o.id = e.owner_id
+            WHERE e.module = $module AND e.owner_kind = 'object' AND e.kind = $kind AND e.created_ms >= $from AND e.created_ms <= $to
+                AND e.created_ms < $before AND e.model = $model AND e.model_version = $version)
+        WHERE 1 = 1{(cameras ? " AND camera IN (SELECT value FROM json_each($cameras))" : string.Empty)}
+        """;
+
+    /// <summary>
+    /// The scenes before the line (<c>$before</c>, by when each was made, which is its vector's <c>created_ms</c>) whose span meets the
+    /// query's time, driven from <c>smart_search_scenes_by_end</c>: a range on the end, so a scene that ended before the query's time is
+    /// never read, and a scene's vector is fetched only once the scene is chosen (through <c>embeddings_by_owner</c>; a CROSS JOIN, so the planner keeps that order).
+    /// </summary>
+    internal static string OlderScenes(bool cameras) => $"""
+        SELECT 'scene' AS owner_kind, s.id, s.camera_id AS camera, s.from_ms AS at_ms, e.vector, e.dim
+        FROM smart_search_scenes s INDEXED BY smart_search_scenes_by_end
+        CROSS JOIN embeddings e INDEXED BY embeddings_by_owner ON e.owner_kind = 'scene' AND e.owner_id = s.id AND e.kind = $kind
+        WHERE s.to_ms >= $from AND s.from_ms <= $to AND s.created_ms < $before AND s.model = $model AND s.model_version = $version
+            AND e.module = $module{(cameras ? " AND s.camera_id IN (SELECT value FROM json_each($cameras))" : string.Empty)}
+        """;
 
     /// <summary>A row of <see cref="RowSelect"/>; null when its owner is gone (a vector the purge is about to take).</summary>
     private static VectorRow? Row(SqliteDataReader reader) => reader.IsDBNull(2)

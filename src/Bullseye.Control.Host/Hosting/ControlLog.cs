@@ -944,6 +944,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The smart search scenes and vectors of {Camera} could not be swept ({ErrorType}); the next sweep tries again")]
     public static partial void ScenesNotSwept(ILogger logger, string camera, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The vector index could not read an object's stored vectors again ({ErrorType}); the object may be missing from vector search until the index is next built")]
+    public static partial void VectorIndexNotRefreshed(ILogger logger, string errorType);
+
     // The alert rule and the camera events that wake the detector.
     [LoggerMessage(Level = LogLevel.Information, Message = "The detector's {Label} on {Camera} alerted in zone {Zone}")]
     public static partial void DetectorAlerted(ILogger logger, string camera, string label, string zone);

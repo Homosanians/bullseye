@@ -353,6 +353,87 @@ public sealed class VectorIndexTests : IDisposable
     }
 
     [Fact]
+    public void A_zero_query_finds_nothing()
+    {
+        var index = new QuantizedVectorIndex();
+        index.Add(ObjectRow("a", "gate", At(1), Along(0)));
+        AnObject("a", "gate");
+        AVector("a", At(1), Along(0));
+        var search = new VectorSearch(_logs.Database, Module, () => true);
+
+        Assert.Empty(index.Query(Ask(new float[Dim])));
+        Assert.Empty(search.Query(Ask(new float[Dim])));
+    }
+
+    [Fact]
+    public void Replacing_an_owners_rows_swaps_them_in_one_step_and_an_owner_with_none_needs_no_removal()
+    {
+        var index = new QuantizedVectorIndex();
+        index.Add(ObjectRow("a", "gate", At(1), Along(0)));
+        index.Add(ObjectRow("b", "gate", At(1), Along(3)));
+
+        index.Replace("object", ["a"], [ObjectRow("a", "gate", At(2), Along(1)), ObjectRow("a", "gate", At(3), Along(2))]);
+        index.Replace("object", ["new"], [ObjectRow("new", "door", At(4), Along(0))]);
+
+        Assert.Equal(4, index.Rows);
+        RankedOwner a = Assert.Single(index.Query(Ask(Along(1), k: 10)), hit => hit.OwnerId == "a");
+        Assert.Equal(At(2), a.At);
+        Assert.Equal("new", index.Query(Ask(Along(0), k: 1))[0].OwnerId);
+    }
+
+    [Fact]
+    public void Older_scenes_are_read_by_their_end_so_a_query_of_the_last_hour_reads_no_scene_that_ended_before_it()
+    {
+        foreach (bool cameras in new[] { false, true })
+        {
+            string plan = Plan(VectorSearch.OlderScenes(cameras));
+            Assert.Contains("SEARCH s USING INDEX smart_search_scenes_by_end (to_ms>?)", plan, StringComparison.Ordinal);
+            Assert.True(plan.Contains("SEARCH e USING INDEX embeddings_by_owner (owner_kind=? AND owner_id=? AND kind=?)", StringComparison.Ordinal), plan);
+            Assert.DoesNotContain("SCAN s", plan, StringComparison.Ordinal);
+            Assert.DoesNotContain("SCAN e", plan, StringComparison.Ordinal);
+        }
+
+        // And it answers: a scene of the hour is found past the line, one that ended before the hour is not.
+        AScene("gate", At(-600), At(-590), Along(0, seed: 1));
+        Scene recent = AScene("gate", At(-50), At(-5), Along(0, seed: 2));
+        AnObject("newest", "gate");
+        AVector("newest", At(0), Along(5));
+        var search = new VectorSearch(_logs.Database, Module, () => true, residentBytes: QuantizedVectorIndex.BytesPerRow(Dim, ownerIdLength: 6));
+
+        IReadOnlyList<RankedOwner> hits = search.Query(Ask(Along(0), from: At(-60), to: At(0)));
+
+        Assert.Contains(hits, hit => hit.OwnerId == recent.Id);
+        Assert.Equal(1, search.ColdRowsRead);
+    }
+
+    /// <summary>The query plan of a statement, its parameters bound, one step a line.</summary>
+    private string Plan(string sql)
+    {
+        using SqliteConnection connection = _logs.Database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + sql;
+        foreach ((string name, object value) in new (string, object)[]
+        {
+            ("$module", Module), ("$kind", "image"), ("$from", 1L), ("$to", 2L), ("$before", 3L), ("$model", Model), ("$version", "1"), ("$cameras", "[\"gate\"]"),
+        })
+        {
+            if (sql.Contains(name, StringComparison.Ordinal))
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+        }
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        var steps = new List<string>();
+        while (reader.Read())
+        {
+            steps.Add(reader.GetString(3));
+        }
+
+        return string.Join('\n', steps);
+    }
+
+    [Fact]
     public void The_catalogue_gives_a_models_bands_by_its_embed_model_and_version()
     {
         var catalogue = new ModelCatalogue("""

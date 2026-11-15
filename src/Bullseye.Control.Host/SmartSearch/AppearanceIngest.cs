@@ -194,8 +194,19 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        // A re-index replaced the object's vectors: the index reads them again either way.
-        Index?.Refresh(OwnerKind, [objectId]);
+        // A re-index replaced the object's vectors: the index reads them again either way. The answer is stored: a failure here never
+        // fails the job or has it tried again.
+        try
+        {
+            Index?.Refresh(OwnerKind, [objectId]);
+        }
+#pragma warning disable CA1031 // see the comment above
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
+
         Event(row, reindex);
     }
 

@@ -32,7 +32,7 @@ public sealed class ScoreBands
     }
 
     /// <summary>
-    /// The bands of a catalogue entry's <c>scoreBands</c>; null when there are none, or when a language lacks either number (no word is
+    /// The bands of a catalogue entry's <c>scoreBands</c>; null when there are none, or when a language lacks either number or its good is above its strong (no word is
     /// then better than a guessed one).
     /// </summary>
     public static ScoreBands? Parse(JsonNode? node)
@@ -45,7 +45,7 @@ public sealed class ScoreBands
         var bands = new Dictionary<string, ScoreBand>(StringComparer.Ordinal);
         foreach ((string language, JsonNode? value) in languages)
         {
-            if (value is not JsonObject band || Number(band["good"]) is not { } good || Number(band["strong"]) is not { } strong)
+            if (value is not JsonObject band || Number(band["good"]) is not { } good || Number(band["strong"]) is not { } strong || good > strong)
             {
                 return null;
             }
@@ -60,13 +60,13 @@ public sealed class ScoreBands
         node is JsonValue value && value.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
 }
 
-/// <summary>A query's language, read from its letters alone (1g D13, amended): Latin is English, Cyrillic Russian.</summary>
+/// <summary>A query's language, read from its letters alone (1g D13, amended): any Cyrillic letter makes it Russian, else any Latin letter English.</summary>
 public static class QueryLanguage
 {
     public const string English = "en";
     public const string Russian = "ru";
 
-    /// <summary>The language of the text's letters; null when it has both scripts, another script, or no letters.</summary>
+    /// <summary>The language of the text's letters; null when it has neither Cyrillic nor Latin ones (the lower band then).</summary>
     public static string? Of(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -86,18 +86,10 @@ public static class QueryLanguage
             {
                 cyrillic = true;
             }
-            else
-            {
-                return null;
-            }
         }
 
-        return (latin, cyrillic) switch
-        {
-            (true, false) => English,
-            (false, true) => Russian,
-            _ => null,
-        };
+        // A Russian sentence often names a make or a word in Latin letters ("красная BMW"): any Cyrillic makes it Russian.
+        return cyrillic ? Russian : latin ? English : null;
     }
 }
 

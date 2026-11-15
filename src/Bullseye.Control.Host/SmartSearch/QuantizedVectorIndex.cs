@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Bullseye.Control.Domain.SmartSearch;
 
 namespace Bullseye.Control.Host.SmartSearch;
@@ -85,6 +86,9 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Model, string Version), Segment> _segments = [];
     private readonly Dictionary<string, string> _cameras = new(StringComparer.Ordinal);
+
+    /// <summary>How many rows each owner has held, so a removal of owners that have none scans nothing.</summary>
+    private readonly Dictionary<(bool Scene, string Id), int> _owners = [];
     private long _residentFromMs = long.MinValue;
     private long _bytes;
     private int _rows;
@@ -143,36 +147,64 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     {
         ArgumentNullException.ThrowIfNull(row);
         float[] unit = Unit(row.Vector, nameof(row));
-        long at = row.At.ToUnixTimeMilliseconds();
         lock (_gate)
         {
-            if (at < _residentFromMs)
-            {
-                return;
-            }
-
-            if (!_segments.TryGetValue((row.Model, row.ModelVersion), out Segment? segment))
-            {
-                segment = new Segment(unit.Length);
-                _segments[(row.Model, row.ModelVersion)] = segment;
-            }
-            else if (segment.Dim != unit.Length)
-            {
-                throw new ArgumentException($"The rows of {row.Model} {row.ModelVersion} have {segment.Dim} dimensions, not {unit.Length}.", nameof(row));
-            }
-
-            // Cameras are few: each id is held once, whatever string the row came with.
-            if (!_cameras.TryGetValue(row.CameraId, out string? camera))
-            {
-                camera = row.CameraId;
-                _cameras[camera] = camera;
-            }
-
-            segment.Append(unit, row.OwnerKind == SceneOwner, row.OwnerId, camera, at, row.From.ToUnixTimeMilliseconds(), row.To.ToUnixTimeMilliseconds());
-            _rows++;
-            _bytes += RowBytes(unit.Length, row.OwnerId);
-            Evict();
+            AddLocked(row, unit);
         }
+    }
+
+    /// <summary>
+    /// Replaces every row of these owners of one kind with <paramref name="rows"/>, in one step: a query never sees the owners with no rows
+    /// in between.
+    /// </summary>
+    /// <exception cref="ArgumentException">A row is empty, not finite, or of another length than its model and version's rows.</exception>
+    public void Replace(string ownerKind, IReadOnlyCollection<string> ownerIds, IReadOnlyList<VectorRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(ownerKind);
+        ArgumentNullException.ThrowIfNull(ownerIds);
+        ArgumentNullException.ThrowIfNull(rows);
+        float[][] units = [.. rows.Select(row => Unit(row.Vector, nameof(rows)))];
+        lock (_gate)
+        {
+            RemoveLocked(ownerKind, ownerIds);
+            for (int n = 0; n < rows.Count; n++)
+            {
+                AddLocked(rows[n], units[n]);
+            }
+        }
+    }
+
+    private void AddLocked(VectorRow row, float[] unit)
+    {
+        long at = row.At.ToUnixTimeMilliseconds();
+        if (at < _residentFromMs)
+        {
+            return;
+        }
+
+        if (!_segments.TryGetValue((row.Model, row.ModelVersion), out Segment? segment))
+        {
+            segment = new Segment(unit.Length);
+            _segments[(row.Model, row.ModelVersion)] = segment;
+        }
+        else if (segment.Dim != unit.Length)
+        {
+            throw new ArgumentException($"The rows of {row.Model} {row.ModelVersion} have {segment.Dim} dimensions, not {unit.Length}.", nameof(row));
+        }
+
+        // Cameras are few: each id is held once, whatever string the row came with.
+        if (!_cameras.TryGetValue(row.CameraId, out string? camera))
+        {
+            camera = row.CameraId;
+            _cameras[camera] = camera;
+        }
+
+        bool scene = row.OwnerKind == SceneOwner;
+        segment.Append(unit, scene, row.OwnerId, camera, at, row.From.ToUnixTimeMilliseconds(), row.To.ToUnixTimeMilliseconds());
+        CollectionsMarshal.GetValueRefOrAddDefault(_owners, (scene, row.OwnerId), out _)++;
+        _rows++;
+        _bytes += RowBytes(unit.Length, row.OwnerId);
+        Evict();
     }
 
     /// <inheritdoc/>
@@ -180,31 +212,42 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     {
         ArgumentNullException.ThrowIfNull(ownerKind);
         ArgumentNullException.ThrowIfNull(ownerIds);
-        if (ownerIds.Count == 0)
+        lock (_gate)
+        {
+            RemoveLocked(ownerKind, ownerIds);
+        }
+    }
+
+    private void RemoveLocked(string ownerKind, IReadOnlyCollection<string> ownerIds)
+    {
+        bool scene = ownerKind == SceneOwner;
+        var ids = new HashSet<string>(ownerIds.Where(id => _owners.ContainsKey((scene, id))), StringComparer.Ordinal);
+        if (ids.Count == 0)
         {
             return;
         }
 
-        var ids = new HashSet<string>(ownerIds, StringComparer.Ordinal);
-        bool scene = ownerKind == SceneOwner;
-        lock (_gate)
+        foreach (Segment segment in _segments.Values)
         {
-            foreach (Segment segment in _segments.Values)
-            {
-                Kill(segment, (chunk, i) => chunk.Scene[i] == scene && ids.Contains(chunk.Owner[i]));
-            }
-
-            Tidy();
+            Kill(segment, (chunk, i) => chunk.Scene[i] == scene && ids.Contains(chunk.Owner[i]));
         }
+
+        Tidy();
     }
 
     /// <inheritdoc/>
     public IReadOnlyList<RankedOwner> Query(VectorQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var ranking = new VectorRanking();
-        Scan(query, ranking);
-        return ranking.Top(query.K, query.Owners);
+        float[] q = Unit(query.Vector, nameof(query));
+        if (IsZero(q))
+        {
+            return [];
+        }
+
+        var ranking = new VectorRanking(query.K, query.Owners);
+        Scan(query, q, ranking);
+        return ranking.Top();
     }
 
     /// <summary>
@@ -215,8 +258,15 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     public DateTimeOffset? Scan(VectorQuery query, VectorRanking ranking)
     {
         ArgumentNullException.ThrowIfNull(query);
+        return Scan(query, Unit(query.Vector, nameof(query)), ranking);
+    }
+
+    /// <summary>As <see cref="Scan(VectorQuery, VectorRanking)"/>, with the query's unit vector made once by the caller.</summary>
+    internal DateTimeOffset? Scan(VectorQuery query, float[] q, VectorRanking ranking)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(ranking);
-        float[] q = Unit(query.Vector, nameof(query));
         HashSet<string>? cameras = query.Cameras is null ? null : new HashSet<string>(query.Cameras, StringComparer.Ordinal);
         long from = query.From.ToUnixTimeMilliseconds(), to = query.To.ToUnixTimeMilliseconds();
         int scanned = 0;
@@ -255,7 +305,10 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
         }
     }
 
-    /// <summary>The vector made a unit one, as a copy.</summary>
+    /// <summary>Whether a vector is all zeros: a query of it is close to nothing.</summary>
+    internal static bool IsZero(float[] vector) => Array.TrueForAll(vector, value => value == 0f);
+
+    /// <summary>The vector made a unit one, as a copy; all zeros stays all zeros.</summary>
     internal static float[] Unit(IReadOnlyList<float> vector, string name)
     {
         ArgumentNullException.ThrowIfNull(vector, name);
@@ -365,6 +418,12 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
                 if (!chunk.Dead[i] && dies(chunk, i))
                 {
                     _bytes -= RowBytes(segment.Dim, chunk.Owner[i]);
+                    (bool, string) owner = (chunk.Scene[i], chunk.Owner[i]);
+                    if (--CollectionsMarshal.GetValueRefOrNullRef(_owners, owner) == 0)
+                    {
+                        _owners.Remove(owner);
+                    }
+
                     chunk.Dead[i] = true;
                     chunk.Owner[i] = string.Empty;
                     chunk.Camera[i] = string.Empty;
