@@ -134,6 +134,37 @@ test("ticking some cameras turns the switch on for each of them, through the pag
   expect(within(panel).getByRole('button', { name: "Delete this module's data" })).toBeDisabled();
 });
 
+test('unticking one camera of a module on everywhere keeps it on for the others', async () => {
+  const user = userEvent.setup();
+  const api = renderApp('#/settings/modules/plates');
+  const panel = await screen.findByRole('complementary', { name: 'Licence plates' });
+  await user.click(await within(panel).findByRole('checkbox', { name: 'All cameras' }));
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(async () => {
+    expect((await api.getSettings()).values).toContainEqual(
+      expect.objectContaining({ path: 'analysis.plates', value: true }),
+    );
+  });
+
+  // The others' value equals the stored global one, but the global one is changing in the same
+  // save: each keeps its own value, or the module would go off everywhere.
+  await user.click(await within(panel).findByRole('checkbox', { name: 'Gate' }));
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(async () => {
+    expect((await api.getSettings()).values).toContainEqual(
+      expect.objectContaining({ path: 'analysis.plates', value: false }),
+    );
+  });
+  const devices = await api.listDevices();
+  const others = devices.filter((device) => device.id !== 'gate' && device.kind === 'camera');
+  expect(others.length).toBeGreaterThan(0);
+  for (const device of others) {
+    expect((await api.getCameraSettings(device.id)).values).toContainEqual(
+      expect.objectContaining({ path: 'analysis.plates', value: true, source: 'camera' }),
+    );
+  }
+});
+
 test('the panel says what the module is and what it may touch, and links to its settings elsewhere', async () => {
   renderApp('#/settings/modules/plates');
   const panel = await screen.findByRole('complementary', { name: 'Licence plates' });

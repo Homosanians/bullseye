@@ -206,6 +206,29 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  test('typing the global value into a duration keeps the unit and the text being typed', async () => {
+    viewport(px);
+    const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const field = within(group).getByRole('spinbutton', { name: 'Longest follow' });
+    const unit = within(group).getByRole('combobox', { name: 'Longest follow unit' });
+    await user.click(unit);
+    await user.click(screen.getByRole('option', { name: 'sec' }));
+    await user.clear(field);
+    // 300 s is the global value: no override, but the field keeps seconds and what is typed.
+    await user.type(field, '300');
+    expect(field).toHaveValue(300);
+    expect(unit).toHaveTextContent('sec');
+    expect(
+      within(group).queryByRole('button', { name: /Use the global value for Longest follow/ }),
+    ).toBeNull();
+    await user.type(field, '0');
+    expect(field).toHaveValue(3000);
+    expect(
+      within(group).getByRole('button', { name: /Use the global value for Longest follow/ }),
+    ).toBeInTheDocument();
+  });
+
   test('continuous is not offered without a measurement', async () => {
     viewport(px);
     const { user, form } = await openCamera('yard', 'Yard', async (client) => {
