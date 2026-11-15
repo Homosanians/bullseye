@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Autotrack;
 
@@ -37,14 +38,16 @@ public readonly record struct ImageMotion(DateTimeOffset From, DateTimeOffset To
 public static class MotionPredictor
 {
     /// <summary>
-    /// The point of the box the camera aims at: the middle for a vehicle or anything else, and <see cref="AutotrackFigures.PersonAim"/> of the box down from its
-    /// top for a person, so the picture holds the head and body, not the feet.
+    /// The point of the box the camera aims at (<c>autotrack.aim</c>). Head and body, the default: the middle for a vehicle or anything else, and
+    /// <see cref="AutotrackFigures.PersonAim"/> of the box down from its top for a person, so the picture holds the head and body, not the feet. Centre: the
+    /// middle of the box for every label. Edges frames the whole box instead (<see cref="EdgeFraming"/>); its point, used to tell a moving target from a
+    /// standing one, is head and body's.
     /// </summary>
-    public static (double X, double Y) Aim(TargetSighting target)
+    public static (double X, double Y) Aim(TargetSighting target, AutotrackAim aim = AutotrackAim.HeadBody)
     {
         ArgumentNullException.ThrowIfNull(target);
         PictureBox box = target.Box;
-        double y = target.Label == DetectorLabels.Person ? box.Top + (box.Height * AutotrackFigures.PersonAim) : box.CenterY;
+        double y = target.Label == DetectorLabels.Person && aim != AutotrackAim.Centre ? box.Top + (box.Height * AutotrackFigures.PersonAim) : box.CenterY;
         return (box.CenterX, y);
     }
 
@@ -53,17 +56,35 @@ public static class MotionPredictor
     /// of the camera's own motion (<paramref name="own"/>) that falls between the sighting and <paramref name="at"/>.
     /// </summary>
     /// <remarks><paramref name="maxLead"/>, when given, caps how far the target's own velocity carries it; the camera's motion is taken away in full.</remarks>
-    public static (double X, double Y) Predict(TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null)
+    public static (double X, double Y) Predict(
+        TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null, TimeSpan? maxLead = null, AutotrackAim aim = AutotrackAim.HeadBody)
     {
         ArgumentNullException.ThrowIfNull(target);
-        (double x, double y) = Aim(target);
-        double seconds = (at - target.At).TotalSeconds;
-        if (maxLead is { } cap)
-        {
-            seconds = Math.Min(seconds, cap.TotalSeconds);
-        }
-
+        (double x, double y) = Aim(target, aim);
+        double seconds = Lead(target, at, maxLead);
         return Carry(x + (target.Vx * seconds), y + (target.Vy * seconds), target.At, at, own);
+    }
+
+    /// <summary>
+    /// Where the whole box will be at <paramref name="at"/>, as <see cref="Predict"/> carries its aim point: each corner carried by the target's velocity and
+    /// moved against the camera's own motion (a zoom grows the box about the middle of the picture, so the corners are carried, not the middle and the size).
+    /// </summary>
+    public static (double Left, double Top, double Right, double Bottom) PredictBox(TargetSighting target, DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        PictureBox box = target.Box;
+        double seconds = Lead(target, at, null);
+        double dx = target.Vx * seconds;
+        double dy = target.Vy * seconds;
+        (double left, double top) = Carry(box.Left + dx, box.Top + dy, target.At, at, own);
+        (double right, double bottom) = Carry(box.Left + box.Width + dx, box.Top + box.Height + dy, target.At, at, own);
+        return (left, top, right, bottom);
+    }
+
+    private static double Lead(TargetSighting target, DateTimeOffset at, TimeSpan? maxLead)
+    {
+        double seconds = (at - target.At).TotalSeconds;
+        return maxLead is { } cap ? Math.Min(seconds, cap.TotalSeconds) : seconds;
     }
 
     /// <summary>

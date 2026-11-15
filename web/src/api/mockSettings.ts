@@ -1086,6 +1086,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: oneOf(['auto', 'steps', 'continuous']),
   },
   {
+    path: 'autotrack.aim',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['autotrack.aim'] ?? null,
+    unit: 'aim',
+    description:
+      "Which part of the followed target the camera keeps in the picture: head_body (a person's head and body, the middle of anything else), centre (the middle of the box) or edges (the camera moves only when an edge of the box nears the edge of the picture, just enough to bring it back; a box too big to fit keeps a person's head, else the middle).",
+    check: oneOf(['head_body', 'centre', 'edges']),
+  },
+  {
     path: 'autotrack.dead_zone',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['autotrack.dead_zone'] ?? null,

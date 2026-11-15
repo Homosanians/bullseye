@@ -32,6 +32,7 @@ public class SettingsResolverTests
     private static readonly PtzPad[] Pads = [PtzPad.Buttons, PtzPad.Joystick, PtzPad.Buttons];
     private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Absolute, PtzMoveMode.Fov];
     private static readonly AutotrackMoveMode[] AutotrackModes = [AutotrackMoveMode.Steps, AutotrackMoveMode.Continuous, AutotrackMoveMode.Steps];
+    private static readonly AutotrackAim[] AutotrackAims = [AutotrackAim.Centre, AutotrackAim.Edges, AutotrackAim.Centre];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
@@ -153,6 +154,7 @@ public class SettingsResolverTests
         new(SettingCatalog.DetectionWeakDays, (l, n) => l with { DetectionWeakDays = 3 + n }, s => s.DetectionWeakDays, n => 3 + n),
         new(SettingCatalog.AutotrackEnabled, (l, n) => l with { AutotrackEnabled = n != 2 }, s => s.AutotrackEnabled, n => n != 2),
         new(SettingCatalog.AutotrackMoveMode, (l, n) => l with { AutotrackMoveMode = AutotrackModes[n - 1] }, s => s.AutotrackMoveMode, n => AutotrackModes[n - 1]),
+        new(SettingCatalog.AutotrackAim, (l, n) => l with { AutotrackAim = AutotrackAims[n - 1] }, s => s.AutotrackAim, n => AutotrackAims[n - 1]),
         new(SettingCatalog.AutotrackDeadZone, (l, n) => l with { AutotrackDeadZone = 0.1 + (n * 0.05) }, s => s.AutotrackDeadZone, n => 0.1 + (n * 0.05)),
         new(SettingCatalog.AutotrackLostAfter, (l, n) => l with { AutotrackLostAfter = Seconds(5 + n) }, s => s.AutotrackLostAfter, n => Seconds(5 + n)),
         new(SettingCatalog.AutotrackCooldown, (l, n) => l with { AutotrackCooldown = Seconds(20 + n) }, s => s.AutotrackCooldown, n => Seconds(20 + n)),

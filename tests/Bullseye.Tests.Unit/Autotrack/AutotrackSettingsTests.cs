@@ -94,4 +94,25 @@ public class AutotrackSettingsTests
         using JsonDocument written = JsonDocument.Parse(SettingsCodec.ToJson(new SettingsLayer { AutotrackMoveMode = AutotrackMoveMode.Steps }));
         Assert.Equal("steps", written.RootElement.GetProperty("autotrack.move_mode").GetString());
     }
+
+    [Fact]
+    public void The_aim_is_head_and_body_by_default_global_with_a_camera_override_and_written_by_its_name()
+    {
+        Assert.Equal(AutotrackAim.HeadBody, Defaults.AutotrackAim);
+        Assert.Equal(AutotrackAim.HeadBody, new AutotrackTuning().Aim);
+        Assert.Empty(Refused(new SettingsLayer { AutotrackAim = AutotrackAim.Edges }, SettingLayer.Global));
+        Assert.Empty(Refused(new SettingsLayer { AutotrackAim = AutotrackAim.Centre }));
+        Assert.Equal([SettingPaths.AutotrackAim], Refused(new SettingsLayer { AutotrackAim = (AutotrackAim)9 }));
+
+        foreach ((string name, AutotrackAim aim) in new[] { ("head_body", AutotrackAim.HeadBody), ("centre", AutotrackAim.Centre), ("edges", AutotrackAim.Edges) })
+        {
+            SettingsLayer layer = SettingsCodec.FromJson($$"""{"autotrack.aim":"{{name}}"}""");
+            Assert.Equal(aim, layer.AutotrackAim);
+            using JsonDocument written = JsonDocument.Parse(SettingsCodec.ToJson(layer));
+            Assert.Equal(name, written.RootElement.GetProperty("autotrack.aim").GetString());
+        }
+
+        EffectiveSettings resolved = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { AutotrackAim = AutotrackAim.Centre }, new SettingsLayer { AutotrackAim = AutotrackAim.Edges }).Settings;
+        Assert.Equal(AutotrackAim.Edges, resolved.AutotrackAim);
+    }
 }

@@ -142,6 +142,7 @@ public static class SettingsCodec
         new Plain<int>(SettingPaths.DetectionWeakDays, layer => layer.DetectionWeakDays, (layer, value) => layer with { DetectionWeakDays = value }, Kinds.Int, settings => settings.DetectionWeakDays),
         new Plain<bool>(SettingPaths.AutotrackEnabled, layer => layer.AutotrackEnabled, (layer, value) => layer with { AutotrackEnabled = value }, Kinds.Boolean, settings => settings.AutotrackEnabled),
         new Plain<AutotrackMoveMode>(SettingPaths.AutotrackMoveMode, layer => layer.AutotrackMoveMode, (layer, value) => layer with { AutotrackMoveMode = value }, Kinds.AutotrackMoveMode, settings => settings.AutotrackMoveMode),
+        new Plain<AutotrackAim>(SettingPaths.AutotrackAim, layer => layer.AutotrackAim, (layer, value) => layer with { AutotrackAim = value }, Kinds.AutotrackAim, settings => settings.AutotrackAim),
         new Plain<double>(SettingPaths.AutotrackDeadZone, layer => layer.AutotrackDeadZone, (layer, value) => layer with { AutotrackDeadZone = value }, Kinds.Number, settings => settings.AutotrackDeadZone),
         new Plain<TimeSpan>(SettingPaths.AutotrackLostAfter, layer => layer.AutotrackLostAfter, (layer, value) => layer with { AutotrackLostAfter = value }, Kinds.Seconds, settings => settings.AutotrackLostAfter),
         new Plain<TimeSpan>(SettingPaths.AutotrackCooldown, layer => layer.AutotrackCooldown, (layer, value) => layer with { AutotrackCooldown = value }, Kinds.Seconds, settings => settings.AutotrackCooldown),
@@ -504,6 +505,11 @@ public static class SettingsCodec
             ("auto", Settings.AutotrackMoveMode.Auto),
             ("steps", Settings.AutotrackMoveMode.Steps),
             ("continuous", Settings.AutotrackMoveMode.Continuous));
+
+        public static readonly Codec<AutotrackAim> AutotrackAim = Names(
+            ("head_body", Settings.AutotrackAim.HeadBody),
+            ("centre", Settings.AutotrackAim.Centre),
+            ("edges", Settings.AutotrackAim.Edges));
 
         public static readonly Codec<CameraTimestamps> Timestamps = Names(
             ("auto", CameraTimestamps.Auto),

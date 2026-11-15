@@ -375,4 +375,16 @@ public class AutotrackFollowTests
         Assert.Empty(follow.Controller.OwnMotion);
         Assert.IsType<AutotrackVelocity>(left.Command);
     }
+
+    [Fact]
+    public void The_tuning_carries_the_aim_on_steps_continuous_and_pulses()
+    {
+        var caps = new PtzCapabilities { CanMove = true, TestedAt = T0 };
+        EffectiveSettings edges = BuiltInDefaults.Settings with { AutotrackAim = AutotrackAim.Edges };
+
+        Assert.Equal(AutotrackAim.HeadBody, AutotrackFollow.TuningFor(BuiltInDefaults.Settings, caps).Aim);
+        Assert.Equal(AutotrackAim.Edges, AutotrackFollow.TuningFor(edges, caps).Aim);
+        Assert.Equal(AutotrackAim.Centre, AutotrackFollow.TuningFor(edges with { AutotrackAim = AutotrackAim.Centre }, caps, PtzStepRoute.Pulses).Aim);
+        Assert.Equal(AutotrackAim.Edges, AutotrackFollow.PulseTuning(edges, caps).Aim);
+    }
 }

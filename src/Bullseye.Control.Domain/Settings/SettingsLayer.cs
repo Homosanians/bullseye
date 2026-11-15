@@ -329,6 +329,9 @@ public sealed record SettingsLayer
     /// <summary><c>autotrack.move_mode</c>: how autotrack moves the camera. Per camera only.</summary>
     public AutotrackMoveMode? AutotrackMoveMode { get; init; }
 
+    /// <summary><c>autotrack.aim</c>: which point of the target's box the camera aims at.</summary>
+    public AutotrackAim? AutotrackAim { get; init; }
+
     /// <summary><c>autotrack.dead_zone</c>: how far off the middle a target may be before the camera moves, 0.05 to 0.4 of the picture.</summary>
     public double? AutotrackDeadZone { get; init; }
 
@@ -626,6 +629,9 @@ public sealed record EffectiveSettings
     /// <summary>How autotrack moves the camera (<c>autotrack.move_mode</c>).</summary>
     public required AutotrackMoveMode AutotrackMoveMode { get; init; }
 
+    /// <summary>Which point of the target's box the camera aims at (<c>autotrack.aim</c>).</summary>
+    public required AutotrackAim AutotrackAim { get; init; }
+
     /// <summary>The dead zone, a share of the picture from its middle (<c>autotrack.dead_zone</c>).</summary>
     public required double AutotrackDeadZone { get; init; }
 
@@ -814,6 +820,7 @@ public sealed record EffectiveSettings
         DetectionWeakDays = DetectionWeakDays,
         AutotrackEnabled = AutotrackEnabled,
         AutotrackMoveMode = AutotrackMoveMode,
+        AutotrackAim = AutotrackAim,
         AutotrackDeadZone = AutotrackDeadZone,
         AutotrackLostAfter = AutotrackLostAfter,
         AutotrackCooldown = AutotrackCooldown,
@@ -986,6 +993,7 @@ public static class BuiltInDefaults
         // 10 s, a follow at most 300 s; 30 s between automatic starts (owner); unset return point (home); no zoom (owner: built last).
         AutotrackEnabled = false,
         AutotrackMoveMode = Bullseye.Control.Domain.Settings.AutotrackMoveMode.Auto,
+        AutotrackAim = Bullseye.Control.Domain.Settings.AutotrackAim.HeadBody,
         AutotrackDeadZone = Autotrack.AutotrackFigures.DeadZone,
         AutotrackLostAfter = Autotrack.AutotrackFigures.LostAfter,
         AutotrackCooldown = Autotrack.AutotrackFigures.Cooldown,

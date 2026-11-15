@@ -270,6 +270,7 @@ public sealed class AutotrackFollow
         {
             Mode = mode,
             DeadZone = settings.AutotrackDeadZone,
+            Aim = settings.AutotrackAim,
             CommandDelay = delay,
             StepTime = response?.StepTime ?? AutotrackFigures.StepTime,
             PanSpeeds = continuous ? horizontal : AutotrackFigures.SpeedSteps,
@@ -288,6 +289,7 @@ public sealed class AutotrackFollow
         {
             Mode = AutotrackMoveKind.Pulses,
             DeadZone = settings.AutotrackDeadZone,
+            Aim = settings.AutotrackAim,
             CommandDelay = response?.ContinuousDelay ?? AutotrackFigures.CommandDelay,
             StepTime = response?.StepTime ?? AutotrackFigures.StepTime,
             PanSpeeds = horizontal,
