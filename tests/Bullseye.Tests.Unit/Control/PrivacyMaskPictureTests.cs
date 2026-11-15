@@ -78,35 +78,6 @@ public class PrivacyMaskPictureTests
         Assert.Equal((1280, 724), PrivacyMaskPicture.SizeFor(2688, 1520));
     }
 
-    [Fact]
-    public void An_object_that_was_ever_near_a_mask_meets_it_and_one_whose_place_is_unknown_has_no_reach()
-    {
-        static byte[] Path(params (double X1, double Y1, double X2, double Y2)[] boxes)
-        {
-            var bytes = new byte[1 + (12 * boxes.Length)];
-            bytes[0] = 1;
-            for (int i = 0; i < boxes.Length; i++)
-            {
-                Span<byte> record = bytes.AsSpan(1 + (12 * i));
-                BinaryPrimitives.WriteInt32LittleEndian(record, i * 100);
-                BinaryPrimitives.WriteUInt16LittleEndian(record[4..], (ushort)(boxes[i].X1 * 65535));
-                BinaryPrimitives.WriteUInt16LittleEndian(record[6..], (ushort)(boxes[i].Y1 * 65535));
-                BinaryPrimitives.WriteUInt16LittleEndian(record[8..], (ushort)(boxes[i].X2 * 65535));
-                BinaryPrimitives.WriteUInt16LittleEndian(record[10..], (ushort)(boxes[i].Y2 * 65535));
-            }
-
-            return bytes;
-        }
-
-        PrivacyMaskPicture grid = PrivacyMaskPicture.Draw([LeftHalf], 64, 64);
-
-        // Far right the whole time: clear. Walking from the right to the middle: its reach meets the mask.
-        Assert.False(grid.Meets(PrivacyMaskPicture.ObjectReach(Path((0.8, 0.4, 0.9, 0.6)))!.Value));
-        Assert.True(grid.Meets(PrivacyMaskPicture.ObjectReach(Path((0.8, 0.4, 0.9, 0.6), (0.55, 0.4, 0.65, 0.6)))!.Value));
-        Assert.Null(PrivacyMaskPicture.ObjectReach([]));
-        Assert.Null(PrivacyMaskPicture.ObjectReach([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
-    }
-
     private static int IndexOf(byte[] haystack, byte[] needle)
     {
         for (int i = 0; i + needle.Length <= haystack.Length; i++)

@@ -5,8 +5,9 @@ import type { ZonePoint } from '../api/types';
 
 /*
  * The cameras' privacy masks for a picture shown where the camera's device is not at
- * hand (a clip player, a hover preview): read with the device list, kept a short while, and read
- * again after a save of zones. A screen that has the device passes its `privacyMasks` instead.
+ * hand (a clip player, a hover preview): read from the camera's own masks route, which answers
+ * anyone who may watch it live or recorded, kept a short while, and read again after a save of
+ * zones. A screen that has the device passes its `privacyMasks` instead.
  */
 
 /** A camera's masks, each a polygon of fractions of the picture. */
@@ -17,29 +18,33 @@ const KEEP_MS = 30_000;
 
 interface Read {
   at: number;
-  masks: Promise<ReadonlyMap<string, PrivacyMasks>>;
+  masks: Promise<PrivacyMasks>;
 }
 
-const reads = new WeakMap<ApiClient, Read>();
+const reads = new WeakMap<ApiClient, Map<string, Read>>();
 
-function readMasks(api: ApiClient, now: number): Promise<ReadonlyMap<string, PrivacyMasks>> {
-  const kept = reads.get(api);
-  if (kept !== undefined && now - kept.at < KEEP_MS) return kept.masks;
-  let listed: Promise<Awaited<ReturnType<ApiClient['listDevices']>>>;
-  try {
-    listed = api.listDevices();
-  } catch (error) {
-    listed = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+function readMasks(api: ApiClient, cameraId: string, now: number): Promise<PrivacyMasks> {
+  let byCamera = reads.get(api);
+  if (byCamera === undefined) {
+    byCamera = new Map();
+    reads.set(api, byCamera);
   }
-  const masks = listed.then(
-    (devices) => new Map(devices.map((device) => [device.id, device.privacyMasks ?? []] as const)),
-    // Unread: no masks are known, so every picture that needs them stays black; read again next time.
-    (error: unknown) => {
-      reads.delete(api);
-      throw error;
-    },
-  );
-  reads.set(api, { at: now, masks });
+  const kept = byCamera.get(cameraId);
+  if (kept !== undefined && now - kept.at < KEEP_MS) return kept.masks;
+  let asked: Promise<ZonePoint[][]>;
+  try {
+    asked = api.getPrivacyMasks(cameraId);
+  } catch (error) {
+    asked = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  }
+  const camera = byCamera;
+  const masks = asked.catch((error: unknown) => {
+    // Unread (gone, refused, the box away): no masks are known, so the picture stays black; read
+    // again next time.
+    camera.delete(cameraId);
+    throw error;
+  });
+  camera.set(cameraId, { at: now, masks });
   return masks;
 }
 
@@ -64,8 +69,9 @@ export function onPrivacyMasksChanged(listener: () => void): () => void {
 }
 
 /**
- * The camera's privacy masks; null while they are not known yet, when the picture is covered whole
- * (`PrivacyMaskLayer`), so that no frame is ever shown before its masks.
+ * The camera's privacy masks; null while they are not known (not read yet, or the read failed),
+ * when the picture is covered whole (`PrivacyMaskLayer`), so that no frame is ever shown before
+ * its masks.
  */
 export function usePrivacyMasks(cameraId: string | null | undefined): PrivacyMasks | null {
   const api = useApi();
@@ -73,9 +79,9 @@ export function usePrivacyMasks(cameraId: string | null | undefined): PrivacyMas
   useEffect(() => {
     if (cameraId == null) return undefined;
     let live = true;
-    readMasks(api, Date.now()).then(
-      (all) => {
-        if (live) setMasks({ cameraId, masks: all.get(cameraId) ?? [] });
+    readMasks(api, cameraId, Date.now()).then(
+      (read) => {
+        if (live) setMasks({ cameraId, masks: read });
       },
       () => {
         // Not known: the picture stays covered.

@@ -126,15 +126,50 @@ public sealed class PrivacyMaskPicturesTests
     }
 
     [Fact]
+    public async Task Whoever_may_watch_a_camera_live_or_recorded_gets_its_masks_from_their_route()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (await host.Client.PutAsJsonAsync(GateZones, Window)).Dispose();
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, vera);
+        HttpClient pat = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
+        await ScopedUser.Custom("pat", Bullseye.Control.Domain.Access.Permissions.Playback, "gate").SignInAsync(host, pat);
+        string recordings = $"api/v1/devices/gate/footage/still?at={host.Time.GetUtcNow().ToUnixTimeMilliseconds() - 120_000}";
+
+        // A viewer with playback: the masks from the route, as from the list of devices.
+        System.Text.Json.JsonElement masks = await vera.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices/gate/privacy-masks");
+        Assert.Single(masks.GetProperty("masks").EnumerateArray());
+
+        // Playback with no live right (a stored user): a right holds only with the one it needs (playback needs live), so this user
+        // reaches neither the recordings nor the masks; no user plays back what they get no masks for.
+        using HttpResponseMessage patMasks = await pat.GetAsync("api/v1/devices/gate/privacy-masks");
+        using HttpResponseMessage patFootage = await pat.GetAsync(recordings);
+        Assert.Equal(HttpStatusCode.NotFound, patMasks.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, patFootage.StatusCode);
+
+        // Neither right on a camera: it is not there.
+        HttpClient ben = host.NewBrowser(IPAddress.Parse("192.0.2.74"));
+        await ScopedUser.LiveOnly("ben", "yard").SignInAsync(host, ben);
+        using HttpResponseMessage hidden = await ben.GetAsync("api/v1/devices/gate/privacy-masks");
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        Assert.NotEqual(HttpStatusCode.OK, (await ben.GetAsync(recordings)).StatusCode);
+        Assert.Empty((await host.Client.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices/yard/privacy-masks")).GetProperty("masks").EnumerateArray());
+    }
+
+    [Fact]
     public void An_export_is_encoded_again_as_h264_with_the_masks_and_no_sound_streaming_as_it_is_made()
     {
         const string Mask = "data:image/png;base64,iVBORw0KGgo=";
 
         IReadOnlyList<string> arguments = Bullseye.Control.Host.Cases.FfmpegClipMasker.ArgumentsFor("clip.mp4", Mask, 4_000_000);
 
-        Assert.Equal(["-i", "clip.mp4", "-f", "png_pipe", "-i", Mask], arguments.Skip(4).Take(6));
+        Assert.Equal(["-threads", "2", "-i", "clip.mp4", "-f", "png_pipe", "-i", Mask], arguments.Skip(4).Take(8));
         Assert.Contains("[0:v]split[v][r];" + FfmpegStillEncoder.VideoMaskOver, arguments);
-        Assert.Equal(["-an", "-c:v", "libopenh264", "-b:v", "4000000", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"], arguments.Skip(12));
+        Assert.Equal(
+            ["-an", "-filter_threads", "2", "-c:v", "libopenh264", "-threads", "2", "-b:v", "4000000", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"],
+            arguments.Skip(14));
+        Assert.Equal(TimeSpan.FromMinutes(5), Bullseye.Control.Host.Cases.FfmpegClipMasker.TimeLimit(TimeSpan.FromSeconds(30)));
+        Assert.Equal(TimeSpan.FromMinutes(120), Bullseye.Control.Host.Cases.FfmpegClipMasker.TimeLimit(TimeSpan.FromMinutes(30)));
         Assert.Throws<ArgumentException>(() => Bullseye.Control.Host.Cases.FfmpegClipMasker.ArgumentsFor("clip.mp4", "mask.png", 1));
         Assert.Equal(1_000_000, Bullseye.Control.Host.Cases.FfmpegClipMasker.BitRateOf(10, TimeSpan.FromMinutes(1)));
         Assert.Equal(4_000_000, Bullseye.Control.Host.Cases.FfmpegClipMasker.BitRateOf(30_000_000, TimeSpan.FromMinutes(1)));

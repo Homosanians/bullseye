@@ -157,6 +157,30 @@ public partial class PtzApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_turns_takes_no_privacy_mask_when_asked_and_one_that_got_a_mask_before_is_held_still()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        object[] window =
+        [
+            new { name = "Window", kind = "privacy_mask", points = new[] { new { x = 0.1, y = 0.1 }, new { x = 0.4, y = 0.1 }, new { x = 0.4, y = 0.5 } }, color = "series-2" },
+        ];
+
+        // Its PTZ not known yet: the camera is asked, says it turns, and the mask is refused on its kind.
+        using HttpResponseMessage refused = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/zones", window);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains(ZonesApi.PtzPrivacyMaskRefused, await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        // A mask drawn before the box knew it turns (written past the check): every turn is refused with why, going home is not.
+        Assert.True(rig.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
+                [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
+        JsonElement move = await PostAsync(rig, "move", new { pan = 0.5, tilt = 0.0, zoom = 0.0 }, HttpStatusCode.UnprocessableEntity);
+        JsonElement center = await PostAsync(rig, "center", new { x = 1.0, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("This camera has a privacy mask", move.GetProperty("title").GetString());
+        Assert.Contains("Remove the mask", center.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task An_untested_camera_offers_moves_its_own_presets_and_removing_one_but_saves_nothing()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

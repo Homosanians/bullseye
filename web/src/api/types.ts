@@ -2751,6 +2751,11 @@ export interface ApiRoutes {
   'GET devices/{id}/footage/days': Route<undefined, FootageDays>;
   /** Phase 1d. Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
   'GET devices/{id}/zones': Route<undefined, Zone[]>;
+  /**
+   * A project decision. The camera's privacy masks, for anyone who may watch it live or recorded, to black
+   * them out at display. A camera with none answers `{ masks: [] }`. 404.
+   */
+  'GET devices/{id}/privacy-masks': Route<undefined, PrivacyMasksAnswer>;
   /** Phase 1d. Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
   'PUT devices/{id}/zones': Route<Zone[], Zone[]>;
   /** Phase 1d. Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
@@ -2956,6 +2961,10 @@ export interface ZonePoint {
   x: number;
   y: number;
 } // 0..1
+/** A camera's privacy masks, each a polygon of fractions of the picture (`GET devices/{id}/privacy-masks`). */
+export interface PrivacyMasksAnswer {
+  masks: ZonePoint[][];
+}
 /** A filter that refers to a zone (the zone editor's "Used by"). */
 export interface ZoneUser {
   id: string;
@@ -3724,6 +3733,7 @@ export const PHASE_1C_ROUTES = [
 /** The routes Phase 1d adds (the best frame and the snapshot are media routes, below). */
 export const PHASE_1D_ROUTES = [
   'GET devices/{id}/zones',
+  'GET devices/{id}/privacy-masks',
   'PUT devices/{id}/zones',
   'DELETE intelligence/wrong-detections',
   'GET intelligence',

@@ -42,6 +42,12 @@ public sealed record ZoneModel(
     IReadOnlyList<ZoneUserModel> UsedBy,
     IReadOnlyList<string>? Schedule = null);
 
+/// <summary>
+/// A camera's privacy masks for a player (<c>GET devices/{id}/privacy-masks</c>, for anyone who may watch the camera live or recorded):
+/// each a polygon of fractions of the picture, to black out at display. Empty for a camera with none.
+/// </summary>
+public sealed record PrivacyMasksModel(IReadOnlyList<IReadOnlyList<ZonePointModel>> Masks);
+
 /// <summary>A corner of a zone as sent: both coordinates are needed, so one left out is refused on its point rather than read as 0.</summary>
 public sealed record ZonePointRequest(double? X, double? Y);
 
@@ -78,6 +84,9 @@ public static class ZonesApi
     /// <summary>Why a privacy mask on a camera that turns is refused.</summary>
     public const string PtzPrivacyMaskRefused = "A camera that turns cannot have a privacy mask yet: once it turns, the mask would cover the wrong place.";
 
+    /// <summary>Why a privacy mask is refused on a camera that could not say whether it turns.</summary>
+    public const string PtzPrivacyMaskUnknown = "Bullseye could not tell whether this camera turns, so it cannot have a privacy mask yet. Try again when the camera answers.";
+
     /// <summary>16 zones of 24 points, with names and labels (and an older client's schedules), fit well within this.</summary>
     public const int MaxBodyBytes = 64 * 1024;
 
@@ -108,6 +117,29 @@ public static class ZonesApi
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Every viewer of the camera's pictures, live or recorded, gets its privacy masks to black them out at display. The
+        // recordings' routes ask ViewRecordings alone, so either right answers here; a camera the user may do neither on is not there.
+        api.MapGet("devices/{id}/privacy-masks", (string id, HttpContext context, CameraStore cameras) =>
+            {
+                if (context.Principal() is not { } principal)
+                {
+                    return Problems.NoSession();
+                }
+
+                if (!CameraIds.IsCanonical(id) || cameras.Find(id) is null
+                    || !(AccessControl.Decide(principal, AccessAction.ViewLive, id).Allowed || AccessControl.Decide(principal, AccessAction.ViewRecordings, id).Allowed))
+                {
+                    return Problems.Missing("The device");
+                }
+
+                return Results.Ok(new PrivacyMasksModel([.. (context.RequestServices.GetService<PrivacyMasks>()?.Of(id) ?? [])
+                    .Select(mask => (IReadOnlyList<ZonePointModel>)[.. mask.Select(point => new ZonePointModel(point.X, point.Y))])]));
+            })
+            .WithName("GetPrivacyMasks").WithTags("Zones")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<PrivacyMasksModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         api.MapGet("devices/{id}/snapshot", SnapshotAsync)
             .WithName("GetSnapshot").WithTags("Zones")
             .RequireCameraAccess(AccessAction.ViewRecordings, AccessAction.EditCamera).ServesFootage()
@@ -135,17 +167,14 @@ public static class ZonesApi
         }
 
         // A privacy mask is drawn on one picture of the camera. A camera that turns shows other pictures, where the mask would cover the
-        // wrong place, and the box keeps no record of where it pointed for playback and exports: none is taken until it can follow it.
-        if (context.RequestServices.GetService<PtzStore>()?.Capabilities(id)?.CanMove == true)
+        // wrong place, and the box keeps no record of where it pointed for playback and exports: none is taken until it can follow it. A
+        // camera the box can reach by ONVIF whose PTZ is not known yet is asked; one that cannot be asked is refused too (fail closed).
+        if (check.Zones.Any(zone => zone.Kind == ZoneKind.PrivacyMask) && await TurnsAsync(id, context).ConfigureAwait(false) is { } turns)
         {
-            FieldError[] turning = [.. check.Zones
+            return Problems.Invalid([.. check.Zones
                 .Select((zone, index) => (zone, index))
                 .Where(each => each.zone.Kind == ZoneKind.PrivacyMask)
-                .Select(each => new FieldError(string.Create(CultureInfo.InvariantCulture, $"zones[{each.index}].kind"), PtzPrivacyMaskRefused))];
-            if (turning.Length > 0)
-            {
-                return Problems.Invalid(turning);
-            }
+                .Select(each => new FieldError(string.Create(CultureInfo.InvariantCulture, $"zones[{each.index}].kind"), turns))]);
         }
 
         // Zones are places: the save touches no filter and no rule, whatever it adds, changes or removes.
@@ -160,6 +189,38 @@ public static class ZonesApi
         string camera = cameras.Find(id)?.Name ?? id;
         context.Record(AuditActions.SettingsChanged, string.Create(CultureInfo.InvariantCulture, $"{context.SignedInUser()?.Name ?? "A user"} changed the zones of {camera}: {check.Zones.Count} zones."), id);
         return Results.Ok(Models(id, zones.List(id), context));
+    }
+
+    /// <summary>How long a camera whose PTZ is not known is given to say whether it turns, before a privacy mask is refused.</summary>
+    internal static readonly TimeSpan TurnsAskTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Why the camera takes no privacy mask, because it turns or may: null when it does not. Known capabilities decide; a camera added
+    /// by its stream addresses (no ONVIF) has no PTZ the box drives; any other is asked, and one that does not answer counts as turning.
+    /// </summary>
+    private static async Task<string?> TurnsAsync(string id, HttpContext context)
+    {
+        if (context.RequestServices.GetService<PtzStore>()?.Capabilities(id) is { } known)
+        {
+            return known.CanMove ? PtzPrivacyMaskRefused : null;
+        }
+
+        if (context.RequestServices.GetService<CameraStore>()?.Find(id) is not { DeviceService: not null }
+            || context.RequestServices.GetService<Ptz.PtzService>() is not { } ptz)
+        {
+            return null;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        timeout.CancelAfter(TurnsAskTimeout);
+        try
+        {
+            return (await ptz.CapabilitiesAsync(id, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false)).HasPtz ? PtzPrivacyMaskRefused : null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return PtzPrivacyMaskUnknown;
+        }
     }
 
     /// <summary>

@@ -117,10 +117,21 @@ public sealed class ClipApiTests
 
         public bool Fail { get; set; }
 
+        /// <summary>Set: a run waits for it, holding the encoder slot.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public async Task EncodeAsync(string clipPath, string maskAddress, Stream output, CancellationToken cancellation)
         {
             byte[] clip = await File.ReadAllBytesAsync(clipPath, cancellation);
             Runs.Add((clip, maskAddress));
+            Started.TrySetResult();
+            if (Hold is { } hold)
+            {
+                await hold.Task.WaitAsync(cancellation);
+            }
+
             if (Fail)
             {
                 throw new IOException("The encoder failed.");
@@ -158,6 +169,63 @@ public sealed class ClipApiTests
         using HttpResponseMessage failed = await host.Client.GetAsync(query);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         Assert.DoesNotContain("ftyp", System.Text.Encoding.ASCII.GetString(await failed.Content.ReadAsByteArrayAsync()), StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(host.DataDirectory, "exports")));
+    }
+
+    private static Bullseye.Control.Domain.Analysis.Zone WindowMask() =>
+        new("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask, [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2");
+
+    [Fact]
+    public async Task A_second_masked_download_while_one_is_prepared_is_told_to_wait_and_a_box_short_of_room_makes_none()
+    {
+        var masker = new FakeClipMasker { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IClipMasker>(masker));
+        Serve(host);
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [WindowMask()]));
+        string query = $"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(5.5), Noon.AddSeconds(24.5))}";
+
+        Task<HttpResponseMessage> first = host.Client.GetAsync(query);
+        await masker.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        using HttpResponseMessage second = await host.Client.GetAsync(query);
+        masker.Hold.SetResult();
+        using HttpResponseMessage done = await first;
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        Assert.Single(masker.Runs);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(host.DataDirectory, "exports")));
+
+        // Too little room on the data volume: no copy is begun.
+        var full = new ClipMasking(host.Services.GetRequiredService<Bullseye.Control.Host.Stills.PrivacyMasks>(), masker, host.DataDirectory, _ => ClipMasking.MinFreeBytes - 1);
+        ClipMaskUnavailableException refused = await Assert.ThrowsAsync<ClipMaskUnavailableException>(() => full.ForAsync("gate", wait: false, CancellationToken.None));
+        Assert.False(refused.Busy);
+        Assert.Null(await full.ForAsync("yard", wait: false, CancellationToken.None));
+        await using (MaskedClip? again = await new ClipMasking(host.Services.GetRequiredService<Bullseye.Control.Host.Stills.PrivacyMasks>(), masker, host.DataDirectory, _ => long.MaxValue).ForAsync("gate", wait: false, CancellationToken.None))
+        {
+            Assert.NotNull(again);
+        }
+    }
+
+    [Fact]
+    public async Task A_renewed_copy_starts_empty_in_a_new_file_and_the_old_one_is_gone()
+    {
+        using var directory = new Bullseye.Tests.Unit.Storage.TempDirectory();
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [WindowMask()]));
+        var masking = new ClipMasking(host.Services.GetRequiredService<Bullseye.Control.Host.Stills.PrivacyMasks>(), new FakeClipMasker(), directory.Path, _ => long.MaxValue);
+        MaskedClip clip = (await masking.ForAsync("gate", wait: false, CancellationToken.None))!;
+        await clip.Stream.WriteAsync(new byte[] { 1, 2, 3 });
+        string first = clip.Path;
+
+        await clip.RenewAsync();
+
+        Assert.False(File.Exists(first));
+        Assert.Equal(0, clip.Stream.Length);
+        await clip.DisposeAsync();
+        Assert.False(File.Exists(clip.Path));
+        // The slot came back with the dispose.
+        await using MaskedClip? next = await masking.ForAsync("gate", wait: false, CancellationToken.None);
+        Assert.NotNull(next);
     }
 
     [Fact]

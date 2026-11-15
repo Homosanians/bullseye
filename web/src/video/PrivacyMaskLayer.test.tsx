@@ -2,7 +2,6 @@ import { render, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../api/context';
 import type { ApiClient } from '../api/client';
-import type { Device } from '../api/types';
 import { toWire, type EditZone } from '../screens/zones/zoneDraft';
 import { PrivacyMaskLayer } from './PrivacyMaskLayer';
 import { forgetPrivacyMasks, usePrivacyMasks } from './privacyMasks';
@@ -54,10 +53,11 @@ function Probe({ cameraId }: { cameraId: string }) {
   return <span data-testid="probe">{masks === null ? 'pending' : String(masks.length)}</span>;
 }
 
-test('a player reads the masks with the devices, covered until then, and reads again after a save', async () => {
-  const devices: Device[] = [{ id: 'gate', privacyMasks: WINDOW } as unknown as Device];
-  const listDevices = vi.fn(() => Promise.resolve(devices));
-  const api = { listDevices } as unknown as ApiClient;
+test('a player reads the masks of its camera from their route, covered until then, and again after a save', async () => {
+  const getPrivacyMasks = vi.fn((id: string) =>
+    Promise.resolve(id === 'gate' ? WINDOW.map((mask) => [...mask]) : []),
+  );
+  const api = { getPrivacyMasks } as unknown as ApiClient;
   const view = render(
     <ApiContext.Provider value={api}>
       <Probe cameraId="gate" />
@@ -77,11 +77,13 @@ test('a player reads the masks with the devices, covered until then, and reads a
   await waitFor(() => {
     expect(view.getByTestId('probe').textContent).toBe('0');
   });
-  expect(listDevices).toHaveBeenCalledTimes(2);
+  expect(getPrivacyMasks.mock.calls.map(([id]) => id)).toEqual(['gate', 'yard']);
 });
 
-test('a list that cannot be read keeps the picture covered', async () => {
-  const api = { listDevices: () => Promise.reject(new Error('offline')) } as unknown as ApiClient;
+test('masks that cannot be read (a camera not answered, the box away) keep the picture covered', async () => {
+  const api = {
+    getPrivacyMasks: () => Promise.reject(new Error('not found')),
+  } as unknown as ApiClient;
   const view = render(
     <ApiContext.Provider value={api}>
       <Probe cameraId="gate" />

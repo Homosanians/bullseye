@@ -389,6 +389,13 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE notice_log ADD COLUMN reason_since_ms INTEGER;
         ALTER TABLE notice_log ADD COLUMN reason_limit INTEGER;
         """,
+
+        // The privacy mask: where a read's crop and context picture were cut from, in fractions of the frame, so that a
+        // camera's masks are laid over them for that part of the picture. Null on every row of before: on a camera with a mask such a
+        // picture is not shown.
+        """
+        ALTER TABLE enrichments ADD COLUMN windows TEXT;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

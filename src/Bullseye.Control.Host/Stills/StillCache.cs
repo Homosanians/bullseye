@@ -110,7 +110,23 @@ public sealed class StillCache
     /// Keeps a picture: written under a temporary name in its folder and renamed into place, so that a reader never sees half of
     /// one. The least recently used pictures are deleted until the cache is within its cap. Returns false when the file could not be written.
     /// </summary>
-    public bool Put(string camera, string stream, long keyframeMs, byte[] jpeg, int widthPx = StillWidths.Default)
+    public bool Put(string camera, string stream, long keyframeMs, byte[] jpeg, int widthPx = StillWidths.Default) =>
+        Put(camera, stream, keyframeMs, jpeg, widthPx, null);
+
+    /// <summary>
+    /// The camera's generation: <see cref="DeleteCamera"/> moves it on. A picture made from a generation that has moved on since is not
+    /// kept (<see cref="Put(string, string, long, byte[], int, long?)"/>): its camera's masks changed while it was made.
+    /// </summary>
+    public long Generation(string camera)
+    {
+        lock (_gate)
+        {
+            return _generations.GetValueOrDefault(camera);
+        }
+    }
+
+    /// <summary>As <see cref="Put(string, string, long, byte[], int)"/>, kept only while the camera is still at <paramref name="generation"/> (checked under the cache's lock); false otherwise.</summary>
+    public bool Put(string camera, string stream, long keyframeMs, byte[] jpeg, int widthPx, long? generation)
     {
         ArgumentNullException.ThrowIfNull(jpeg);
         if (!Valid(camera, stream) || !StillWidths.IsAllowed(widthPx) || jpeg.Length == 0 || jpeg.Length > _cap)
@@ -123,6 +139,11 @@ public sealed class StillCache
         string temporary = path + "." + Guid.NewGuid().ToString("N") + TemporaryExtension;
         lock (_gate)
         {
+            if (generation is { } made && _generations.GetValueOrDefault(camera) != made)
+            {
+                return false;
+            }
+
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -209,6 +230,7 @@ public sealed class StillCache
     {
         lock (_gate)
         {
+            _generations[camera] = _generations.GetValueOrDefault(camera) + 1;
             List<LinkedListNode<Entry>> made = [.. _entries.Values.Where(node => node.Value.Key.Camera == camera)];
             foreach (LinkedListNode<Entry> node in made)
             {
@@ -218,6 +240,8 @@ public sealed class StillCache
             return made.Count;
         }
     }
+
+    private readonly Dictionary<string, long> _generations = new(StringComparer.Ordinal);
 
     private static bool Valid(string camera, string stream) => CameraIds.IsCanonical(camera) && stream is "main" or "sub";
 

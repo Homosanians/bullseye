@@ -23,27 +23,33 @@ public interface IClipMasker
 /// <summary>
 /// <see cref="IClipMasker"/> by ffmpeg: decoded, the masks laid over (<see cref="FfmpegStillEncoder.MaskOver"/>), encoded as H.264 by
 /// <see cref="Encoder"/> (the box's ffmpeg is the LGPL build, which has OpenH264 and no x264), and written as a fragmented MP4 to stdout,
-/// so that the download streams while it is made. Only the video track is kept, as in a copied clip. One run at a time on the box: the
-/// others wait for it. The cost is a full decode and encode: see the pull request's measurements.
+/// so that the download streams while it is made. Only the video track is kept, as in a copied clip. One run at a time on the box is
+/// <see cref="ClipMasking"/>'s to keep, from before the copy. A run uses <see cref="Threads"/> threads and is stopped after
+/// <see cref="TimeLimit"/> of its clip's length, killed by its own PID whatever ends it. The cost is a full decode and encode: see the
+/// pull request's measurements.
 /// </summary>
-public sealed class FfmpegClipMasker(ILogger logger, string? searchPath = null) : IClipMasker, IDisposable
+public sealed class FfmpegClipMasker(ILogger logger, string? searchPath = null) : IClipMasker
 {
     /// <summary>The H.264 encoder of the box's ffmpeg.</summary>
     public const string Encoder = "libopenh264";
 
-    private readonly SemaphoreSlim _one = new(1, 1);
+    /// <summary>The threads a run may use: the box records and serves meanwhile.</summary>
+    public const int Threads = 2;
 
-    public void Dispose() => _one.Dispose();
+    /// <summary>The longest a run may take: four times its clip's length, and at least five minutes.</summary>
+    public static TimeSpan TimeLimit(TimeSpan span) => TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, span.Ticks * 4));
 
     /// <summary>The arguments of a run; the clip is the only file named, a file this export made.</summary>
     public static IReadOnlyList<string> ArgumentsFor(string clipPath, string maskAddress, long bitsPerSecond) =>
     [
         "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-threads", Threads.ToString(CultureInfo.InvariantCulture),
         "-i", clipPath,
         "-f", "png_pipe", "-i", FfmpegStillEncoder.RequireMask(maskAddress),
         "-filter_complex", "[0:v]split[v][r];" + FfmpegStillEncoder.VideoMaskOver,
         "-an",
-        "-c:v", Encoder, "-b:v", bitsPerSecond.ToString(CultureInfo.InvariantCulture),
+        "-filter_threads", Threads.ToString(CultureInfo.InvariantCulture),
+        "-c:v", Encoder, "-threads", Threads.ToString(CultureInfo.InvariantCulture), "-b:v", bitsPerSecond.ToString(CultureInfo.InvariantCulture),
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
         "-f", "mp4", "pipe:1",
     ];
@@ -58,46 +64,41 @@ public sealed class FfmpegClipMasker(ILogger logger, string? searchPath = null) 
         ArgumentNullException.ThrowIfNull(output);
         TimeSpan span = Duration(clipPath);
         IReadOnlyList<string> arguments = ArgumentsFor(clipPath, maskAddress, BitRateOf(new FileInfo(clipPath).Length, span));
-        await _one.WaitAsync(cancellation).ConfigureAwait(false);
+        var start = new ProcessStartInfo(Resolve())
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = new Process { StartInfo = start };
         try
         {
-            var start = new ProcessStartInfo(Resolve())
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (string argument in arguments)
-            {
-                start.ArgumentList.Add(argument);
-            }
+            process.Start();
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            throw new IOException("The encoder could not be started.", error);
+        }
 
-            using var process = new Process { StartInfo = start };
-            try
-            {
-                process.Start();
-            }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException or FileNotFoundException)
-            {
-                throw new IOException("The encoder could not be started.", error);
-            }
-
+        using var limit = new CancellationTokenSource(TimeLimit(span));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        try
+        {
             Task<string> errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
             try
             {
-                await process.StandardOutput.BaseStream.CopyToAsync(output, cancellation).ConfigureAwait(false);
-                await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
+                await process.StandardOutput.BaseStream.CopyToAsync(output, linked.Token).ConfigureAwait(false);
+                await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellation.IsCancellationRequested)
             {
-                Kill(process);
-                throw;
-            }
-            catch (IOException)
-            {
-                Kill(process);
-                throw;
+                throw new IOException("The encoder took too long.");
             }
 
             string text = await errors.ConfigureAwait(false);
@@ -109,7 +110,23 @@ public sealed class FfmpegClipMasker(ILogger logger, string? searchPath = null) 
         }
         finally
         {
-            _one.Release();
+            // Whatever ended it (a failure, the caller gone, the time limit), the process and what it started stop.
+            if (!HasExited(process))
+            {
+                Kill(process);
+            }
+        }
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
         }
     }
 
@@ -173,90 +190,3 @@ public sealed class FfmpegClipMasker(ILogger logger, string? searchPath = null) 
     }
 }
 
-/// <summary>
-/// A copied clip on its way to being masked: a file of the box's own under <c>&lt;data&gt;/exports/</c>, deleted when disposed. The
-/// writer writes the regular MP4 into <see cref="Stream"/>; once it is done, <see cref="EncodeIntoAsync"/> sends it on, masked.
-/// </summary>
-public sealed class MaskedClip : IAsyncDisposable
-{
-    private readonly FileStream _file;
-
-    private MaskedClip(string path, FileStream file, string maskAddress)
-    {
-        Path = path;
-        _file = file;
-        MaskAddress = maskAddress;
-    }
-
-    public string Path { get; }
-
-    public string MaskAddress { get; }
-
-    /// <summary>Where the copied clip is written.</summary>
-    public Stream Stream => _file;
-
-    /// <summary>A new place for one clip of a camera whose masks are <paramref name="maskAddress"/>.</summary>
-    public static MaskedClip Create(string dataDirectory, string maskAddress)
-    {
-        string folder = System.IO.Path.Combine(dataDirectory, "exports");
-        Directory.CreateDirectory(folder);
-        string path = System.IO.Path.Combine(folder, Guid.NewGuid().ToString("N") + ".mp4");
-        var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, 64 * 1024, FileOptions.Asynchronous);
-        return new MaskedClip(path, file, maskAddress);
-    }
-
-    /// <summary>Closes the copy and sends it, masked, to <paramref name="output"/>.</summary>
-    public async Task EncodeIntoAsync(IClipMasker masker, Stream output, CancellationToken cancellation)
-    {
-        ArgumentNullException.ThrowIfNull(masker);
-        // Closed first: the encoder opens it as a file of its own.
-        await _file.DisposeAsync().ConfigureAwait(false);
-        await masker.EncodeAsync(Path, MaskAddress, output, cancellation).ConfigureAwait(false);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await _file.DisposeAsync().ConfigureAwait(false);
-        try
-        {
-            File.Delete(Path);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
-}
-
-/// <summary>What an export needs to burn the masks in: the masks, the encoder, and the box's data folder for the copies.</summary>
-public sealed class ClipMasking(PrivacyMasks masks, IClipMasker masker, string dataDirectory)
-{
-    public IClipMasker Masker => masker;
-
-    /// <summary>A place for one clip of the camera when it has privacy masks; null when it has none, and the clip is copied as before.</summary>
-    public MaskedClip? For(string cameraId) =>
-        masks.FrameAddress(cameraId) is { } address ? MaskedClip.Create(dataDirectory, address) : null;
-
-    /// <summary>Deletes copies a stopped box left behind; at start.</summary>
-    public void Sweep()
-    {
-        string folder = Path.Combine(dataDirectory, "exports");
-        if (!Directory.Exists(folder))
-        {
-            return;
-        }
-
-        foreach (string file in Directory.EnumerateFiles(folder, "*.mp4"))
-        {
-            try
-            {
-                File.Delete(file);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-}

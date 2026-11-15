@@ -75,6 +75,10 @@ public sealed class Tier2ExecutorTests : IDisposable
         Assert.Equal("fake-plates", first.Model);
         Assert.False(first.CropJpeg.IsEmpty);
         Assert.False(first.ContextJpeg.IsEmpty);
+        // Where each picture was cut from, in fractions of the frame, for the privacy masks the control host lays over them.
+        Assert.Equal(4, first.ContextWindow.Count);
+        Assert.Equal(4, first.CropWindow.Count);
+        Assert.All(first.ContextWindow.Concat(first.CropWindow), value => Assert.InRange(value, 0f, 1f));
     }
 
     [Fact]

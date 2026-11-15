@@ -1,3 +1,5 @@
+using Bullseye.Control.Domain.Analysis;
+
 namespace Bullseye.Control.Host.Stills;
 
 /// <summary>What a picture kept on the box comes to for a viewer.</summary>
@@ -31,15 +33,27 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
     private readonly LinkedList<(Key Key, byte[] Jpeg)> _byUse = new();
     private long _bytes;
 
-    private readonly record struct Key(string Path, long Length, DateTime Written, string Revision);
+    private readonly record struct Key(string Path, long Length, DateTime Written, string Revision, PictureWindow? Window);
+
+    /// <summary>The size a cut-out's mask picture is drawn at; ffmpeg scales it to the picture, every touched pixel black.</summary>
+    private const int WindowSide = 512;
 
     /// <summary>The picture at <paramref name="path"/>, a whole frame of <paramref name="cameraId"/>, as a viewer is given it.</summary>
-    public async Task<MaskedPicture> GetAsync(string cameraId, string path, CancellationToken cancellation)
+    public Task<MaskedPicture> GetAsync(string cameraId, string path, CancellationToken cancellation) => GetAsync(cameraId, path, null, cancellation);
+
+    /// <summary>
+    /// The picture at <paramref name="path"/>, cut from <paramref name="window"/> of a frame of <paramref name="cameraId"/> (the whole
+    /// frame when null), as a viewer is given it: the masks laid over the part of it they reach, the file as it is when none does.
+    /// </summary>
+    public async Task<MaskedPicture> GetAsync(string cameraId, string path, PictureWindow? window, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(path);
         string revision = masks.Revision(cameraId);
-        if (revision.Length == 0 || masks.FrameAddress(cameraId) is not { } address)
+        string? address = revision.Length == 0 ? null
+            : window is { } part ? masks.AddressFor(cameraId, WindowSide, WindowSide, part)
+            : masks.FrameAddress(cameraId);
+        if (address is null)
         {
             return new MaskedPicture.AsKept(path);
         }
@@ -49,7 +63,7 @@ public sealed class MaskedPictures(PrivacyMasks masks, IStillEncoder encoder)
         try
         {
             var info = new FileInfo(path);
-            key = new Key(path, info.Length, info.LastWriteTimeUtc, revision);
+            key = new Key(path, info.Length, info.LastWriteTimeUtc, revision, window);
             lock (_gate)
             {
                 if (_kept.TryGetValue(key, out LinkedListNode<(Key Key, byte[] Jpeg)>? node))

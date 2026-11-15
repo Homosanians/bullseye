@@ -101,7 +101,24 @@ public static class ClipApi
         int written = 0;
         // A camera with privacy masks: the clip is copied to a file of the box's own, then encoded again with the masks burned in
         //; nothing of it goes out unmasked.
-        await using MaskedClip? masked = context.RequestServices.GetService<ClipMasking>()?.For(id);
+        // The encoder slot is taken before the copy: another such download being prepared answers 429, a box short of room 503.
+        MaskedClip? taken;
+        try
+        {
+            taken = context.RequestServices.GetService<ClipMasking>() is { } masking ? await masking.ForAsync(id, wait: false, context.RequestAborted).ConfigureAwait(false) : null;
+        }
+        catch (ClipMaskUnavailableException refused)
+        {
+            if (refused.Busy)
+            {
+                context.Response.Headers.RetryAfter = "30";
+                return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "A download is being prepared", refused.Message);
+            }
+
+            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The download cannot be prepared", refused.Message);
+        }
+
+        await using MaskedClip? masked = taken;
         bool outputTaken = false;
         Stream Output()
         {
@@ -148,6 +165,12 @@ public static class ClipApi
 
                 if (theirs.Count > 0)
                 {
+                    // A new copy for the other stream: never one file of two streams.
+                    if (masked is not null)
+                    {
+                        await masked.RenewAsync().ConfigureAwait(false);
+                    }
+
                     chosen = other;
                     ControlLog.ClipDownloadStarted(logger, userId, id, chosen, theirs.Count);
                     file = FileName(camera.Name, start, time.LocalTimeZone, chosen);

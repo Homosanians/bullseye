@@ -685,6 +685,11 @@ export function createMockPhase1d(env: Phase1dEnv): {
   const handlers: Phase1dHandlers = {
     ...models.handlers,
 
+    'GET devices/{id}/privacy-masks': (_request, id) => {
+      if (!env.maySeeCamera(id)) return notFound('The device was not found');
+      const masks = (zones.get(id) ?? []).filter((zone) => zone.kind === 'privacy_mask');
+      return ok(200, { masks: masks.map((zone) => zone.points.map((point) => ({ ...point }))) });
+    },
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
       if (!env.maySeeCamera(id)) return forbidden();

@@ -157,7 +157,7 @@ public static class CaseArchiveWriter
             DateTimeOffset started = default;
             // A camera with privacy masks: the file is copied to the box first, then encoded again into the archive with the masks
             // burned in.
-            await using MaskedClip? masked = masking?.For(clip.CameraId);
+            await using MaskedClip? masked = masking is null ? null : await masking.ForAsync(clip.CameraId, wait: true, cancellation).ConfigureAwait(false);
             ClipMp4Writer.Result result;
             try
             {

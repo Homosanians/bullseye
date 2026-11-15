@@ -66,22 +66,6 @@ public sealed class PrivacyMasks
         return picture.Any() ? picture.ToDataAddress() : null;
     }
 
-    /// <summary>
-    /// Whether a crop of an object (a plate, a face, and their context pictures) may show something under a mask: its place in the frame
-    /// is not kept, so the whole reach of the object's box path is looked at, and an object whose path is missing counts as under one.
-    /// A camera without masks hides nothing.
-    /// </summary>
-    public bool HidesObject(string cameraId, byte[]? boxPath)
-    {
-        Kept kept = Get(cameraId);
-        if (kept.Masks.Count == 0)
-        {
-            return false;
-        }
-
-        return PrivacyMaskPicture.ObjectReach(boxPath) is not { } reach || kept.Grid!.Meets(reach);
-    }
-
     private Kept Get(string cameraId)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
@@ -129,12 +113,8 @@ public sealed class PrivacyMasks
             masks,
             revision,
             still.Any() ? still.ToDataAddress() : null,
-            frame.Any() ? frame.ToDataAddress() : null,
-            PrivacyMaskPicture.Draw(masks, GridSide, GridSide));
+            frame.Any() ? frame.ToDataAddress() : null);
     }
-
-    /// <summary>The side of the grid an object's reach is looked at on: coarse, and drawn generously, so a mask is never missed.</summary>
-    private const int GridSide = 128;
 
     private void Forget(string cameraId)
     {
@@ -143,8 +123,8 @@ public sealed class PrivacyMasks
         Changed?.Invoke(cameraId);
     }
 
-    private sealed record Kept(IReadOnlyList<IReadOnlyList<ZonePoint>> Masks, string Revision, string? StillAddress, string? FrameAddress, PrivacyMaskPicture? Grid)
+    private sealed record Kept(IReadOnlyList<IReadOnlyList<ZonePoint>> Masks, string Revision, string? StillAddress, string? FrameAddress)
     {
-        public static Kept None { get; } = new([], string.Empty, null, null, null);
+        public static Kept None { get; } = new([], string.Empty, null, null);
     }
 }

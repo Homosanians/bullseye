@@ -83,6 +83,27 @@ public sealed class StillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_made_while_the_cameras_pictures_were_thrown_away_is_not_kept()
+    {
+        // The encoder runs; meanwhile a mask is saved and the camera's pictures go. What it made then is not kept.
+        _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<StillResult> asked = AskAsync();
+        while (_encoder.Active == 0)
+        {
+            await Task.Delay(5);
+        }
+
+        _cache.DeleteCamera("gate");
+        _encoder.Hold.SetResult();
+        await asked;
+
+        Assert.False(File.Exists(CachedFile()));
+        Assert.Null(_cache.TryGet("gate", "sub", Keyframe));
+        Assert.False(_cache.Put("gate", "sub", Keyframe, FakeStillEncoder.Picture, StillWidths.Default, _cache.Generation("gate") - 1));
+        Assert.True(_cache.Put("gate", "sub", Keyframe, FakeStillEncoder.Picture, StillWidths.Default, _cache.Generation("gate")));
+    }
+
+    [Fact]
     public async Task Two_asks_for_one_keyframe_at_once_share_one_run_of_the_encoder()
     {
         _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

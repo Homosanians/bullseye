@@ -69,60 +69,6 @@ public sealed class PrivacyMaskPicture
     /// <summary>Whether any pixel is black: a picture of none needs laying over nothing.</summary>
     public bool Any() => Array.IndexOf(_black, true) >= 0;
 
-    /// <summary>Whether any black pixel lies in <paramref name="part"/> (fractions of the plane), its rim pixels included.</summary>
-    public bool Meets(PictureWindow part)
-    {
-        int left = Math.Clamp((int)Math.Floor(part.X * Width), 0, Width - 1);
-        int top = Math.Clamp((int)Math.Floor(part.Y * Height), 0, Height - 1);
-        int right = Math.Clamp((int)Math.Ceiling((part.X + part.Width) * Width) - 1, 0, Width - 1);
-        int bottom = Math.Clamp((int)Math.Ceiling((part.Y + part.Height) * Height) - 1, 0, Height - 1);
-        for (int y = top; y <= bottom; y++)
-        {
-            for (int x = left; x <= right; x++)
-            {
-                if (_black[(y * Width) + x])
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// The part of the picture an object was ever in, from its box path as the AI host writes it (D8: a version byte 1, then records of
-    /// an int32 millisecond and four uint16 fractions × 65535, little-endian), grown by half its size each way, as a crop's context
-    /// picture is cut wider than the object. Null for a path that is missing or unreadable: then where it was is not known.
-    /// </summary>
-    public static PictureWindow? ObjectReach(ReadOnlySpan<byte> boxPath)
-    {
-        const int Record = 12;
-        if (boxPath.Length < 1 + Record || boxPath[0] != 1)
-        {
-            return null;
-        }
-
-        double x1 = 1, y1 = 1, x2 = 0, y2 = 0;
-        for (int at = 1; at + Record <= boxPath.Length; at += Record)
-        {
-            ReadOnlySpan<byte> record = boxPath[at..];
-            double a = BinaryPrimitives.ReadUInt16LittleEndian(record[4..]) / 65535.0;
-            double b = BinaryPrimitives.ReadUInt16LittleEndian(record[6..]) / 65535.0;
-            double c = BinaryPrimitives.ReadUInt16LittleEndian(record[8..]) / 65535.0;
-            double d = BinaryPrimitives.ReadUInt16LittleEndian(record[10..]) / 65535.0;
-            x1 = Math.Min(x1, Math.Min(a, c));
-            y1 = Math.Min(y1, Math.Min(b, d));
-            x2 = Math.Max(x2, Math.Max(a, c));
-            y2 = Math.Max(y2, Math.Max(b, d));
-        }
-
-        double growX = (x2 - x1) / 2, growY = (y2 - y1) / 2;
-        double left = Math.Max(0, x1 - growX), top = Math.Max(0, y1 - growY);
-        double right = Math.Min(1, x2 + growX), bottom = Math.Min(1, y2 + growY);
-        return new PictureWindow(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
-    }
-
     /// <summary>The picture as a PNG: one bit a pixel, palette black and clear (the clear entry first).</summary>
     public byte[] ToPng()
     {

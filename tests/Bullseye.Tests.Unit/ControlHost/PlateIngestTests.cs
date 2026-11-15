@@ -127,6 +127,8 @@ public sealed class PlateIngestTests : IDisposable
                 CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, 2]),
                 ContextJpeg = ByteString.CopyFrom([0xFF, 0xD8, 3]),
                 AtUnixMs = B.AddSeconds(1).ToUnixTimeMilliseconds(),
+                CropWindow = { 0.5f, 0.6f, 0.1f, 0.05f },
+                ContextWindow = { 0.25f, 0.3f, 0.5f, 0.6f },
             });
         }
 
@@ -341,6 +343,14 @@ public sealed class PlateIngestTests : IDisposable
         Assert.NotNull(_crops.PathOf(best.CropRef!));
         Assert.NotNull(_crops.PathOf(EnrichmentCropStore.ContextOf(best.CropRef!)));
         Assert.Null(_crops.PathOf(EnrichmentCropStore.ContextOf(reads.Single(read => read.Confidence < 0.9).CropRef!)));
+
+        // Where the pictures were cut from is kept, for a camera's privacy masks; the context only where it was kept.
+        EnrichmentWindows bestWindows = _enrichments.WindowsOf(best.Id);
+        static double[] Of(Bullseye.Control.Domain.Analysis.PictureWindow? window) =>
+            window is { } part ? [Math.Round(part.X, 5), Math.Round(part.Y, 5), Math.Round(part.Width, 5), Math.Round(part.Height, 5)] : [];
+        Assert.Equal([0.5, 0.6, 0.1, 0.05], Of(bestWindows.Crop));
+        Assert.Equal([0.25, 0.3, 0.5, 0.6], Of(bestWindows.Context));
+        Assert.Null(_enrichments.WindowsOf(reads.Single(read => read.Confidence < 0.9).Id).Context);
 
         BoxEvent plate = Assert.Single(PlateEvents());
         Assert.Equal(EnrichmentIngest.EventIdOf("plates", job.ObjectId!), plate.Id);

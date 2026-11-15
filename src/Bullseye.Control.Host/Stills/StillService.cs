@@ -203,6 +203,7 @@ public sealed class StillService : IStillReadiness
 
             bytes.Position = 0;
             long started = _time.GetTimestamp();
+            long generation = _cache.Generation(camera);
             string revision = _masks?.Revision(camera) ?? string.Empty;
             StillEncoding encoding = await _encoder.EncodeAsync(bytes, key.WidthPx, _masks?.StillAddress(camera), cancellation).ConfigureAwait(false);
             switch (encoding)
@@ -217,7 +218,8 @@ public sealed class StillService : IStillReadiness
                         return new StillResult.Busy();
                     }
 
-                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes, key.WidthPx);
+                    // Kept only if the camera's pictures were not thrown away meanwhile (a mask saved between the check above and here).
+                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes, key.WidthPx, generation);
 
                     _measurements.Served();
                     ControlLog.StillServed(_logger, camera, stream, "encoder", jpeg.Bytes.Length, viewer);

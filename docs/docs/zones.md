@@ -52,22 +52,30 @@ A privacy mask is blacked out, in solid black, everywhere the camera's picture i
 user, administrators too:
 
 - live, in the grid and the one-camera view, with digital zoom too;
-- playback, clips on **Events**, hover previews and share links;
-- the pictures Bullseye makes: timeline and search stills, best frames, the zone editor's picture and
-  notification pictures;
+- playback, clips on **Events** and hover previews; a share link does not play such a camera's clips,
+  and says to download the case instead;
+- the pictures Bullseye makes: timeline and search stills, best frames, plate pictures, the zone
+  editor's picture and notification pictures;
 - downloads: a clip download and a case archive (a share link's too) are encoded again with the masks
-  burned in, so they take longer to prepare than a plain copy, and are H.264 without sound.
+  burned in, so they take longer to prepare than a plain copy, and are H.264 without sound. One such
+  download is prepared at a time: another is asked to wait, and the box needs 2 GB free to prepare
+  one.
 
 What it does not do, in this release:
 
 - **Detection still sees under it.** A person behind a privacy mask is still detected and can still
   notify; mask what should not be detected with an object mask too.
 - **The recording keeps the full picture.** The masks are laid over the picture whenever it is shown or
-  downloaded; masking inside the recording itself comes later. A plate or face picture of an object
-  that was ever near a privacy mask is not shown at all, since where the crop lay is not kept.
+  downloaded; masking inside the recording itself comes later. A plate picture read before this
+  release (where it was cut from is not known) is not shown on a camera with a privacy mask.
 - **A camera that turns cannot have one.** Once a PTZ camera leaves its home view, a mask drawn on the
   home view would cover the wrong place, and Bullseye keeps no record of where the camera pointed for
-  playback and downloads.
+  playback and downloads. A camera whose PTZ Bullseye cannot check is refused too. If a camera with a
+  privacy mask turns out to turn, Bullseye does not move it (going home still works) until the mask is
+  removed.
+- **The masks are drawn on the sub stream's picture and laid over the main stream's as the same share
+  of the picture.** This holds when both streams show the same view, as cameras do, also when the sub
+  stream is squeezed to another shape (704 × 576 under a 16:9 main stream).
 
 Changing or removing a privacy mask is written to the audit log, like any change of zones.
 

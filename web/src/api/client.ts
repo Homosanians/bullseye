@@ -14,6 +14,7 @@ import {
   isAiLoad,
   isAiLoadSeries,
   isZoneList,
+  isPrivacyMasksAnswer,
   isAlertRule,
   isAlertRuleList,
   isAlertWhy,
@@ -180,6 +181,7 @@ import type {
   AiLoad,
   MetricsSeries,
   Zone,
+  ZonePoint,
   Invite,
   LiveView,
   LiveViewsResponse,
@@ -698,6 +700,8 @@ export interface ApiClient {
 
   /** The camera's zones; `[]` for a camera with none. */
   getZones(deviceId: string): Promise<Zone[]>;
+  /** The camera's privacy masks, for a player of its live or recorded picture. */
+  getPrivacyMasks(deviceId: string): Promise<ZonePoint[][]>;
   /** Replaces the camera's whole zone list and gives back the list as kept. 422 on a refused field. */
   putZones(deviceId: string, zones: Zone[]): Promise<Zone[]>;
   /** The address of the camera's snapshot (a JPEG); bytes, never fetched through the JSON caller. */
@@ -983,6 +987,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET search/events/{id}': isEventHit,
   'GET devices/{id}/footage/days': isFootageDays,
   'GET devices/{id}/zones': isZoneList,
+  'GET devices/{id}/privacy-masks': isPrivacyMasksAnswer,
   'PUT devices/{id}/zones': isZoneList,
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
@@ -1906,6 +1911,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getZones(deviceId) {
       return call('GET devices/{id}/zones', deviceId, undefined);
+    },
+    async getPrivacyMasks(deviceId) {
+      return (await call('GET devices/{id}/privacy-masks', deviceId, undefined)).masks;
     },
     putZones(deviceId, zones) {
       return call('PUT devices/{id}/zones', deviceId, zones);
