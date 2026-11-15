@@ -331,6 +331,33 @@ public class AutotrackZoomTests
         Assert.True(Zoom(ThreeTimes) > guessed, $"3x {Zoom(ThreeTimes)}, guess {guessed}");
     }
 
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(0.6)]
+    [InlineData(1.0)]
+    public void A_curve_measured_part_of_the_way_never_zooms_out_to_make_a_small_target_bigger(double level)
+    {
+        // Measured only to half the zoom; the camera is past it, and the person is too small: zoom in, or nothing, never out.
+        NarrowingCurve partial = NarrowingCurve.Of([new(0, 1), new(0.25, 1.5), new(0.5, 2)])!;
+        var middle = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.48, 0.45, 0.04, 0.1), 0, 0, T0);
+        var controller = new AutotrackController(new AutotrackTuning { Zoom = true, Narrowing = partial }) { ZoomLevel = level };
+
+        AutotrackCommand? command = controller.Next(middle, T0);
+
+        Assert.False(command is AutotrackZoom { Velocity: < 0 }, $"zoomed out from {level}");
+        Assert.True(controller.ZoomLevel >= level, $"zoom planned to {controller.ZoomLevel} from {level}");
+    }
+
+    [Fact]
+    public void A_large_target_on_a_curve_measured_part_of_the_way_never_zooms_in()
+    {
+        NarrowingCurve partial = NarrowingCurve.Of([new(0, 1), new(0.25, 1.5), new(0.5, 2)])!;
+        var close = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.46, 0.15, 0.08, 0.8), 0, 0, T0);
+        var controller = new AutotrackController(new AutotrackTuning { Zoom = true, Narrowing = partial }) { ZoomLevel = 0.8 };
+
+        Assert.False(controller.Next(close, T0) is AutotrackZoom { Velocity: > 0 });
+    }
+
     [Fact]
     public void A_follow_takes_the_cameras_measured_curve_and_the_guess_without_one()
     {

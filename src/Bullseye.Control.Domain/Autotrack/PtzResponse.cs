@@ -86,6 +86,12 @@ public sealed record PtzResponse
                 $"Calibrate the view in this camera's PTZ settings ({uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.";
         }
 
+        // A calibration made zoomed in before the curve was measured went by the guess's narrowing: the person is told, plainly, once there is a curve.
+        if (Ptz.NarrowingCurve.Of(ZoomNarrowing) is not null && (panShare is not null || tiltShare is not null))
+        {
+            missing[PtzResponseGaps.Recalibrate] = "If the camera was calibrated while zoomed in, calibrate it again.";
+        }
+
         // Continuous only with a table to drive it by: an axis that is not calibrated has rates but no speeds yet.
         return new PtzResponseSpeeds(pan, tilt, PanContinuous && pan.Count >= PtzResponseFit.UsableSteps, TiltContinuous && tilt.Count >= PtzResponseFit.UsableSteps, missing);
     }
@@ -117,6 +123,12 @@ public static class PtzResponseGaps
 
     /// <summary>The zoom curve was not measured, or some of its levels were left out.</summary>
     public const string ZoomCurve = "zoomCurve";
+
+    /// <summary>
+    /// A note, not a gap: the zoom curve was measured and the view is calibrated, and a calibration made zoomed in before the curve was measured went by the
+    /// guess's narrowing, so it may be off.
+    /// </summary>
+    public const string Recalibrate = "recalibrate";
 }
 
 /// <summary>One read of a camera's position on one axis during a measurement: when, from the command sent, and where.</summary>

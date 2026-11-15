@@ -105,6 +105,7 @@ public sealed partial class PtzService
         PtzResponse? kept = null;
         PtzScriptHandle? script = null;
         using var budget = new CancellationTokenSource(options.ResponseBudget, time);
+        DateTimeOffset until = time.GetUtcNow() + options.ResponseBudget;
         try
         {
             script = await ScriptAsync(cameraId, cancellationToken, options.ResponseBudget + TimeSpan.FromSeconds(5), yieldsToMoves: true).ConfigureAwait(false);
@@ -126,7 +127,7 @@ public sealed partial class PtzService
             }
 
             start = position;
-            PtzResponse response = await MeasureAsync(cameraId, ptz, position, Pressed, token).ConfigureAwait(false);
+            PtzResponse response = await MeasureAsync(cameraId, ptz, position, Pressed, until, token).ConfigureAwait(false);
             if (!CanTurnBack(ptz.Node))
             {
                 response = response with
@@ -212,7 +213,7 @@ public sealed partial class PtzService
         }
     }
 
-    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, Func<bool> pressed, CancellationToken token)
+    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, Func<bool> pressed, DateTimeOffset until, CancellationToken token)
     {
         PtzNode node = ptz.Node;
         var missing = new Dictionary<string, string>();
@@ -241,7 +242,7 @@ public sealed partial class PtzService
         }
 
         double? zoomRate = await ZoomRunAsync(cameraId, ptz, pressed, token).ConfigureAwait(false);
-        IReadOnlyList<NarrowingPoint> narrowing = await ZoomCurveAsync(cameraId, ptz, start, resolved?.PtzViewPanShare ?? PtzGeometry.WidePanShare, missing, token).ConfigureAwait(false);
+        IReadOnlyList<NarrowingPoint> narrowing = await ZoomCurveAsync(cameraId, ptz, start, resolved?.PtzViewPanShare ?? PtzGeometry.WidePanShare, missing, until, token).ConfigureAwait(false);
 
         return new PtzResponse
         {

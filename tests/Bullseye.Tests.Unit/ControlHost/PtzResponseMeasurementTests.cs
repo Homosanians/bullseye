@@ -418,18 +418,22 @@ public class PtzResponseMeasurementTests
 
     /// <summary>
     /// The zoom curve's rig: a quick camera (no start delay, short moves), no wait for focus, and a live picture of a textured scene seen from where the
-    /// simulated head points, <paramref name="narrowing"/> times narrower at its zoom. The widest picture spans a quarter of the pan range of 2 (0.5 units,
-    /// as the calibration says): 128 pixels of the 64-wide picture a unit of pan.
+    /// simulated head points, <paramref name="narrowing"/> times narrower at its zoom; <paramref name="spoil"/>, when given, makes the picture of a call (the
+    /// head and how many pictures came before) something else. The widest picture spans a quarter of the pan range of 2 (0.5 units, as the calibration says):
+    /// 128 pixels of the 64-wide picture a unit of pan. Frames are stamped on the box's clock, a millisecond apart.
     /// </summary>
-    private static async Task<Rig> CurveRigAsync(Func<double, double> narrowing, SimulatedPtz? ptz = null)
+    private static async Task<Rig> CurveRigAsync(Func<double, double> narrowing, Func<SimulatedPosition, int, PictureSample?>? spoil = null)
     {
-        Rig rig = await RigAsync(Camera(ptz ?? new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true }), calibrated: true);
+        Rig rig = await RigAsync(Camera(new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true }), calibrated: true);
         FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+        int calls = 0;
         ai.Picture = _ =>
         {
             SimulatedPosition head = rig.Responder.PtzHead ?? default;
-            Thread.Sleep(1);
-            return SyntheticScene.Picture(head.Pan * 128, -head.Tilt * 128, narrowing(head.Zoom), DateTimeOffset.UtcNow);
+            int call = Interlocked.Increment(ref calls);
+            DateTimeOffset at = rig.Host.Time.GetUtcNow() + TimeSpan.FromMilliseconds(call);
+            PictureSample picture = spoil?.Invoke(head, call) ?? SyntheticScene.Picture(head.Pan * 128, -head.Tilt * 128, narrowing(head.Zoom));
+            return picture with { At = at };
         };
         return rig;
     }
@@ -459,13 +463,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task A_blank_scene_leaves_the_curve_unmeasured_says_why_and_puts_the_zoom_back()
     {
-        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
-        FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
-        ai.Picture = _ =>
-        {
-            Thread.Sleep(1);
-            return SyntheticScene.Flat() with { At = DateTimeOffset.UtcNow };
-        };
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (_, _) => SyntheticScene.Flat());
         await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.3);
 
         JsonElement measured = await MeasureAsync(rig);
@@ -482,14 +480,7 @@ public class PtzResponseMeasurementTests
     public async Task A_level_that_fails_is_left_out_and_the_rest_kept()
     {
         // Past half the zoom the scene goes blank (the camera zooms into a wall): those levels are said to be missing, the others kept.
-        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
-        FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
-        ai.Picture = _ =>
-        {
-            SimulatedPosition head = rig.Responder.PtzHead ?? default;
-            Thread.Sleep(1);
-            return head.Zoom > 0.6 ? SyntheticScene.Flat() with { At = DateTimeOffset.UtcNow } : SyntheticScene.Picture(head.Pan * 128, -head.Tilt * 128, 1 + (2 * head.Zoom), DateTimeOffset.UtcNow);
-        };
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (head, _) => head.Zoom > 0.6 ? SyntheticScene.Flat() : null);
 
         JsonElement measured = await MeasureAsync(rig);
 
@@ -501,17 +492,75 @@ public class PtzResponseMeasurementTests
     }
 
     [Fact]
-    public async Task A_measurement_that_fails_during_the_zoom_curve_puts_the_camera_back()
+    public async Task An_inflated_level_is_left_out_and_does_not_lift_the_levels_above_it()
+    {
+        // At a quarter of the zoom something in the scene moves with every turn (a car passing): both takes read three times the true narrowing.
+        await using Rig rig = await CurveRigAsync(zoom => Math.Abs(zoom - 0.25) < 0.05 ? 3 * (1 + (2 * zoom)) : 1 + (2 * zoom));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        IReadOnlyList<NarrowingPoint> points = rig.Stored!.ZoomNarrowing;
+        Assert.Equal([0, 0.5, 0.75, 1], points.Select(point => Math.Round(point.Level, 2)));
+        foreach (NarrowingPoint point in points)
+        {
+            Assert.InRange(point.Times, (1 + (2 * point.Level)) * 0.93, (1 + (2 * point.Level)) * 1.07);
+        }
+
+        Assert.Contains("At 25% zoom", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A scene that drifts a few pixels with every picture at <paramref name="near"/> of the zoom: two takes there disagree.</summary>
+    private static Func<SimulatedPosition, int, PictureSample?> Drifting(double near) =>
+        (head, call) => Math.Abs(head.Zoom - near) < 0.05
+            ? SyntheticScene.Picture((head.Pan * 128) - (call * 4 / (1 + (2 * head.Zoom))), -head.Tilt * 128, 1 + (2 * head.Zoom))
+            : null;
+
+    [Fact]
+    public async Task Two_takes_that_disagree_fail_their_level()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), Drifting(0.5));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Equal([0, 0.25, 0.75, 1], rig.Stored!.ZoomNarrowing.Select(point => Math.Round(point.Level, 2)));
+        string missing = measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString()!;
+        Assert.Contains("At 50% zoom", missing, StringComparison.Ordinal);
+        Assert.Contains("did not agree", missing, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_widest_level_whose_takes_disagree_leaves_no_curve_and_the_guess()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), Drifting(0));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Empty(rig.Stored!.ZoomNarrowing);
+        Assert.Same(NarrowingCurve.Guess, NarrowingCurve.For(rig.Stored));
+        Assert.Contains("did not agree", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_stored_curve_with_a_calibration_says_to_calibrate_again_if_it_was_calibrated_zoomed_in()
     {
         await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
-        FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Equal(
+            "If the camera was calibrated while zoomed in, calibrate it again.",
+            measured.GetProperty("missing").GetProperty(PtzResponseGaps.Recalibrate).GetString());
+    }
+
+    [Fact]
+    public async Task A_measurement_that_fails_during_the_zoom_curve_puts_the_camera_back()
+    {
         int pictures = 0;
-        Func<string, PictureSample?> scene = ai.Picture!;
-        ai.Picture = camera =>
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (_, call) =>
         {
-            Interlocked.Increment(ref pictures);
-            return scene(camera);
-        };
+            Volatile.Write(ref pictures, call);
+            return null;
+        });
         await MoveHeadAsync(rig.Responder, -0.2, 0.1, 0.4);
         Task<JsonElement> measuring = MeasureAsync(rig, HttpStatusCode.UnprocessableEntity);
 

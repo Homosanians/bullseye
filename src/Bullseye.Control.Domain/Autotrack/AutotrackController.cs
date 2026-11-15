@@ -837,6 +837,11 @@ public sealed class AutotrackController
         NarrowingCurve curve = _tuning.Narrowing;
         double wanted = Math.Clamp(curve.At(level) * factor, curve.At(0), curve.Most);
         double to = curve.LevelFor(wanted);
+        if (Math.Sign(to - level) != Math.Sign(factor - 1))
+        {
+            // A zoom the other way from the one asked (a bigger target by zooming out): whatever the curve says, nothing is sent.
+            return null;
+        }
         if (_zoom.Done is { } done && Math.Sign(to - level) != _zoom.Sign && now < done + AutotrackFigures.ZoomReverseHold)
         {
             // Not back the other way so soon: an overshoot from a wrong zoom speed settles instead of swinging.

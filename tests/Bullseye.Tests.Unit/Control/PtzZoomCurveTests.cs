@@ -172,28 +172,50 @@ public class PtzZoomCurveTests
     }
 
     [Fact]
-    public void A_measured_curve_is_linear_between_its_points_and_holds_its_ends()
+    public void A_measured_curve_is_linear_between_its_points_and_goes_on_at_the_guess_slope_past_the_last()
     {
         NarrowingCurve curve = NarrowingCurve.Of([new(0, 1), new(0.25, 1.4), new(0.5, 2), new(0.75, 2.6)])!;
 
         Assert.True(curve.Measured);
         Assert.Equal(1.2, curve.At(0.125), 9);
         Assert.Equal(1.7, curve.At(0.375), 9);
-        Assert.Equal(2.6, curve.At(0.9), 9);
-        Assert.Equal(2.6, curve.At(1), 9);
-        Assert.Equal(2.6, curve.Most, 9);
+        Assert.Equal(2.6 + (7 * 0.15), curve.At(0.9), 9);
+        Assert.Equal(2.6 + (7 * 0.25), curve.Most, 9);
+        Assert.Equal(2.6, curve.MostMeasured, 9);
         Assert.Equal(0.375, curve.LevelFor(1.7), 9);
+        Assert.Equal(0.9, curve.LevelFor(2.6 + (7 * 0.15)), 9);
         Assert.Equal(0, curve.LevelFor(0.5));
-        Assert.Equal(0.75, curve.LevelFor(9));
+        Assert.Equal(1, curve.LevelFor(99));
     }
 
     [Fact]
-    public void A_curve_never_widens_as_the_camera_zooms_in()
+    public void A_curve_measured_part_of_the_way_never_goes_flat()
     {
-        NarrowingCurve curve = NarrowingCurve.Of([new(0, 1), new(0.5, 3), new(0.75, 2.8), new(1, 4)])!;
+        NarrowingCurve curve = NarrowingCurve.Of([new(0, 1), new(0.25, 1.5), new(0.5, 2)])!;
 
-        Assert.Equal(3, curve.At(0.75), 9);
-        Assert.Equal(0.5, curve.LevelFor(3), 9);
+        Assert.True(curve.At(0.8) > curve.At(0.5));
+        Assert.True(curve.Most > curve.At(0.8));
+        Assert.True(curve.LevelFor(curve.At(0.8) * 1.2) > 0.8);
+    }
+
+    [Fact]
+    public void A_point_below_the_one_before_is_left_out_not_raised()
+    {
+        NarrowingCurve curve = NarrowingCurve.Of([new(0, 1), new(0.25, 2), new(0.5, 1.8), new(0.75, 3), new(1, 4)])!;
+
+        Assert.Equal([0, 0.25, 0.75, 1], curve.Points.Select(point => point.Level));
+        Assert.DoesNotContain(curve.Points, point => point.Times == 2 && point.Level == 0.5);
+    }
+
+    [Fact]
+    public void An_inflated_point_is_left_out_and_does_not_lift_the_levels_above_it()
+    {
+        // A car passing at 0.25 read as 4.5 where the camera narrows 1.5 there: the levels above it read true.
+        NarrowingCurve curve = NarrowingCurve.Of([new(0, 1), new(0.25, 4.5), new(0.5, 2), new(0.75, 2.5), new(1, 3)])!;
+
+        Assert.Equal([0, 0.5, 0.75, 1], curve.Points.Select(point => point.Level));
+        Assert.Equal(2, curve.At(0.5), 9);
+        Assert.Equal(3, curve.Most, 9);
     }
 
     [Fact]

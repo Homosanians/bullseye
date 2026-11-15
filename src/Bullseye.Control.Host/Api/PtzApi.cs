@@ -1013,7 +1013,7 @@ public static class PtzApi
         speeds.PanContinuous,
         speeds.TiltContinuous,
         speeds.Missing,
-        NarrowingCurve.Of(response.ZoomNarrowing)?.Most);
+        NarrowingCurve.Of(response.ZoomNarrowing)?.MostMeasured);
 
     private static int? Milliseconds(TimeSpan? span) => span is { } value ? (int)Math.Round(value.TotalMilliseconds) : null;
 }
