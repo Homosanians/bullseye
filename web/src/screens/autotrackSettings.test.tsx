@@ -14,6 +14,7 @@ import { calibrateHref } from './liveAddress';
 import { DETECTION } from '../modules/detection/detection';
 import { moduleHref } from '../modules/ModuleSettings';
 import { Settings } from './Settings';
+import { mockBackAtReturn, mockWaitForReturn } from '../api/mockFollow';
 
 /*
  * 1k Task 9: the Autotrack group of a PTZ camera's settings, against the mock box, at desktop width and at 375 px (a phone, where the
@@ -478,6 +479,30 @@ test('a filter edited so that it leaves the camera out says so on Follow automat
   expect(
     within(group).getByRole('button', { name: 'Make a filter for this camera' }),
   ).toBeInTheDocument();
+});
+
+test('while the rule waits for the camera to come back, Make a filter for this camera is still under the picker', async () => {
+  viewport(1440);
+  const { form } = await openCamera('yard', 'Yard', async (box) => {
+    await box.updateCameraSettings('yard', {
+      values: { 'autotrack.enabled': true, 'detection.enabled': true },
+    });
+    await yardPeople(box);
+    const made = (await box.getCameraFollowRule('yard')).filters.find(
+      (choice) => choice.name === 'Yard people',
+    );
+    await box.setCameraFollowRule('yard', made?.filterId ?? null);
+    mockWaitForReturn('yard');
+  });
+  try {
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    expect(await within(group).findByText(/The camera is not back yet/)).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', { name: 'Make a filter for this camera' }),
+    ).toBeInTheDocument();
+  } finally {
+    mockBackAtReturn('yard');
+  }
 });
 
 test('Make a filter for this camera opens the search of its people, to save as a filter', async () => {
