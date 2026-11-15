@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Detection.Decoders;
 using Bullseye.Ai.Domain.Feed;
 using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host.Tier2;
@@ -30,7 +31,7 @@ public sealed class ReplayJob : IDisposable
     /// <summary>No recorded sub stream: the main stream, scaled to the width live decoded the sub stream at.</summary>
     public const string MainScaled = "main_scaled";
 
-    /// <summary>A diagnostic: the main stream at its own width.</summary>
+    /// <summary>A diagnostic: the main stream at its own width, detected whole and in tiles (<see cref="TiledDetector"/>).</summary>
     public const string MainFull = "main_full";
 
     /// <summary>Batches decided and not yet sent: a slow reader holds the replay back, never the other way round.</summary>
@@ -56,6 +57,7 @@ public sealed class ReplayJob : IDisposable
     private readonly DateTimeOffset _from;
     private readonly DateTimeOffset _to;
     private readonly Queue<ReplayWake> _wakes;
+    private readonly TiledDetector? _tiles;
 
     // The decoding thread's, then the caller's once that thread has ended.
     private CameraPipelineDriver? _driver;
@@ -101,6 +103,7 @@ public sealed class ReplayJob : IDisposable
         _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
         _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
         _wakes = new Queue<ReplayWake>(request.Wakes.OrderBy(wake => wake.AtUnixMs));
+        _tiles = request.Stream == MainFull ? new TiledDetector() : null;
     }
 
     /// <summary>
@@ -276,7 +279,7 @@ public sealed class ReplayJob : IDisposable
             for (int i = 0; i < lookback.Count; i++)
             {
                 DecodedFrame older = lookback[i];
-                (IReadOnlyList<Detection> olderFound, DetectorIdentity olderModel) = _slot!.DetectAsync(older, stop).GetAwaiter().GetResult();
+                (IReadOnlyList<Detection> olderFound, DetectorIdentity olderModel) = Detect(older, stop);
                 _model ??= olderModel;
                 _driver.OnDetections(older, olderFound, olderModel);
                 _driver.ReturnLookback(older);
@@ -284,7 +287,7 @@ public sealed class ReplayJob : IDisposable
 
             if (verdict.Due)
             {
-                (IReadOnlyList<Detection> found, DetectorIdentity model) = _slot!.DetectAsync(frame, stop).GetAwaiter().GetResult();
+                (IReadOnlyList<Detection> found, DetectorIdentity model) = Detect(frame, stop);
                 _model ??= model;
                 _driver.OnDetections(frame, found, model);
             }
@@ -302,6 +305,12 @@ public sealed class ReplayJob : IDisposable
             Failed(error);
         }
     }
+
+    // The decoding thread: a frame's detections, waited for. On main_full the frame goes whole and in tiles (Q1), merged.
+    private (IReadOnlyList<Detection> Found, DetectorIdentity Model) Detect(DecodedFrame frame, CancellationToken stop) =>
+        (_tiles is null
+            ? _slot!.DetectAsync(frame, stop)
+            : _tiles.DetectAsync(frame, tile => _slot!.DetectAsync(tile, stop), Nms.DefaultIoU)).GetAwaiter().GetResult();
 
     // A fault in the pipeline or the driver, not in the footage: said as such, never as the decoder's.
     private void Failed(Exception error)
