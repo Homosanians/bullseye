@@ -35,7 +35,7 @@ for (const [width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     await page.clock.setFixedTime(NOW);
-    await page.goto('./?plates=on#/plates');
+    await page.goto('./?modules=plates#/plates');
     await fontsReady(page);
     const sizes = await readSizes(page);
     expect(Math.abs(sizes.crop - 112)).toBeLessThanOrEqual(1);
