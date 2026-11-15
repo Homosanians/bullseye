@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Alerts;
 
-/// <summary>What day one and the zone editor's write-through read of the box: each camera's detector and zones, and each user's matrix.</summary>
+/// <summary>What day one and the zone editor's old write-through (gone since a project decision) read of the box: each camera's detector and zones, and each user's matrix.</summary>
 public sealed class AlertRuleInputs(SettingsStore settings, CameraStore cameras, AccountStore accounts, NotificationStore notifications)
 {
     /// <summary>The camera as day one reads it, with these zones.</summary>

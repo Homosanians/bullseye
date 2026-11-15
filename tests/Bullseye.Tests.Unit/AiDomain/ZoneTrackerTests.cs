@@ -23,6 +23,30 @@ public sealed class ZoneTrackerTests
     private static DateTimeOffset At(int step) => Start.AddMilliseconds(step * 200);
 
     [Fact]
+    public void An_object_mask_hides_only_its_labels_and_one_without_labels_hides_every_label()
+    {
+        // The "vehicles" for parked cars, so a person walking past them is still a detection.
+        var cars = new ZoneTracker([new ZoneSpec("cars", ZoneKinds.ObjectMask, Square(), ["vehicle"], null)]);
+        Assert.True(cars.Step(1, At(0), Inside, "vehicle").Excluded);
+        Assert.False(cars.Step(2, At(0), Inside, "person").Excluded);
+
+        var hedge = new ZoneTracker([new ZoneSpec("hedge", ZoneKinds.ObjectMask, Square(), [], null)]);
+        Assert.True(hedge.Step(1, At(0), Inside, "person").Excluded);
+
+        // A configuration from before a project decision still names the kinds alert and exclude.
+        Assert.True(new ZoneTracker([Exclude()]).Step(1, At(0), Inside, "animal").Excluded);
+        var zone = new ZoneTracker([new ZoneSpec("gate", ZoneKinds.Zone, Square(), [], null)]);
+        ZoneStep step = default!;
+        for (int i = 0; i < ZoneTracker.EnterAfter; i++)
+        {
+            step = zone.Step(1, At(i), Inside, "person");
+        }
+
+        Assert.Equal(["gate"], step.Entered);
+        Assert.False(step.Excluded);
+    }
+
+    [Fact]
     public void A_box_whose_top_overlaps_the_zone_and_whose_bottom_centre_is_outside_is_not_in_it()
     {
         var tracker = new ZoneTracker([Alert()]);

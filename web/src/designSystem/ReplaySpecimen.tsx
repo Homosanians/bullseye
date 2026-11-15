@@ -34,12 +34,12 @@ function traceOf(seconds = Infinity): ReplayTrace {
   return trace;
 }
 
-/** The mock's zones: "Dune", where track 1 walks, and an exclude zone over the street. */
+/** The mock's zones: "Dune", where track 1 walks, and an object mask over the street. */
 const ZONES: ReplayZone[] = [
   {
     id: MOCK_REPLAY_ZONE,
     name: 'Dune',
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0.42, y: 0.22 },
       { x: 0.66, y: 0.22 },
@@ -50,7 +50,7 @@ const ZONES: ReplayZone[] = [
   {
     id: 'zone-street',
     name: 'Street',
-    kind: 'exclude',
+    kind: 'object_mask',
     points: [
       { x: 0.0, y: 0.0 },
       { x: 0.38, y: 0.0 },

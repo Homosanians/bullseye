@@ -32,7 +32,7 @@ const ZONES: Pick<Zone, 'id' | 'name' | 'kind' | 'points' | 'color'>[] = [
   {
     id: MOCK_REPLAY_ZONE,
     name: 'Dune',
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0.3, y: 0.2 },
       { x: 0.8, y: 0.2 },

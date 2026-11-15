@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 29;
+    public const int SchemaVersion = 30;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -838,6 +838,46 @@ public sealed class ControlDatabase : IDisposable
         // the migration itself, so no row is rewritten. A case's creator is its owner_id already (null once they are deleted: admins only).
         """
         ALTER TABLE users ADD COLUMN features TEXT NOT NULL DEFAULT '';
+        """,
+
+        // 30: Zones are places, masks hide. The kinds named by what they do: an alert zone is a zone, an exclusion zone an
+        // object mask (no labels: every label), a motion mask as it was. A rebuild, as the CHECK names the kinds; nothing refers to zones,
+        // and the copy keeps the order (rowid). An alert zone's labels and schedule stay in their columns for day one (DayOneRules) on a
+        // box that has not run it; they are never answered. The hard limits (16 zones and masks a camera, 3 to 24 points each) are
+        // triggers, so that a zone of 25 to 32 points from before is still read: ZonePointsMigration simplifies it to 24 at the next start.
+        """
+        CREATE TABLE zones_places (
+            id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('zone', 'object_mask', 'motion_mask')),
+            points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
+            labels TEXT NOT NULL DEFAULT '[]',
+            schedule TEXT,                 -- an alert zone's from before a project decision, for day one only
+            min_box_height REAL,
+            color TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (camera_id, name)
+        );
+        INSERT INTO zones_places (id, camera_id, name, kind, points, labels, schedule, min_box_height, color, updated_ms)
+            SELECT id, camera_id, name, CASE kind WHEN 'alert' THEN 'zone' WHEN 'exclude' THEN 'object_mask' ELSE kind END,
+                   points, labels, schedule, min_box_height, color, updated_ms
+            FROM zones ORDER BY rowid;
+        DROP TABLE zones;
+        ALTER TABLE zones_places RENAME TO zones;
+        CREATE INDEX zones_by_camera ON zones (camera_id);
+        CREATE TRIGGER zones_limits_insert BEFORE INSERT ON zones
+        BEGIN
+            SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
+                WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
+            SELECT RAISE(ABORT, 'A camera has at most 16 zones and masks together.')
+                WHERE (SELECT count(*) FROM zones WHERE camera_id = NEW.camera_id) >= 16;
+        END;
+        CREATE TRIGGER zones_limits_update BEFORE UPDATE OF points ON zones
+        BEGIN
+            SELECT RAISE(ABORT, 'A zone or mask has 3 to 24 points.')
+                WHERE NOT json_valid(NEW.points) OR json_type(NEW.points) <> 'array' OR json_array_length(NEW.points) NOT BETWEEN 3 AND 24;
+        END;
         """,
     ];
 

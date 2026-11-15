@@ -9091,8 +9091,6 @@
                     "name",
                     "kind",
                     "points",
-                    "labels",
-                    "schedule",
                     "minBoxHeight",
                     "color"
                   ],
@@ -9134,8 +9132,23 @@
                         }
                       }
                     },
+                    "minBoxHeight": {
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                      "type": [
+                        "null",
+                        "number",
+                        "string"
+                      ],
+                      "format": "double"
+                    },
+                    "color": {
+                      "type": "string"
+                    },
                     "labels": {
-                      "type": "array",
+                      "type": [
+                        "null",
+                        "array"
+                      ],
                       "items": {
                         "type": "string"
                       }
@@ -9148,18 +9161,6 @@
                       "items": {
                         "type": "string"
                       }
-                    },
-                    "minBoxHeight": {
-                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-                      "type": [
-                        "null",
-                        "number",
-                        "string"
-                      ],
-                      "format": "double"
-                    },
-                    "color": {
-                      "type": "string"
                     },
                     "id": {
                       "type": [
@@ -30610,9 +30611,9 @@
           "kind",
           "points",
           "labels",
-          "schedule",
           "minBoxHeight",
-          "color"
+          "color",
+          "usedBy"
         ],
         "type": "object",
         "properties": {
@@ -30637,15 +30638,6 @@
               "type": "string"
             }
           },
-          "schedule": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
-          },
           "minBoxHeight": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
             "type": [
@@ -30658,11 +30650,11 @@
           "color": {
             "type": "string"
           },
-          "ruleId": {
-            "type": [
-              "null",
-              "string"
-            ]
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ZoneUserModel"
+            }
           }
         }
       },
@@ -30757,6 +30749,21 @@
             "items": {
               "$ref": "#/components/schemas/ZonePickModel"
             }
+          }
+        }
+      },
+      "ZoneUserModel": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       }

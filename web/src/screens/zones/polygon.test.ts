@@ -8,6 +8,8 @@ import {
   movePolygon,
   nearestEdge,
   removeCorner,
+  SNAP_PX,
+  snapPoint,
 } from './polygon';
 
 const SQUARE = [
@@ -72,4 +74,35 @@ test('a new zone is a rectangle in the middle of the picture', () => {
   expect(rectangle).toHaveLength(4);
   expect(contains(rectangle, { x: 0.5, y: 0.5 })).toBe(true);
   expect(contains(rectangle, { x: 0.05, y: 0.05 })).toBe(false);
+});
+
+test('a dragged corner snaps to another shape corner, then its edge, then the picture edge', () => {
+  // A 1000 by 500 picture: 8 px is 0.008 across and 0.016 down.
+  const size = { width: 1000, height: 500 };
+  const square = [
+    { x: 0.2, y: 0.2 },
+    { x: 0.6, y: 0.2 },
+    { x: 0.6, y: 0.6 },
+    { x: 0.2, y: 0.6 },
+  ];
+  // Near a corner: exactly that corner, so two zones share it.
+  expect(snapPoint({ x: 0.605, y: 0.61 }, [square], size)).toEqual({
+    point: { x: 0.6, y: 0.6 },
+    to: 'corner',
+  });
+  // Near an edge but no corner: on the edge.
+  expect(snapPoint({ x: 0.4, y: 0.21 }, [square], size)).toEqual({
+    point: { x: 0.4, y: 0.2 },
+    to: 'edge',
+  });
+  // Near the picture's left edge only.
+  expect(snapPoint({ x: 0.005, y: 0.9 }, [square], size)).toEqual({
+    point: { x: 0, y: 0.9 },
+    to: 'picture',
+  });
+  // Nowhere near: placed where it was dragged.
+  expect(snapPoint({ x: 0.4, y: 0.4 }, [square], size)).toBeNull();
+  // The reach is in screen px: the same fraction on a small picture is farther than it.
+  expect(snapPoint({ x: 0.605, y: 0.6 }, [square], { width: 100, height: 50 })).not.toBeNull();
+  expect(snapPoint({ x: 0.62, y: 0.6 }, [square], size, SNAP_PX)).toBeNull();
 });

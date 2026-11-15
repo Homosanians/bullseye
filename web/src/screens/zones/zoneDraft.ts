@@ -24,16 +24,17 @@ export function zoneColour(name: string): string {
   return /^[a-z0-9-]+$/.test(name) ? `var(--color-${name})` : `var(--color-${ZONE_COLOURS[0]})`;
 }
 
-/** A zone as the server takes it: labels and a schedule only for an alert zone. */
+/**
+ * A zone as the server takes it: labels only for an object mask, and never `usedBy` (the filters
+ * that refer to it are the server's to say; a save touches none).
+ */
 export function toWire(zone: EditZone): Zone {
-  const alert = zone.kind === 'alert';
   return {
     id: zone.id,
     name: zone.name,
     kind: zone.kind,
     points: zone.points.map((point) => ({ x: point.x, y: point.y })),
-    labels: alert ? [...zone.labels] : [],
-    schedule: alert && zone.schedule !== null ? [...zone.schedule] : null,
+    labels: zone.kind === 'object_mask' ? [...zone.labels] : [],
     minBoxHeight: zone.minBoxHeight,
     color: zone.color,
   };
@@ -152,10 +153,9 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
               key,
               id: '',
               name: freshName(was),
-              kind: 'alert',
+              kind: 'zone',
               points: centredRectangle(),
-              labels: ['person', 'vehicle', 'animal'],
-              schedule: null,
+              labels: [],
               minBoxHeight: null,
               color: freshColour(was),
             },

@@ -18,7 +18,7 @@ public static class AlertRule
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(zone);
         ArgumentNullException.ThrowIfNull(boxZone);
-        return zone.Kind == ZoneKind.Alert
+        return zone.Kind == ZoneKind.Zone
             && zone.Labels.Contains(label, StringComparer.Ordinal)
             && (zone.Schedule is not { } schedule || schedule.IsOn(at, boxZone));
     }
@@ -28,7 +28,7 @@ public static class AlertRule
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(zones);
-        return zones.Any(zone => zone.Kind == ZoneKind.Alert && zone.Labels.Contains(label, StringComparer.Ordinal));
+        return zones.Any(zone => zone.Kind == ZoneKind.Zone && zone.Labels.Contains(label, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -42,7 +42,7 @@ public static class AlertRule
         ArgumentNullException.ThrowIfNull(detectionLabels);
         return detectionEnabled
             && detectionLabels.Contains(label, StringComparer.Ordinal)
-            && !zones.Any(zone => zone.Kind == ZoneKind.Alert);
+            && !zones.Any(zone => zone.Kind == ZoneKind.Zone);
     }
 }
 

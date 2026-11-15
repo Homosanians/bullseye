@@ -25,7 +25,7 @@ public sealed class AnalysisConfigurationBuilderTests
     private static readonly Zone Dune = new(
         "z-drive",
         "Dune",
-        ZoneKind.Alert,
+        ZoneKind.Zone,
         [new ZonePoint(0.1, 0.2), new ZonePoint(0.9, 0.2), new ZonePoint(0.5, 0.8)],
         [DetectorLabels.Person],
         WeekSchedule.TryParse([.. Enumerable.Repeat(new string('1', 24), 7)], out WeekSchedule? always) ? always : null,
@@ -131,9 +131,10 @@ public sealed class AnalysisConfigurationBuilderTests
             drive =>
             {
                 Assert.Equal("z-drive", drive.Id);
-                Assert.Equal("alert", drive.Kind);
+                Assert.Equal("zone", drive.Kind);
                 Assert.Equal(Dune.Points, drive.Points);
-                Assert.Equal([DetectorLabels.Person], drive.Labels);
+                // A zone's labels from before a project decision are day one's: the AI host is sent only an object mask's.
+                Assert.Empty(drive.Labels);
                 Assert.Equal(12, drive.MinBoxHeight);
             },
             tree =>

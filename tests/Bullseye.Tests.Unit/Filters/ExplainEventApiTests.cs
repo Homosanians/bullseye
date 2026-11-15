@@ -45,8 +45,8 @@ public sealed class ExplainEventApiTests
     private static async Task<(ControlHostFixture Host, HttpClient Vic, string VicId)> HostAsync()
     {
         ControlHostFixture host = await FiltersApiTests.HostAsync();
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-porch", "Porch", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-shed", "Shed corner", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-porch", "Porch", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-shed", "Shed corner", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
         HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
         string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
         return (host, vic, vicId);

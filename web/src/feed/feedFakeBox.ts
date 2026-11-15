@@ -99,14 +99,13 @@ function zone(id: string, name: string): Zone {
   return {
     id,
     name,
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0, y: 0 },
       { x: 1, y: 0 },
       { x: 1, y: 1 },
     ],
     labels: [],
-    schedule: null,
     minBoxHeight: null,
     color: 'zone-1',
   };

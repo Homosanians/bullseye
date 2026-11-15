@@ -38,6 +38,7 @@ import {
   ZONES_MAX,
   ZONE_KINDS,
   ZONE_POINTS_MAX,
+  type ZoneUser,
   ALERT_RULES_MAX,
   PROBLEM_BUILTIN_RULE,
   RULE_MUTE_MAX_MINUTES,
@@ -96,6 +97,8 @@ export interface Phase1dEnv {
   hasCamera(cameraId: string): boolean;
   /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** The filters the signed-in user may use that refer to a zone (the "Used by"); none when not given. */
+  zoneUsers?: (cameraId: string, zone: Pick<Zone, 'id' | 'name'>) => ZoneUser[];
   /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
   zone?: () => string;
   /** The model `detection.model` names now (the model library's In use); the default's when not given. */
@@ -130,31 +133,28 @@ const GATE_ZONES: readonly Zone[] = [
   {
     id: 'zone-gate',
     name: 'Gate',
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0.12, y: 0.35 },
       { x: 0.62, y: 0.3 },
       { x: 0.7, y: 0.9 },
       { x: 0.1, y: 0.92 },
     ],
-    labels: ['person'],
-    // Evenings: 18:00 to 22:59 on every day.
-    schedule: Array.from({ length: 7 }, () => `${'0'.repeat(18)}${'1'.repeat(5)}0`),
+    labels: [],
     minBoxHeight: null,
     color: 'status-warning',
   },
   {
     id: 'zone-street',
     name: 'Street',
-    kind: 'exclude',
+    kind: 'object_mask',
     points: [
       { x: 0.7, y: 0.0 },
       { x: 1.0, y: 0.0 },
       { x: 1.0, y: 0.5 },
       { x: 0.7, y: 0.45 },
     ],
-    labels: [],
-    schedule: null,
+    labels: ['vehicle'],
     minBoxHeight: 5,
     color: 'status-neutral',
   },
@@ -266,7 +266,10 @@ function makeItems(now: number): StoredItem[] {
 function zoneErrors(zones: Zone[]): FieldError[] {
   const errors: FieldError[] = [];
   if (zones.length > ZONES_MAX) {
-    errors.push({ path: 'zones', message: `At most ${String(ZONES_MAX)} zones.` });
+    errors.push({
+      path: 'zones',
+      message: `A camera has at most ${String(ZONES_MAX)} zones and masks together.`,
+    });
   }
   const names = new Set<string>();
   const ids = new Set<string>();
@@ -287,7 +290,7 @@ function zoneErrors(zones: Zone[]): FieldError[] {
     }
     ids.add(zone.id);
     if (!ZONE_KINDS.includes(zone.kind)) {
-      errors.push({ path: path('kind'), message: 'Choose alert, exclude or motion mask.' });
+      errors.push({ path: path('kind'), message: 'Must be zone, object_mask or motion_mask.' });
     }
     const points = Array.isArray(zone.points) ? zone.points : [];
     if (
@@ -297,27 +300,14 @@ function zoneErrors(zones: Zone[]): FieldError[] {
     ) {
       errors.push({
         path: path('points'),
-        message: `A zone has 3 to ${String(ZONE_POINTS_MAX)} points, each from 0 to 1.`,
+        message: `A zone or mask has 3 to ${String(ZONE_POINTS_MAX)} points, each from 0 to 1.`,
       });
     }
     const labels = Array.isArray(zone.labels) ? zone.labels : [];
     if (labels.some((label) => !DETECTOR_LABELS.includes(label))) {
       errors.push({ path: path('labels'), message: 'Choose person, vehicle or animal.' });
-    } else if (zone.kind !== 'alert' && labels.length > 0) {
-      errors.push({ path: path('labels'), message: 'Only an alert zone has labels.' });
-    }
-    if (
-      zone.schedule !== null &&
-      !(
-        Array.isArray(zone.schedule) &&
-        zone.schedule.length === 7 &&
-        zone.schedule.every((day) => SCHEDULE_DAY.test(day))
-      )
-    ) {
-      errors.push({
-        path: path('schedule'),
-        message: 'A schedule is 7 days of 24 hours, each 0 or 1.',
-      });
+    } else if (zone.kind === 'motion_mask' && labels.length > 0) {
+      errors.push({ path: path('labels'), message: 'Only an object mask has labels.' });
     }
     if (
       zone.minBoxHeight !== null &&
@@ -373,8 +363,9 @@ function makeRules(): AlertRule[] {
     // Made from the Gate's alert zone on day one: its labels and hours.
     gate.conditions.cameras.include = ['gate'];
     gate.conditions.zones.include = [{ name: null, id: GATE_ZONES[0]?.id ?? 'zone-gate' }];
-    gate.conditions.labels.include = [...(GATE_ZONES[0]?.labels ?? [])];
-    gate.schedule = GATE_ZONES[0]?.schedule ? [...GATE_ZONES[0].schedule] : null;
+    gate.conditions.labels.include = ['person'];
+    // Evenings: 18:00 to 22:59 on every day.
+    gate.schedule = Array.from({ length: 7 }, () => `${'0'.repeat(18)}${'1'.repeat(5)}0`);
     gate.summary = 'Person enters Gate, on 1 camera';
   }
   const alarms = base('rule-camera-events', 'Camera alarms', rules.length);
@@ -450,61 +441,13 @@ export function createMockPhase1d(env: Phase1dEnv): {
     ['gate', GATE_ZONES.map((zone) => structuredClone(zone))],
   ]);
   let nextZone = 1;
-  // The alert zones' rules: the rule made from each, while it still names that zone alone.
-  const fromZone = new Map<string, string>([[GATE_ZONES[0]?.id ?? 'zone-gate', 'rule-gate']]);
-  const ruleOfZone = (cameraId: string, zoneId: string): AlertRule | null => {
-    const rule = rules.find((one) => one.id === fromZone.get(zoneId));
-    if (!rule) return null;
-    const { cameras, zones: picked } = rule.conditions;
-    const alone =
-      cameras.include.length === 1 &&
-      cameras.include[0] === cameraId &&
-      cameras.leaveOut.length === 0 &&
-      picked.include.length === 1 &&
-      picked.include[0]?.id === zoneId &&
-      picked.leaveOut.length === 0;
-    return alone ? rule : null;
-  };
-  const zoneModel = (cameraId: string, zone: Zone): Zone => {
-    const rule = zone.kind === 'alert' ? ruleOfZone(cameraId, zone.id) : null;
-    if (rule === null) return structuredClone(zone);
-    return {
-      ...structuredClone(zone),
-      labels: [...rule.conditions.labels.include] as Zone['labels'],
-      schedule: rule.schedule === null ? null : [...rule.schedule],
-      ruleId: rule.id,
-    };
-  };
-  const zoneRule = (cameraId: string, zone: Zone): AlertRule => {
-    const taken = (name: string) =>
-      rules.some((rule) => rule.name.toLowerCase() === name.toLowerCase());
-    let name = zone.name;
-    for (let n = 2; taken(name); n++) name = `${zone.name} ${String(n)}`;
-    return {
-      position: rules.length,
-      id: `rule-${String(nextRule++)}`,
-      name,
-      enabled: true,
-      builtin: null,
-      conditions: {
-        cameras: { include: [cameraId], leaveOut: [] },
-        zones: { include: [{ name: null, id: zone.id }], leaveOut: [] },
-        labels: { include: [...zone.labels], leaveOut: [] },
-        sources: { include: [], leaveOut: [] },
-        kinds: { include: [], leaveOut: [] },
-      },
-      trigger: { kind: 'enters', staysSeconds: null },
-      schedule: zone.schedule === null ? null : [...zone.schedule],
-      minScore: null,
-      urgency: 'normal',
-      push: true,
-      cooldownSeconds: null,
-      ptzAwayWholeFrame: false,
-      summary: `Any object enters ${zone.name}, on 1 camera`,
-      hiddenCameras: 0,
-      mutedUntil: null,
-    };
-  };
+  // Zones are places: a save touches no rule; each zone answers the filters I may
+  // use that refer to it (the filters mock's, when the mock has one).
+  const zoneModel = (cameraId: string, zone: Zone): Zone => ({
+    ...structuredClone(zone),
+    labels: zone.kind === 'object_mask' ? [...zone.labels] : [],
+    usedBy: env.zoneUsers?.(cameraId, zone) ?? [],
+  });
 
   /** Wrong-detection ids (review item ids), each under the user who marked them. */
   const wrong = new Map<string, Set<string>>([
@@ -753,61 +696,16 @@ export function createMockPhase1d(env: Phase1dEnv): {
       }
       const errors = zoneErrors(request);
       if (errors.length > 0) return invalid('The zones cannot be used', errors);
-      // A saved alert zone's labels and hours are its rule's (15f): others are refused at the field.
-      const before = zones.get(id) ?? [];
-      const wasAlert = (zoneId: string) =>
-        before.some((zone) => zone.id === zoneId && zone.kind === 'alert');
-      const owned: FieldError[] = [];
-      request.forEach((zone, at) => {
-        const rule = zone.kind === 'alert' && wasAlert(zone.id) ? ruleOfZone(id, zone.id) : null;
-        if (rule === null) return;
-        // The rule's values, or the zone's stored ones (a tab read before the rule was edited), change nothing.
-        const stored = before.find((one) => one.id === zone.id);
-        const words = `Edit it in the alert rule ${rule.name}.`;
-        const sorted = (labels: readonly string[]) => JSON.stringify([...labels].sort());
-        const sent = sorted(zone.labels);
-        if (
-          sent !== sorted(rule.conditions.labels.include) &&
-          sent !== sorted(stored?.labels ?? [])
-        ) {
-          owned.push({ path: `zones[${String(at)}].labels`, message: words });
-        }
-        const hours = JSON.stringify(zone.schedule);
-        if (
-          hours !== JSON.stringify(rule.schedule) &&
-          hours !== JSON.stringify(stored?.schedule ?? null)
-        ) {
-          owned.push({ path: `zones[${String(at)}].schedule`, message: words });
-        }
-      });
-      if (owned.length > 0) return invalid('The zones cannot be used', owned);
-      const kept = request.map((zone) => {
+      const kept = request.map((zone): Zone => {
         const wire: Zone = structuredClone(zone);
-        delete wire.ruleId;
+        delete wire.usedBy;
         return {
           ...wire,
+          labels: zone.kind === 'object_mask' ? [...zone.labels] : [],
           name: zone.name.trim(),
           id: zone.id === '' ? `zone-new-${String(nextZone++)}` : zone.id,
         };
       });
-      // A removed alert zone takes its rule; a new one makes its own, push on.
-      for (const zone of before) {
-        if (zone.kind !== 'alert' || kept.some((one) => one.id === zone.id && one.kind === 'alert'))
-          continue;
-        const rule = ruleOfZone(id, zone.id);
-        if (rule) rules.splice(rules.indexOf(rule), 1);
-        fromZone.delete(zone.id);
-      }
-      for (const zone of kept) {
-        if (zone.kind !== 'alert' || wasAlert(zone.id) || fromZone.has(zone.id)) continue;
-        if (rules.length >= ALERT_RULES_MAX) break;
-        const rule = zoneRule(id, zone);
-        rules.splice(rules.length - 1, 0, rule);
-        rules.forEach((one, position) => {
-          one.position = position;
-        });
-        fromZone.set(zone.id, rule.id);
-      }
       zones.set(id, kept);
       return ok(
         200,

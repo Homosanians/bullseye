@@ -115,6 +115,7 @@ public static class AnalysisConfigurationBuilder
         DetectorWake.Has(settings.DetectionWake, DetectorWake.Motion)
         || (DetectorWake.Has(settings.DetectionWake, DetectorWake.Always) && settings.RecordsEvent(EventRecordPaths.ServerMotion));
 
+    /// <summary>A zone as the AI host takes it: labels only for an object mask, the labels it hides (a zone's are day one's, of no use there).</summary>
     private static ZoneAnalysisPlan Zone(Zone zone) =>
-        new(zone.Id, ZoneRules.NameOf(zone.Kind), zone.Points, zone.Labels, zone.MinBoxHeight ?? 0);
+        new(zone.Id, ZoneRules.NameOf(zone.Kind), zone.Points, zone.Kind == ZoneKind.ObjectMask ? zone.Labels : [], zone.MinBoxHeight ?? 0);
 }

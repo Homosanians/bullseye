@@ -29,7 +29,7 @@ import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/fe
 import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
 import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterColumn';
-import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
+import { FilterEditor, newFilterDraft, zoneFilterDraft } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
 import { useNow } from '../useNow';
@@ -58,7 +58,14 @@ import { searchZone } from '../search/searchZone';
 import { useBoxFormat } from '../../time/boxTime';
 import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
-import { LIST_AS_IS, eventsHref, isListAsIs, linkedEventOf, parseEvents } from './eventsAddress';
+import {
+  LIST_AS_IS,
+  eventsHref,
+  isListAsIs,
+  linkedEventOf,
+  parseEvents,
+  zoneFilterOf,
+} from './eventsAddress';
 import { useFeedResults, useLiveSearch } from './useEventsResults';
 import { useLinkedEvent, type LinkRequest, type LinkedEvent } from './useLinkedEvent';
 import { ownsArrows, useSelection } from './useSelection';
@@ -194,12 +201,20 @@ export function EventsBrowser({
     const id = linkedEventOf(path);
     return id === null ? null : { id };
   });
+  // "+ New filter"'s draft, on the box only once saved; a zone's "Make a filter
+  // for this zone" (`?newFilterZone=`) opens one with its camera and zone chosen, held here like a link.
+  const [drafting, setDrafting] = useState<SavedFilter | null>(() => {
+    const zoneDraft = zoneFilterOf(path);
+    return zoneDraft === null ? null : zoneFilterDraft(permissions.me, zoneDraft);
+  });
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
     setAddressList(parsed.list);
     const asked = linkedEventOf(path);
     if (asked !== null) setLink({ id: asked });
+    const zoneDraft = zoneFilterOf(path);
+    if (zoneDraft !== null) setDrafting(zoneFilterDraft(permissions.me, zoneDraft));
   }
   const linked = useLinkedEvent(api, link);
   const feedState = useFeedState(true, addressList);
@@ -307,9 +322,8 @@ export function EventsBrowser({
   const [sheet, setSheet] = useState(false);
   // A wide screen edits the selected filter in the middle column, in place of the results.
   const [editingId, setEditingId] = useState<string | null>(null);
-  // Edit list, and "+ New filter"'s draft, on the box only once saved.
+  // Edit list; "+ New filter"'s draft is held above.
   const [arranging, setArranging] = useState(false);
-  const [drafting, setDrafting] = useState<SavedFilter | null>(null);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   // A phone edits in a full-screen sheet of its own, not inside Filters.
   const [phoneEditing, setPhoneEditing] = useState(false);
@@ -690,6 +704,36 @@ export function EventsBrowser({
               void filters.reload().then(() => {
                 chooseList('detections');
               });
+            }}
+          />
+        </Modal>
+      )}
+      {layout !== 'wide' && drafting !== null && (
+        // A new filter asked for from elsewhere (a zone's "Make a filter for this zone"): a screen
+        // with no editor column edits it in a dialog of its own, as a phone edits a filter.
+        <Modal
+          title={t('filters.newFilter')}
+          initialFocus="title"
+          onClose={() => {
+            setDrafting(null);
+          }}
+        >
+          <FilterEditor
+            key="new"
+            filter={drafting}
+            cameras={sheetCameras}
+            search={conditions}
+            onSavedAs={(made) => {
+              setDrafting(null);
+              void filters.reload().then(() => {
+                chooseSaved(filterChoice(made.id));
+              });
+            }}
+            onChanged={() => {
+              void filters.reload();
+            }}
+            onDeleted={() => {
+              setDrafting(null);
             }}
           />
         </Modal>

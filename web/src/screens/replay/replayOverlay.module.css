@@ -40,7 +40,7 @@
   stroke-linejoin: round;
 }
 
-[data-kind='exclude'] .zoneLine,
+[data-kind='object_mask'] .zoneLine,
 [data-kind='motion_mask'] .zoneLine {
   stroke-dasharray: var(--space-1) var(--space-1);
 }

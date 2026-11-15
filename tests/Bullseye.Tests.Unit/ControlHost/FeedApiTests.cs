@@ -40,7 +40,7 @@ public sealed class FeedApiTests
 
     private static void Zones(ControlHostFixture host, string camera, params (string Id, string Name)[] zones) =>
         Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace(camera,
-            [.. zones.Select((zone, n) => new Zone(zone.Id, zone.Name, ZoneKind.Alert, Square, ["person"], null, null, $"zone-{n + 1}"))]));
+            [.. zones.Select((zone, n) => new Zone(zone.Id, zone.Name, ZoneKind.Zone, Square, ["person"], null, null, $"zone-{n + 1}"))]));
 
     /// <summary>A tracked object of our detector, its event and its review item; ended at <paramref name="end"/> when given.</summary>
     private static (string EventId, string ObjectId) Seen(ControlHostFixture host, string camera, TimeSpan after, string label = "person", string[]? zones = null, TimeSpan? lasting = null)

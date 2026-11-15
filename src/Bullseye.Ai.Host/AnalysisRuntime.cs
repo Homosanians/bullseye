@@ -437,7 +437,8 @@ public sealed class AnalysisRuntime : IDisposable
             var zones = new List<ZoneSpec>(camera.Zones.Count);
             foreach (Zone zone in camera.Zones)
             {
-                if (zone.Kind is not ("alert" or "exclude" or "motion_mask") || zone.MinBoxHeight is < 0 or > 30)
+                // The kinds named by what they do, and the older names a configuration file may still hold.
+                if (!(ZoneKinds.IsZone(zone.Kind) || ZoneKinds.IsObjectMask(zone.Kind) || ZoneKinds.IsMotionMask(zone.Kind)) || zone.MinBoxHeight is < 0 or > 30)
                 {
                     throw new ArgumentException($"The zone {zone.Id} has kind {zone.Kind} or a minimum height out of 0-30.");
                 }
