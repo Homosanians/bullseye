@@ -625,7 +625,9 @@ public sealed class ModelLibraryTests : IDisposable
         ModelCatalogue catalogue = ModelCatalogue.Builtin();
 
         Assert.Equal("yolo26n", catalogue.Default);
-        Assert.Equal(["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2"], catalogue.Models.Select(model => model.Name));
+        Assert.Equal(
+            ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text"],
+            catalogue.Models.Select(model => model.Name));
         Assert.True(catalogue.Find("yolo26n")!.BuiltIn);
         // YOLO26s is our own export with no public copy yet: an admin's upload only, never in the image.
         Assert.False(catalogue.Find("yolo26s")!.BuiltIn);

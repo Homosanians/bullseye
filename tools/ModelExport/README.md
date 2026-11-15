@@ -19,3 +19,21 @@ Models: `yolo11n`, `yolo11s`, `yolo26n`, `yolo26s`, `rtdetr-r18`, `rfdetr-n`, `r
 needs no export; take `yolox_s.onnx` from the YOLOX `0.1.1rc0` release.
 
 The numbers and licences of each model are in the 1d spike notes.
+
+## Smart search (1g Task 4)
+
+`smart_search.py` makes the four smart search files of `src/Bullseye.Ai.Inference/models.json` from the 1g spike's fp32 exports of
+each model's two towers (`embed_bench.py export`): SigLIP 2 B/16-224 and MobileCLIP2-S0. It runs in this image with the spike's
+Python libraries (open_clip) on `EXTRA_PATH` and the models' Hugging Face cache offline; nothing is downloaded.
+
+- `text <tokenizer.json> <text.onnx> <out> fp16 --trim`: SigLIP 2's text tower with its 256,000-row vocabulary table cut to the
+  116,933 pieces a lower-case English or Russian sentence can reach, at fp16; the graph maps the tokenizer's own ids to its rows.
+  The tokenizer goes into the file's metadata.
+- `clip-text <text.onnx> <out>`: MobileCLIP2-S0's text tower with its CLIP tokenizer in its metadata.
+- `image <image.onnx> <out> <text.onnx> siglip|clip`: an image tower with the zero-shot colour prompts' vectors of its own text tower in
+  its metadata.
+- `ids siglip|clip <sentence>...`: the upstream tokenizer's ids, for the component test's parity check.
+
+Recall on the spike's public set (R@10 at k = 3, EN / RU) and the text file's size: fp32 0.670 / 0.602, 1,077 MiB; the full vocabulary
+at int8 0.668 / 0.601, 529 MiB (over the cache's 512 MiB a file); trimmed fp32 0.670 / 0.602, 679 MiB; **trimmed fp16 0.670 / 0.602,
+507 MiB (shipped)**; trimmed int8 0.668 / 0.601, 422 MiB.

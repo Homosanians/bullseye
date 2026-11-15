@@ -260,6 +260,8 @@ public static class AiComposition
     /// </summary>
     private static void AddTier2(IServiceCollection services, AiHostOptions options)
     {
+        // 1g Task 4: smart search's figures, counted by its image family and its text models alike.
+        var smartSearch = new Bullseye.Ai.Domain.SmartSearch.SmartSearchCounters();
         services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(_ =>
         {
             var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
@@ -267,12 +269,28 @@ public static class AiComposition
             // An invented text that fits the shipped ru-car format (no real plate has 000), read sure, so a read can alert (1f Task 21's
             // e2e: a car, a read, a list match, a push); a plate taller than plates.min_height's default.
             families.Add(new Bullseye.Ai.Testing.FakePlateFamily { Reads = [("X000XX00", 0.95)], PlateHeight = 60 });
+            families.Add(new Bullseye.Ai.Testing.FakeSmartSearchFamily(counters: smartSearch));
 #else
             // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
             families.Add(new Bullseye.Ai.Domain.Plates.PlateTier2Family(cancellation => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(options.SentModels, devices, cancellation)));
+
+            // Smart search (1g Task 4): its image tower from the same cache, read at each load.
+            families.Add(new Bullseye.Ai.Domain.SmartSearch.SmartSearchTier2Family(
+                cancellation => Bullseye.Ai.Inference.SmartSearch.ImageEmbedFamily.Load(options.SentModels, devices, cancellation), smartSearch));
 #endif
             return families;
+        });
+        services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITextEmbedFamily>>(_ =>
+        {
+#if BULLSEYE_E2E
+            return [new Bullseye.Ai.Testing.FakeTextFamily(model: "fake-embed")];
+#else
+            // One text model per embedding model the image's catalogue names; each finds its file only when a sentence comes (1g D11).
+            DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
+            return [.. Bullseye.Ai.Inference.SmartSearch.SmartSearchModelFiles.TextModels(options.BuiltInModels)
+                .Select(model => new Bullseye.Ai.Inference.SmartSearch.TextEmbedder(model, options.SentModels, devices, smartSearch))];
+#endif
         });
         services.AddSingleton(services => new Tier2.Tier2Metrics(services.GetRequiredService<AiMetrics>().Meter));
         services.AddSingleton(services => new Tier2.Tier2ModelPool(
@@ -280,7 +298,8 @@ public static class AiComposition
             new Tier2.Tier2Limits(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
-            services.GetRequiredService<Tier2.Tier2Metrics>()));
+            services.GetRequiredService<Tier2.Tier2Metrics>(),
+            textFamilies: services.GetRequiredService<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITextEmbedFamily>>()));
         services.AddSingleton(services =>
         {
             FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();

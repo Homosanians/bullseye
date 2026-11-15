@@ -330,6 +330,27 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
+    public void A_tracks_job_carries_its_label_and_a_scene_job_none()
+    {
+        DateTimeOffset start = _logs.Time.GetUtcNow().AddMinutes(-2);
+        var person = new ObjectRow("obj-1", "gate", "local", "person", null, start, null, null, 0.9, "t1", null, null, start,
+            BoxPath: Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([(0, new Bullseye.Ai.Domain.Detection.Box(0.4f, 0.4f, 0.6f, 0.6f)), (500, new Bullseye.Ai.Domain.Detection.Box(0.4f, 0.4f, 0.6f, 0.6f))]));
+        var pathless = person with { Id = "obj-2", Label = "vehicle", BoxPath = null };
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Objects = id => id == "obj-1" ? person : id == "obj-2" ? pathless : null,
+        };
+
+        Tier2Job track = dispatcher.ToWire(_jobs.Enqueue("obj-1", "gate", "smart_search", Tier2Classes.Detection, start, start.AddSeconds(10)));
+        Tier2Job noPath = dispatcher.ToWire(_jobs.Enqueue("obj-2", "gate", "smart_search", Tier2Classes.Detection, start, start.AddSeconds(10)));
+        Tier2Job scene = dispatcher.ToWire(Enqueue(Tier2Classes.Detection, module: "smart_search"));
+
+        Assert.Equal("person", track.Label);
+        Assert.Equal("vehicle", noPath.Label);
+        Assert.Equal(string.Empty, scene.Label);
+    }
+
+    [Fact]
     public async Task An_older_ai_host_or_none_answers_a_sentence_unavailable()
     {
         TextEmbedReply none = await new NoTier2Runner().EmbedTextAsync(new TextEmbedRequest { Text = "a red car", Model = "m" }, CancellationToken.None);

@@ -223,6 +223,125 @@
       "licenceUrl": "https://github.com/ankandrew/fast-plate-ocr/blob/master/LICENSE",
       "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
+    },
+    // The smart search module's models (1g Task 1's picks, accepted 2026-11-15; their families since 1g Task 4:
+    // src/Bullseye.Ai.Inference/SmartSearch, read from the AI host's cache of the sent models). Each model is two towers, an image
+    // and a text entry of one "embedModel" and one "version": the name and version every vector carries (1g D13), and the loader
+    // refuses a pair that differs. Our own exports (tools/ModelExport/smart_search.py, from the spike's fp32 exports; in no release
+    // yet): upload only. The text tower's tokenizer and the image tower's zero-shot colour prompts are in each file's metadata.
+    // "scoreBands" (1g D13, amended): the cosines from which a match reads "good" and "strong", per query language, measured by the
+    // spike on its public set at k = 3 (V3); the owner's own set (V9) replaces them. "sceneExtend" (1g D8, amended): the cosine at or
+    // above which a new scene extends the camera's last one (V6). "dim": the vectors' length.
+    //
+    // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the spike's set; dynamic int8 was
+    // refused, -8 and -11 points). Its text tower is shrunk (Task 4): the vocabulary table keeps only the 116,933 of 256,000 pieces a
+    // lower-case English or Russian sentence can reach, at fp16, ids mapped in the graph, so such sentences get the same vectors; R@10
+    // EN 0.670, RU 0.602 and the bands unchanged; 1,077 MiB fp32 to 507 MiB (the cache takes a file of at most 512 MiB).
+    {
+      "name": "siglip2-b16-224-image",
+      "version": "2026-11-16-c21bc673",
+      "task": "image_embed",
+      "family": "embed-image",
+      "embedModel": "siglip2-b16-224",
+      "file": "siglip2-b16-224-image.onnx",
+      "sha256": "d11297b95a04d982912cde4feccd514363a558835eb5c3cd22878f66c94ee797",
+      "size": 372034870,
+      "source": null,
+      "inputWidth": 224,
+      "inputHeight": 224,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": [ 0.5, 0.5, 0.5 ],
+      "std": [ 0.5, 0.5, 0.5 ],
+      "outputNames": [ "vector" ],
+      "classes": [],
+      "dim": 768,
+      "scoreBands": { "en": { "good": 0.137, "strong": 0.153 }, "ru": { "good": 0.114, "strong": 0.133 } },
+      "sceneExtend": 0.95,
+      "licence": "Apache-2.0 (to verify)",
+      "licenceUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "trainingData": "WebLI (multilingual), per its model card (to verify); google/siglip2-base-patch16-224 exported at opset 17, image tower as it is, with zero-shot colour prompts in its metadata",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "siglip2-b16-224-text",
+      "version": "2026-11-16-c21bc673",
+      "task": "text_embed",
+      "family": "embed-text",
+      "embedModel": "siglip2-b16-224",
+      "file": "siglip2-b16-224-text.onnx",
+      "sha256": "c21bc673a11207b0d0367d965b670ef8c77a86b48dd6e0d1c5d746f3111ab47a",
+      "size": 531980456,
+      "source": null,
+      "inputWidth": 64,
+      "inputHeight": 1,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "vector" ],
+      "classes": [],
+      "dim": 768,
+      "licence": "Apache-2.0 (to verify)",
+      "licenceUrl": "https://huggingface.co/google/siglip2-base-patch16-224",
+      "trainingData": "WebLI (multilingual), per its model card (to verify); text tower exported at opset 17, its vocabulary table trimmed to English and Russian at fp16, Gemma's tokenizer in its metadata",
+      "runtimes": [ "onnx" ]
+    },
+    // MobileCLIP2-S0, the fallback if the box is too slow for SigLIP 2: English only (R@10 EN 0.562, RU 0.189 on the spike's set),
+    // about a fifth of SigLIP 2's time per crop. No Russian band: its Russian matches do not part from its misses.
+    {
+      "name": "mobileclip2-s0-image",
+      "version": "2026-11-16-a3a6810b",
+      "task": "image_embed",
+      "family": "embed-image",
+      "embedModel": "mobileclip2-s0",
+      "file": "mobileclip2-s0-image.onnx",
+      "sha256": "6ffed049b91a6c1e050ce7a81378d03b679615cf7e8f82730221126dced8bae1",
+      "size": 45746720,
+      "source": null,
+      "inputWidth": 256,
+      "inputHeight": 256,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": [ 0.0, 0.0, 0.0 ],
+      "std": [ 1.0, 1.0, 1.0 ],
+      "outputNames": [ "vector" ],
+      "classes": [],
+      "dim": 512,
+      "scoreBands": { "en": { "good": 0.285, "strong": 0.296 } },
+      "sceneExtend": 0.95,
+      "licence": "Apple ML research licence (weights), Apple sample-code licence (code) (to verify)",
+      "licenceUrl": "https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data",
+      "trainingData": "DFNDR-2B, per its model card (to verify); open_clip MobileCLIP2-S0 (dfndr2b), reparameterised, exported at opset 17, with zero-shot colour prompts in its metadata",
+      "runtimes": [ "onnx" ]
+    },
+    {
+      "name": "mobileclip2-s0-text",
+      "version": "2026-11-16-a3a6810b",
+      "task": "text_embed",
+      "family": "embed-text",
+      "embedModel": "mobileclip2-s0",
+      "file": "mobileclip2-s0-text.onnx",
+      "sha256": "a3a6810b528395734fdb3ceda22001a4e2ce2bb1eebb0aae2fa6b038896ec5af",
+      "size": 255767085,
+      "source": null,
+      "inputWidth": 77,
+      "inputHeight": 1,
+      "resize": "stretch",
+      "channelOrder": "rgb",
+      "scale": 1,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "vector" ],
+      "classes": [],
+      "dim": 512,
+      "licence": "Apple ML research licence (weights), Apple sample-code licence (code) (to verify)",
+      "licenceUrl": "https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data",
+      "trainingData": "DFNDR-2B, per its model card (to verify); text tower exported at opset 17, open_clip's CLIP BPE tokenizer in its metadata",
+      "runtimes": [ "onnx" ]
     }
   ]
 }
