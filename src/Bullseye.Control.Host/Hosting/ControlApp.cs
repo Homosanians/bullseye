@@ -698,7 +698,39 @@ public static class ControlApp
             }
 
             var search = new VectorSearch(services.GetRequiredService<LogDatabase>(), images.Id, () => ModuleGate.IsOn(services, registry, images));
-            services.GetRequiredService<EventStore>().ObjectsGone += ids => search.Remove(QuantizedVectorIndex.ObjectOwner, ids);
+            services.GetRequiredService<EventStore>().ObjectsGone += ids =>
+            {
+                try
+                {
+                    search.Remove(QuantizedVectorIndex.ObjectOwner, ids);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // Reading whether the module is on failed: the purge has committed all the same, and the index is rebuilt at the next start.
+                }
+            };
+            // A switch turned off, or the cameras it was on for gone: the index goes now, not at its next use. The handlers only take
+            // note (they run on the saving thread); the check runs on the pool.
+            void Recheck()
+            {
+                if (search.IsBuilt)
+                {
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            search.Recheck();
+                        }
+                        catch (Microsoft.Data.Sqlite.SqliteException)
+                        {
+                            // The next query or write checks again.
+                        }
+                    });
+                }
+            }
+
+            services.GetRequiredService<SettingsStore>().Changed += Recheck;
+            services.GetRequiredService<CameraStore>().Changed += Recheck;
             return [search];
         });
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(

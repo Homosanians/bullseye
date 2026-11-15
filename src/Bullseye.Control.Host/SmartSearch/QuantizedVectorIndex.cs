@@ -56,8 +56,8 @@ public interface IVectorIndex
 /// unit vectors, so the dot is the cosine. A scan skips, before any arithmetic, the rows outside the asked cameras and time, and whole
 /// chunks whose time is outside it.
 /// <para>
-/// <b>The resident cap.</b> The rows held are at most <c>residentBytes</c> (<see cref="BytesPerRow"/> each, so a million of SigLIP 2's 768
-/// dimensions take about 800 MiB). Past it the oldest rows go, and <see cref="ResidentFrom"/> rises to just after them: a row is held
+/// <b>The resident cap.</b> The rows held take at most <c>residentBytes</c>, each counted at its vector, <see cref="RowOverhead"/> and its
+/// owner id's string (camera ids are held once each): 894 bytes a SigLIP 2 row of 768 dimensions (896 measured), so a million take about 850 MiB. Past it the oldest rows go, and <see cref="ResidentFrom"/> rises to just after them: a row is held
 /// exactly when its time is at or after it, and a row older than it is never taken. The caller reads the rows before it from the database
 /// (<see cref="VectorSearch"/>).
 /// </para>
@@ -66,7 +66,7 @@ public interface IVectorIndex
 public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorIndex.DefaultResidentBytes) : IVectorIndex
 {
     /// <summary>
-    /// The memory the rows may take by default: 256 MiB, about 320,000 SigLIP 2 rows, a month of a busy box's crops and scenes. A
+    /// The memory the rows may take by default: 256 MiB, about 300,000 SigLIP 2 rows, a month of a busy box's crops and scenes. A
     /// constant (no setting holds it): the owner confirms it with Task 18's measurements.
     /// </summary>
     public const long DefaultResidentBytes = 256L * 1024 * 1024;
@@ -74,20 +74,29 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     /// <summary>The owner kinds of <c>embeddings</c>.</summary>
     public const string ObjectOwner = "object", SceneOwner = "scene";
 
-    /// <summary>What a row takes besides its vector: the scale (4), the time and span (24), the owner and camera references (16), and its kind and liveness (2).</summary>
+    /// <summary>What a row takes besides its vector and its owner id: the scale (4), the time and span (24), the owner and camera references (16), and its kind and liveness (2).</summary>
     public const int RowOverhead = 4 + 24 + 16 + 2;
+
+    /// <summary>The length of a global id (1d D30), an object's or a scene's.</summary>
+    private const int GlobalIdLength = 26;
 
     private const int ChunkRows = 1024;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Model, string Version), Segment> _segments = [];
+    private readonly Dictionary<string, string> _cameras = new(StringComparer.Ordinal);
     private long _residentFromMs = long.MinValue;
     private long _bytes;
     private int _rows;
     private int _lastScanned;
 
-    /// <summary>The memory one row of <paramref name="dim"/> dimensions is counted at.</summary>
-    public static long BytesPerRow(int dim) => dim + RowOverhead;
+    /// <summary>The memory one row of <paramref name="dim"/> dimensions is counted at, its owner's id of <paramref name="ownerIdLength"/> characters (a global id's by default).</summary>
+    public static long BytesPerRow(int dim, int ownerIdLength = GlobalIdLength) => dim + RowOverhead + StringBytes(ownerIdLength);
+
+    /// <summary>What a string of <paramref name="length"/> characters takes on the heap: its header and length, its UTF-16 text, rounded to 8.</summary>
+    private static long StringBytes(int length) => (22 + (2L * length) + 7) & ~7L;
+
+    private static long RowBytes(int dim, string owner) => dim + RowOverhead + StringBytes(owner.Length);
 
     /// <summary>The rows held.</summary>
     public int Rows
@@ -152,9 +161,16 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
                 throw new ArgumentException($"The rows of {row.Model} {row.ModelVersion} have {segment.Dim} dimensions, not {unit.Length}.", nameof(row));
             }
 
-            segment.Append(unit, row.OwnerKind == SceneOwner, row.OwnerId, row.CameraId, at, row.From.ToUnixTimeMilliseconds(), row.To.ToUnixTimeMilliseconds());
+            // Cameras are few: each id is held once, whatever string the row came with.
+            if (!_cameras.TryGetValue(row.CameraId, out string? camera))
+            {
+                camera = row.CameraId;
+                _cameras[camera] = camera;
+            }
+
+            segment.Append(unit, row.OwnerKind == SceneOwner, row.OwnerId, camera, at, row.From.ToUnixTimeMilliseconds(), row.To.ToUnixTimeMilliseconds());
             _rows++;
-            _bytes += BytesPerRow(unit.Length);
+            _bytes += RowBytes(unit.Length, row.OwnerId);
             Evict();
         }
     }
@@ -348,6 +364,7 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
             {
                 if (!chunk.Dead[i] && dies(chunk, i))
                 {
+                    _bytes -= RowBytes(segment.Dim, chunk.Owner[i]);
                     chunk.Dead[i] = true;
                     chunk.Owner[i] = string.Empty;
                     chunk.Camera[i] = string.Empty;
@@ -359,7 +376,6 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
             {
                 chunk.Live -= killed;
                 _rows -= killed;
-                _bytes -= killed * BytesPerRow(segment.Dim);
                 chunk.Measure();
             }
         }

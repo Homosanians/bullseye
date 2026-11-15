@@ -122,6 +122,18 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     }
 
     /// <summary>
+    /// Drops the index when the module has gone off: called when the settings or the cameras change, so an index of a module switched
+    /// off (whose data may then be deleted) is never kept until its next use.
+    /// </summary>
+    public void Recheck()
+    {
+        lock (_gate)
+        {
+            Current();
+        }
+    }
+
+    /// <summary>
     /// After a scene sweep: its scenes are gone; its objects lost the vectors older than the cutoff but may keep newer ones, so theirs are read again.
     /// </summary>
     public void Swept(SceneSweepResult result)
@@ -156,8 +168,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         var index = new QuantizedVectorIndex(residentBytes);
         using SqliteConnection connection = logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
+        // Through embeddings_by_kind backwards, so the rows come newest first without a sort and the read stops at the cap.
         command.CommandText = $"""
-            {RowSelect}
+            {RowSelect.Replace("FROM embeddings e", "FROM embeddings e INDEXED BY embeddings_by_kind", StringComparison.Ordinal)}
             WHERE e.kind = $kind AND e.module = $module
             ORDER BY e.created_ms DESC;
             """;

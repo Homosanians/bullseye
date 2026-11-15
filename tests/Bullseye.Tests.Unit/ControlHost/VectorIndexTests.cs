@@ -136,7 +136,7 @@ public sealed class VectorIndexTests : IDisposable
     public void Past_its_cap_the_index_keeps_the_newest_rows_and_never_takes_an_older_one()
     {
         // Room for about ten rows of 64 dimensions.
-        var index = new QuantizedVectorIndex(residentBytes: 10 * QuantizedVectorIndex.BytesPerRow(Dim));
+        var index = new QuantizedVectorIndex(residentBytes: 10 * QuantizedVectorIndex.BytesPerRow(Dim, ownerIdLength: 3));
         for (int n = 0; n < 30; n++)
         {
             index.Add(ObjectRow("o" + n, "gate", At(n), Along(0, seed: n)));
@@ -163,11 +163,17 @@ public sealed class VectorIndexTests : IDisposable
     }
 
     [Fact]
-    public void The_cap_of_a_million_siglip_vectors_is_reported_in_bytes()
+    public void A_rows_owner_id_counts_toward_the_cap()
     {
-        // The figure the report gives for D12: a row is its int8 vector plus its scale, time, span, owner and camera.
-        long million = 1_000_000L * QuantizedVectorIndex.BytesPerRow(768);
-        Assert.InRange(million / (1024 * 1024), 732, 900);
+        // A row is its int8 vector, its scale, time, span and references, and its owner id's string: a million SigLIP 2 rows of global
+        // ids are counted at about 850 MiB, more than their 732 MiB of vectors.
+        var index = new QuantizedVectorIndex();
+        index.Add(ObjectRow(new string('a', 26), "gate", At(1), Along(0)));
+        Assert.Equal(QuantizedVectorIndex.BytesPerRow(Dim), index.Bytes);
+        Assert.InRange(1_000_000L * QuantizedVectorIndex.BytesPerRow(768) / (1024 * 1024), 800, 900);
+
+        index.Remove("object", [new string('a', 26)]);
+        Assert.Equal(0, index.Bytes);
     }
 
     // --- The index on the logs database: built lazily, only while the module is on; older hours from SQLite. ---
@@ -208,10 +214,13 @@ public sealed class VectorIndexTests : IDisposable
         Assert.True(search.IsBuilt);
         Assert.Equal(1, search.ResidentRows);
 
+        // Switched off: the settings' change drops it at once, and a query answers nothing.
         on = false;
-        Assert.Empty(search.Query(Ask(Along(0))));
+        search.Recheck();
         Assert.False(search.IsBuilt);
         Assert.Equal(0, search.ResidentRows);
+        Assert.Empty(search.Query(Ask(Along(0))));
+        Assert.Equal(1, search.Builds);
     }
 
     [Fact]
@@ -265,7 +274,7 @@ public sealed class VectorIndexTests : IDisposable
         AnObject("both", "gate");
         AVector("both", At(1), Along(0));
         AVector("both", At(75), Along(9));
-        var search = new VectorSearch(_logs.Database, Module, () => true, residentBytes: 4 * QuantizedVectorIndex.BytesPerRow(Dim));
+        var search = new VectorSearch(_logs.Database, Module, () => true, residentBytes: 4 * QuantizedVectorIndex.BytesPerRow(Dim, ownerIdLength: 4));
 
         IReadOnlyList<RankedOwner> hits = search.Query(Ask(Along(0), k: 3));
 
@@ -289,7 +298,7 @@ public sealed class VectorIndexTests : IDisposable
             AVector("o" + n, At(10 * n), Along(0, seed: n), version: n == 0 ? "2" : "1");
         }
 
-        var search = new VectorSearch(_logs.Database, Module, () => true, residentBytes: 2 * QuantizedVectorIndex.BytesPerRow(Dim));
+        var search = new VectorSearch(_logs.Database, Module, () => true, residentBytes: 2 * QuantizedVectorIndex.BytesPerRow(Dim, ownerIdLength: 2));
 
         IReadOnlyList<RankedOwner> hits = search.Query(Ask(Along(0), cameras: ["gate"]));
 
@@ -367,6 +376,7 @@ public sealed class VectorIndexTests : IDisposable
     {
         const int dim = 768;
         var random = new Random(11);
+        long before = GC.GetTotalMemory(forceFullCollection: true);
         var index = new QuantizedVectorIndex(residentBytes: long.MaxValue);
         float[] vector = new float[dim];
         for (int n = 0; n < 100_000; n++)
@@ -376,9 +386,11 @@ public sealed class VectorIndexTests : IDisposable
                 vector[d] = (float)(random.NextDouble() - 0.5);
             }
 
-            index.Add(new VectorRow("object", "o" + (n / 6), "cam" + (n % 8), Model, "1", At(n / 100), At(n / 100), At(n / 100), Unit(vector)));
+            index.Add(new VectorRow("object", (n / 6).ToString("D26", System.Globalization.CultureInfo.InvariantCulture), "cam" + (n % 8), Model, "1", At(n / 100), At(n / 100), At(n / 100), Unit(vector)));
         }
 
+        long perRow = (GC.GetTotalMemory(forceFullCollection: true) - before) / 100_000;
+        GC.KeepAlive(index);
         float[] query = Unit([.. Enumerable.Range(0, dim).Select(_ => (float)(random.NextDouble() - 0.5))]);
         string[] cameras = ["cam0", "cam1", "cam2", "cam3"];
         var times = new List<double>();
@@ -392,7 +404,7 @@ public sealed class VectorIndexTests : IDisposable
         times.Sort();
         double p95 = times[(int)(times.Count * 0.95)];
         string? figure = Environment.GetEnvironmentVariable("BULLSEYE_INDEX_100K_MS");
-        Assert.True(figure is not null, $"p50 {times[times.Count / 2]:F1} ms, p95 {p95:F1} ms; set BULLSEYE_INDEX_100K_MS to the spike's figure to check it.");
+        Assert.True(figure is not null, $"p50 {times[times.Count / 2]:F1} ms, p95 {p95:F1} ms, {perRow} bytes a row (counted {QuantizedVectorIndex.BytesPerRow(dim)}); set BULLSEYE_INDEX_100K_MS to the spike's figure to check it.");
         Assert.True(p95 <= double.Parse(figure, System.Globalization.CultureInfo.InvariantCulture), $"p95 {p95:F1} ms is over the spike's {figure} ms.");
     }
 
