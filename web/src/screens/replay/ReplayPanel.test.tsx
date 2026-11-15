@@ -137,6 +137,29 @@ test("a value out of the camera row's range is refused and does not replay", asy
   expect(requests.filter((one) => one.method === 'POST')).toHaveLength(1);
 });
 
+test('a whole-number field refuses a fraction, as the box would', async () => {
+  const { socket, requests } = await running();
+  act(() => {
+    socket.text(end());
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
+  fireEvent.change(screen.getByLabelText('Frames a second, at most'), {
+    target: { value: '2.5' },
+  });
+  expect(screen.getByText('From 1 to 10')).toBeInTheDocument();
+  expect(screen.getByTestId('replay-again')).toBeDisabled();
+  // A fraction where the field takes one (Least score) still replays.
+  fireEvent.change(screen.getByLabelText('Frames a second, at most'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Least score'), { target: { value: '0.55' } });
+  fireEvent.click(screen.getByTestId('replay-again'));
+  await waitFor(() => {
+    expect(requests.filter((one) => one.method === 'POST')).toHaveLength(2);
+  });
+  expect(requests.filter((one) => one.method === 'POST')[1]?.body).toMatchObject({
+    values: { rateFps: 3, minScore: 0.55 },
+  });
+});
+
 test('closing the panel cancels the replay', async () => {
   const { requests, onClose } = await running();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));

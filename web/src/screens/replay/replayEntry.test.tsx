@@ -122,9 +122,16 @@ test("an event's span is its window, its first seconds when long, and never past
     toMs: T0 + 120_000,
   });
   expect(eventSpan(T0, null, 120, T0 + 30_000)).toEqual({ fromMs: T0, toMs: T0 + 30_000 });
+  // An event of no length still replays a second, but never past now.
+  expect(eventSpan(T0, T0, 120, T0 + 60_000)).toEqual({ fromMs: T0, toMs: T0 + 1000 });
+  expect(eventSpan(T0, T0, 120, T0 + 400)).toEqual({ fromMs: T0, toMs: T0 + 400 });
 });
 
-test('the view going live closes the panel and cancels its replay', async () => {
+const SPAN = { fromMs: T0, toMs: T0 + 30_000 };
+
+/** The view's replay, with the camera's settings open or not and a stand-in for their close. */
+function liveReplay(settingsOpen = false) {
+  const closeSettings = vi.fn<(after?: (closed: boolean) => void) => void>();
   const { api, requests } = clientWithAnswers({
     'GET settings': { values: [], revision: 1 },
     'GET devices/{id}/zones': [],
@@ -151,7 +158,7 @@ test('the view going live closes the panel and cancels its replay', async () => 
     </ApiContext>
   );
   const hook = renderHook(
-    ({ playing }) => {
+    ({ playing, settings }) => {
       const page = useRef<HTMLDivElement>(null);
       return useLiveReplay({
         device: GATE,
@@ -159,24 +166,77 @@ test('the view going live closes the panel and cancels its replay', async () => 
         playback: PLAYBACK,
         clock,
         page,
-        settingsOpen: false,
-        closeSettings: () => undefined,
+        settingsOpen: settings,
+        closeSettings,
       });
     },
-    { wrapper, initialProps: { playing: true } },
+    { wrapper, initialProps: { playing: true, settings: settingsOpen } },
   );
+  const posts = () => requests.filter((one) => one.method === 'POST');
+  return { hook, requests, sockets, closeSettings, posts };
+}
+
+test('the view going live closes the panel and cancels its replay', async () => {
+  const { hook, requests, sockets } = liveReplay();
   act(() => {
-    hook.result.current.entry?.open({ fromMs: T0, toMs: T0 + 30_000 });
+    hook.result.current.entry?.open(SPAN);
   });
   expect(hook.result.current.open).toBe(true);
   await waitFor(() => {
     expect(sockets.opened).toHaveLength(1);
   });
-  hook.rerender({ playing: false });
+  hook.rerender({ playing: false, settings: false });
   expect(hook.result.current.open).toBe(false);
   await waitFor(() => {
     expect(requests.find((one) => one.method === 'DELETE')?.url).toBe(
       '/api/v1/devices/gate/replay/r1',
     );
+  });
+});
+
+test('a double press starts one replay, never a second that would be busy with its own', async () => {
+  const { hook, posts, sockets } = liveReplay();
+  act(() => {
+    hook.result.current.entry?.open(SPAN);
+  });
+  act(() => {
+    hook.result.current.entry?.open(SPAN);
+  });
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  expect(posts()).toHaveLength(1);
+});
+
+test('with the camera settings open, the replay waits for them to close and is dropped if they stay', async () => {
+  const kept = liveReplay(true);
+  act(() => {
+    kept.hook.result.current.entry?.open(SPAN);
+  });
+  // Unsaved edits: the settings ask first, and nothing holds the box meanwhile.
+  expect(kept.closeSettings).toHaveBeenCalledOnce();
+  expect(kept.hook.result.current.open).toBe(false);
+  expect(kept.posts()).toHaveLength(0);
+  // "Keep editing": the replay is dropped, and closing the settings later starts nothing.
+  act(() => {
+    kept.closeSettings.mock.lastCall?.[0]?.(false);
+  });
+  kept.hook.rerender({ playing: true, settings: false });
+  expect(kept.hook.result.current.open).toBe(false);
+  expect(kept.posts()).toHaveLength(0);
+
+  const discarded = liveReplay(true);
+  act(() => {
+    discarded.hook.result.current.entry?.open(SPAN);
+  });
+  act(() => {
+    discarded.closeSettings.mock.lastCall?.[0]?.(true);
+  });
+  // Still open for a moment (the history steps back): nothing yet.
+  expect(discarded.posts()).toHaveLength(0);
+  discarded.hook.rerender({ playing: true, settings: false });
+  expect(discarded.hook.result.current.open).toBe(true);
+  await waitFor(() => {
+    expect(discarded.posts()).toHaveLength(1);
   });
 });

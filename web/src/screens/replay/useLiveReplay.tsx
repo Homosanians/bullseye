@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -84,12 +92,15 @@ export function useLiveReplay({
   clock: ZoneClock;
   page: RefObject<HTMLElement | null>;
   settingsOpen: boolean;
-  closeSettings: () => void;
+  /** Asks the camera's settings to close; `after` hears whether they did (false: kept editing). */
+  closeSettings: (after?: (closed: boolean) => void) => void;
 }): LiveReplay {
   const api = useApi();
   const admin = usePermissions().isAdmin;
   const maxSeconds = useMaxSeconds(admin);
   const [opened, setOpened] = useState<Opened | null>(null);
+  /** Asked for while the camera's settings close: it opens once they are gone. */
+  const [pending, setPending] = useState<Opened | null>(null);
   const [layers, setLayers] = useState<ReplayLayers>(DEFAULT_REPLAY_LAYERS);
   const [zones, setZones] = useState<{ cameraId: string; zones: ReplayZone[] } | null>(null);
   const cameraId = device?.id ?? null;
@@ -109,21 +120,52 @@ export function useLiveReplay({
   }, [wanted, cancel]);
 
   const role = playback.role;
+  const busy = replay.busy;
   const open = useCallback(
     (span: ReplaySpan) => {
       if (cameraId === null) return;
-      if (settingsOpen) closeSettings();
+      // A second press while the same span starts or waits is the first one (a double click).
+      const same = (one: Opened | null) =>
+        one !== null &&
+        one.cameraId === cameraId &&
+        one.span.fromMs === span.fromMs &&
+        one.span.toMs === span.toMs;
+      if (same(pending) || (same(opened) && busy)) return;
       const playerStream: PlayerStream = role === 'main' ? 'main' : 'sub';
-      setOpened({ cameraId, span, playerStream });
-      start({
-        from: new Date(span.fromMs).toISOString(),
-        to: new Date(span.toMs).toISOString(),
-        stream: 'auto',
-        playerStream,
+      const asked = { cameraId, span, playerStream };
+      if (!settingsOpen) {
+        setOpened(asked);
+        return;
+      }
+      // The camera's settings close first; with unsaved edits they ask, and the replay waits for
+      // the answer: it starts once they are gone, and is dropped if the person keeps editing. It
+      // never holds the box's one replay behind a panel it cannot be seen in.
+      setPending(asked);
+      closeSettings((closed) => {
+        if (!closed) setPending(null);
       });
     },
-    [cameraId, settingsOpen, closeSettings, role, start],
+    [cameraId, settingsOpen, closeSettings, role, pending, opened, busy],
   );
+
+  // The settings are gone: the replay asked for meanwhile opens.
+  if (pending !== null && !settingsOpen) {
+    setPending(null);
+    setOpened(pending);
+  }
+
+  // Each replay opened starts once, when it is shown (never behind the camera's settings).
+  const startedFor = useRef<Opened | null>(null);
+  useEffect(() => {
+    if (opened === null || settingsOpen || startedFor.current === opened) return;
+    startedFor.current = opened;
+    start({
+      from: new Date(opened.span.fromMs).toISOString(),
+      to: new Date(opened.span.toMs).toISOString(),
+      stream: 'auto',
+      playerStream: opened.playerStream,
+    });
+  }, [opened, settingsOpen, start]);
 
   // Another camera, or the view gone live: the panel closes.
   const stale = opened !== null && (opened.cameraId !== cameraId || !playing);

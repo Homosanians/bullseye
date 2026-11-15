@@ -78,7 +78,9 @@ function numberIn(text: string, key: NumberKey): number | null {
   const field = DETECTION_NUMBERS[NUMBER_PATHS[key]];
   if (text.trim() === '') return null;
   const value = Number(text);
-  return Number.isFinite(value) && value >= field.min && value <= field.max ? value : null;
+  // A whole-number field (rate, motion sensitivity) takes whole numbers only, as the box does.
+  const whole = field.step !== 1 || Number.isInteger(value);
+  return Number.isFinite(value) && whole && value >= field.min && value <= field.max ? value : null;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

@@ -44,7 +44,7 @@ export function eventSpan(
   nowMs: number,
 ): ReplaySpan {
   const longest = startMs + maxSeconds * 1000;
-  const toMs = Math.min(endMs ?? nowMs, longest, nowMs);
-  // An event of no length still replays a second of footage.
-  return { fromMs: startMs, toMs: Math.max(toMs, startMs + 1000) };
+  // An event of no length still replays a second of footage, but never footage after now.
+  const toMs = Math.min(Math.max(Math.min(endMs ?? nowMs, longest), startMs + 1000), nowMs);
+  return { fromMs: startMs, toMs };
 }
