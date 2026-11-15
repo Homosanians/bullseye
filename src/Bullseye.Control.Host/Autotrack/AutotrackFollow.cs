@@ -231,7 +231,10 @@ public sealed class AutotrackFollow
         && capabilities?.Node is { ContinuousZoom: true, Absolute: true, AbsoluteZoomWidth: > 0 }
         && (capabilities.CanReportPosition || !capabilities.Tested);
 
-    /// <summary>The zoom of a follow (1k Task 12): on where <c>autotrack.zoom</c> is and the camera can (<see cref="CanZoom"/>), at its measured zoom speed.</summary>
+    /// <summary>
+    /// The zoom of a follow (1k Task 12): on where <c>autotrack.zoom</c> is and the camera can (<see cref="CanZoom"/>), at its measured zoom speed; and whether
+    /// its zoom read is trusted for its speeds, whatever <c>autotrack.zoom</c> is: it has a zoom range, and its measurement saw the read move (a zoom speed).
+    /// </summary>
     public static AutotrackTuning Zoomed(AutotrackTuning tuning, EffectiveSettings settings, PtzCapabilities? capabilities, PtzStepRoute route)
     {
         ArgumentNullException.ThrowIfNull(tuning);
@@ -240,6 +243,7 @@ public sealed class AutotrackFollow
         {
             Zoom = settings.AutotrackZoom && CanZoom(capabilities, route),
             ZoomRate = capabilities?.Response?.ZoomRate is > 0 and var rate ? rate : AutotrackFigures.ZoomRate,
+            ZoomReadTrusted = capabilities is { Response.ZoomRate: > 0, Node.AbsoluteZoomWidth: > 0 },
         };
     }
 

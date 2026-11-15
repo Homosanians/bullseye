@@ -196,6 +196,12 @@ public sealed record AutotrackTuning
 
     /// <summary>How fast the zoom goes at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of the zoom range a second (measured, else the stand-in).</summary>
     public double ZoomRate { get; init; } = AutotrackFigures.ZoomRate;
+
+    /// <summary>
+    /// The camera's zoom read follows its real zoom: it has a zoom range, and its response measurement saw the read move during a timed zoom (a measured
+    /// <see cref="PtzResponse.ZoomRate"/>). Its speeds then follow the zoom whether or not <see cref="Zoom"/> is on (<see cref="AutotrackController"/>).
+    /// </summary>
+    public bool ZoomReadTrusted { get; init; }
 }
 
 /// <summary>
@@ -403,7 +409,9 @@ public sealed record AutotrackStop : AutotrackCommand
 /// that does not. A camera that moves one axis at a time gets the larger axis only.</item>
 /// <item><b>Zoom</b> (<see cref="AutotrackTuning.Zoom"/>, 1k Task 12): only while the target is inside the dead zone and the camera is otherwise still, a timed
 /// zoom brings the target's height into its band (<see cref="AutotrackFigures.HeightBand"/>); a lost target is zoomed out of fully, before the camera goes
-/// back. Zoomed in, the camera's speeds turn the picture faster by the same narrowing (<see cref="PtzGeometry.Narrowing"/>).</item>
+/// back.</item>
+/// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="PtzGeometry.Narrowing"/>), with zoom on
+/// or off, where the zoom read is trusted (<see cref="Scaled"/>).</item>
 /// </list>
 /// Pure: the caller gives the time.
 /// </summary>
@@ -480,7 +488,7 @@ public sealed class AutotrackController
     /// A read of how far the camera is zoomed (null: the read said nothing of the zoom, which changes nothing). <paramref name="settled"/>: taken once the zoom
     /// last sent is over, so it tells what that zoom did: the zoom speed is corrected from it (away from the ends of the range, where the camera stops by
     /// itself), and a zoom that left the read unchanged marks the read as not following the zoom, after which nothing is zoomed. The speeds are scaled by the
-    /// zoom only once its read has been seen to change.
+    /// zoom only where its read is trusted (<see cref="Scaled"/>).
     /// </summary>
     public void ReadZoom(double? level, bool settled)
     {
@@ -856,13 +864,21 @@ public sealed class AutotrackController
     }
 
     /// <summary>
-    /// The camera's speeds as they turn the picture now: zoomed in, the same turn crosses more of a narrower picture. Only with zoom on, so a follow with zoom
-    /// off moves as before, and only once the zoom read was seen to change: <see cref="PtzGeometry.ZoomGain"/> is a guess, and a read that never moves may be
-    /// a camera that reports a fixed figure.
+    /// The camera's speeds as they turn the picture now: zoomed in, the same turn crosses more of a narrower picture (the speeds are measured at the widest
+    /// zoom), by <see cref="PtzGeometry.Narrowing"/> of the zoom read, whether <see cref="AutotrackTuning.Zoom"/> is on or off. Only where the read is trusted,
+    /// as a read that never moves may be a camera that reports a fixed figure:
+    /// <list type="bullet">
+    /// <item>the camera's response measurement saw the read move during a timed zoom (<see cref="AutotrackTuning.ZoomReadTrusted"/>, kept with its
+    /// capabilities, so from the first move of every follow), or the read was seen to change during this follow;</item>
+    /// <item>and no zoom sent in this follow left the read unchanged (the read was seen not to follow the zoom).</item>
+    /// </list>
+    /// Else, and for a camera with no zoom (no zoom range, so no read), the widest zoom's speeds as they are. The narrowing for a level is
+    /// <see cref="PtzGeometry.ZoomGain"/>'s guess: nothing measures a camera's own.
     /// </summary>
     private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps)
     {
-        double narrowing = _tuning.Zoom && _zoom.Seen ? PtzGeometry.Narrowing(ZoomLevel) : 1;
+        bool trusted = (_tuning.ZoomReadTrusted || _zoom.Seen) && !_zoom.Frozen;
+        double narrowing = trusted ? PtzGeometry.Narrowing(ZoomLevel) : 1;
         return narrowing == 1 ? steps : [.. steps.Select(step => step with { ImageSpeed = step.ImageSpeed * narrowing })];
     }
 
