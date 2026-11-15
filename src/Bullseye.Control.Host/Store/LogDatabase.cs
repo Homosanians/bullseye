@@ -430,6 +430,7 @@ public sealed class LogDatabase : IDisposable
             UNIQUE (text_hash, model, model_version));
         CREATE INDEX smart_search_text_vectors_by_use ON smart_search_text_vectors (last_used_ms);
         CREATE INDEX embeddings_by_module_time ON embeddings (module, owner_kind, kind, created_ms, owner_id);
+        DROP INDEX embeddings_by_module;  -- its one column leads embeddings_by_module_time, which serves a module's data delete as well
         """,
     ];
 

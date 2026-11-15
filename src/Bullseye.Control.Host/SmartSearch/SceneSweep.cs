@@ -170,7 +170,8 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
     {
         string[] own = [.. snapshot.Cameras.Keys.Order(StringComparer.Ordinal)];
         string ownJson = JsonSerializer.Serialize(own);
-        if (now - _windowsSince >= EventLogPurge.Every)
+        // A clock set back (after a step forward) would leave every window in the future: they start over then too.
+        if (now < _windowsSince || now - _windowsSince >= EventLogPurge.Every)
         {
             _sweptTo.Clear();
             _windowsSince = now;
@@ -217,8 +218,11 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
         (long Created, string Owner, long Row)? after = null;
         while (true)
         {
+            // The batch's owners are kept only once its write has committed: a rolled-back batch deleted nothing.
+            var deleted = new List<string>();
             (int rows, (long, string, long)? last) = logs.Write((connection, transaction) =>
             {
+                deleted.Clear();
                 var matched = new List<long>();
                 int count = 0;
                 (long, string, long)? end = null;
@@ -264,12 +268,13 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
                     using SqliteDataReader reader = delete.ExecuteReader();
                     while (reader.Read())
                     {
-                        owners.Add(reader.GetString(0));
+                        deleted.Add(reader.GetString(0));
                     }
                 }
 
                 return (count, end);
             });
+            owners.AddRange(deleted);
             read += rows;
             if (rows < Batch || last is null)
             {

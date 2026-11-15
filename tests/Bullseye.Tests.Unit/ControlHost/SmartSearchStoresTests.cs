@@ -221,6 +221,40 @@ public sealed class SmartSearchStoresTests : IDisposable
         Assert.Equal(0, second.ObjectVectorRowsRead);
     }
 
+    [Fact]
+    public async Task A_clock_stepped_forward_and_back_does_not_stop_the_sweep()
+    {
+        ACamera("gate");
+        Assert.True(_settings.SaveCamera("gate", new SettingsLayer { SmartSearchVectorDays = 7 }).IsSaved);
+        using SceneSweep sweep = Sweep(new FakeMediaCore());
+        _logs.Time.StepWallClock(TimeSpan.FromDays(365));
+        await sweep.SweepOnceAsync(CancellationToken.None);
+        _logs.Time.StepWallClock(TimeSpan.FromDays(-365));
+        ManyVectors("gate", 5, LogsHarness.Start.AddDays(-10));
+
+        SceneSweepResult after = await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal(5, after.ObjectOwners.Count);
+        Assert.Equal("0", ImageVectorsOn("gate"));
+    }
+
+    [Fact]
+    public async Task Owners_of_a_rolled_back_batch_are_not_reported()
+    {
+        ACamera("gate");
+        Assert.True(_settings.SaveCamera("gate", new SettingsLayer { SmartSearchVectorDays = 7 }).IsSaved);
+        ManyVectors("gate", 150, LogsHarness.Start.AddDays(-10));
+
+        // The second chunk of the batch's deletes fails, so the whole batch rolls back.
+        Run(_logs.Database, "CREATE TRIGGER fail_one BEFORE DELETE ON embeddings WHEN old.id = 'gate_v99' BEGIN SELECT RAISE(ABORT, 'no'); END;");
+        using SceneSweep sweep = Sweep(new FakeMediaCore());
+
+        SceneSweepResult result = await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Empty(result.ObjectOwners);
+        Assert.Equal("150", ImageVectorsOn("gate"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
