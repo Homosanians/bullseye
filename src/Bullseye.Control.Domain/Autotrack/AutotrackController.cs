@@ -140,8 +140,12 @@ public readonly record struct AxisBlocks(bool Right, bool Left, bool Up, bool Do
     /// </summary>
     public static AxisBlocks At(PtzPoint now, PtzPoint? before, PtzSpan pan, PtzSpan tilt, PtzAxes axes)
     {
-        int panEnd = End(now.Pan, before?.Pan, pan);
-        int tiltEnd = End(now.Tilt, before?.Tilt, tilt);
+        return Of(End(now.Pan, before?.Pan, pan), End(now.Tilt, before?.Tilt, tilt), axes);
+    }
+
+    /// <summary>The directions of the picture blocked by the camera's pan and tilt held at an end (1 its top, -1 its bottom, 0 none), through the person's axis corrections.</summary>
+    public static AxisBlocks Of(int panEnd, int tiltEnd, PtzAxes axes)
+    {
         if (panEnd == 0 && tiltEnd == 0)
         {
             return None;
@@ -226,19 +230,53 @@ public sealed class PtzRangeWatch
     private PtzPoint? _last;
     private bool _panEnds;
     private bool _tiltEnds;
+    private int _panHeld;
+    private int _tiltHeld;
 
     public AxisBlocks Blocked { get; private set; }
 
     public AxisRoom Room { get; private set; } = AxisRoom.None;
 
-    /// <summary>One read: where the camera points on its ranges, with the person's axis corrections and the view shares in use (<c>ptz.view_*_share</c>).</summary>
-    public void Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare)
+    /// <summary>The way of the picture a command asked the camera to turn (right and up positive, 0 for an axis left alone): a step's offset, a pulse's or a continuous move's speeds, nothing for a stop.</summary>
+    public static (double Right, double Up) Asked(AutotrackCommand? command) => command switch
     {
-        _panEnds |= AxisBlocks.End(now.Pan, _last?.Pan, pan) != 0 && _last?.Pan is not null;
-        _tiltEnds |= AxisBlocks.End(now.Tilt, _last?.Tilt, tilt) != 0 && _last?.Tilt is not null;
-        Blocked = _last is { } before ? AxisBlocks.At(now, before, pan, tilt, axes) : AxisBlocks.None;
+        AutotrackStep step => (step.X - 0.5, 0.5 - step.Y),
+        AutotrackPulse pulse => (pulse.Plan.Pan, pulse.Plan.Tilt),
+        AutotrackVelocity velocity => (velocity.Pan, velocity.Tilt),
+        _ => (0, 0),
+    };
+
+    /// <summary>One read: where the camera points on its ranges, with the person's axis corrections and the view shares in use (<c>ptz.view_*_share</c>).</summary>
+    /// <remarks>
+    /// An axis is taken as held at an end only when the command just sent (<paramref name="asked"/>, the picture's right and up) asked it to turn that way and
+    /// it did not: an axis left alone does not change either, and a pan resting at its seam during tilt-only steps is no end. Once held, it stays held while
+    /// it does not move, whatever the commands after ask of the other axis.
+    /// </remarks>
+    public void Read(PtzPoint now, PtzSpan pan, PtzSpan tilt, PtzAxes axes, double panShare, double tiltShare, (double Right, double Up) asked)
+    {
+        (double cameraPan, double cameraTilt) = axes.Apply(asked.Right, asked.Up);
+        _panHeld = Held(AxisBlocks.End(now.Pan, _last?.Pan, pan), _last?.Pan is not null, cameraPan, _panHeld, ref _panEnds);
+        _tiltHeld = Held(AxisBlocks.End(now.Tilt, _last?.Tilt, tilt), _last?.Tilt is not null, cameraTilt, _tiltHeld, ref _tiltEnds);
+        Blocked = AxisBlocks.Of(_panHeld, _tiltHeld, axes);
         Room = AxisRoom.At(now, pan, tilt, panShare, tiltShare, axes, _panEnds, _tiltEnds);
         _last = now;
+    }
+
+    // The end an axis is held at after a read: the one it sits at unmoved, when the command asked it that way (an end learnt) or it was held there already.
+    private static int Held(int end, bool readBefore, double asked, int held, ref bool ends)
+    {
+        if (end == 0 || !readBefore)
+        {
+            return 0;
+        }
+
+        if (asked != 0 && Math.Sign(asked) == end)
+        {
+            ends = true;
+            return end;
+        }
+
+        return held == end ? end : 0;
     }
 }
 
