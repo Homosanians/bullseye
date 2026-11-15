@@ -60,7 +60,7 @@ public sealed class AppearanceIngestTests : IDisposable
         {
             RulesOn = (_, module) => _rulesOn && module == Module,
         };
-        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, _embeddings, _objects, _harness.Events, _harness.Open, _settings,
+        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, _objects, _harness.Events, _harness.Open, _settings,
             _harness.Time, _harness.Loggers);
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
@@ -304,6 +304,63 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.Equal("direction:towards", direction.SearchKey);
         Assert.Equal((AppearanceIngest.DirectionModel, AppearanceIngest.DirectionModelVersion), (direction.Model, direction.ModelVersion));
         Assert.Equal(new Dictionary<string, string> { ["upper_color"] = "red", ["direction"] = "towards" }, Attributes(Assert.Single(AppearanceEvents())));
+    }
+
+    [Fact]
+    public void A_track_whose_jobs_all_fell_short_gets_no_event_though_its_direction_is_written()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.3))));
+
+        Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
+
+        Assert.Contains(AttributeRows(job.ObjectId!), row => row.SearchKey == "direction:towards");
+        Assert.Empty(AppearanceEvents());
+    }
+
+    [Fact]
+    public void A_track_with_a_passing_colour_gets_an_event_naming_its_direction_at_the_colours_confidence()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.7))));
+
+        Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
+
+        BoxEvent e = Assert.Single(AppearanceEvents());
+        Assert.Equal(new Dictionary<string, string> { ["upper_color"] = "red", ["direction"] = "towards" }, Attributes(e));
+        Assert.Equal("0.700", e.Data[AppearanceIngest.ConfidenceData]);
+    }
+
+    [Fact]
+    public void A_reindex_whose_answer_has_no_crop_clears_the_old_models_rows_and_vectors()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+
+        Tier2QueuedJob reindex = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Reindex, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(reindex, Reply(reindex));
+
+        Assert.Empty(AttributeRows(job.ObjectId!));
+        Assert.Empty(_embeddings.ForOwner("object", job.ObjectId!));
+        Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
+    }
+
+    [Fact]
+    public void A_job_writes_its_attributes_and_vectors_in_one_transaction_or_not_at_all()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        // A vector the log refuses rolls the job's attributes back with it: the job is tried again whole.
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = _harness.Database.Connect())
+        using (Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "CREATE TRIGGER refuse_vectors BEFORE INSERT ON embeddings BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8)))));
+
+        Assert.Empty(AttributeRows(job.ObjectId!));
+        Assert.Empty(AppearanceEvents());
     }
 
     [Fact]

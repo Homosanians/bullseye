@@ -150,7 +150,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         return Convert.ToInt64(exists.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
     }
 
-    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, Embedding embedding, bool orIgnore)
+    internal static void Insert(SqliteConnection connection, SqliteTransaction transaction, Embedding embedding, bool orIgnore)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

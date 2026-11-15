@@ -88,7 +88,6 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
     private readonly EnrichmentStore _enrichments;
-    private readonly EmbeddingStore _embeddings;
     private readonly ObjectStore _objects;
     private readonly EventStore _events;
     private readonly OpenEvents _open;
@@ -101,13 +100,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     private readonly Channel<ObjectRow> _ended = Channel.CreateUnbounded<ObjectRow>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <param name="module">Smart search's manifest: a module whose manifest declares tier-2 work.</param>
-    public AppearanceIngest(ModuleManifest module, EnrichmentStore enrichments, EmbeddingStore embeddings, ObjectStore objects, EventStore events,
+    public AppearanceIngest(ModuleManifest module, EnrichmentStore enrichments, ObjectStore objects, EventStore events,
         OpenEvents open, SettingsStore? settings, TimeProvider time, ILoggerFactory loggers)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
         _enrichments = enrichments ?? throw new ArgumentNullException(nameof(enrichments));
-        _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _open = open ?? throw new ArgumentNullException(nameof(open));
@@ -144,8 +142,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             .OrderByDescending(crop => crop.Read.Confidence).ThenBy(crop => crop.At).ThenBy(crop => crop.Index)
             .Take(CropsPerJob)
             .ToList();
-        if (crops.Count == 0)
+        bool reindex = job.Klass == Tier2Classes.Reindex;
+        if (crops.Count == 0 && !reindex)
         {
+            // Nothing to add. A re-index still replaces: what the old model said is cleared.
             return;
         }
 
@@ -180,23 +180,14 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             IdOf(job.Id, each.Key), objectId, _module.Id, AttributeKind, Tier2Tracks.Source, each.Value.Model, each.Value.Version,
             ValueOf(each.Value.Attribute, each.Value.Value), each.Value.P, each.Key, null, each.Value.At, now))];
 
-        bool reindex = job.Klass == Tier2Classes.Reindex;
-        if (reindex)
+        if (reindex && DirectionRow(row, now) is { } direction)
         {
-            if (DirectionRow(row, now) is { } direction)
-            {
-                rows.Add(direction);
-            }
-
-            _enrichments.Replace(objectId, _module.Id, AttributeKind, rows);
-            if (!_embeddings.Replace(objectId, _module.Id, VectorKind, vectors))
-            {
-                return;
-            }
+            rows.Add(direction);
         }
-        else if (!_enrichments.AddAll(rows) || !_embeddings.AddAll(vectors))
+
+        // Rows and vectors in one transaction, the object's presence checked in it: false when it went while the answer was on its way.
+        if (!_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, rows, VectorKind, vectors, replace: reindex))
         {
-            // The object went while the answer was on its way.
             return;
         }
 
@@ -313,6 +304,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             }
         }
 
+        if (!chosen.Keys.Any(attribute => attribute != Vocabulary.Direction))
+        {
+            // The direction alone is no model's finding: without a model-made value at the bar there is nothing to name.
+            chosen.Clear();
+        }
+
         string id = EventIdOf(_module.Id, row.Id);
         BoxEvent? existing = _events.Find(id);
         if (chosen.Count == 0 && existing is null)
@@ -324,7 +321,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         double confidence = chosen.Count == 0
             ? 0
-            : chosen.Where(each => each.Key != Vocabulary.Direction).Select(each => each.Value.Row.Confidence ?? 0).DefaultIfEmpty(1).Max();
+            : chosen.Where(each => each.Key != Vocabulary.Direction).Max(each => each.Value.Row.Confidence ?? 0);
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ObjectData] = row.Id,

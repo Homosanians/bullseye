@@ -861,7 +861,6 @@ public static class ControlApp
                 ? [new AppearanceIngest(
                     smartSearch,
                     services.GetRequiredService<EnrichmentStore>(),
-                    services.GetRequiredService<EmbeddingStore>(),
                     services.GetRequiredService<ObjectStore>(),
                     services.GetRequiredService<EventStore>(),
                     services.GetRequiredService<OpenEvents>(),
