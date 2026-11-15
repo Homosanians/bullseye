@@ -9,7 +9,7 @@ import { DoDont } from './DoDont';
 /*
  * A zone's form on the design-system page (zones are places, masks hide): the real
  * form for a saved zone that a filter uses, beside the counter-example, a zone that carries its
- * own labels and hours as the alert zone of 1d did.
+ * own labels and hours, as the alert zone of 1d did.
  */
 
 const ZONE: EditZone = {
@@ -28,9 +28,9 @@ const ZONE: EditZone = {
   usedBy: [{ id: 'rule-gate', name: 'Gate people' }],
 };
 
-const OLD_KINDS = [
-  { value: 'alert', label: 'Alert zone' },
-  { value: 'exclude', label: 'Exclusion zone' },
+const KINDS = [
+  { value: 'zone', label: 'Zone' },
+  { value: 'object_mask', label: 'Object mask' },
   { value: 'motion_mask', label: 'Motion mask' },
 ] as const;
 
@@ -62,8 +62,8 @@ export function ZonesSpecimen() {
             <SettingRow label="Kind" labelFor="group">
               <SegmentedControl
                 label="Kind"
-                options={OLD_KINDS}
-                value="alert"
+                options={KINDS}
+                value="zone"
                 onChange={() => undefined}
               />
             </SettingRow>

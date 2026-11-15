@@ -20,6 +20,8 @@ export interface ZoneFormProps {
   zone: EditZone;
   /** The camera the zone is drawn on: a filter made for the zone takes it. */
   cameraId: string;
+  /** The zone list has edits not saved yet: a filter is made only from saved zones, so none is lost on the way. */
+  unsaved?: boolean;
   errors: ZoneErrors;
   onSet: ZoneDraft['set'];
   /** The camera's own smallest object, which an empty field stands for. */
@@ -32,7 +34,14 @@ export interface ZoneFormProps {
  * live on filters); in their place, the filters that use it ("Used by", the server's answer) and
  * "Make a filter for this zone", which opens a new filter with this camera and zone chosen.
  */
-export function ZoneForm({ zone, cameraId, errors, onSet, cameraMinBoxHeight }: ZoneFormProps) {
+export function ZoneForm({
+  zone,
+  cameraId,
+  unsaved = false,
+  errors,
+  onSet,
+  cameraMinBoxHeight,
+}: ZoneFormProps) {
   const { t } = useTranslation('core');
   const error = (field: string) => errors[`${zone.key}.${field}`];
   // The text as typed ("0." on the way to "0.5"); the zone keeps the number.
@@ -114,7 +123,7 @@ export function ZoneForm({ zone, cameraId, errors, onSet, cameraMinBoxHeight }: 
           )}
         </SettingRow>
       )}
-      {zone.kind === 'zone' && <UsedBy zone={zone} cameraId={cameraId} />}
+      {zone.kind === 'zone' && <UsedBy zone={zone} cameraId={cameraId} unsaved={unsaved} />}
       <SettingRow
         label={t('zones.minBox')}
         info={t('zones.minBoxInfo')}
@@ -150,10 +159,18 @@ export function ZoneForm({ zone, cameraId, errors, onSet, cameraMinBoxHeight }: 
 
 /**
  * "Used by": the filters I may use that refer to the zone, each a link to it on Events, and "Make a
- * filter for this zone". A zone not saved yet has no id for a filter to name, so it says to save
- * it first.
+ * filter for this zone". A zone not saved yet has no id for a filter to name, and leaving with other
+ * edits unsaved would drop them, so either says to save first instead of offering the link.
  */
-function UsedBy({ zone, cameraId }: { zone: EditZone; cameraId: string }) {
+function UsedBy({
+  zone,
+  cameraId,
+  unsaved,
+}: {
+  zone: EditZone;
+  cameraId: string;
+  unsaved: boolean;
+}) {
   const { t } = useTranslation('core');
   const saved = zone.id !== '';
   const users = zone.usedBy ?? [];
@@ -179,7 +196,10 @@ function UsedBy({ zone, cameraId }: { zone: EditZone; cameraId: string }) {
               ))}
             </ul>
           )}
-          {saved && (
+          {saved && unsaved && (
+            <p className={styles.zoneUsedByNote}>{t('zones.saveChangesFirst')}</p>
+          )}
+          {saved && !unsaved && (
             <Button
               variant="link"
               onClick={() => {

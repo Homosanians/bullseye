@@ -117,5 +117,18 @@ public static class AnalysisConfigurationBuilder
 
     /// <summary>A zone as the AI host takes it: labels only for an object mask, the labels it hides (a zone's are day one's, of no use there).</summary>
     private static ZoneAnalysisPlan Zone(Zone zone) =>
-        new(zone.Id, ZoneRules.NameOf(zone.Kind), zone.Points, zone.Kind == ZoneKind.ObjectMask ? zone.Labels : [], zone.MinBoxHeight ?? 0);
+        new(zone.Id, WireKind(zone.Kind), zone.Points, zone.Kind == ZoneKind.ObjectMask ? zone.Labels : [], zone.MinBoxHeight ?? 0);
+
+    /// <summary>
+    /// A kind's name on the wire to the AI host: still the names from before a project decision (<c>alert</c> for a zone, <c>exclude</c> for an
+    /// object mask), because the AI host may run on a separate box upgraded later, and one from before a project decision refuses any other
+    /// name. Such a host hides every label in an object mask whatever its labels; this release's reads both names and the labels. Switch
+    /// to <see cref="ZoneRules.NameOf"/> once no AI host older than this release is supported.
+    /// </summary>
+    public static string WireKind(ZoneKind kind) => kind switch
+    {
+        ZoneKind.Zone => "alert",
+        ZoneKind.ObjectMask => "exclude",
+        _ => ZoneRules.NameOf(kind),
+    };
 }

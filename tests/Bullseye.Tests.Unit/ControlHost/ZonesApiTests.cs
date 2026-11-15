@@ -117,7 +117,8 @@ public sealed class ZonesApiTests
         Assert.Equal("zone", drive.GetProperty("kind").GetString());
         Assert.Equal(0.9, drive.GetProperty("points")[1].GetProperty("x").GetDouble());
         Assert.Equal(0, drive.GetProperty("labels").GetArrayLength());
-        Assert.False(drive.TryGetProperty("schedule", out _));
+        // Null for one release, so an open tab from before still loads the zones.
+        Assert.Equal(JsonValueKind.Null, drive.GetProperty("schedule").ValueKind);
         Assert.Equal(JsonValueKind.Null, drive.GetProperty("minBoxHeight").ValueKind);
         Assert.Equal(0, drive.GetProperty("usedBy").GetArrayLength());
         Assert.Equal("object_mask", zones[1].GetProperty("kind").GetString());
@@ -229,17 +230,21 @@ public sealed class ZonesApiTests
         filters.AddPublic(admin, "Drives anywhere", Of(new AnyOfCondition([[new DwellCondition([ZonePick.ByName("DRIVE")], 30)]])));
         filters.AddPublic(admin, "Yard drives", Of(new CameraCondition(Pick.Only("yard")), new ZoneCondition(Pick.Only(ZonePick.ByName("Drive")))));
         filters.AddPublic(admin, "Not the drive", Of(new ZoneCondition(new Pick<ZonePick>([], [ZonePick.ById(drive)]))));
+        static AnyOfCondition EitherCamera(string one, string other) => new([[new CameraCondition(Pick.Only(one))], [new CameraCondition(Pick.Only(other))]]);
+        filters.AddPublic(admin, "Yard or porch drives", Of(EitherCamera("yard", "porch"), new ZoneCondition(Pick.Only(ZonePick.ByName("Drive")))));
+        filters.AddPublic(admin, "Yard or gate drives", Of(EitherCamera("yard", "gate"), new ZoneCondition(Pick.Only(ZonePick.ByName("Drive")))));
         filters.AddPrivate(admin, "My drive", Of(new ZoneCondition(Pick.Only(ZonePick.ById(drive)))));
         filters.AddPrivate(vicId, "Vic's drive", Of(new ZoneCondition(Pick.Only(ZonePick.ById(drive)))));
 
         static string[] UsedBy(JsonElement zone) => [.. zone.GetProperty("usedBy").EnumerateArray().Select(user => user.GetProperty("name").GetString()!).Order(StringComparer.Ordinal)];
 
         // A pick by id or by name (any case, inside an OR group too), to include or to leave out; a name pick on a filter that leaves
-        // this camera out is not this zone. Never another user's private filter.
+        // this camera out is not this zone, and an OR group of cameras covers it when one branch takes it. Never another user's
+        // private filter.
         JsonElement read = await JsonOf(await host.Client.GetAsync(GateZones));
-        Assert.Equal(["Drive by id", "Drives anywhere", "My drive", "Not the drive"], UsedBy(read[0]));
+        Assert.Equal(["Drive by id", "Drives anywhere", "My drive", "Not the drive", "Yard or gate drives"], UsedBy(read[0]));
         Assert.Empty(UsedBy(read[1]));
         JsonElement vicRead = await JsonOf(await vic.GetAsync(GateZones));
-        Assert.Equal(["Drive by id", "Drives anywhere", "Not the drive", "Vic's drive"], UsedBy(vicRead[0]));
+        Assert.Equal(["Drive by id", "Drives anywhere", "Not the drive", "Vic's drive", "Yard or gate drives"], UsedBy(vicRead[0]));
     }
 }

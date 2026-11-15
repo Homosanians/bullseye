@@ -30,8 +30,10 @@ public sealed class ZoneTracker
     }
 
     /// <summary>
-    /// One detection of a track. <paramref name="label"/> is the track's: an object mask that names labels hides only those,
-    /// and one that names none hides every label; null is a track of no known label, hidden by every object mask.
+    /// One detection of a track. <paramref name="label"/> is this detection's: an object mask that names labels hides only those,
+    /// and one that names none hides every label. What a mask hides is decided by the track's stable label, the one most of its
+    /// detections named so far (the first on a tie), so a label that flickers between steps never flips the hiding; a track with no
+    /// known label yet is hidden by every object mask.
     /// </summary>
     public ZoneStep Step(long track, DateTimeOffset at, Box box, string? label = null)
     {
@@ -40,6 +42,8 @@ public sealed class ZoneTracker
             state = new TrackState(_zones.Length);
             _tracks[track] = state;
         }
+
+        label = state.Vote(label);
 
         (float x, float y) = box.GroundPoint;
         List<string>? entered = null;
@@ -196,5 +200,24 @@ public sealed class ZoneTracker
         public ZoneState[] Zones { get; }
 
         public List<ZoneVisit> Visits { get; } = [];
+
+        private readonly Dictionary<string, int> _labels = new(StringComparer.Ordinal);
+        private string? _stable;
+
+        /// <summary>Counts this detection's label and gives back the track's stable one: the most counted, the earlier on a tie.</summary>
+        public string? Vote(string? label)
+        {
+            if (label is not null)
+            {
+                int count = _labels.GetValueOrDefault(label) + 1;
+                _labels[label] = count;
+                if (_stable is null || count > _labels[_stable])
+                {
+                    _stable = label;
+                }
+            }
+
+            return _stable;
+        }
     }
 }

@@ -161,6 +161,42 @@ test('a zone lists the filters that use it and makes a filter for itself', async
   expect(within(hides).getByRole('checkbox', { name: 'Person' })).not.toBeChecked();
 });
 
+test('a filter is made only once the zone edits are saved, so none is dropped on the way', async () => {
+  const { user, zones } = await openZones('gate');
+  await choose(user, zones, 'Street');
+  await user.type(within(zones).getByRole('textbox', { name: 'Name' }), ' 2');
+  await choose(user, zones, 'Gate');
+  const usedBy = await within(zones).findByTestId('zone-used-by');
+  expect(
+    within(usedBy).getByText('Save your zone changes to make a filter for this zone.'),
+  ).toBeInTheDocument();
+  expect(within(usedBy).queryByRole('button', { name: 'Make a filter for this zone' })).toBeNull();
+});
+
+test('a save that leaves filters without their zone asks first, and Keep editing saves nothing', async () => {
+  const { user, zones, panel, puts } = await openZones('gate');
+  await choose(user, zones, 'Gate');
+  await user.click(within(zones).getByRole('radio', { name: 'Object mask' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Filters use this zone' });
+  expect(dialog).toHaveTextContent('1 filter uses a zone this save removes or makes a mask.');
+  await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+  expect(puts).toHaveLength(0);
+  expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
+
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Filters use this zone' })).getByRole(
+      'button',
+      { name: 'Save anyway' },
+    ),
+  );
+  await waitFor(() => {
+    expect(puts).toHaveLength(1);
+  });
+  expect(puts[0]?.[0]?.kind).toBe('object_mask');
+});
+
 test('a new zone is saved before a filter can be made for it', async () => {
   const { user, zones } = await openZones('porch');
   await user.click(within(zones).getByRole('button', { name: 'Add zone' }));

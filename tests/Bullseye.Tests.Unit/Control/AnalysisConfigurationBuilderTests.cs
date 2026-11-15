@@ -131,7 +131,8 @@ public sealed class AnalysisConfigurationBuilderTests
             drive =>
             {
                 Assert.Equal("z-drive", drive.Id);
-                Assert.Equal("zone", drive.Kind);
+                // The names from before a project decision on the wire, for an AI host not upgraded yet.
+                Assert.Equal("alert", drive.Kind);
                 Assert.Equal(Dune.Points, drive.Points);
                 // A zone's labels from before a project decision are day one's: the AI host is sent only an object mask's.
                 Assert.Empty(drive.Labels);
@@ -225,5 +226,19 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.DoesNotContain("plates", plan.Cameras[1].ModulesOn);
         Assert.Contains("plates", Bullseye.Control.Host.Analysis.AnalysisWire.ToWire(plan, 1).Cameras[0].Modules);
         Assert.Empty(AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(new SettingsLayer { Plates = true }), Ptz: false, [])]).Cameras[0].ModulesOn);
+    }
+
+    [Fact]
+    public void The_kinds_go_to_the_ai_host_under_the_names_an_older_ai_host_reads()
+    {
+        // The AI host may be a separate box upgraded later: one from before a project decision refuses any other name.
+        Assert.Equal(["alert", "exclude", "motion_mask"], new[] { ZoneKind.Zone, ZoneKind.ObjectMask, ZoneKind.MotionMask }.Select(AnalysisConfigurationBuilder.WireKind));
+        Zone cars = new("z-cars", "Cars", ZoneKind.ObjectMask, Dune.Points, [DetectorLabels.Vehicle], null, null, "muted");
+
+        AnalysisPlan plan = AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(), Ptz: false, [cars])]);
+
+        ZoneAnalysisPlan sent = Assert.Single(Assert.Single(plan.Cameras).Zones);
+        Assert.Equal("exclude", sent.Kind);
+        Assert.Equal([DetectorLabels.Vehicle], sent.Labels);
     }
 }

@@ -47,6 +47,26 @@ public sealed class ZoneTrackerTests
     }
 
     [Fact]
+    public void A_label_that_flickers_between_steps_never_flips_what_an_object_mask_hides()
+    {
+        var people = new ZoneTracker([new ZoneSpec("porch", ZoneKinds.ObjectMask, Square(), ["person"], null)]);
+
+        // A person the detector now and then calls a car: hidden at every step, by the label most of its detections name.
+        string[] flicker = ["person", "vehicle", "person", "vehicle", "person", "vehicle", "person"];
+        for (int i = 0; i < flicker.Length; i++)
+        {
+            Assert.True(people.Step(1, At(i), Inside, flicker[i]).Excluded);
+        }
+
+        // A car called a person once in a while stays a car: never hidden by a mask of people.
+        string[] car = ["vehicle", "vehicle", "person", "vehicle", "person", "vehicle"];
+        for (int i = 0; i < car.Length; i++)
+        {
+            Assert.False(people.Step(2, At(i), Inside, car[i]).Excluded);
+        }
+    }
+
+    [Fact]
     public void A_box_whose_top_overlaps_the_zone_and_whose_bottom_centre_is_outside_is_not_in_it()
     {
         var tracker = new ZoneTracker([Alert()]);

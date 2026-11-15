@@ -969,6 +969,12 @@ export const english = {
       saveFirst: 'Save the zone to make a filter for it.',
       ptzNote:
         'Zones belong to the home view: use Go home and take the picture before drawing. Away from home, zones and masks pause; detection continues.',
+      leftTitle: 'Filters use this zone',
+      leftBody:
+        '{count, plural, one {# filter uses} other {# filters use}} a zone this save removes or makes a mask. They will match nothing through it; the filters themselves are not changed.',
+      leftConfirm: 'Save anyway',
+      leftCancel: 'Keep editing',
+      saveChangesFirst: 'Save your zone changes to make a filter for this zone.',
     },
   },
 } as const;

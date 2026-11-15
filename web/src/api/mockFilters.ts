@@ -277,6 +277,22 @@ export interface MockFilters {
   zoneUsers: (cameraId: string, zone: { id: string; name: string }) => ZoneUser[];
 }
 
+/** Whether conditions can pass an event of the camera: each camera condition takes it, each OR group in one branch. */
+function coversCamera(conditions: readonly FilterCondition[], cameraId: string): boolean {
+  return conditions.every((condition) => {
+    if (condition.kind === 'camera') {
+      return (
+        (condition.include.length === 0 || condition.include.includes(cameraId)) &&
+        !condition.leaveOut.includes(cameraId)
+      );
+    }
+    if (condition.kind === 'any_of') {
+      return condition.groups.some((group) => coversCamera(group, cameraId));
+    }
+    return true;
+  });
+}
+
 /** Every zone a filter's conditions pick, to include or to leave out, inside OR groups too. */
 function zonePicksOf(conditions: readonly FilterCondition[]): FilterZonePick[] {
   return conditions.flatMap((condition): FilterZonePick[] => {
@@ -1422,12 +1438,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       .filter((filter) => {
         const conditions = filter.conditions?.all ?? [];
         // A pick by name covers the cameras the filter covers: one of its camera conditions may leave this one out.
-        const covered = conditions.every(
-          (condition) =>
-            condition.kind !== 'camera' ||
-            ((condition.include.length === 0 || condition.include.includes(cameraId)) &&
-              !condition.leaveOut.includes(cameraId)),
-        );
+        const covered = coversCamera(conditions, cameraId);
         return zonePicksOf(conditions).some((pick) =>
           pick.id !== undefined
             ? pick.id === zone.id

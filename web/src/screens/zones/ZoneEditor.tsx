@@ -416,6 +416,7 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                       key={`${zone.key}-${String(draft.version)}`}
                       zone={zone}
                       cameraId={device.id}
+                      unsaved={draft.changed}
                       errors={draft.errors}
                       onSet={draft.set}
                       cameraMinBoxHeight={typeof minBox === 'number' ? minBox : null}

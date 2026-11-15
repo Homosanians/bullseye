@@ -40,6 +40,25 @@ export function toWire(zone: EditZone): Zone {
   };
 }
 
+/**
+ * The filters a save would leave matching nothing through their zone: those that use a saved zone
+ * which the edited list removes or makes a mask (by id; a filter counted once). Saving still goes
+ * ahead once confirmed: a save never changes a filter.
+ */
+export function filtersLeftWithoutZone(
+  saved: readonly EditZone[],
+  zones: readonly EditZone[],
+): string[] {
+  const left = new Set<string>();
+  for (const zone of saved) {
+    if (zone.kind !== 'zone' || zone.id === '') continue;
+    const now = zones.find((one) => one.id === zone.id);
+    if (now !== undefined && now.kind === 'zone') continue;
+    for (const user of zone.usedBy ?? []) left.add(user.id);
+  }
+  return [...left];
+}
+
 const sameList = (a: readonly EditZone[], b: readonly EditZone[]) =>
   JSON.stringify(a.map(toWire)) === JSON.stringify(b.map(toWire));
 

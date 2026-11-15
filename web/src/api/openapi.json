@@ -30655,6 +30655,15 @@
             "items": {
               "$ref": "#/components/schemas/ZoneUserModel"
             }
+          },
+          "schedule": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

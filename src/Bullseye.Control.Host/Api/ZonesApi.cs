@@ -27,6 +27,8 @@ public sealed record ZoneUserModel(string Id, string Name);
 /// labels. <paramref name="MinBoxHeight"/> is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>;
 /// <paramref name="Color"/> names a colour token. <paramref name="UsedBy"/>: the filters the signed-in user may use (the built-in and
 /// public ones and their own) that refer to it (<see cref="ZoneUses"/>), by name; never anyone else's private filter.
+/// <paramref name="Schedule"/> is always null, kept for one release so that a tab of the web app from before a project decision, which
+/// reads it, still loads the zones; remove it in the release after.
 /// </summary>
 public sealed record ZoneModel(
     string Id,
@@ -36,7 +38,8 @@ public sealed record ZoneModel(
     IReadOnlyList<string> Labels,
     double? MinBoxHeight,
     string Color,
-    IReadOnlyList<ZoneUserModel> UsedBy);
+    IReadOnlyList<ZoneUserModel> UsedBy,
+    IReadOnlyList<string>? Schedule = null);
 
 /// <summary>A corner of a zone as sent: both coordinates are needed, so one left out is refused on its point rather than read as 0.</summary>
 public sealed record ZonePointRequest(double? X, double? Y);

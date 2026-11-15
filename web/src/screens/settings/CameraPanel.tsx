@@ -8,10 +8,11 @@ import { cameraContributedPaths } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
 import { DETECTION, detectionShown } from '../../modules/detection/detection';
 import { useModules } from '../../modules/useModules';
-import { useZoneDraft } from '../zones/zoneDraft';
+import { filtersLeftWithoutZone, useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { InfoTip } from '../../components/InfoTip';
 import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
@@ -219,16 +220,33 @@ export function CameraPanel({
   const unsaved = count + (zones.changed ? 1 : 0);
   // The zone list is a staged change of the panel's save bar, saved before the settings: a
   // refused list keeps the settings staged and opens the tab where its fields are.
+  // A save that removes a zone filters use, or makes it a mask, asks first: they will match nothing
+  // through it (the save changes no filter).
+  const [leaving, setLeaving] = useState<{ count: number; answer: (go: boolean) => void } | null>(
+    null,
+  );
+  const saveZones = () =>
+    zones.save().then((kept) => {
+      if (kept)
+        setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
+      else setTab('zones');
+      return kept;
+    });
   const zoneEdit: StagedEdit = {
     changed: zones.changed,
     pending: zones.pending,
-    save: () =>
-      zones.save().then((kept) => {
-        if (kept)
-          setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
-        else setTab('zones');
-        return kept;
-      }),
+    save: () => {
+      const left = filtersLeftWithoutZone(zones.saved, zones.zones);
+      if (left.length === 0) return saveZones();
+      return new Promise<boolean>((resolve) => {
+        setLeaving({ count: left.length, answer: resolve });
+      }).then((go) => {
+        setLeaving(null);
+        if (go) return saveZones();
+        setTab('zones');
+        return false;
+      });
+    },
     discard: zones.cancel,
   };
   const report = useRef(onDirty);
@@ -412,6 +430,21 @@ export function CameraPanel({
             </div>
           </SectionForm>
         </div>
+      )}
+      {leaving !== null && (
+        <ConfirmDialog
+          title={t('zones.leftTitle')}
+          confirmLabel={t('zones.leftConfirm')}
+          cancelLabel={t('zones.leftCancel')}
+          onConfirm={() => {
+            leaving.answer(true);
+          }}
+          onCancel={() => {
+            leaving.answer(false);
+          }}
+        >
+          {t('zones.leftBody', { count: leaving.count })}
+        </ConfirmDialog>
       )}
     </SidePanel>
   );
