@@ -5,6 +5,7 @@ import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
 import {
   current,
+  DurationSetting,
   NumberSetting,
   OnOffSetting,
   RankedListSetting,
@@ -58,6 +59,18 @@ function ContributedRows({
             min={field.min}
             max={field.max}
             scale={field.scale}
+          />
+        );
+      case 'duration':
+        return (
+          <DurationSetting
+            key={path}
+            scope={scope}
+            layer={layer}
+            path={path}
+            label={field.label}
+            min={field.min}
+            max={field.max}
           />
         );
       case 'ranked':

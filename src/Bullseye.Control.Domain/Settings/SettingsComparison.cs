@@ -175,6 +175,14 @@ public static class SettingsComparison
         Live(SettingPaths.AutotrackReturnPreset, string.Equals(before.AutotrackReturnPreset, after.AutotrackReturnPreset, StringComparison.Ordinal));
         Live(SettingPaths.AutotrackZoom, before.AutotrackZoom == after.AutotrackZoom);
 
+        // Smart search reads its settings where it queues and checks work, as plates do.
+        Live(SettingPaths.SmartSearch, before.SmartSearch == after.SmartSearch);
+        Live(SettingPaths.SmartSearchSceneInterval, before.SmartSearchSceneInterval == after.SmartSearchSceneInterval);
+        Live(SettingPaths.SmartSearchSceneEventGap, before.SmartSearchSceneEventGap == after.SmartSearchSceneEventGap);
+        Live(SettingPaths.SmartSearchSceneChange, before.SmartSearchSceneChange == after.SmartSearchSceneChange);
+        Live(SettingPaths.SmartSearchMinConfidence, before.SmartSearchMinConfidence == after.SmartSearchMinConfidence);
+        Live(SettingPaths.SmartSearchVectorDays, before.SmartSearchVectorDays == after.SmartSearchVectorDays);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

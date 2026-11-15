@@ -1146,6 +1146,62 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "While following, zoom to keep the target's size in the picture. Off unless switched on.",
     check: onOff,
   },
+  // Smart search (1g Task 2): the switch, the scenes' timing and change, the attribute confidence
+  // and how long its vectors are kept.
+  {
+    path: 'analysis.smart_search',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['analysis.smart_search'] ?? null,
+    unit: 'on/off',
+    description:
+      'Describe people, vehicles and scenes so they can be found by their colours or by a sentence; off unless switched on.',
+    check: onOff,
+  },
+  {
+    path: 'smart_search.scene_interval',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['smart_search.scene_interval'] ?? null,
+    unit: 'seconds',
+    description:
+      'How often a whole picture is described when nothing else did it, 60 to 3600 seconds; 0 describes none on a timer.',
+    check: (value) => (value === 0 ? null : seconds(60, 3600)(value)),
+  },
+  {
+    path: 'smart_search.scene_event_gap',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['smart_search.scene_event_gap'] ?? null,
+    unit: 'seconds',
+    description:
+      'The least time between two pictures described for a detection, motion or a change of the picture, 0 to 600 seconds.',
+    check: seconds(0, 600),
+  },
+  {
+    path: 'smart_search.scene_change',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['smart_search.scene_change'] ?? null,
+    unit: 'difference',
+    description:
+      'How much the picture must change, with no detection, to be described again: 1 to 255 of mean grey difference on a small copy of it; 0 is off. A starting value until it is measured.',
+    check: between(0, 255, true),
+  },
+  {
+    path: 'smart_search.min_confidence',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['smart_search.min_confidence'] ?? null,
+    unit: 'score',
+    description:
+      'How sure a description must be to pass a filter, 0.2 to 0.99. A weaker one is kept but finds nothing. A starting value until it is measured.',
+    check: between(0.2, 0.99, false),
+  },
+  {
+    path: 'smart_search.vector_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['smart_search.vector_days'] ?? null,
+    unit: 'days',
+    description:
+      'How long descriptions are kept, 0 to 3650 days: 0 keeps them as long as their objects or footage.',
+    check: between(0, 3650, true, ' days'),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

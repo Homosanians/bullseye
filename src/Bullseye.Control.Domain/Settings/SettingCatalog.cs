@@ -128,6 +128,12 @@ public static class SettingPaths
     public const string AutotrackMaxDuration = "autotrack.max_duration";
     public const string AutotrackReturnPreset = "autotrack.return_preset";
     public const string AutotrackZoom = "autotrack.zoom";
+    public const string SmartSearch = "analysis.smart_search";
+    public const string SmartSearchSceneInterval = "smart_search.scene_interval";
+    public const string SmartSearchSceneEventGap = "smart_search.scene_event_gap";
+    public const string SmartSearchSceneChange = "smart_search.scene_change";
+    public const string SmartSearchMinConfidence = "smart_search.min_confidence";
+    public const string SmartSearchVectorDays = "smart_search.vector_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -504,6 +510,25 @@ public static class SettingCatalog
     public static SettingInfo AutotrackZoom { get; } = new(
         SettingPaths.AutotrackZoom, GlobalAndCamera, "on/off", "While following, zoom to keep the target's size in the picture. Off unless switched on.");
 
+    // Smart search (1g): search by description, one module off by default. Its values wait for the 1g spike (Task 1).
+    public static SettingInfo SmartSearch { get; } = new(
+        SettingPaths.SmartSearch, GlobalAndCamera, "on/off", "Describe people, vehicles and scenes so they can be found by their colours or by a sentence; off unless switched on.");
+
+    public static SettingInfo SmartSearchSceneInterval { get; } = new(
+        SettingPaths.SmartSearchSceneInterval, GlobalAndCamera, "seconds", "How often a whole picture is described when nothing else did it, 60 to 3600 seconds; 0 describes none on a timer.");
+
+    public static SettingInfo SmartSearchSceneEventGap { get; } = new(
+        SettingPaths.SmartSearchSceneEventGap, GlobalAndCamera, "seconds", "The least time between two pictures described for a detection, motion or a change of the picture, 0 to 600 seconds.");
+
+    public static SettingInfo SmartSearchSceneChange { get; } = new(
+        SettingPaths.SmartSearchSceneChange, GlobalAndCamera, "difference", "How much the picture must change, with no detection, to be described again: 1 to 255 of mean grey difference on a small copy of it; 0 is off. A starting value until it is measured.");
+
+    public static SettingInfo SmartSearchMinConfidence { get; } = new(
+        SettingPaths.SmartSearchMinConfidence, GlobalAndCamera, "score", "How sure a description must be to pass a filter, 0.2 to 0.99. A weaker one is kept but finds nothing. A starting value until it is measured.");
+
+    public static SettingInfo SmartSearchVectorDays { get; } = new(
+        SettingPaths.SmartSearchVectorDays, GlobalAndCamera, "days", "How long descriptions are kept, 0 to 3650 days: 0 keeps them as long as their objects or footage.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -622,6 +647,12 @@ public static class SettingCatalog
         AutotrackMaxDuration,
         AutotrackReturnPreset,
         AutotrackZoom,
+        SmartSearch,
+        SmartSearchSceneInterval,
+        SmartSearchSceneEventGap,
+        SmartSearchSceneChange,
+        SmartSearchMinConfidence,
+        SmartSearchVectorDays,
     ];
 }
 

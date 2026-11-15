@@ -205,7 +205,7 @@ public sealed class FeatureAccessApiTests
         (HttpStatusCode listed, JsonElement features) = await SendAsync(host.Client, HttpMethod.Get, "users/features");
         Assert.Equal(HttpStatusCode.OK, listed);
         JsonElement[] items = [.. features.GetProperty("items").EnumerateArray()];
-        Assert.Equal(["cases", "plates"], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(["cases", "plates", "smart_search"], items.Select(item => item.GetProperty("id").GetString()));
         Assert.Equal(JsonValueKind.Null, items[0].GetProperty("module").ValueKind);
         Assert.Equal("plates", items[1].GetProperty("module").GetString());
         Assert.Equal(("view", "none"), (items[1].GetProperty("defaults").GetProperty("viewOnly").GetString(), items[1].GetProperty("defaults").GetProperty("liveOnly").GetString()));

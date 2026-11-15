@@ -28,6 +28,16 @@ export interface NumberFieldSpec extends FieldBase {
   scale?: number;
 }
 
+/**
+ * A length of time (`DurationSetting`): a number and sec, min or hours, stored in seconds, from
+ * `min` to `max` seconds as the server takes it. Every setting that is a length of time uses it.
+ */
+export interface DurationFieldSpec extends FieldBase {
+  control: 'duration';
+  min: number;
+  max: number;
+}
+
 /** A switch (`OnOffSetting`). */
 export interface OnOffFieldSpec extends FieldBase {
   control: 'onoff';
@@ -76,7 +86,12 @@ export interface FieldWords {
   value?: (path: string) => SettingData | null;
 }
 
-export type FieldSpec = NumberFieldSpec | OnOffFieldSpec | RankedFieldSpec | CustomFieldSpec;
+export type FieldSpec =
+  | NumberFieldSpec
+  | DurationFieldSpec
+  | OnOffFieldSpec
+  | RankedFieldSpec
+  | CustomFieldSpec;
 
 /** What a module's `fields.ts` exports. */
 export interface FieldsModule {

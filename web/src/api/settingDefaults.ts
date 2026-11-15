@@ -126,6 +126,14 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'autotrack.max_duration': 300,
   'autotrack.return_preset': null,
   'autotrack.zoom': false,
+  // Smart search (1g): off; a scene every 300 s (owner, Q8); the change and confidence values are
+  // starting values until the 1g spike measures them.
+  'analysis.smart_search': false,
+  'smart_search.scene_interval': 300,
+  'smart_search.scene_event_gap': 30,
+  'smart_search.scene_change': 12,
+  'smart_search.min_confidence': 0.5,
+  'smart_search.vector_days': 0,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

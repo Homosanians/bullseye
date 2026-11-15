@@ -347,6 +347,24 @@ public sealed record SettingsLayer
     /// <summary><c>autotrack.zoom</c>: zoom to keep the target's size while following.</summary>
     public bool? AutotrackZoom { get; init; }
 
+    /// <summary><c>analysis.smart_search</c>: off unless switched on, per camera or globally (1g D1).</summary>
+    public bool? SmartSearch { get; init; }
+
+    /// <summary><c>smart_search.scene_interval</c>: 0 (no interval scenes) or 60 to 3600 s.</summary>
+    public TimeSpan? SmartSearchSceneInterval { get; init; }
+
+    /// <summary><c>smart_search.scene_event_gap</c>: 0 to 600 s.</summary>
+    public TimeSpan? SmartSearchSceneEventGap { get; init; }
+
+    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255 of mean grey difference on a 64 px thumbnail.</summary>
+    public int? SmartSearchSceneChange { get; init; }
+
+    /// <summary><c>smart_search.min_confidence</c>: 0.2 to 0.99.</summary>
+    public double? SmartSearchMinConfidence { get; init; }
+
+    /// <summary><c>smart_search.vector_days</c>: 0 to 3650; 0 is with their objects or footage.</summary>
+    public int? SmartSearchVectorDays { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -626,6 +644,24 @@ public sealed record EffectiveSettings
     /// <summary>Zoom to keep the target's size (<c>autotrack.zoom</c>).</summary>
     public required bool AutotrackZoom { get; init; }
 
+    /// <summary>Whether smart search runs (<c>analysis.smart_search</c>).</summary>
+    public required bool SmartSearch { get; init; }
+
+    /// <summary>How often a scene is described when nothing else made one; zero for none (<c>smart_search.scene_interval</c>).</summary>
+    public required TimeSpan SmartSearchSceneInterval { get; init; }
+
+    /// <summary>The least gap between event, motion and change scenes (<c>smart_search.scene_event_gap</c>).</summary>
+    public required TimeSpan SmartSearchSceneEventGap { get; init; }
+
+    /// <summary>The picture change that makes a scene with no event; zero is off (<c>smart_search.scene_change</c>).</summary>
+    public required int SmartSearchSceneChange { get; init; }
+
+    /// <summary>The least confidence an attribute passes a condition at (<c>smart_search.min_confidence</c>).</summary>
+    public required double SmartSearchMinConfidence { get; init; }
+
+    /// <summary>Days smart search's vectors and scenes are kept; zero is with their objects or footage (<c>smart_search.vector_days</c>).</summary>
+    public required int SmartSearchVectorDays { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -784,6 +820,12 @@ public sealed record EffectiveSettings
         AutotrackMaxDuration = AutotrackMaxDuration,
         AutotrackReturnPreset = AutotrackReturnPreset,
         AutotrackZoom = AutotrackZoom,
+        SmartSearch = SmartSearch,
+        SmartSearchSceneInterval = SmartSearchSceneInterval,
+        SmartSearchSceneEventGap = SmartSearchSceneEventGap,
+        SmartSearchSceneChange = SmartSearchSceneChange,
+        SmartSearchMinConfidence = SmartSearchMinConfidence,
+        SmartSearchVectorDays = SmartSearchVectorDays,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -950,6 +992,16 @@ public static class BuiltInDefaults
         AutotrackMaxDuration = Autotrack.AutotrackFigures.MaxDuration,
         AutotrackReturnPreset = null,
         AutotrackZoom = false,
+
+        // Smart search (1g; Q8): off; a scene every 300 s when nothing else made one; at most one event, motion or change scene
+        // per 30 s; picture change 12 (a guess until the spike's V6); the attribute confidence 0.5 (a placeholder until Task 1); vectors kept as long
+        // as their objects or footage.
+        SmartSearch = false,
+        SmartSearchSceneInterval = TimeSpan.FromSeconds(300),
+        SmartSearchSceneEventGap = TimeSpan.FromSeconds(30),
+        SmartSearchSceneChange = 12,
+        SmartSearchMinConfidence = 0.5,
+        SmartSearchVectorDays = 0,
     };
 }
 

@@ -49,6 +49,48 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// its job results and the System page draws with the core's charts. Empty for most modules.
     /// </summary>
     public IReadOnlyList<ModuleMetric> Metrics { get; init; } = [];
+
+    /// <summary>
+    /// The whole pictures the module reads from recorded footage with no track (schema 2; 1g D7): its settings for the interval and the gap
+    /// between scenes, and the picture change that makes one. Null for a module with no scene work.
+    /// </summary>
+    public ModuleScenes? Scenes { get; init; }
+}
+
+/// <summary>
+/// A module's scene work (schema 2; 1g D7), so the core's scene scheduler names no module. Each is one of the module's own settings:
+/// <paramref name="Interval"/>, how often a scene is made when nothing else made one (0 for none); <paramref name="EventGap"/>, the least gap
+/// between scenes made by an event, motion or a picture change; <paramref name="Change"/>, the picture change that makes a scene with no event
+/// (0 is off), or null for a module that makes no change scenes.
+/// </summary>
+public sealed record ModuleScenes(string Interval, string EventGap, string? Change = null)
+{
+    /// <summary>The setting paths the block names.</summary>
+    public IEnumerable<string> Paths => Change is null ? [Interval, EventGap] : [Interval, EventGap, Change];
+}
+
+/// <summary>The rules of a manifest's scenes block that a schema cannot state.</summary>
+public static class ModuleScenesRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.Scenes is not { } scenes)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares scenes, which come with manifest schema 2.";
+        }
+
+        foreach (string path in scenes.Paths.Where(path => !manifest.Settings.Contains(path, StringComparer.Ordinal)))
+        {
+            yield return $"{who}: its scene setting {path} is not one of its settings.";
+        }
+    }
 }
 
 /// <summary>
@@ -381,6 +423,7 @@ public static class ModuleManifestRules
         problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
         problems.AddRange(ModuleTier2Rules.Problems(manifest));
+        problems.AddRange(ModuleScenesRules.Problems(manifest));
         problems.AddRange(ModuleIdentitiesRules.Problems(manifest));
         problems.AddRange(ModuleUserAccessRules.Problems(manifest));
         problems.AddRange(ModuleMetricRules.Problems(manifest));
