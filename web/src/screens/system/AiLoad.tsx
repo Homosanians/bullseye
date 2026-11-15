@@ -125,7 +125,7 @@ function StateCell({
       <StatusDot tone={stateTone(source)} />
       <span>{stateWords(t, source.state)}</span>
       {source.overUsual && (
-        <span className={compact ? styles.visuallyHidden : styles.cause}>
+        <span className={compact ? styles.loadWordsHidden : styles.cause}>
           {t('aiLoad.overUsual')}
         </span>
       )}

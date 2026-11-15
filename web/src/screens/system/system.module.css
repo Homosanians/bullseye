@@ -293,7 +293,7 @@
 /* ---------- AI load ---------- */
 
 /* Words read out but not drawn: a phone's AI load card says "far over its usual" by its warning dot. */
-.visuallyHidden {
+.loadWordsHidden {
   position: absolute;
   width: 1px;
   height: 1px;
