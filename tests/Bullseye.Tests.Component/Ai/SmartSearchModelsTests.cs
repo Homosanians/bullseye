@@ -84,6 +84,45 @@ public sealed class SmartSearchModelsTests
         Assert.Equal("red", colours.MaxBy(pair => pair.Value).Key);
     }
 
+    /// <summary>
+    /// The C# preprocessing (area averaging, never scaled up) against the spike bench's (<c>to_input</c>: OpenCV's INTER_AREA letterbox) on
+    /// the same synthetic pictures, larger than the input, so the spike's recall and bands carry over. The bench's vectors are in
+    /// <c>image-parity.json</c> beside the files (<c>.superpowers/t4/parity.py</c>, local); the test is skipped without it.
+    /// </summary>
+    [SmartSearchModelsTheory]
+    [InlineData("siglip2-b16-224", 448, 448, 0.999)]
+    [InlineData("siglip2-b16-224", 1920, 1080, 0.99)]
+    [InlineData("mobileclip2-s0", 448, 448, 0.999)]
+    [InlineData("mobileclip2-s0", 1920, 1080, 0.99)]
+    public void The_image_vector_matches_the_spikes_preprocessing(string model, int width, int height, double least)
+    {
+        string? reference = Directory.EnumerateFiles(SmartSearchModelsTheoryAttribute.Folder!, "image-parity.json", SearchOption.AllDirectories).FirstOrDefault();
+        if (reference is null)
+        {
+            return;
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(reference));
+        float[] expected = [.. document.RootElement.GetProperty($"{model} {width}x{height}").EnumerateArray().Select(value => value.GetSingle())];
+        (ModelEntry entry, string path) = Tower(model, SmartSearchModule.ImageTask);
+        using IImageTower image = ImageEmbedFamily.Create(entry, path, new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] }, default);
+
+        byte[] bgr = new byte[width * height * 3];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int at = ((y * width) + x) * 3;
+                (bgr[at + 2], bgr[at + 1], bgr[at]) = ((byte)(((x * 7) + (y * 3)) % 256), (byte)(((x * 3) + (y * 5)) % 256), (byte)((x + (y * 11)) % 256));
+            }
+        }
+
+        var frame = new DecodedFrame(DateTimeOffset.UnixEpoch, width, height, bgr, new GreyPlane(8, 8, new byte[64]));
+        double cosine = TrackVector.Dot(TrackVector.Unit(image.Embed(frame, new PixelRect(0, 0, width, height), default)), expected);
+
+        Assert.True(cosine >= least, $"cosine {cosine:F4}");
+    }
+
     private static (ModelEntry Entry, string Path) Tower(string model, string task)
     {
         ModelEntry entry = PlateModelFiles.Entries(Path.Combine(AppContext.BaseDirectory, "models")).Single(each => each.EmbedModel == model && each.Task == task);
