@@ -206,6 +206,34 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  test('a camera pinned to the global value follows it again once its row is touched back and saved', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', async (api) => {
+      await autotrackOn(api);
+      await api.updateCameraSettings('yard', { values: { 'autotrack.move_mode': 'auto' } });
+    });
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    await user.click(within(modes).getByRole('radio', { name: 'Steps' }));
+    await user.click(within(modes).getByRole('radio', { name: 'Auto' }));
+    expect(
+      within(group).getByText('Follows the global setting again when saved.'),
+    ).toBeInTheDocument();
+    // The camera's Save is the one this change enables (the page behind has its own).
+    const save = screen
+      .getAllByRole('button', { name: 'Save' })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    expect(save).toBeDefined();
+    await user.click(save as HTMLElement);
+    await waitFor(async () => {
+      // A camera-only setting: no own value left, so the built-in default holds.
+      const mode = (await client.getCameraSettings('yard')).values.find(
+        (value) => value.path === 'autotrack.move_mode',
+      );
+      expect(mode?.source).not.toBe('camera');
+    });
+  });
+
   test('typing the global value into a duration keeps the unit and the text being typed', async () => {
     viewport(px);
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);

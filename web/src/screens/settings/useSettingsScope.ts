@@ -194,6 +194,9 @@ export function useSettingsScope({
       const was = stored(path);
       // Inheriting changes something only when the layer holds the setting now.
       if (edit.inherit) return was !== undefined && ownLayer(was);
+      // A camera's own value, even one equal to the inherited value, touched back to that value
+      // is saved as following it again: the row already says so.
+      if (was !== undefined && ownLayer(was) && followsInherited(path, edit.wire)) return true;
       return !same(edit.wire, was?.value ?? null);
     });
 
