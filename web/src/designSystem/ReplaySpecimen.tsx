@@ -252,6 +252,7 @@ export function ReplayPanelSpecimen() {
           clock={CLOCK}
           replay={replay}
           playerStream="sub"
+          spanStream="sub"
           time={time}
           onSeek={(ms) => {
             time.set(ms);

@@ -52,6 +52,7 @@ function Harness({ onClose }: { onClose: () => void }) {
       clock={clock}
       replay={replay}
       playerStream="sub"
+      spanStream="sub"
       time={time}
       onSeek={() => undefined}
       layers={layers}

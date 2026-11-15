@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { ScanSearch } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { PHONE_QUERY } from '../../breakpoints';
+import { Icon } from '../../components/Icon';
+import { useMediaQuery } from '../../components/useMediaQuery';
 import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
 import { usePermissions } from '../../api/permissions';
 import type { StreamRole } from '../../api/types';
@@ -94,6 +98,7 @@ export function ClipBar({
   // Analysis replay: an administrator's, on this camera in Playback (`ReplayEntryContext`).
   const replay = useReplayEntry(cameraId);
   const { t } = useTranslation('core');
+  const phone = useMediaQuery(PHONE_QUERY);
   /** Now, by the minute: whether the clip is today is all it is read for. */
   const now = useNow(60_000);
   const latest = useRef({ session, playheadMs });
@@ -227,8 +232,11 @@ export function ClipBar({
                     : t('analysisReplay.entry.about')
                 }
               >
+                {/* On a phone the row has no room for its words: the icon, named by them. */}
                 <Button
-                  className={styles.action}
+                  className={phone ? undefined : styles.action}
+                  icon={phone}
+                  aria-label={phone ? t('analysisReplay.entry.action') : undefined}
                   disabled={replayTooLong}
                   aria-description={
                     replayTooLong
@@ -239,7 +247,7 @@ export function ClipBar({
                     replay.open(span);
                   }}
                 >
-                  {t('analysisReplay.entry.action')}
+                  {phone ? <Icon icon={ScanSearch} /> : t('analysisReplay.entry.action')}
                 </Button>
               </span>
             )}

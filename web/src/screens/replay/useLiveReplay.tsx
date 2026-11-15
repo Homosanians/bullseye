@@ -157,6 +157,8 @@ export function useLiveReplay({
     [admin, cameraId, playing, maxSeconds, open],
   );
 
+  // The overlay and the strip follow the stream the player shows now (LQ or HQ may change).
+  const current: PlayerStream = playback.role === 'main' ? 'main' : 'sub';
   const shown = opened !== null && !stale && !settingsOpen;
   const overlay =
     shown && opened.cameraId === cameraId ? (
@@ -164,7 +166,7 @@ export function useLiveReplay({
         trace={replay.trace}
         version={replay.version}
         time={playback.time}
-        playerStream={opened.playerStream}
+        playerStream={current}
         layers={layers}
         zones={zones?.cameraId === opened.cameraId ? zones.zones : []}
       />
@@ -178,7 +180,8 @@ export function useLiveReplay({
             span={opened.span}
             clock={clock}
             replay={replay}
-            playerStream={opened.playerStream}
+            playerStream={current}
+            spanStream={opened.playerStream}
             time={playback.time}
             onSeek={playback.seek}
             layers={layers}

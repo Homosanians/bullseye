@@ -89,8 +89,10 @@ export interface ReplayPanelProps {
   clock: ZoneClock;
   /** The camera's replay (`useReplay`): its state, its trace and its start. */
   replay: Replay;
-  /** The stream the player shows: the strip and the span are on its clock. */
+  /** The stream the player shows now: the strip, its playhead and the notes are on its clock. */
   playerStream: PlayerStream;
+  /** The stream the span was picked on: the span is on its clock, and Replay again sends it. */
+  spanStream: PlayerStream;
   /** The picture's time, for the strip's playhead. */
   time: TimeCell;
   /** A tap or a key on the strip. */
@@ -114,6 +116,7 @@ export function ReplayPanel({
   clock,
   replay,
   playerStream,
+  spanStream,
   time,
   onSeek,
   layers,
@@ -169,7 +172,7 @@ export function ReplayPanel({
     const request: ReplayRequest = {
       from: iso(span.fromMs),
       to: iso(span.toMs),
-      playerStream,
+      playerStream: spanStream,
       stream: mainFull ? 'main_full' : 'auto',
       ...(Object.keys(chosen).length > 0 ? { values: chosen } : {}),
     };
@@ -237,7 +240,7 @@ export function ReplayPanel({
         <SettingSubheading>{t('analysisReplay.panel.along')}</SettingSubheading>
         <ReplayStrip
           series={series}
-          span={span}
+          span={spanOn(span, spanStream, playerStream, trace.offsetMs)}
           playheadMs={playheadMs}
           onSeek={onSeek}
           weak={layers.weak}
@@ -422,6 +425,18 @@ export function ReplayPanel({
       </Collapsible>
     </SidePanel>
   );
+}
+
+/** The span on the player's stream now: main = sub + offset (an unmeasured offset is 0). */
+export function spanOn(
+  span: ReplaySpan,
+  from: PlayerStream,
+  to: PlayerStream,
+  offsetMs: number | null,
+): ReplaySpan {
+  if (from === to || offsetMs === null) return span;
+  const shift = to === 'main' ? offsetMs : -offsetMs;
+  return { fromMs: span.fromMs + shift, toMs: span.toMs + shift };
 }
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
