@@ -402,7 +402,7 @@ public sealed class LogDatabase : IDisposable
         // still picture moves its to_ms forward rather than adding a row (D8). Its trigger is what made it: the interval timer, an event,
         // the end of a motion episode, or a picture change (D7), checked by SceneStore rather than a CHECK, which a WITHOUT ROWID table
         // could only widen by a rebuild. cost_ms is the job's wall time, for a scene's cost per camera. Scenes go
-        // when their footage goes or after smart_search.vector_days (SceneSweep). The text vectors are the encoded queries by the hash
+        // when their footage goes or after the module's vector_days setting (SceneSweep). The text vectors are the encoded queries by the hash
         // of their text (never the text), at most 1,000, the least recently used going first (TextVectorCache). A plain rowid table: a
         // vector is too large a row for WITHOUT ROWID. embeddings_by_module_time covers vector_days' sweep of a module's object vectors
         // by age (SceneSweep), so a vector that stays is never fetched.

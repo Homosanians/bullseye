@@ -667,16 +667,22 @@ public static class ControlApp
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        // 1g Task 5: smart search's scenes and encoded queries, and the sweep that follows the footage and smart_search.vector_days.
-        builder.Services.AddSingleton(services => new SceneStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1g Task 5: the scenes of the module whose manifest declares them (D7), the encoded queries, and the sweep that follows the
+        // footage and the module's vector_days setting. None when no module declares scenes.
+        builder.Services.AddSingleton<IReadOnlyList<SceneStore>>(services =>
+            services.GetRequiredService<ModuleRegistry>().All.FirstOrDefault(module => module.Scenes is not null) is { } withScenes
+                ? [new SceneStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), withScenes.Id)]
+                : []);
         builder.Services.AddSingleton(services => new TextVectorCache(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddHostedService(services => new SceneSweep(
-            services.GetRequiredService<SceneStore>(),
-            services.GetRequiredService<LogDatabase>(),
-            services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<IMediaCore>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<IHostedService>(services => services.GetRequiredService<IReadOnlyList<SceneStore>>() is [{ } scenes]
+            ? new SceneSweep(
+                scenes,
+                services.GetRequiredService<LogDatabase>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<IMediaCore>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>())
+            : new NothingToRun());
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<AnalysisResultsIngest>(),
@@ -1610,5 +1616,13 @@ public static class ControlApp
         {
             ControlLog.OpenToOthers(logger, path);
         }
+    }
+
+    /// <summary>A hosted service with nothing to do: the place of one whose module the box does not have.</summary>
+    private sealed class NothingToRun : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

@@ -29,7 +29,7 @@ public sealed class SmartSearchStoresTests : IDisposable
     {
         _control = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _settings = new SettingsStore(_control, _logs.Time, _meter);
-        _scenes = new SceneStore(_logs.Database, _logs.Time);
+        _scenes = new SceneStore(_logs.Database, _logs.Time, ModuleRegistry.Builtin().All.Single(module => module.Scenes is not null).Id);
     }
 
     public void Dispose()

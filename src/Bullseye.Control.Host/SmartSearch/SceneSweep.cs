@@ -22,7 +22,7 @@ public sealed record SceneSweepResult(IReadOnlyList<string> Scenes, IReadOnlyLis
 /// <item>a scene, with its vector, whose end is before its camera's oldest footage (the main stream's, which a tier-2 job reads; the
 /// sub stream's when the main has none). A camera with no footage at all, and one the media core does not answer for, keep theirs:
 /// not knowing is not a reason to delete;</item>
-/// <item>with <c>smart_search.vector_days</c> above 0 on a camera, its scenes that ended longer ago, and the image vectors of its
+/// <item>with the module's <c>vector_days</c> setting above 0 on a camera, its scenes that ended longer ago, and the image vectors of its
 /// objects made longer ago (an object vector's <c>created_ms</c> is its crop's moment, D3). The attributes stay: they go with their
 /// objects in the events purge.</item>
 /// </list>
@@ -163,7 +163,7 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
     }
 
     /// <summary>
-    /// The image vectors of objects past <c>smart_search.vector_days</c>: per camera with a layer of its own, then on every other camera by
+    /// The image vectors of objects past the module's <c>vector_days</c> setting: per camera with a layer of its own, then on every other camera by
     /// the box's value, each over its window. Adds the owners deleted; returns how many index rows were read.
     /// </summary>
     private int SweepObjectVectors(StoredSettings snapshot, DateTimeOffset now, List<string> owners)
@@ -230,7 +230,7 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
                 {
                     select.Transaction = transaction;
                     select.CommandText = ObjectVectorCandidates(camera is not null, after is not null);
-                    select.Parameters.AddWithValue("$module", SceneStore.Module);
+                    select.Parameters.AddWithValue("$module", scenes.Module);
                     select.Parameters.AddWithValue("$kind", SceneStore.VectorKind);
                     select.Parameters.AddWithValue("$from", from);
                     select.Parameters.AddWithValue("$to", cutoff);
