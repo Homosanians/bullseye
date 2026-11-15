@@ -73,7 +73,79 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         var ranking = new VectorRanking();
         DateTimeOffset? residentFrom = index.Scan(query, ranking);
         Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, line, ranking) : 0);
-        return ranking.Top(query.K, query.Owners);
+
+        // The int8 scores pick the candidates; the answer's scores, which its words are read from, are float32. An int8 score is within
+        // about 0.005 of the float one, so the best twice k (at least k + RescoreMargin) are scored again and the best k of those answered.
+        IReadOnlyList<RankedOwner> candidates = ranking.Top(Math.Max(query.K * 2, query.K + RescoreMargin), query.Owners);
+        return Rescore(query, candidates);
+    }
+
+    /// <summary>How many candidates beyond k are scored again in float, at least.</summary>
+    public const int RescoreMargin = 10;
+
+    /// <summary>
+    /// The candidates scored again in float32 from their stored vectors (their rows of the query's model, version, cameras and time), each
+    /// by its best row; the best <see cref="VectorQuery.K"/> of them, best first. A candidate whose rows went meanwhile is not answered.
+    /// </summary>
+    public IReadOnlyList<RankedOwner> Rescore(VectorQuery query, IReadOnlyList<RankedOwner> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(candidates);
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        float[] q = QuantizedVectorIndex.Unit(query.Vector, nameof(query));
+        var ranking = new VectorRanking();
+        using SqliteConnection connection = logs.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string cameras = query.Cameras is null ? string.Empty : " AND camera IN (SELECT value FROM json_each($cameras))";
+        command.CommandText = $"""
+            SELECT * FROM (
+                SELECT 'object' AS owner_kind, e.owner_id, o.camera_id AS camera, e.created_ms AS at_ms, e.vector, e.dim
+                FROM embeddings e INDEXED BY embeddings_by_owner JOIN objects o ON o.id = e.owner_id
+                WHERE e.owner_kind = 'object' AND e.owner_id IN (SELECT value FROM json_each($objects)) AND e.kind = $kind
+                    AND e.module = $module AND e.model = $model AND e.model_version = $version AND e.created_ms >= $from AND e.created_ms <= $to
+                UNION ALL
+                SELECT 'scene', e.owner_id, s.camera_id, s.from_ms, e.vector, e.dim
+                FROM embeddings e INDEXED BY embeddings_by_owner JOIN smart_search_scenes s ON s.id = e.owner_id
+                WHERE e.owner_kind = 'scene' AND e.owner_id IN (SELECT value FROM json_each($scenes)) AND e.kind = $kind
+                    AND e.module = $module AND e.model = $model AND e.model_version = $version AND s.from_ms <= $to AND s.to_ms >= $from)
+            WHERE 1 = 1{cameras};
+            """;
+        command.Parameters.AddWithValue("$objects", JsonSerializer.Serialize(candidates.Where(c => c.OwnerKind == QuantizedVectorIndex.ObjectOwner).Select(c => c.OwnerId)));
+        command.Parameters.AddWithValue("$scenes", JsonSerializer.Serialize(candidates.Where(c => c.OwnerKind == QuantizedVectorIndex.SceneOwner).Select(c => c.OwnerId)));
+        command.Parameters.AddWithValue("$kind", Kind);
+        command.Parameters.AddWithValue("$module", _module);
+        command.Parameters.AddWithValue("$model", query.Model);
+        command.Parameters.AddWithValue("$version", query.ModelVersion);
+        command.Parameters.AddWithValue("$from", query.From.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", query.To.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(query.Cameras ?? []));
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetInt32(5) == q.Length)
+            {
+                ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), Cosine(q, (byte[])reader.GetValue(4)), reader.GetInt64(3));
+            }
+        }
+
+        return ranking.Top(query.K);
+    }
+
+    /// <summary>The cosine of a unit query and a stored vector, in float32.</summary>
+    private static float Cosine(float[] q, byte[] vector)
+    {
+        float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row");
+        float score = 0;
+        for (int n = 0; n < q.Length; n++)
+        {
+            score += q[n] * row[n];
+        }
+
+        return score;
     }
 
     /// <summary>Reads these owners' rows again from the database, after they were written or changed; nothing while the index is not built.</summary>
@@ -243,14 +315,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
             }
 
             read++;
-            float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode((byte[])reader.GetValue(4)), "row");
-            float score = 0;
-            for (int n = 0; n < q.Length; n++)
-            {
-                score += q[n] * row[n];
-            }
-
-            ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), score, reader.GetInt64(3));
+            ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), Cosine(q, (byte[])reader.GetValue(4)), reader.GetInt64(3));
         }
 
         return read;

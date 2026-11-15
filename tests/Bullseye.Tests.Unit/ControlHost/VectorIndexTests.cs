@@ -368,6 +368,45 @@ public sealed class VectorIndexTests : IDisposable
         Assert.Null(catalogue.ScoreBands("mobileclip2-s0", "v1"));
     }
 
+    [Fact]
+    public void The_real_catalogue_gives_siglip2_its_measured_bands_and_a_russian_query_the_russian_band()
+    {
+        ModelCatalogue catalogue = ModelCatalogue.Builtin();
+        string version = catalogue.Find("siglip2-b16-224-image")!.Version;
+        ScoreBands bands = catalogue.ScoreBands("siglip2-b16-224", version)!;
+
+        Assert.Equal(new ScoreBand(0.137, 0.153), bands.ByLanguage[QueryLanguage.English]);
+        Assert.Equal(new ScoreBand(0.114, 0.133), bands.ByLanguage[QueryLanguage.Russian]);
+        Assert.Equal(new ScoreBand(0.114, 0.133), bands.For("человек в красной куртке"));
+        Assert.Equal(new ScoreBand(0.137, 0.153), bands.For("a person in a red jacket"));
+    }
+
+    [Fact]
+    public void The_answer_is_scored_in_float_from_the_stored_vectors()
+    {
+        const int dim = 768;
+        var random = new Random(5);
+        float[] query = Unit([.. Enumerable.Range(0, dim).Select(_ => (float)(random.NextDouble() - 0.5))]);
+        var exact = new Dictionary<string, double>();
+        for (int n = 0; n < 40; n++)
+        {
+            // Rows all about as close to the query: the int8 scores alone would order them by their rounding.
+            float[] noise = [.. Enumerable.Range(0, dim).Select(_ => (float)(random.NextDouble() - 0.5))];
+            float[] row = Unit([.. query.Zip(noise, (q, e) => (float)((0.05 * q) + e))]);
+            AnObject("o" + n, "gate");
+            AVector("o" + n, At(n), row);
+            // The stored vector is float16: the float answer is the cosine of what is stored.
+            float[] stored = Unit(EmbeddingVectors.Decode(EmbeddingVectors.Encode(row)));
+            exact["o" + n] = stored.Zip(query, (a, b) => (double)a * b).Sum();
+        }
+
+        var search = new VectorSearch(_logs.Database, Module, () => true);
+        IReadOnlyList<RankedOwner> top = search.Query(new VectorQuery(query, Model, "1", null, At(0), At(100), 5));
+
+        Assert.Equal(exact.OrderByDescending(pair => pair.Value).Take(5).Select(pair => pair.Key), top.Select(hit => hit.OwnerId));
+        Assert.All(top, hit => Assert.InRange(hit.Score - exact[hit.OwnerId], -1e-5, 1e-5));
+    }
+
     // Wall-clock time: CI's unit stage leaves Category=Measurement out. Task 18 runs it on the box with the spike's V7 figure in
     // BULLSEYE_INDEX_100K_MS (the plan records no figure yet, so none is guessed here).
     [Fact]
