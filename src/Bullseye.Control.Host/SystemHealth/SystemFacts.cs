@@ -9,9 +9,10 @@ public sealed record MediaSample(long UnixMs, Wire.StatusReply Status);
 /// <summary>
 /// What the last sample saw, whole: one reading replaced at once, so a reader never mixes two samples. <paramref name="MediaBefore"/> is
 /// the oldest status of the last 10 minutes from the same media core process as <paramref name="Media"/> (see <see cref="MediaWindow"/>),
-/// to turn its running totals into figures over the window; null when there is none.
+/// to turn its running totals into figures over the window; null when there is none. <paramref name="Stamp"/> is the sample's monotonic
+/// timestamp (<see cref="TimeProvider.GetTimestamp"/>; 0 when not known), for rates that a wall clock stepped back must not stop.
 /// </summary>
-public sealed record SystemFactsReading(HostSnapshot? Host, Wire.StatusReply? Media, AiStatusReply? Ai, string? Processor, long? LinkBitsPerSecond, long UnixMs, MediaSample? MediaBefore = null);
+public sealed record SystemFactsReading(HostSnapshot? Host, Wire.StatusReply? Media, AiStatusReply? Ai, string? Processor, long? LinkBitsPerSecond, long UnixMs, MediaSample? MediaBefore = null, long Stamp = 0);
 
 /// <summary>
 /// The latest facts of the box for the system page: the host figures, the media core's and the AI host's status as last

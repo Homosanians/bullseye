@@ -82,6 +82,14 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// grant, and every job of a run that leaves the queue is counted on its run. None: re-index jobs go with job grants and are not counted.
     /// </summary>
     public ReindexJobs? Reindex { get; init; }
+
+    /// <summary>AI load: hears each answered job's module and its own figures, for the core to check and keep.</summary>
+    public Action<string, IReadOnlyList<Wire.ModuleFigure>>? Figures { get; init; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _droppedByModule = new(StringComparer.Ordinal);
+
+    /// <summary>AI load: the jobs dropped for a module since the start (footage gone, attempts used up, the module off).</summary>
+    public long DroppedOf(string module) => _droppedByModule.TryGetValue(module, out long count) ? count : 0;
     private readonly ILogger _logger;
     private long _withoutPath;
     private readonly Tier2Budget _budget = new();
@@ -406,6 +414,10 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             Charge(job, paidFrom, reply.AcceleratorSeconds, reply.WallSeconds);
+            if (reply.Figures.Count > 0)
+            {
+                Figures?.Invoke(job.Module, reply.Figures);
+            }
 
             if (job.Klass == Tier2Classes.Offset)
             {
@@ -521,6 +533,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private void Drop(Tier2QueuedJob job, string reason)
     {
         _queue.Drop(job, reason);
+        _droppedByModule.AddOrUpdate(job.Module, 1, (_, count) => count + 1);
         Reindex?.Settled(job, reason, null);
     }
 

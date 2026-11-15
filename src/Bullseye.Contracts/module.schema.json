@@ -94,6 +94,23 @@
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
     },
+    "metrics": {
+      "description": "Schema 2, AI load: the module's own figures, at most 8. The module reports their values with its job results; the core keeps only these ids with finite values and draws them on the System page with its own charts. A module ships no UI for them.",
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "unit", "kind"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+          "label": { "description": "A key in the module's own text catalog (the namespace named by its id).", "type": "string", "maxLength": 96, "pattern": "^[a-z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)*$" },
+          "unit": { "enum": ["per_second", "ms", "percent", "bytes", "count"] },
+          "kind": { "description": "gauge: its value now; counter: a running total, drawn as its rate.", "enum": ["gauge", "counter"] }
+        }
+      }
+    },
     "budget": {
       "description": "The module's declared resources: estimates until measured.",
       "type": "object",

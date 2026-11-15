@@ -1,0 +1,47 @@
+/*
+ * A sparkline (Sparkline.tsx): an SVG stretched to its box, `--size-sparkline` high, as wide as
+ * its container. Its area and edge take the series colour through currentColor, as a time
+ * chart's do; the edge keeps its width however far the picture stretches. No motion.
+ */
+.sparkline {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--size-sparkline);
+  overflow: visible;
+}
+
+.sparklineSeries1 {
+  color: var(--color-series-1);
+}
+
+.sparklineSeries2 {
+  color: var(--color-series-2);
+}
+
+.sparklineSeries3 {
+  color: var(--color-series-3);
+}
+
+.sparklineSeries4 {
+  color: var(--color-series-4);
+}
+
+.sparklineSeries5 {
+  color: var(--color-series-5);
+}
+
+.sparklineArea {
+  fill: currentColor;
+  fill-opacity: 0.3;
+  stroke: none;
+}
+
+.sparklineEdge,
+.sparklineDot {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}

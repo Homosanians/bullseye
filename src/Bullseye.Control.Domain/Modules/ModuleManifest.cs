@@ -43,6 +43,53 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// do, and its defaults by preset. Null for a module whose screens every user who may see them uses alike.
     /// </summary>
     public ModuleUserAccess? UserAccess { get; init; }
+
+    /// <summary>
+    /// The module's own figures (schema 2; AI load, 2026-11-15), at most <see cref="ModuleMetric.MaxPerModule"/>: what it reports with
+    /// its job results and the System page draws with the core's charts. Empty for most modules.
+    /// </summary>
+    public IReadOnlyList<ModuleMetric> Metrics { get; init; } = [];
+}
+
+/// <summary>
+/// One of a module's own figures (AI load): <paramref name="Label"/> is a key in the module's text catalog (its namespace is the module
+/// id); <paramref name="Unit"/> is <c>per_second</c>, <c>ms</c>, <c>percent</c>, <c>bytes</c> or <c>count</c>; <paramref name="Kind"/>
+/// is <c>gauge</c> (its value now) or <c>counter</c> (a running total, drawn as its rate a second).
+/// </summary>
+public sealed record ModuleMetric(string Id, string Label, string Unit, string Kind)
+{
+    public const int MaxPerModule = 8;
+
+    public bool Counter => Kind == "counter";
+}
+
+/// <summary>The rules of a manifest's metrics that a schema cannot state.</summary>
+public static class ModuleMetricRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.Metrics.Count == 0)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares metrics, which come with manifest schema 2.";
+        }
+
+        if (manifest.Metrics.Count > ModuleMetric.MaxPerModule)
+        {
+            yield return $"{who} declares {manifest.Metrics.Count} metrics; at most {ModuleMetric.MaxPerModule} are kept.";
+        }
+
+        foreach (string id in manifest.Metrics.GroupBy(metric => metric.Id, StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key))
+        {
+            yield return $"{who} declares the metric {id} more than once.";
+        }
+    }
 }
 
 /// <summary>
@@ -336,6 +383,7 @@ public static class ModuleManifestRules
         problems.AddRange(ModuleTier2Rules.Problems(manifest));
         problems.AddRange(ModuleIdentitiesRules.Problems(manifest));
         problems.AddRange(ModuleUserAccessRules.Problems(manifest));
+        problems.AddRange(ModuleMetricRules.Problems(manifest));
         problems.AddRange(ModuleTableRules.Problems(manifest));
         return problems;
     }

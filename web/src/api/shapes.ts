@@ -118,6 +118,8 @@ import {
   RULE_URGENCIES,
   RULE_TRIGGERS,
   type SystemMetrics,
+  type AiLoad,
+  type MetricsSeries,
   type Zone,
   type ZonePoint,
   type FootageExtent,
@@ -2123,6 +2125,65 @@ const isMetricsSeries = (value: unknown) =>
   isNumber(value.stepMs) &&
   Array.isArray(value.values) &&
   value.values.every(isNullable(isNumber));
+
+const isAiLoadCamera = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.name) &&
+  isNullable(isNumber)(value.analysedPerSecond) &&
+  isNullable(isNumber)(value.skippedBusyPerMinute) &&
+  isNullable(isNumber)(value.skippedRatePerMinute);
+
+const isAiLoadFigure = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.label) &&
+  isString(value.unit) &&
+  isString(value.kind) &&
+  isNullable(isNumber)(value.value);
+
+const AI_LOAD_STATES: readonly unknown[] = ['active', 'loaded', 'idle', 'failed', 'stuck'];
+
+const isAiLoadSource = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.kind) &&
+  isString(value.name) &&
+  (value.state === null || AI_LOAD_STATES.includes(value.state)) &&
+  isNullable(isNumber)(value.stuckSinceUnixMs) &&
+  isNullable(isNumber)(value.cpuSecondsPerMinute) &&
+  isNullable(isNumber)(value.acceleratorSecondsPerMinute) &&
+  isNullable(isNumber)(value.memoryBytes) &&
+  isNullable(isNumber)(value.ratePerSecond) &&
+  isString(value.rateUnit) &&
+  isNullable(isNumber)(value.skippedPerMinute) &&
+  isNullable(isNumber)(value.skippedBusyPerMinute) &&
+  isNullable(isNumber)(value.skippedRatePerMinute) &&
+  isNullable(isNumber)(value.errorsPerMinute) &&
+  isNullable(isNumber)(value.queue) &&
+  isNullable(isNumber)(value.jobMsP50) &&
+  isNullable(isNumber)(value.jobMsP95) &&
+  isNullable(isNumber)(value.restarts) &&
+  isBoolean(value.overUsual) &&
+  isNumber(value.sparkStartUnixMs) &&
+  isNumber(value.sparkStepMs) &&
+  Array.isArray(value.spark) &&
+  value.spark.every(isNullable(isNumber)) &&
+  Array.isArray(value.figures) &&
+  value.figures.every(isAiLoadFigure) &&
+  Array.isArray(value.cameras) &&
+  value.cameras.every(isAiLoadCamera);
+
+/** `GET system/ai-load`. */
+export const isAiLoad = (value: unknown): value is AiLoad =>
+  isRecord(value) &&
+  isNumber(value.nowUnixMs) &&
+  Array.isArray(value.sources) &&
+  value.sources.every(isAiLoadSource);
+
+/** `GET system/ai-load/series`. */
+export const isAiLoadSeries = (value: unknown): value is { series: MetricsSeries[] } =>
+  isRecord(value) && Array.isArray(value.series) && value.series.every(isMetricsSeries);
 
 export function isSystemMetrics(value: unknown): value is SystemMetrics {
   return (

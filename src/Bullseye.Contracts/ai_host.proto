@@ -205,6 +205,18 @@ message ModuleStatus {
   // 1f Task 7: when a job of the module outlived its time limit and its work has not returned since (a native call that does not
   // come back); 0 when none. While set the module refuses every job; the control host raises a health alarm.
   int64 stuck_since_unix_ms = 7;
+  // AI load (2026-11-15): running totals since the AI host started (start_id), which the host counts itself around every job it
+  // runs, so a module cannot leave one out. The control host turns them into rates; they start again from 0 after a restart.
+  int64 jobs_done_total = 8;         // answered done or no_footage
+  int64 jobs_failed_total = 9;       // answered failed (timeout, model, decoder, read, module_failed)
+  int64 jobs_refused_total = 10;     // refused by the module's slot: busy, read_busy or module_failed (cut off or stuck)
+  // CPU: the job's own time outside the models (decoding, cutting out), and inside them when they run on the CPU; the wait for
+  // footage is left out. Accelerator: the time inside the models when they run on a GPU. An estimate from wall time: the jobs
+  // run one at a time per module, so it is the module's busy time, not a kernel count.
+  double cpu_seconds_total = 11;
+  double accelerator_seconds_total = 12;
+  double job_ms_p50 = 13;            // whole-job wall time over the module's last 128 jobs that ran; 0 before the first
+  double job_ms_p95 = 14;            // 0 below 5 jobs
 }
 // One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
 message Tier2Job {
@@ -249,7 +261,11 @@ message Tier2Reply {
   string reason = 6;
   // An offset job's answer (1f Task 8); unset on every other job and when no_change.
   StreamOffsetReading stream_offset = 7;
+  // AI load (2026-11-15): the module's own figures after the job, at most 8, by the ids its manifest declares. The AI host passes
+  // them on unread; the control host keeps only declared ids with finite values and drops the rest.
+  repeated ModuleFigure figures = 8;
 }
+message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read
 // 3 s wider than the window each side). score is the peak correlation of the two streams' change.
 message StreamOffsetReading {
@@ -312,6 +328,13 @@ message CameraAnalysisStatus {
   // detection.motion_lookback_seconds: frames from before a server-motion wake sent to the detector since the camera's analysis
   // started, each an inference more than the wake alone: a running total; lower after a restart
   int64 lookback_frames_total = 13;
+  // AI load (2026-11-15), running totals since the camera's analysis started: frames the detector ran on, frames the gate passed
+  // over because the camera's rate cap (rate_in_force) was not due yet (never a sleeping camera's frames), and the time spent
+  // decoding and inside the detector's model.
+  int64 analysed_frames_total = 14;
+  int64 rate_skipped_frames_total = 15;
+  double decode_ms_total = 16;
+  double inference_ms_total = 17;
 }
 
 // Analysis replay (RunReplay). The control host builds the request: the camera's settings as live gets them, the read grant, the

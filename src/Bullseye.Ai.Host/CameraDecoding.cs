@@ -48,6 +48,7 @@ public sealed class CameraDecoding : IDisposable
     private bool _disposed;
     private long _failures;
     private double _decodeMs;
+    private double _decodeMsTotal;
     private long _unitsRead;
     private bool _inStep;
     private ulong? _decodedThrough;
@@ -138,6 +139,9 @@ public sealed class CameraDecoding : IDisposable
 
     /// <summary>The decode time per unit, a running average (one part in 16 for each new unit), in milliseconds.</summary>
     public double DecodeMsPerFrame => Volatile.Read(ref _decodeMs);
+
+    /// <summary>Every decode's time since the camera's analysis started (AI load); written by the camera's thread alone.</summary>
+    public double DecodeMsTotal => Volatile.Read(ref _decodeMsTotal);
 
     /// <summary>Starts the camera's thread. A second call does nothing.</summary>
     public void Start()
@@ -369,6 +373,7 @@ public sealed class CameraDecoding : IDisposable
         TimeSpan elapsed = _time.GetElapsedTime(start);
         _metrics?.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
         Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
+        Volatile.Write(ref _decodeMsTotal, _decodeMsTotal + elapsed.TotalMilliseconds);
         if (failures > _failures && _decoder.LastError is { } error)
         {
             Said(error, failures);

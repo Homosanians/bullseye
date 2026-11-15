@@ -117,11 +117,36 @@ public sealed class Tier2ModelPool : IDisposable
                     AcceleratorSecondsHour = slot.ModelMs.Over(slot.ModelMsTotal) / 1000.0,
                     Restarts = slot.Restarts,
                     StuckSinceUnixMs = slot.StuckSince?.ToUnixTimeMilliseconds() ?? 0,
+                    JobsDoneTotal = slot.JobsDone,
+                    JobsFailedTotal = slot.JobsFailed,
+                    JobsRefusedTotal = slot.JobsRefused,
+                    CpuSecondsTotal = slot.CpuSeconds,
+                    AcceleratorSecondsTotal = slot.AcceleratorSeconds,
+                    JobMsP50 = slot.JobTimes.Percentile(0.5),
+                    // A 95th percentile of fewer than 5 jobs is only their slowest: not said until there are 5.
+                    JobMsP95 = slot.JobTimes.Count >= 5 ? slot.JobTimes.Percentile(0.95) : 0,
                 });
             }
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Counts a job refused for a module this worker runs (AI load). A name it does not run is not counted, so a garbage name never
+    /// makes a figure.
+    /// </summary>
+    public void Refused(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return;
+        }
+
+        lock (slot)
+        {
+            slot.JobsRefused++;
+        }
     }
 
     public void Dispose()
@@ -185,6 +210,10 @@ public sealed class Tier2ModelPool : IDisposable
         Unload(slot, models, "idle");
     }
 
+    /// <summary>Whether models on <paramref name="device"/> run on an accelerator: anything but the CPU runtimes and the fake.</summary>
+    internal static bool OnAccelerator(string device) =>
+        device.Length > 0 && device is not ("cpu" or "openvino-cpu" or "fake");
+
     /// <summary>Gives the C heap's free pages back to the system after an unload (glibc only; elsewhere nothing).</summary>
     private static void TrimHeap()
     {
@@ -239,6 +268,7 @@ public sealed class Tier2ModelPool : IDisposable
             {
                 _slot.Models = models;
                 _slot.ResidentBytes = grew;
+                _slot.Device = models.Device;
             }
 
             _pool._metrics?.Loaded(_slot.Family.ModuleId);
@@ -253,6 +283,46 @@ public sealed class Tier2ModelPool : IDisposable
             {
                 _slot.ModelMsTotal += (long)inModels.TotalMilliseconds;
                 _slot.OtherMsTotal += (long)Math.Max(0, other.TotalMilliseconds);
+            }
+        }
+
+        /// <summary>
+        /// Accounts one answered job for the AI load (2026-11-15): its state, and its time. The wait for footage is nobody's work; the
+        /// rest outside the models is CPU; the time inside them is the accelerator's when the models run on one, else CPU too.
+        /// </summary>
+        public void Finished(string state, TimeSpan wall, TimeSpan inModels, TimeSpan waited)
+        {
+            double outside = Math.Max(0, (wall - inModels - waited).TotalSeconds);
+            double models = Math.Max(0, inModels.TotalSeconds);
+            lock (_slot)
+            {
+                switch (state)
+                {
+                    case Tier2States.Done or Tier2States.NoFootage:
+                        _slot.JobsDone++;
+                        break;
+                    case Tier2States.Failed:
+                        _slot.JobsFailed++;
+                        break;
+                    default:
+                        _slot.JobsRefused++;
+                        break;
+                }
+
+                if (OnAccelerator(_slot.Device))
+                {
+                    _slot.CpuSeconds += outside;
+                    _slot.AcceleratorSeconds += models;
+                }
+                else
+                {
+                    _slot.CpuSeconds += outside + models;
+                }
+
+                if (state != Tier2States.Refused)
+                {
+                    _slot.JobTimes.Add(wall.TotalMilliseconds);
+                }
             }
         }
 
@@ -370,9 +440,56 @@ public sealed class Tier2ModelPool : IDisposable
 
         public long OtherMsTotal { get; set; }
 
+        /// <summary>The device the models last loaded on: "openvino-gpu", "cpu", ...; empty before the first load.</summary>
+        public string Device { get; set; } = string.Empty;
+
+        public long JobsDone { get; set; }
+
+        public long JobsFailed { get; set; }
+
+        public long JobsRefused { get; set; }
+
+        public double CpuSeconds { get; set; }
+
+        public double AcceleratorSeconds { get; set; }
+
+        public RecentTimes JobTimes { get; } = new(128);
+
         public HourlyCount ModelMs { get; } = new(time);
 
         public HourlyCount OtherMs { get; } = new(time);
+    }
+}
+
+/// <summary>The last <c>capacity</c> job times, for their percentiles. Not thread-safe: the slot's lock guards it.</summary>
+internal sealed class RecentTimes(int capacity)
+{
+    private readonly double[] _ring = new double[capacity];
+    private int _count;
+    private int _next;
+
+    /// <summary>How many times are kept.</summary>
+    public int Count => _count;
+
+    public void Add(double ms)
+    {
+        _ring[_next] = ms;
+        _next = (_next + 1) % _ring.Length;
+        _count = Math.Min(_count + 1, _ring.Length);
+    }
+
+    /// <summary>The nearest-rank percentile of the kept times (0 &lt; <paramref name="share"/> &lt;= 1); 0 when none is kept.</summary>
+    public double Percentile(double share)
+    {
+        if (_count == 0)
+        {
+            return 0;
+        }
+
+        double[] sorted = _ring[.._count];
+        Array.Sort(sorted);
+        int rank = (int)Math.Ceiling(share * _count);
+        return sorted[Math.Clamp(rank, 1, _count) - 1];
     }
 }
 

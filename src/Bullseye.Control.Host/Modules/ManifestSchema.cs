@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.Modules;
 /// of a manifest's shape: the registry refuses a manifest it does not pass, and Phase 3 checks a plugin's the same way.
 /// <para>
 /// Reads the part of JSON Schema 2020-12 the schema uses: <c>type</c>, <c>const</c>, <c>enum</c>, <c>properties</c>, <c>required</c>,
-/// <c>additionalProperties: false</c>, <c>items</c>, <c>minItems</c>, <c>uniqueItems</c>, <c>minLength</c>, <c>maxLength</c>,
+/// <c>additionalProperties: false</c>, <c>items</c>, <c>minItems</c>, <c>maxItems</c>, <c>uniqueItems</c>, <c>minLength</c>, <c>maxLength</c>,
 /// <c>pattern</c>, <c>minimum</c> and <c>maximum</c>. A schema with any other keyword is refused when it is loaded, so nothing in it
 /// goes unchecked.
 /// </para>
@@ -23,7 +23,7 @@ public sealed class ManifestSchema
 
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
-        "type", "const", "enum", "properties", "required", "additionalProperties", "items", "minItems", "uniqueItems",
+        "type", "const", "enum", "properties", "required", "additionalProperties", "items", "minItems", "maxItems", "uniqueItems",
         "minLength", "maxLength", "pattern", "minimum", "maximum",
     };
 
@@ -161,6 +161,11 @@ public sealed class ManifestSchema
         if (schema.TryGetProperty("minItems", out JsonElement minItems) && count < minItems.GetInt32())
         {
             problems.Add($"{path} must have at least {minItems.GetInt32()} item(s).");
+        }
+
+        if (schema.TryGetProperty("maxItems", out JsonElement maxItems) && count > maxItems.GetInt32())
+        {
+            problems.Add($"{path} must have at most {maxItems.GetInt32()} item(s).");
         }
 
         JsonElement[] items = [.. value.EnumerateArray()];

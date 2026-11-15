@@ -27,6 +27,15 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
 
     public int MaxCutOutSide { get; init; } = 800;
 
+    /// <summary>What its models say they run on; "fake" (the CPU, for the AI load) by default.</summary>
+    public string Device { get; init; } = "fake";
+
+    /// <summary>The module's own figures its models report after each job (AI load); none by default.</summary>
+    public IReadOnlyList<Tier2Figure> Figures { get; set; } = [];
+
+    /// <summary>Thrown when its models' figures are read, while set: a module whose figures fail.</summary>
+    public Exception? FiguresThrow { get; set; }
+
     /// <summary>Thrown by every run while set: a module that fails.</summary>
     public Exception? Throws { get; set; }
 
@@ -59,7 +68,9 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
 
         public string ModelVersion => "1";
 
-        public string Device => "fake";
+        public string Device => family.Device;
+
+        public IReadOnlyList<Tier2Figure> Figures => family.FiguresThrow is { } error ? throw error : family.Figures;
 
         public IReadOnlyList<Tier2Finding> Run(Tier2Frame frame, CancellationToken cancellation)
         {

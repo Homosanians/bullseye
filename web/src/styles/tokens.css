@@ -236,6 +236,7 @@
   --size-chart: 160px;                    /* a time chart's plot height (TimeChart); its width is its container's */
   --size-pressure-strip: 8px;             /* a pressure strip's cells (PressureStrip); its width is its container's */
   --size-pressure-label: 112px;           /* a pressure strip's name column (PressureStrip): every strip's cells start at the same place, so strips in a row of cards line up */
+  --size-sparkline: 24px;                /* a sparkline's height (Sparkline): a day of one figure in a table cell or a card's line; its width is its container's */
   --size-replay-lane: 16px;               /* one lane of a replay strip (ReplayStrip): motion, woken, detector ticks, the score; a track's bar is half of it */
   --size-replay-gap-words: 88px;          /* the widest "No footage" pill on a replay strip (ReplayStrip): its middle is kept half this inside the strip */
   --size-replay-plot: 48px;              /* the lane of a replay strip that draws a line (motion, the best score) */

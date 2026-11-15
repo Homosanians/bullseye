@@ -11,6 +11,8 @@ import {
   isModelTest,
   isSystemMetrics,
   isSystemCodecs,
+  isAiLoad,
+  isAiLoadSeries,
   isZoneList,
   isAlertRule,
   isAlertRuleList,
@@ -175,6 +177,8 @@ import type {
   RuleZonePick,
   MetricsRange,
   SystemMetrics,
+  AiLoad,
+  MetricsSeries,
   Zone,
   Invite,
   LiveView,
@@ -760,6 +764,10 @@ export interface ApiClient {
   getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
   /** The Codecs table alone: what the box records and decodes. Every signed-in user. */
   getSystemCodecs(): Promise<{ codecs: CodecFigures[] }>;
+  /** The AI load now: a row for the detector and each module. Needs `ChangeSystemSettings`. */
+  getAiLoad(): Promise<AiLoad>;
+  /** One row's series over the last 24 h; every series of the row without `metric`. Needs `ChangeSystemSettings`. */
+  getAiLoadSeries(source: string, metric?: string): Promise<{ series: MetricsSeries[] }>;
 
   // ---------- Phase 1f ----------
 
@@ -1009,6 +1017,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT feed-views/order': isFeedViewList,
   'GET system/metrics': isSystemMetrics,
   'GET system/codecs': isSystemCodecs,
+  'GET system/ai-load': isAiLoad,
+  'GET system/ai-load/series': isAiLoadSeries,
   'GET events/kinds': isListOf(isEventKind),
   'GET events/counted': isListOf(isCameraCounted),
   'GET logs/audit': isListOf(isAuditEntry),
@@ -2028,6 +2038,14 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getSystemCodecs() {
       return call('GET system/codecs', null, undefined);
+    },
+    getAiLoad() {
+      return call('GET system/ai-load', null, undefined);
+    },
+    getAiLoadSeries(source, metric) {
+      const query = new URLSearchParams({ source });
+      if (metric !== undefined) query.set('metric', metric);
+      return call('GET system/ai-load/series', null, undefined, query);
     },
     listModules() {
       return call('GET modules', null, undefined);

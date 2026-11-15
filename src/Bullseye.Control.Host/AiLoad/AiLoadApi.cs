@@ -1,0 +1,140 @@
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.AiLoad;
+
+/// <summary>One camera's share of the detector's work now, by its name as the Devices page shows it. Null: not measured yet.</summary>
+public sealed record AiLoadCameraModel(string Id, string Name, double? AnalysedPerSecond, double? SkippedBusyPerMinute, double? SkippedRatePerMinute);
+
+/// <summary>One of a module's own figures: <paramref name="Label"/> is a key of the module's text catalog (its namespace is the module id).</summary>
+public sealed record AiLoadFigureModel(string Id, string Label, string Unit, string Kind, double? Value);
+
+/// <summary>
+/// One row of the AI load: the detector or a module. <paramref name="State"/>: <c>active</c>, <c>loaded</c>, <c>idle</c>, <c>failed</c>,
+/// <c>stuck</c>, or null while the AI host is away. CPU and accelerator in seconds of work a minute; <paramref name="RatePerSecond"/> in
+/// <paramref name="RateUnit"/> (<c>frames</c> or <c>jobs</c>) a second; skipped (the detector's frames, busy and rate cap) and errors a
+/// minute; job times in ms (the detector's is its mean time a frame). <paramref name="OverUsual"/>: its load of the last 10 minutes is
+/// far over its usual. <paramref name="Spark"/> is its CPU and accelerator load over the last 24 h, a point every
+/// <paramref name="SparkStepMs"/> from <paramref name="SparkStartUnixMs"/>. Null: not measured yet.
+/// </summary>
+public sealed record AiLoadSourceModel(
+    string Id,
+    string Kind,
+    string Name,
+    string? State,
+    long? StuckSinceUnixMs,
+    double? CpuSecondsPerMinute,
+    double? AcceleratorSecondsPerMinute,
+    long? MemoryBytes,
+    double? RatePerSecond,
+    string RateUnit,
+    double? SkippedPerMinute,
+    double? SkippedBusyPerMinute,
+    double? SkippedRatePerMinute,
+    double? ErrorsPerMinute,
+    int? Queue,
+    double? JobMsP50,
+    double? JobMsP95,
+    int? Restarts,
+    bool OverUsual,
+    long SparkStartUnixMs,
+    int SparkStepMs,
+    IReadOnlyList<double?> Spark,
+    IReadOnlyList<AiLoadFigureModel> Figures,
+    IReadOnlyList<AiLoadCameraModel> Cameras);
+
+/// <summary>The AI load now: a row for the detector, then one per module.</summary>
+public sealed record AiLoadModel(long NowUnixMs, IReadOnlyList<AiLoadSourceModel> Sources);
+
+/// <summary>A row's series over the last 24 h, a point a minute, each keyed <c>{source}.{metric}</c> (own figures <c>{source}.own.{id}</c>).</summary>
+public sealed record AiLoadSeriesModel(IReadOnlyList<SeriesModel> Series);
+
+/// <summary>
+/// <c>GET system/ai-load</c>: every row of the AI load now, with its day's sparkline; <c>GET system/ai-load/series?source=…[&amp;metric=…]</c>:
+/// one row's series over the last 24 h at one point a minute (all of them without <c>metric</c>). Admins only, as the System page.
+/// </summary>
+public static class AiLoadApi
+{
+    /// <summary>The series a row may have, besides its own figures.</summary>
+    public static readonly IReadOnlyList<string> Metrics =
+        ["load", "cpu", "accelerator", "memory", "rate", "skipped", "skipped_busy", "skipped_rate", "errors", "queue", "p50", "p95", "restarts"];
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+
+        api.MapGet("system/ai-load", (AiLoadSampler sampler, CameraStore cameras, TimeProvider time) =>
+            Results.Ok(Build(sampler, cameras.List().ToDictionary(camera => camera.Id, camera => camera.Name, StringComparer.Ordinal), time.GetUtcNow().ToUnixTimeMilliseconds())))
+        .WithName("GetAiLoad").WithTags("System")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces<AiLoadModel>();
+
+        api.MapGet("system/ai-load/series", (string? source, string? metric, AiLoadSampler sampler, TimeProvider time) =>
+        {
+            // A row of the last sample, else (right after a restart, before the first sample) a row the ring still keeps a day of.
+            AiLoadSourceNow? row = sampler.Now.Sources.FirstOrDefault(each => each.Id == source);
+            string prefix = $"{source}.";
+            string[] kept = [.. sampler.Ring.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Select(key => key[prefix.Length..])];
+            if (row is null && kept.Length == 0)
+            {
+                return Problems.Of(StatusCodes.Status404NotFound, Problems.NotFound, "There is no such row of the AI load");
+            }
+
+            string[] metrics = row is null
+                ? [.. Metrics.Where(kept.Contains), .. kept.Where(each => each.StartsWith("own.", StringComparison.Ordinal))]
+                : [.. Metrics, .. row.Figures.Select(figure => "own." + figure.Id)];
+            string id = row?.Id ?? source!;
+            if (metric is not null && !metrics.Contains(metric, StringComparer.Ordinal))
+            {
+                return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "The request cannot be used as it is",
+                    errors: [new FieldError("metric", "Must be one of the row's series.")]);
+            }
+
+            long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+            HashSet<string> held = [.. sampler.Ring.Keys];
+            var series = new List<SeriesModel>();
+            foreach (string each in metric is null ? metrics : [metric])
+            {
+                string key = $"{id}.{each}";
+                if (!held.Contains(key) && metric is null)
+                {
+                    continue;
+                }
+
+                (long start, IReadOnlyList<double?> values) = sampler.Ring.Series(key, now);
+                series.Add(new SeriesModel(key, start, AiLoadRing.StepMs, values));
+            }
+
+            return Results.Ok(new AiLoadSeriesModel(series));
+        })
+        .WithName("GetAiLoadSeries").WithTags("System")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces<AiLoadSeriesModel>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    internal static AiLoadModel Build(AiLoadSampler sampler, IReadOnlyDictionary<string, string> cameraNames, long nowUnixMs)
+    {
+        AiLoadNow now = sampler.Now;
+        var rows = new List<AiLoadSourceModel>(now.Sources.Count);
+        foreach (AiLoadSourceNow source in now.Sources)
+        {
+            (long start, int step, IReadOnlyList<double?> spark) = sampler.Spark($"{source.Id}.load", nowUnixMs);
+            rows.Add(new AiLoadSourceModel(
+                source.Id, source.Kind, source.Name, source.State, source.StuckSinceUnixMs, source.CpuSecondsPerMinute, source.AcceleratorSecondsPerMinute,
+                source.MemoryBytes, source.RatePerSecond, source.RateUnit, source.SkippedPerMinute, source.SkippedBusyPerMinute, source.SkippedRatePerMinute,
+                source.ErrorsPerMinute, source.Queue, source.JobMsP50, source.JobMsP95, source.Restarts,
+                sampler.Troubles.Any(trouble => trouble.Source == source.Id && !trouble.Stuck),
+                start, step, spark,
+                [.. source.Figures.Select(figure => new AiLoadFigureModel(figure.Id, figure.Label, figure.Unit, figure.Kind, figure.Value))],
+                [
+                    .. source.Cameras.Where(camera => cameraNames.ContainsKey(camera.Id)).Select(camera => new AiLoadCameraModel(
+                        camera.Id, cameraNames[camera.Id], camera.AnalysedPerSecond, camera.SkippedBusyPerMinute, camera.SkippedRatePerMinute)),
+                ]));
+        }
+
+        return new AiLoadModel(nowUnixMs, rows);
+    }
+}

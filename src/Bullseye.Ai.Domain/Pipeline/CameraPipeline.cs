@@ -556,7 +556,8 @@ public sealed class CameraPipeline
         // A tenth of the interval of slack, so a frame a millisecond early is not put off to the next one.
         if (_lastDueAt is { } last && at >= last && at - last < interval - (interval / 10))
         {
-            _verdict = FrameVerdict.NotDue;
+            // Only an awake camera's rate cap skips a frame it would have run; the floor of reported tracks is not a cap.
+            _verdict = tierZero ? FrameVerdict.Capped : FrameVerdict.NotDue;
             _trace?.Gate(at, GateCause.Rate, due: false);
             if (!tierZero)
             {

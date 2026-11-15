@@ -1513,6 +1513,8 @@ export const ALERT_KINDS = [
   'retention-event-target-not-met',
   'mail-failing',
   'ai-model-refused',
+  'ai-module-stuck',
+  'ai-module-over-usual',
 ] as const;
 
 export interface HealthAlert {
@@ -2826,6 +2828,13 @@ export interface ApiRoutes {
    */
   'GET system/metrics': Route<undefined, SystemMetrics>;
   'GET system/codecs': Route<undefined, { codecs: CodecFigures[] }>;
+  /** AI load (2026-11-15): a row for the detector and each module now, with its day's sparkline. Needs `ChangeSystemSettings`; 403. */
+  'GET system/ai-load': Route<undefined, AiLoad>;
+  /**
+   * One row's series over the last 24 h, a point a minute. Query: `source` (a row's id) and, optionally, `metric` (one of the row's
+   * series; all of them without it). 400 `PROBLEM_VALIDATION`; 403; 404 for a row that is not there.
+   */
+  'GET system/ai-load/series': Route<undefined, { series: MetricsSeries[] }>;
   /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
   'GET live-views': Route<undefined, LiveViewsResponse>;
   /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
@@ -3408,6 +3417,72 @@ export interface SystemMetrics {
   series: MetricsSeries[];
 }
 
+// ---------- AI load (2026-11-15) ----------
+
+/** A row's state now: working now, models in memory with no work, nothing loaded, cut off, or a job that does not return. */
+export type AiLoadState = 'active' | 'loaded' | 'idle' | 'failed' | 'stuck';
+
+/** One camera's share of the detector's work now; null is not measured yet. */
+export interface AiLoadCamera {
+  id: string;
+  name: string;
+  analysedPerSecond: number | null;
+  skippedBusyPerMinute: number | null;
+  skippedRatePerMinute: number | null;
+}
+
+/** One of a module's own figures, declared in its manifest. `label` is a key of the module's text catalog (namespace: the module id). */
+export interface AiLoadFigure {
+  id: string;
+  label: string;
+  /** `per_second`, `ms`, `percent`, `bytes` or `count`. */
+  unit: string;
+  /** `gauge` (its value now) or `counter` (shown as its rate a second). */
+  kind: string;
+  value: number | null;
+}
+
+/**
+ * One row of the AI load: the detector or a module. CPU and accelerator in seconds of work a minute; the rate in `rateUnit` a
+ * second; skipped (the detector's frames, a module's refused jobs) and errors a minute; job times in ms. Null is not measured yet;
+ * a null `state` is an AI host that does not answer.
+ */
+export interface AiLoadSource {
+  id: string;
+  /** `detector` or `module`. */
+  kind: string;
+  name: string;
+  state: AiLoadState | null;
+  stuckSinceUnixMs: number | null;
+  cpuSecondsPerMinute: number | null;
+  acceleratorSecondsPerMinute: number | null;
+  memoryBytes: number | null;
+  ratePerSecond: number | null;
+  /** `frames` or `jobs`. */
+  rateUnit: string;
+  skippedPerMinute: number | null;
+  skippedBusyPerMinute: number | null;
+  skippedRatePerMinute: number | null;
+  errorsPerMinute: number | null;
+  queue: number | null;
+  jobMsP50: number | null;
+  jobMsP95: number | null;
+  restarts: number | null;
+  /** Its load of the last 10 minutes is far over its usual (the health alarm says so too). */
+  overUsual: boolean;
+  /** CPU and accelerator seconds a minute over the last 24 h: the point at i is at sparkStartUnixMs + i * sparkStepMs. */
+  sparkStartUnixMs: number;
+  sparkStepMs: number;
+  spark: (number | null)[];
+  figures: AiLoadFigure[];
+  cameras: AiLoadCamera[];
+}
+
+export interface AiLoad {
+  nowUnixMs: number;
+  sources: AiLoadSource[];
+}
+
 // ---------- Phase 1c: search, footage days and the still ----------
 
 export const SEARCH_MAX_CAMERAS = 64;
@@ -3673,6 +3748,8 @@ export const PHASE_1D_ROUTES = [
 export const SYSTEM_ROUTES = [
   'GET system/metrics',
   'GET system/codecs',
+  'GET system/ai-load',
+  'GET system/ai-load/series',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1j adds. */
