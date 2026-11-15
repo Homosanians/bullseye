@@ -10,6 +10,7 @@ using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tests.Unit.Control;
 using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -41,7 +42,10 @@ public class PtzResponseMeasurementTests
         + "<s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:InvalidArgVal</s:Value></s:Subcode></s:Code>"
         + "<s:Reason><s:Text xml:lang=\"en\">Refused</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>";
 
-    /// <summary>The ONVIF calls that reached the camera, by name, in order, over every session the box opened to it; the calls named in <paramref name="refused"/> are refused.</summary>
+    /// <summary>
+    /// The ONVIF calls that reached the camera, by name, in order, over every session the box opened to it; the calls named in <paramref name="refused"/> are
+    /// refused, and the next call named there as <c>drop:</c> and its name is lost on the way (the camera unreachable for it).
+    /// </summary>
     private sealed class Tape(ConcurrentQueue<string> calls, ConcurrentDictionary<string, byte> refused, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -53,6 +57,18 @@ public class PtzResponseMeasurementTests
                 start += "<s:Body>".Length + 1;
                 string call = body[start..body.IndexOfAny([' ', '>', '/'], start)];
                 calls.Enqueue(call);
+                if (call == "AbsoluteMove")
+                {
+                    // The zoom an absolute move sends, as a call of its own ("zoom:0.4", or "zoom:none" for a move that leaves the zoom as it is).
+                    System.Text.RegularExpressions.Match zoom = System.Text.RegularExpressions.Regex.Match(body, "<Zoom [^>]*x=\"([^\"]+)\"");
+                    calls.Enqueue("zoom:" + (zoom.Success ? zoom.Groups[1].Value : "none"));
+                }
+
+                if (refused.TryRemove("drop:" + call, out _))
+                {
+                    throw new HttpRequestException("The test dropped the call.");
+                }
+
                 if (refused.ContainsKey(call))
                 {
                     return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(Refusal, System.Text.Encoding.UTF8, "application/soap+xml") };
@@ -112,6 +128,8 @@ public class PtzResponseMeasurementTests
                 ReadInterval = TimeSpan.Zero,
                 SessionIdle = TimeSpan.FromSeconds(5),
                 ResponseSample = TimeSpan.FromMilliseconds(300),
+                ResponseFocusWait = TimeSpan.Zero,
+                ResponsePictureLag = TimeSpan.FromMilliseconds(5),
             });
         });
         await host.SignInAsync();
@@ -181,7 +199,10 @@ public class PtzResponseMeasurementTests
 
         Assert.True(measured.GetProperty("panContinuous").GetBoolean());
         Assert.True(measured.GetProperty("tiltContinuous").GetBoolean());
-        Assert.Empty(measured.GetProperty("missing").EnumerateObject());
+
+        // All measured but the zoom curve: the rig has no live picture.
+        Assert.Equal([PtzResponseGaps.ZoomCurve], measured.GetProperty("missing").EnumerateObject().Select(gap => gap.Name));
+        Assert.Contains("live picture was not available", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
 
         // Every continuous move it was sent turned one axis only: the camera takes no diagonal.
         Assert.Contains("ContinuousMove", rig.Calls);
@@ -400,6 +421,225 @@ public class PtzResponseMeasurementTests
         rig.Host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", PtzCapabilities.Untested with { TestedAt = rig.Host.Time.GetUtcNow() });
 
         Assert.Equal(delay, rig.Stored!.StepDelay);
+    }
+
+    /// <summary>
+    /// The zoom curve's rig: a quick camera (no start delay, short moves), no wait for focus, and a live picture of a textured scene seen from where the
+    /// simulated head points, <paramref name="narrowing"/> times narrower at its zoom; <paramref name="spoil"/>, when given, makes the picture of a call (the
+    /// head and how many pictures came before) something else. The widest picture spans a quarter of the pan range of 2 (0.5 units, as the calibration says):
+    /// 128 pixels of the 64-wide picture a unit of pan. Frames are stamped on the box's clock, a millisecond apart.
+    /// </summary>
+    private static async Task<Rig> CurveRigAsync(Func<double, double> narrowing, Func<SimulatedPosition, int, PictureSample?>? spoil = null, SimulatedPtz? ptz = null)
+    {
+        Rig rig = await RigAsync(Camera(ptz ?? new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true }), calibrated: true);
+        FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+        int calls = 0;
+        ai.Picture = _ =>
+        {
+            SimulatedPosition head = rig.Responder.PtzHead ?? default;
+            int call = Interlocked.Increment(ref calls);
+            DateTimeOffset at = rig.Host.Time.GetUtcNow() + TimeSpan.FromMilliseconds(call);
+            PictureSample picture = spoil?.Invoke(head, call) ?? SyntheticScene.Picture(head.Pan * 128, -head.Tilt * 128, narrowing(head.Zoom));
+            return picture with { At = at };
+        };
+        return rig;
+    }
+
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(29.0)]
+    public async Task The_zoom_curve_is_measured_from_the_live_picture(double gain)
+    {
+        // A 3× camera (1 + 2z) and a 30× one (1 + 29z): the second's steps are sized down level by level, its first zoomed one taken again smaller.
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (gain * zoom));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        IReadOnlyList<NarrowingPoint> points = rig.Stored!.ZoomNarrowing;
+        Assert.False(measured.GetProperty("missing").TryGetProperty(PtzResponseGaps.ZoomCurve, out JsonElement gap), gap.ToString());
+        Assert.Equal([0, 0.25, 0.5, 0.75, 1], points.Select(point => Math.Round(point.Level, 2)));
+        foreach (NarrowingPoint point in points)
+        {
+            double real = 1 + (gain * point.Level);
+            Assert.InRange(point.Times, real * 0.93, real * 1.07);
+        }
+
+        Assert.InRange(measured.GetProperty("zoomNarrowsUpTo").GetDouble(), (1 + gain) * 0.93, (1 + gain) * 1.07);
+    }
+
+    [Fact]
+    public async Task A_blank_scene_leaves_the_curve_unmeasured_says_why_and_puts_the_zoom_back()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (_, _) => SyntheticScene.Flat());
+        await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.3);
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Empty(rig.Stored!.ZoomNarrowing);
+        Assert.Contains("did not line up", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+        Assert.Equal(JsonValueKind.Null, measured.GetProperty("zoomNarrowsUpTo").ValueKind);
+        PtzStatus after = await StatusAsync(rig.Responder);
+        Assert.Equal(0.3, after.Position!.Value.Zoom!.Value, 2);
+        Assert.Equal(0.1, after.Position.Value.Pan!.Value, 2);
+    }
+
+    [Fact]
+    public async Task A_level_that_fails_is_left_out_and_the_rest_kept()
+    {
+        // Past half the zoom the scene goes blank (the camera zooms into a wall): those levels are said to be missing, the others kept.
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (head, _) => head.Zoom > 0.6 ? SyntheticScene.Flat() : null);
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Equal([0, 0.25, 0.5], rig.Stored!.ZoomNarrowing.Select(point => Math.Round(point.Level, 2)));
+        string missing = measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString()!;
+        Assert.Contains("At 75% zoom", missing, StringComparison.Ordinal);
+        Assert.Contains("At 100% zoom", missing, StringComparison.Ordinal);
+        Assert.DoesNotContain("·", missing, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_inflated_level_is_left_out_and_does_not_lift_the_levels_above_it()
+    {
+        // At a quarter of the zoom something in the scene moves with every turn (a car passing): both takes read three times the true narrowing.
+        await using Rig rig = await CurveRigAsync(zoom => Math.Abs(zoom - 0.25) < 0.05 ? 3 * (1 + (2 * zoom)) : 1 + (2 * zoom));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        IReadOnlyList<NarrowingPoint> points = rig.Stored!.ZoomNarrowing;
+        Assert.Equal([0, 0.5, 0.75, 1], points.Select(point => Math.Round(point.Level, 2)));
+        foreach (NarrowingPoint point in points)
+        {
+            Assert.InRange(point.Times, (1 + (2 * point.Level)) * 0.93, (1 + (2 * point.Level)) * 1.07);
+        }
+
+        Assert.Contains("At 25% zoom", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A scene that drifts a few pixels with every picture at <paramref name="near"/> of the zoom: two takes there disagree.</summary>
+    private static Func<SimulatedPosition, int, PictureSample?> Drifting(double near) =>
+        (head, call) => Math.Abs(head.Zoom - near) < 0.05
+            ? SyntheticScene.Picture((head.Pan * 128) - (call * 4 / (1 + (2 * head.Zoom))), -head.Tilt * 128, 1 + (2 * head.Zoom))
+            : null;
+
+    [Fact]
+    public async Task Two_takes_that_disagree_fail_their_level()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), Drifting(0.5));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Equal([0, 0.25, 0.75, 1], rig.Stored!.ZoomNarrowing.Select(point => Math.Round(point.Level, 2)));
+        string missing = measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString()!;
+        Assert.Contains("At 50% zoom", missing, StringComparison.Ordinal);
+        Assert.Contains("did not agree", missing, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_widest_level_whose_takes_disagree_leaves_no_curve_and_the_guess()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), Drifting(0));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Empty(rig.Stored!.ZoomNarrowing);
+        Assert.Same(NarrowingCurve.Guess, NarrowingCurve.For(rig.Stored));
+        Assert.Contains("did not agree", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_stored_curve_with_a_calibration_says_to_calibrate_again_if_it_was_calibrated_zoomed_in()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
+
+        JsonElement measured = await MeasureAsync(rig);
+
+        Assert.Equal(
+            "If the camera was calibrated while zoomed in, calibrate it again.",
+            measured.GetProperty("missing").GetProperty(PtzResponseGaps.Recalibrate).GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_that_does_not_say_how_far_it_is_zoomed_is_never_zoomed_and_says_why()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), ptz: new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true, ReportsZoom = false });
+        await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.3);
+        double least = 1;
+        double most = 0;
+        using var watching = new CancellationTokenSource();
+        Task watch = Task.Run(async () =>
+        {
+            while (!watching.IsCancellationRequested)
+            {
+                double zoom = rig.Responder.PtzHead?.Zoom ?? 0;
+                least = Math.Min(least, zoom);
+                most = Math.Max(most, zoom);
+                await Task.Delay(2);
+            }
+        });
+
+        JsonElement measured = await MeasureAsync(rig);
+        await watching.CancelAsync();
+        await watch;
+
+        Assert.Equal(0.3, least, 3);
+        Assert.Equal(0.3, most, 3);
+        Assert.Contains("does not say how far it is zoomed", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+        Assert.Empty(rig.Stored!.ZoomNarrowing);
+    }
+
+    [Fact]
+    public async Task The_zoom_curve_ends_by_zooming_back_to_where_the_camera_began()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
+        await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.4);
+
+        await MeasureAsync(rig);
+
+        // The last two absolute moves: the curve's zoom back, then the measurement's turn back, both to the zoom it began at. The one before them is the
+        // curve's last turn back on pan, fully zoomed in, which leaves the zoom as it is.
+        string[] zooms = [.. rig.Calls.Where(call => call.StartsWith("zoom:", StringComparison.Ordinal))];
+        Assert.Equal(["zoom:none", "zoom:0.4", "zoom:0.4"], zooms[^3..]);
+    }
+
+    [Fact]
+    public async Task A_measurement_that_fails_during_the_zoom_curve_puts_the_camera_back()
+    {
+        int pictures = 0;
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), (_, call) =>
+        {
+            Volatile.Write(ref pictures, call);
+            return null;
+        });
+        await MoveHeadAsync(rig.Responder, -0.2, 0.1, 0.4);
+        Task<JsonElement> measuring = MeasureAsync(rig, HttpStatusCode.UnprocessableEntity);
+
+        // Well into the curve (its probe and a few frames), the camera does not answer a move: the measurement fails, nothing is kept, and the camera goes
+        // back, zoom and all.
+        for (int i = 0; i < 2000 && Volatile.Read(ref pictures) < 4; i++)
+        {
+            await Task.Delay(5);
+        }
+
+        rig.Refused.TryAdd("drop:AbsoluteMove", 0);
+        await measuring.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Null(rig.Stored);
+        PtzStatus after = await StatusAsync(rig.Responder);
+        Assert.Equal(-0.2, after.Position!.Value.Pan!.Value, 2);
+        Assert.Equal(0.1, after.Position.Value.Tilt!.Value, 2);
+        Assert.Equal(0.4, after.Position.Value.Zoom!.Value, 2);
+    }
+
+    /// <summary>Points the simulated head somewhere before a measurement, as a person would have left it.</summary>
+    private static async Task MoveHeadAsync(OnvifResponder responder, double pan, double tilt, double zoom)
+    {
+        var client = new OnvifClient(new HttpClient(new SimulatedCameraHandler(responder)), new Uri("http://192.0.2.10:8581/onvif/device_service"), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<OnvifClient>.Instance);
+        await client.SyncClockAsync(CancellationToken.None);
+        client.SetCredentials("viewer", "sim-password");
+        using OnvifPtz ptz = (await client.OpenPtzAsync("main", CancellationToken.None))!;
+        await ptz.AbsoluteMoveAsync(new PtzPosition(pan, tilt, zoom), CancellationToken.None);
+        await StatusAsync(responder);
     }
 
     private static async Task<PtzStatus> StatusAsync(OnvifResponder responder)

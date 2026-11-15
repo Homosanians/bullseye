@@ -195,12 +195,13 @@ public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
 
 /// <summary>
 /// How the camera answers its commands, as the response measurement found (1k D8): measured facts, shown read-only, never a setting. A figure is null where it
-/// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>, <c>putBack</c>).
-/// The speeds are worked out when read, with the view calibration in use then: a calibration made after the measurement applies without measuring again.
+/// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>, <c>putBack</c>,
+/// <c>zoomCurve</c>). The speeds are worked out when read, with the view calibration in use then: a calibration made after the measurement applies without measuring again.
 /// <paramref name="StepDelayMs"/>: from a step sent to the camera's first motion. <paramref name="StepTimeMs"/>: to the camera settled, the delay included.
 /// <paramref name="ContinuousDelayMs"/>: from a continuous move sent to the first motion. The speeds are the camera's own axes, slowest first.
 /// <paramref name="PanContinuous"/> and <paramref name="TiltContinuous"/>: continuous moves work on the axis with at least two distinct speeds, and the axis is
-/// calibrated, so its speeds are listed.
+/// calibrated, so its speeds are listed. <paramref name="ZoomNarrowsUpTo"/>: how many times narrower the picture is fully zoomed in than at its widest, by the
+/// camera's measured zoom curve; null where it was not measured (<c>missing.zoomCurve</c> says why, unless the camera has no zoom).
 /// </summary>
 public sealed record PtzResponseModel(
     DateTimeOffset MeasuredAt,
@@ -211,7 +212,8 @@ public sealed record PtzResponseModel(
     IReadOnlyList<PtzSpeedStepModel> TiltSpeeds,
     bool PanContinuous,
     bool TiltContinuous,
-    IReadOnlyDictionary<string, string> Missing);
+    IReadOnlyDictionary<string, string> Missing,
+    double? ZoomNarrowsUpTo = null);
 
 /// <summary>The result of the self-test: the camera's capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back).</summary>
 public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
@@ -1010,7 +1012,8 @@ public static class PtzApi
         [.. speeds.Tilt.Select(step => new PtzSpeedStepModel(step.Velocity, step.ImageSpeed))],
         speeds.PanContinuous,
         speeds.TiltContinuous,
-        speeds.Missing);
+        speeds.Missing,
+        NarrowingCurve.Of(response.ZoomNarrowing)?.MostMeasured);
 
     private static int? Milliseconds(TimeSpan? span) => span is { } value ? (int)Math.Round(value.TotalMilliseconds) : null;
 }

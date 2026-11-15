@@ -117,7 +117,7 @@ public static class PtzStepChoice
 /// up are positive, as in ONVIF.</item>
 /// <item><b>Proportional move</b>, otherwise: in the camera's generic translation space. The picture at its widest is taken to
 /// span a fixed share of the camera's whole pan and tilt range (<see cref="WidePanShare"/>, <see cref="WideTiltShare"/>), and a
-/// zoomed-in picture spans less by <see cref="ZoomGain"/>; the offset is scaled by that. The shares are a calibration that
+/// zoomed-in picture spans less by the camera's zoom curve (<see cref="NarrowingCurve"/>: measured, else <see cref="ZoomGain"/>'s guess); the offset is scaled by that. The shares are a calibration that
 /// fits most cameras roughly, not an exact figure, which is why a click-to-center is verified by the user's eye, not by this box.</item>
 /// </list>
 /// </summary>
@@ -136,9 +136,9 @@ public static class PtzGeometry
     /// The relative move for a click. Null when the camera has no relative move for pan and tilt, or the click is not a point of
     /// the picture. <paramref name="zoomStep"/> is -1..1 (out to in) as a share of the zoom space's largest value; it is dropped
     /// (<see cref="PtzCenterPlan.ZoomIgnored"/>) when the camera has no relative zoom. <paramref name="zoomLevel"/> is the zoom as
-    /// a share of its range, 0..1, when the camera reports it.
+    /// a share of its range, 0..1, when the camera reports it; <paramref name="narrowing"/> is the camera's zoom curve (<see cref="NarrowingCurve.Guess"/> when null).
     /// </summary>
-    public static PtzCenterPlan? Center(double x, double y, double? zoomStep, PtzRelativeSpaces spaces, double? zoomLevel)
+    public static PtzCenterPlan? Center(double x, double y, double? zoomStep, PtzRelativeSpaces spaces, double? zoomLevel, NarrowingCurve? narrowing = null)
     {
         ArgumentNullException.ThrowIfNull(spaces);
         if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
@@ -161,10 +161,9 @@ public static class PtzGeometry
         else if (spaces.Pan is { } panSpace && spaces.Tilt is { } tiltSpace)
         {
             assumed = zoomLevel is null;
-            double level = Math.Clamp(zoomLevel ?? 0, 0, 1);
-            double narrowing = 1 + (ZoomGain * level);
-            pan = panSpace.Clamp(right * WidePanShare * panSpace.Width / narrowing);
-            tilt = tiltSpace.Clamp(up * WideTiltShare * tiltSpace.Width / narrowing);
+            double narrower = (narrowing ?? NarrowingCurve.Guess).At(zoomLevel);
+            pan = panSpace.Clamp(right * WidePanShare * panSpace.Width / narrower);
+            tilt = tiltSpace.Clamp(up * WideTiltShare * tiltSpace.Width / narrower);
         }
         else
         {
@@ -209,20 +208,23 @@ public static class PtzGeometry
     /// calibration (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>), or the rough ones of the proportional move. Null when the camera does not report
     /// pan and tilt.
     /// </summary>
-    public static PtzPoint? Absolute(double x, double y, PtzPoint now, PtzSpan pan, PtzSpan tilt, double? zoomLevel, double panShare = WidePanShare, double tiltShare = WideTiltShare)
+    public static PtzPoint? Absolute(double x, double y, PtzPoint now, PtzSpan pan, PtzSpan tilt, double? zoomLevel, double panShare = WidePanShare, double tiltShare = WideTiltShare, NarrowingCurve? curve = null)
     {
         if (now.Pan is not { } atPan || now.Tilt is not { } atTilt || !double.IsFinite(x) || !double.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
         {
             return null;
         }
 
-        double narrowing = Narrowing(zoomLevel);
+        double narrowing = (curve ?? NarrowingCurve.Guess).At(zoomLevel);
         double toPan = atPan + ((x - 0.5) * panShare * pan.Width / narrowing);
         double toTilt = atTilt + ((0.5 - y) * tiltShare * tilt.Width / narrowing);
         return new PtzPoint(pan.Clamp(toPan), tilt.Clamp(toTilt), now.Zoom);
     }
 
-    /// <summary>How many times narrower the picture is at <paramref name="zoomLevel"/> (0..1, null taken as zoomed out) than at its widest.</summary>
+    /// <summary>
+    /// How many times narrower the picture is at <paramref name="zoomLevel"/> (0..1, null taken as zoomed out) than at its widest, by the guess
+    /// (<see cref="NarrowingCurve.Guess"/>); a camera whose zoom curve was measured goes by its own (<see cref="NarrowingCurve.For"/>).
+    /// </summary>
     public static double Narrowing(double? zoomLevel) => 1 + (ZoomGain * Math.Clamp(zoomLevel ?? 0, 0, 1));
 
     /// <summary>How far a calibration step moves the old middle of the picture, before its scale: a quarter of the picture.</summary>
@@ -246,9 +248,9 @@ public static class PtzGeometry
     /// true), or, when that is null, toward the end of the range with more room; it is clamped to the range. The step says the amount actually sent, which the
     /// measurement must use, and the amount asked, which <see cref="LacksRoom"/> weighs it against.
     /// </summary>
-    public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel, bool? positive = null)
+    public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel, bool? positive = null, NarrowingCurve? curve = null)
     {
-        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, MaxCalibrationScale) * share * range.Width / Narrowing(zoomLevel);
+        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, MaxCalibrationScale) * share * range.Width / (curve ?? NarrowingCurve.Guess).At(zoomLevel);
         double direction = (positive ?? range.Max - start >= start - range.Min) ? 1 : -1;
         double target = range.Clamp(start + (direction * amount));
         return new PtzCalibrationStep(target, target - start, direction * amount);
@@ -271,14 +273,14 @@ public static class PtzGeometry
     /// has the opposite sign of the move; the same sign is <see cref="PtzCalibrationFault.Inverted"/>. A click within <see cref="CalibrationDeadZone"/> of the
     /// middle, a move of nothing, or a share outside the setting's range is <see cref="PtzCalibrationFault.Unclear"/>.
     /// </summary>
-    public static PtzCalibrationReading CalibratedShare(double sent, double width, double offset, double? zoomLevel)
+    public static PtzCalibrationReading CalibratedShare(double sent, double width, double offset, double? zoomLevel, NarrowingCurve? curve = null)
     {
         if (!double.IsFinite(sent) || !double.IsFinite(width) || !double.IsFinite(offset) || sent == 0 || width <= 0 || Math.Abs(offset) < CalibrationDeadZone)
         {
             return new PtzCalibrationReading(null, PtzCalibrationFault.Unclear);
         }
 
-        double share = -sent * Narrowing(zoomLevel) / (offset * width);
+        double share = -sent * (curve ?? NarrowingCurve.Guess).At(zoomLevel) / (offset * width);
         if (share < 0)
         {
             return new PtzCalibrationReading(null, PtzCalibrationFault.Inverted);
@@ -295,8 +297,8 @@ public static class PtzGeometry
     /// <paramref name="pan"/> (right is positive) and <paramref name="tilt"/> (up is positive), and a zoom step of the same size. Null when the camera
     /// has no relative move for pan and tilt.
     /// </summary>
-    public static PtzCenterPlan? Nudge(double pan, double tilt, double zoom, PtzRelativeSpaces spaces, double? zoomLevel) =>
-        Center(0.5 + (PtzNudge.Step * Math.Clamp(pan, -1, 1)), 0.5 - (PtzNudge.Step * Math.Clamp(tilt, -1, 1)), zoom == 0 ? null : Math.Clamp(zoom, -1, 1) * PtzNudge.Step, spaces, zoomLevel);
+    public static PtzCenterPlan? Nudge(double pan, double tilt, double zoom, PtzRelativeSpaces spaces, double? zoomLevel, NarrowingCurve? curve = null) =>
+        Center(0.5 + (PtzNudge.Step * Math.Clamp(pan, -1, 1)), 0.5 - (PtzNudge.Step * Math.Clamp(tilt, -1, 1)), zoom == 0 ? null : Math.Clamp(zoom, -1, 1) * PtzNudge.Step, spaces, zoomLevel, curve);
 
     /// <summary>
     /// True when two positions agree, member by member, within <paramref name="panTiltTolerance"/> and <paramref name="zoomTolerance"/>.

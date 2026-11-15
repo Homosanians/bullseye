@@ -24,6 +24,8 @@ public sealed record PtzResponseReading(PtzResponse Response, PtzResponseSpeeds 
 /// camera is then (on a pan that turns all the way round, once its seam is seen, always the same way); the position is read every <see cref="ResponsePoll"/> for
 /// <see cref="PtzOptions.ResponseSample"/> after it sets off, and the slope is the axis's rate in position units a second. The rates are kept as they are and
 /// turned into shares of the picture when read, with the calibration of that moment (<see cref="PtzResponse.Speeds"/>).</item>
+/// <item><b>The zoom curve:</b> how many times narrower the picture is at a few zoom levels, from the shift a small turn makes in the live picture at each
+/// (<see cref="ZoomCurveAsync"/>).</item>
 /// </list>
 /// One measurement a camera at a time: a second one meanwhile (a double click, another tab) is 409 <c>ptz-busy</c>. The camera is held under a person's lease of
 /// its own (the client <see cref="ResponseClient"/>) in one script that yields to moves: any control a person presses (a move, a stop, a step, a preset) takes the
@@ -103,6 +105,7 @@ public sealed partial class PtzService
         PtzResponse? kept = null;
         PtzScriptHandle? script = null;
         using var budget = new CancellationTokenSource(options.ResponseBudget, time);
+        DateTimeOffset until = time.GetUtcNow() + options.ResponseBudget;
         try
         {
             script = await ScriptAsync(cameraId, cancellationToken, options.ResponseBudget + TimeSpan.FromSeconds(5), yieldsToMoves: true).ConfigureAwait(false);
@@ -124,7 +127,7 @@ public sealed partial class PtzService
             }
 
             start = position;
-            PtzResponse response = await MeasureAsync(cameraId, ptz, position, Pressed, token).ConfigureAwait(false);
+            PtzResponse response = await MeasureAsync(cameraId, ptz, position, Pressed, until, token).ConfigureAwait(false);
             if (!CanTurnBack(ptz.Node))
             {
                 response = response with
@@ -210,7 +213,7 @@ public sealed partial class PtzService
         }
     }
 
-    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, Func<bool> pressed, CancellationToken token)
+    private async Task<PtzResponse> MeasureAsync(string cameraId, IPtz ptz, PtzPosition start, Func<bool> pressed, DateTimeOffset until, CancellationToken token)
     {
         PtzNode node = ptz.Node;
         var missing = new Dictionary<string, string>();
@@ -239,10 +242,12 @@ public sealed partial class PtzService
         }
 
         double? zoomRate = await ZoomRunAsync(cameraId, ptz, pressed, token).ConfigureAwait(false);
+        IReadOnlyList<NarrowingPoint> narrowing = await ZoomCurveAsync(cameraId, ptz, start, resolved?.PtzViewPanShare ?? PtzGeometry.WidePanShare, missing, until, token).ConfigureAwait(false);
 
         return new PtzResponse
         {
             ZoomRate = zoomRate,
+            ZoomNarrowing = narrowing,
             MeasuredAt = time.GetUtcNow(),
             StepDelay = delay,
             StepTime = stepTime,

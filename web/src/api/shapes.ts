@@ -1027,7 +1027,8 @@ export function isPtzResponse(value: unknown): value is PtzResponse {
     isBoolean(value.panContinuous) &&
     isBoolean(value.tiltContinuous) &&
     isRecord(value.missing) &&
-    Object.values(value.missing).every(isString)
+    Object.values(value.missing).every(isString) &&
+    (value.zoomNarrowsUpTo === undefined || isNullable(isNumber)(value.zoomNarrowsUpTo))
   );
 }
 

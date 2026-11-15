@@ -893,6 +893,11 @@ export interface PtzResponse {
   panContinuous: boolean;
   tiltContinuous: boolean;
   missing: Record<string, string>;
+  /**
+   * How many times narrower the picture is fully zoomed in than at its widest, by the camera's measured zoom curve; null where it was not
+   * measured (`missing.zoomCurve` says why, unless the camera has no zoom). Older boxes leave it out.
+   */
+  zoomNarrowsUpTo?: number | null;
 }
 
 /** Why a camera may not follow (`reason` of `PROBLEM_AUTOTRACK_OFF`). */

@@ -52,8 +52,15 @@ public sealed record PtzResponse
     public double? ZoomRate { get; init; }
 
     /// <summary>
+    /// The camera's zoom curve: how many times narrower its picture is at a few zoom levels (shares of its absolute zoom range) than at
+    /// its widest, measured by the shift a small known turn makes in its live picture at each level. Empty where it was not measured (older measurements, a
+    /// camera without an absolute zoom, no live picture, a failed run); <see cref="Ptz.NarrowingCurve.For"/> then gives the guess.
+    /// </summary>
+    public IReadOnlyList<Ptz.NarrowingPoint> ZoomNarrowing { get; init; } = [];
+
+    /// <summary>
     /// For each part the measurement could not do, why, in plain words (keys <see cref="PtzResponseGaps.Continuous"/>, <see cref="PtzResponseGaps.Steps"/>,
-    /// <see cref="PtzResponseGaps.PutBack"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
+    /// <see cref="PtzResponseGaps.PutBack"/>, <see cref="PtzResponseGaps.ZoomCurve"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
     /// </summary>
     public IReadOnlyDictionary<string, string> Missing { get; init; } = new Dictionary<string, string>();
 
@@ -77,6 +84,12 @@ public sealed record PtzResponse
         {
             missing[PtzResponseGaps.Calibration] =
                 $"Calibrate the view in this camera's PTZ settings ({uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.";
+        }
+
+        // A calibration made zoomed in before the curve was measured went by the guess's narrowing: the person is told, plainly, once there is a curve.
+        if (Ptz.NarrowingCurve.Of(ZoomNarrowing) is not null && (panShare is not null || tiltShare is not null))
+        {
+            missing[PtzResponseGaps.Recalibrate] = "If the camera was calibrated while zoomed in, calibrate it again.";
         }
 
         // Continuous only with a table to drive it by: an axis that is not calibrated has rates but no speeds yet.
@@ -107,6 +120,15 @@ public static class PtzResponseGaps
 
     /// <summary>The camera could not be put back where the measurement began.</summary>
     public const string PutBack = "putBack";
+
+    /// <summary>The zoom curve was not measured, or some of its levels were left out.</summary>
+    public const string ZoomCurve = "zoomCurve";
+
+    /// <summary>
+    /// A note, not a gap: the zoom curve was measured and the view is calibrated, and a calibration made zoomed in before the curve was measured went by the
+    /// guess's narrowing, so it may be off.
+    /// </summary>
+    public const string Recalibrate = "recalibrate";
 }
 
 /// <summary>One read of a camera's position on one axis during a measurement: when, from the command sent, and where.</summary>

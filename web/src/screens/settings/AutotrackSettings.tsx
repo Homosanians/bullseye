@@ -238,8 +238,9 @@ function ResponseFigures({ response }: { response: PtzResponse }) {
           count: steps.length,
         });
   };
-  // What the measurement could not find, in the box's own words (calibration, continuous moves, steps, putting the camera back).
+  // What the measurement could not find, in the box's own words (calibration, continuous moves, steps, putting the camera back, the zoom curve).
   const reasons = Object.entries(response.missing);
+  const zoomNarrowsUpTo = response.zoomNarrowsUpTo ?? null;
   return (
     <>
       <KeyValueList
@@ -274,6 +275,21 @@ function ResponseFigures({ response }: { response: PtzResponse }) {
             label: t('autotrackSettings.tiltSpeeds'),
             value: speeds(response.tiltSpeeds),
           },
+          // The zoom curve, on a camera that zooms: fully zoomed in, how many times narrower the picture is. Not measured, its reason is one of the notes.
+          ...(zoomNarrowsUpTo !== null || response.missing.zoomCurve !== undefined
+            ? [
+                {
+                  key: 'zoom',
+                  label: t('autotrackSettings.zoomNarrowing'),
+                  value:
+                    zoomNarrowsUpTo === null
+                      ? notMeasured
+                      : t('autotrackSettings.zoomNarrows', {
+                          times: Math.round(zoomNarrowsUpTo * 10) / 10,
+                        }),
+                },
+              ]
+            : []),
         ]}
       />
       {reasons.map(([key, reason]) => (

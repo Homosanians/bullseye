@@ -287,6 +287,89 @@ public class AutotrackZoomTests
         Assert.False(AutotrackFollow.TuningFor(BuiltInDefaults.Settings, null).ZoomReadTrusted);
     }
 
+    /// <summary>A 3× optical camera's curve and a 30× one's, as their response measurement would find them.</summary>
+    private static readonly NarrowingCurve ThreeTimes = NarrowingCurve.Of([new(0, 1), new(0.5, 2), new(1, 3)])!;
+
+    private static readonly NarrowingCurve ThirtyTimes = NarrowingCurve.Of([new(0, 1), new(0.5, 15.5), new(1, 30)])!;
+
+    /// <summary>What a follow with zoom off and a trusted read of <paramref name="read"/> sends for <see cref="Right"/> by <paramref name="curve"/>, as <see cref="PanAfter"/> says it.</summary>
+    private static double PanAt(AutotrackMoveKind mode, double read, NarrowingCurve curve)
+    {
+        var controller = new AutotrackController(new AutotrackTuning { Mode = mode, ZoomReadTrusted = true, Narrowing = curve });
+        controller.ReadZoom(read, settled: false);
+        return controller.Next(Right, T0) switch
+        {
+            AutotrackVelocity velocity => velocity.Pan,
+            AutotrackPulse pulse => pulse.Plan.Length.TotalSeconds,
+            var other => throw new InvalidOperationException($"no move: {other}"),
+        };
+    }
+
+    [Theory]
+    [InlineData(AutotrackMoveKind.Continuous)]
+    [InlineData(AutotrackMoveKind.Pulses)]
+    public void The_speeds_at_zoom_follow_the_measured_curve_and_the_guess_where_there_is_none(AutotrackMoveKind mode)
+    {
+        // At 0.5 of its zoom a 3× camera's picture is 2 times narrower: the speeds planned are the guess's where the guess says 2 (at 1/7). At 0.1 a 30×
+        // camera's is 3.9 times narrower, as the guess's at 2.9/7.
+        Assert.Equal(PanAfter(trusted: true, mode, 1.0 / 7), PanAt(mode, 0.5, ThreeTimes), 9);
+        Assert.Equal(PanAfter(trusted: true, mode, 2.9 / 7), PanAt(mode, 0.1, ThirtyTimes), 9);
+        Assert.Equal(PanAfter(trusted: true, mode, 0.5), PanAt(mode, 0.5, NarrowingCurve.Guess), 9);
+    }
+
+    [Fact]
+    public void A_zoom_is_sized_by_the_measured_curve()
+    {
+        // A small person in the middle: the zoom in that doubles their height is far shorter on a 30× camera than the guess, far longer on a 3× one.
+        var middle = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.48, 0.45, 0.04, 0.1), 0, 0, T0);
+        TimeSpan Zoom(NarrowingCurve curve) =>
+            Assert.IsType<AutotrackZoom>(new AutotrackController(new AutotrackTuning { Zoom = true, Narrowing = curve }) { ZoomLevel = 0 }.Next(middle, T0)).Length;
+
+        TimeSpan guessed = Zoom(NarrowingCurve.Guess);
+
+        Assert.True(Zoom(ThirtyTimes) < guessed, $"30x {Zoom(ThirtyTimes)}, guess {guessed}");
+        Assert.True(Zoom(ThreeTimes) > guessed, $"3x {Zoom(ThreeTimes)}, guess {guessed}");
+    }
+
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(0.6)]
+    [InlineData(1.0)]
+    public void A_curve_measured_part_of_the_way_never_zooms_out_to_make_a_small_target_bigger(double level)
+    {
+        // Measured only to half the zoom; the camera is past it, and the person is too small: zoom in, or nothing, never out.
+        NarrowingCurve partial = NarrowingCurve.Of([new(0, 1), new(0.25, 1.5), new(0.5, 2)])!;
+        var middle = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.48, 0.45, 0.04, 0.1), 0, 0, T0);
+        var controller = new AutotrackController(new AutotrackTuning { Zoom = true, Narrowing = partial }) { ZoomLevel = level };
+
+        AutotrackCommand? command = controller.Next(middle, T0);
+
+        Assert.False(command is AutotrackZoom { Velocity: < 0 }, $"zoomed out from {level}");
+        Assert.True(controller.ZoomLevel >= level, $"zoom planned to {controller.ZoomLevel} from {level}");
+    }
+
+    [Fact]
+    public void A_large_target_on_a_curve_measured_part_of_the_way_never_zooms_in()
+    {
+        NarrowingCurve partial = NarrowingCurve.Of([new(0, 1), new(0.25, 1.5), new(0.5, 2)])!;
+        var close = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.46, 0.15, 0.08, 0.8), 0, 0, T0);
+        var controller = new AutotrackController(new AutotrackTuning { Zoom = true, Narrowing = partial }) { ZoomLevel = 0.8 };
+
+        Assert.False(controller.Next(close, T0) is AutotrackZoom { Velocity: > 0 });
+    }
+
+    [Fact]
+    public void A_follow_takes_the_cameras_measured_curve_and_the_guess_without_one()
+    {
+        var measured = new PtzCapabilities { CanMove = true, CanReportPosition = true, TestedAt = T0, Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsoluteZoomWidth = 1 }, Response = new PtzResponse { ZoomRate = 0.4, ZoomNarrowing = [new(0, 1), new(1, 3)] } };
+        var older = measured with { Response = new PtzResponse { ZoomRate = 0.4 } };
+
+        Assert.Equal(3, AutotrackFollow.TuningFor(BuiltInDefaults.Settings, measured).Narrowing.Most);
+        Assert.Equal(3, AutotrackFollow.PulseTuning(BuiltInDefaults.Settings, measured).Narrowing.Most);
+        Assert.Same(NarrowingCurve.Guess, AutotrackFollow.TuningFor(BuiltInDefaults.Settings, older).Narrowing);
+        Assert.Same(NarrowingCurve.Guess, AutotrackFollow.TuningFor(BuiltInDefaults.Settings, null).Narrowing);
+    }
+
     /// <summary><paramref name="seconds"/> into the run: the follow starts on the first box, one latency after the run's start.</summary>
     private static DateTimeOffset T(RigRun run, double seconds) => run.Session.StartedAt + TimeSpan.FromSeconds(seconds);
 }
