@@ -20,6 +20,31 @@ export function rowEvent(row: FeedRow): BoxEventModel {
   };
 }
 
+/**
+ * The event rows with a module's read event folded into its track's card (1g D4): an event row a
+ * module owns as its read (`owns`, a plate or an appearance) is left out when another event row of
+ * the list is about the same object, so a track never gains a second card. The track's card shows
+ * the read through its module's read slot. A read whose track is not in the list (a filter that
+ * found the read alone) stays. Alert and detection rows are never folded.
+ */
+export function foldReads(
+  rows: readonly FeedRow[],
+  owns: (source: string, kind: string) => boolean,
+): readonly FeedRow[] {
+  const isRead = (row: FeedRow) =>
+    row.show === 'event' &&
+    row.objectId !== null &&
+    row.kind !== null &&
+    owns(row.source, row.kind);
+  const tracks = new Set(
+    rows
+      .filter((row) => row.show === 'event' && row.objectId !== null && !isRead(row))
+      .map((row) => row.objectId),
+  );
+  const folded = rows.filter((row) => !(isRead(row) && tracks.has(row.objectId)));
+  return folded.length === rows.length ? rows : folded;
+}
+
 /** The rows' events, once each: the rows of several rules over one event are one mark. */
 export function rowEvents(rows: readonly FeedRow[]): BoxEventModel[] {
   const seen = new Map<string, BoxEventModel>();

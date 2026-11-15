@@ -63,6 +63,25 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>Writes one vector in the caller's transaction (<see cref="EnrichmentStore.WriteAnswer"/>); with <paramref name="orIgnore"/> one already there is left as it is.</summary>
+    internal static void Insert(SqliteConnection connection, SqliteTransaction transaction, Embedding embedding, bool orIgnore)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created);";
+        command.Parameters.AddWithValue("$id", embedding.Id);
+        command.Parameters.AddWithValue("$ownerKind", embedding.OwnerKind);
+        command.Parameters.AddWithValue("$owner", embedding.OwnerId);
+        command.Parameters.AddWithValue("$module", embedding.Module);
+        command.Parameters.AddWithValue("$kind", embedding.Kind);
+        command.Parameters.AddWithValue("$model", embedding.Model);
+        command.Parameters.AddWithValue("$version", embedding.ModelVersion);
+        command.Parameters.AddWithValue("$dim", embedding.Vector.Count);
+        command.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(embedding.Vector));
+        command.Parameters.AddWithValue("$created", embedding.Created.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>The vectors of one owner, of one kind when <paramref name="kind"/> is given, oldest first.</summary>
     public IReadOnlyList<Embedding> ForOwner(string ownerKind, string ownerId, string? kind = null)
     {

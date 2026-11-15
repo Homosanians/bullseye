@@ -237,7 +237,9 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     {
         ModuleTier2 tier2 = module.Tier2!;
         double least = LeastConfidence(tier2, settings);
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Kind == tier2.Kind && read.Confidence >= least))
+        // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
+        // attributes); a value made from the track itself (its direction) is no job's answer.
+        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Source == Tier2Tracks.Source && read.Confidence >= least))
         {
             return;
         }

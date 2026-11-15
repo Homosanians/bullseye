@@ -574,7 +574,8 @@ public sealed class Tier2Dispatcher : BackgroundService
     private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         ITier2Results? results = Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
-        if (results is null || reply.Enrichments.Count == 0)
+        // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
+        if (results is null || (reply.Enrichments.Count == 0 && job.Klass != Tier2Classes.Reindex))
         {
             return true;
         }

@@ -192,6 +192,70 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         return Read(command);
     }
 
+    /// <summary>
+    /// Stores one job's answer about one object, its rows of <paramref name="kind"/> and its vectors of <paramref name="vectorKind"/>, in
+    /// one transaction (1g Task 6): added, a row or vector already there left as it is (a job tried again), or with
+    /// <paramref name="replace"/> (a re-index) the object's rows and vectors of the module and those kinds replaced, none kept when the
+    /// answer has none. False when the object is gone, checked in the same transaction: nothing is written. Rows with crops are not
+    /// taken: their files are the caller's.
+    /// </summary>
+    public bool WriteAnswer(string objectId, string module, string kind, IReadOnlyList<Enrichment> rows, string vectorKind, IReadOnlyList<Embedding> vectors,
+        bool replace)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(vectorKind);
+        ArgumentNullException.ThrowIfNull(vectors);
+        if (rows.Any(row => row.ObjectId != objectId || row.Module != module || row.Kind != kind || row.CropRef is not null)
+            || vectors.Any(vector => vector.OwnerKind != "object" || vector.OwnerId != objectId || vector.Module != module || vector.Kind != vectorKind))
+        {
+            throw new ArgumentException("Every row and vector must be of the object, module and kind given, and no row may name a crop.");
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText = "SELECT EXISTS (SELECT 1 FROM objects WHERE id = $object);";
+                exists.Parameters.AddWithValue("$object", objectId);
+                if (Convert.ToInt64(exists.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0)
+                {
+                    return false;
+                }
+            }
+
+            if (replace)
+            {
+                using SqliteCommand delete = connection.CreateCommand();
+                delete.Transaction = transaction;
+                delete.CommandText = """
+                    DELETE FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind;
+                    DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module;
+                    """;
+                delete.Parameters.AddWithValue("$object", objectId);
+                delete.Parameters.AddWithValue("$module", module);
+                delete.Parameters.AddWithValue("$kind", kind);
+                delete.Parameters.AddWithValue("$vectorKind", vectorKind);
+                delete.ExecuteNonQuery();
+            }
+
+            foreach (Enrichment row in rows)
+            {
+                Insert(connection, transaction, row, orIgnore: true);
+            }
+
+            foreach (Embedding vector in vectors)
+            {
+                EmbeddingStore.Insert(connection, transaction, vector, orIgnore: true);
+            }
+
+            return true;
+        });
+    }
+
     /// <summary>Writes the row if its object is there; false when it is not.</summary>
     private static bool Insert(SqliteConnection connection, SqliteTransaction transaction, Enrichment row, bool orIgnore = false)
     {

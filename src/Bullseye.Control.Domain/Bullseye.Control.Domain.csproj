@@ -5,5 +5,7 @@
   <ItemGroup>
     <!-- 1f Task 12: the first-party module manifests, read for the event kinds their tier-2 work makes (EventRecordPaths.ModuleKinds). -->
     <EmbeddedResource Include="..\Bullseye.Control.Host\Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
+    <!-- 1g Task 6 (D5): smart search's attribute vocabulary, data and add-only. -->
+    <EmbeddedResource Include="SmartSearch\attributes.json" LogicalName="SmartSearch/attributes.json" />
   </ItemGroup>
 </Project>
