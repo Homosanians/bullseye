@@ -218,6 +218,75 @@ public class AutotrackZoomTests
         Assert.False(AutotrackFollow.CanZoom(zooms, PtzStepRoute.None));
     }
 
+    /// <summary>A person right of the dead zone, for the speeds a continuous move plans.</summary>
+    private static readonly TargetSighting Right = new(1, DetectorLabels.Person, new PictureBox(0.78, 0.45, 0.04, 0.1), 0, 0, T0);
+
+    /// <summary>The pan speed a follow with zoom off sends for <see cref="Right"/> after the given zoom reads (a pulse: how long it turns).</summary>
+    private static double PanAfter(bool trusted, AutotrackMoveKind mode = AutotrackMoveKind.Continuous, params double?[] reads)
+    {
+        var controller = new AutotrackController(new AutotrackTuning { Mode = mode, ZoomReadTrusted = trusted });
+        foreach (double? read in reads)
+        {
+            controller.ReadZoom(read, settled: false);
+        }
+
+        return controller.Next(Right, T0) switch
+        {
+            AutotrackVelocity velocity => velocity.Pan,
+            AutotrackPulse pulse => pulse.Plan.Length.TotalSeconds,
+            var other => throw new InvalidOperationException($"no move: {other}"),
+        };
+    }
+
+    [Theory]
+    [InlineData(AutotrackMoveKind.Continuous)]
+    [InlineData(AutotrackMoveKind.Pulses)]
+    public void Zoom_off_a_trusted_read_scales_the_speeds_planned(AutotrackMoveKind mode)
+    {
+        // Parked at 0.3 of its zoom, the camera turns the picture about 3 times faster: a slower speed (or a shorter pulse) is sent for the same offset.
+        double wide = PanAfter(trusted: false, mode);
+        double zoomed = PanAfter(trusted: true, mode, 0.3);
+
+        Assert.True(zoomed > 0 && zoomed < wide, $"zoomed {zoomed}, wide {wide}");
+    }
+
+    [Fact]
+    public void Zoom_off_an_untrusted_read_that_never_moves_leaves_the_speeds_as_they_were()
+    {
+        // No measured zoom and a read that stays at the same figure: maybe a camera that reports a fixed figure, so the speeds stay the widest's.
+        Assert.Equal(PanAfter(trusted: false), PanAfter(trusted: false, AutotrackMoveKind.Continuous, 0.3, 0.3, 0.3));
+    }
+
+    [Fact]
+    public void Zoom_off_a_read_seen_to_move_during_the_follow_is_trusted()
+    {
+        Assert.True(PanAfter(trusted: false, AutotrackMoveKind.Continuous, 0.1, 0.3) < PanAfter(trusted: false));
+    }
+
+    [Fact]
+    public void A_trusted_camera_at_its_widest_or_without_a_zoom_read_moves_as_before()
+    {
+        double before = PanAfter(trusted: false);
+
+        Assert.Equal(before, PanAfter(trusted: true, AutotrackMoveKind.Continuous, 0.0));
+        Assert.Equal(before, PanAfter(trusted: true, AutotrackMoveKind.Continuous, [null]));
+    }
+
+    [Fact]
+    public void The_zoom_read_is_trusted_only_on_a_camera_with_a_zoom_whose_measurement_saw_it_move()
+    {
+        var measured = new PtzCapabilities { CanMove = true, CanReportPosition = true, TestedAt = T0, Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsoluteZoomWidth = 1 }, Response = new PtzResponse { ZoomRate = 0.4 } };
+        var unmeasured = measured with { Response = new PtzResponse() };
+        var noZoom = measured with { Node = measured.Node! with { ContinuousZoom = false, AbsoluteZoomWidth = null } };
+
+        // Whatever autotrack.zoom is: the speeds follow the zoom with it off too.
+        Assert.True(AutotrackFollow.TuningFor(BuiltInDefaults.Settings, measured).ZoomReadTrusted);
+        Assert.True(AutotrackFollow.PulseTuning(BuiltInDefaults.Settings, measured).ZoomReadTrusted);
+        Assert.False(AutotrackFollow.TuningFor(BuiltInDefaults.Settings, unmeasured).ZoomReadTrusted);
+        Assert.False(AutotrackFollow.TuningFor(BuiltInDefaults.Settings, noZoom).ZoomReadTrusted);
+        Assert.False(AutotrackFollow.TuningFor(BuiltInDefaults.Settings, null).ZoomReadTrusted);
+    }
+
     /// <summary><paramref name="seconds"/> into the run: the follow starts on the first box, one latency after the run's start.</summary>
     private static DateTimeOffset T(RigRun run, double seconds) => run.Session.StartedAt + TimeSpan.FromSeconds(seconds);
 }

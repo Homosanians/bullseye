@@ -795,7 +795,8 @@ public sealed class AutotrackService : BackgroundService
             return lostTo;
         }
 
-        if (follow.Tuning.Zoom && !runner.ZoomRead)
+        // Before the first move, how far the camera is zoomed: for the zoom, and for its speeds (zoomed in, they turn the picture faster).
+        if ((follow.Tuning.Zoom || follow.Tuning.ZoomReadTrusted) && !runner.ZoomRead)
         {
             runner.ZoomRead = true;
             follow.Controller.ReadZoom((await _ptz.ReadPlaceAsync(cameraId, runner.Cancel.Token).ConfigureAwait(false))?.ZoomLevel, settled: false);

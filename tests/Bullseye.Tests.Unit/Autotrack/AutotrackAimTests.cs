@@ -252,6 +252,22 @@ public class AutotrackAimTests
         Assert.True(0.32 - camera > Margin, $"left end at {0.32 - camera}");
     }
 
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(0.6)]
+    public void Edges_continuous_zoomed_in_with_zoom_off_does_not_hunt(double zoom)
+    {
+        // A camera parked on a preset zoomed in, autotrack.zoom off: its speeds turn the picture faster by the narrowing there (about 3 times at 0.3). Its zoom
+        // read is trusted (its measurement saw the read move), so the controller plans by the zoomed speeds: the box just narrower than the inner band, shaking,
+        // is brought in without the camera overshooting back and forth (planned at the widest zoom's speeds, it reversed some 20 times).
+        double width = 1 - (2 * Inner) - 0.005;
+        List<(double At, AutotrackCommand Command)> sent = RunContinuous(
+            0.95 - width, 0.95, 30, frame => 0.006 * Math.Sin(frame * 1.7), out _, PtzGeometry.Narrowing(zoom), zoomRead: zoom, zoomReadTrusted: true);
+
+        Assert.Contains(sent, command => command.Command is AutotrackVelocity { Pan: > 0 });
+        Assert.True(PanReversals(sent) <= 1, $"{PanReversals(sent)} reversals");
+    }
+
     /// <summary>How many times the pan sent changed sign (stops left out).</summary>
     private static int PanReversals(List<(double At, AutotrackCommand Command)> sent)
     {
@@ -262,12 +278,15 @@ public class AutotrackAimTests
     /// <summary>
     /// A vehicle standing still that really spans <paramref name="left"/> to <paramref name="right"/> of the home picture (cut off at the picture's edges), followed
     /// by continuous moves for <paramref name="seconds"/>: a frame every 100 ms, each move taking effect after the command delay at its speed's image speed, and
-    /// running out after the timeout, the camera <paramref name="speedScale"/> times as fast as its tuning says. <paramref name="jitter"/> shakes the box by frame. <paramref name="camera"/>: how far the view turned right in the end.
+    /// running out after the timeout, the camera <paramref name="speedScale"/> times as fast as its tuning says. <paramref name="jitter"/> shakes the box by frame. <paramref name="zoomRead"/>: the camera's zoom read, given once before the first frame. <paramref name="camera"/>: how far the view turned right in the end.
     /// </summary>
-    private static List<(double At, AutotrackCommand Command)> RunContinuous(double left, double right, double seconds, Func<int, double> jitter, out double camera, double speedScale = 1)
+    private static List<(double At, AutotrackCommand Command)> RunContinuous(
+        double left, double right, double seconds, Func<int, double> jitter, out double camera, double speedScale = 1, double? zoomRead = null, bool zoomReadTrusted = false)
     {
-        AutotrackTuning tuning = Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges);
+        AutotrackTuning tuning = Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges) with { ZoomReadTrusted = zoomReadTrusted };
+
         var controller = new AutotrackController(tuning);
+        controller.ReadZoom(zoomRead, settled: false);
         var sent = new List<(double At, AutotrackCommand Command)>();
         const double tick = 0.01;
         camera = 0;
