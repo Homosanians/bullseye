@@ -97,7 +97,8 @@ public sealed class AutotrackFollow
     public PictureBox Box { get; private set; }
 
     /// <summary>
-    /// One box of the AI host's target stream at <paramref name="now"/>. A box of another track (one replaced by a retake) is ignored. A lost box whose track
+    /// One box of the AI host's target stream at <paramref name="now"/>. A box of another track (one replaced by a retake), and a stopped or undone box stamped
+    /// before this follow started (the follow before's, of the same track), are ignored. A lost box whose track
     /// ended starts the lost window; one whose follow was stopped or given up on the AI host ends the follow there (<see cref="AutotrackDecision.AiEnded"/>).
     /// </summary>
     public AutotrackDecision Target(TargetBox box, DateTimeOffset now)
@@ -110,6 +111,14 @@ public sealed class AutotrackFollow
 
         if (box.Lost && box.Reason is LostReasons.Stopped or LostReasons.Undone)
         {
+            if (DateTimeOffset.FromUnixTimeMilliseconds(box.AtUnixMs) < Session.StartedAt)
+            {
+                // The last box of a follow before this one, late: the AI host keeps a track's id across follows, so a click on the object just stopped picks
+                // the same id, and that follow's stop (stamped with the last frame before it) must not end this one. An ended track is never picked again
+                // (track numbers are not reused), so an ended box of this id is this follow's own, however early its frame.
+                return new AutotrackDecision(null, null, Session.State);
+            }
+
             return new AutotrackDecision(null, null, Session.State, AiEnded: true);
         }
 

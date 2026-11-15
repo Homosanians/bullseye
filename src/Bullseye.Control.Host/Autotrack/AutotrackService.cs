@@ -963,7 +963,7 @@ public sealed class AutotrackService : BackgroundService
         {
             EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
             var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
-            runner.Range.Read(place.Position, place.Pan, place.Tilt, axes, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare);
+            runner.Range.Read(place.Position, place.Pan, place.Tilt, axes, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare, PtzRangeWatch.Asked(command));
         }
 
         return null;

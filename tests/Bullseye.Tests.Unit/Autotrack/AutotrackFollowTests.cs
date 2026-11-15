@@ -19,8 +19,8 @@ public class AutotrackFollowTests
     private static FrameBox PersonAt(double x, double y) =>
         new() { X1 = (float)(x - 0.04), Y1 = (float)(y - 0.105), X2 = (float)(x + 0.04), Y2 = (float)(y + 0.195) };
 
-    private static AutotrackFollow Follow(AutotrackTuning tuning, double x = 0.5, double y = 0.5) =>
-        new("gate", new FollowReply { TrackId = "gate:7", Label = DetectorLabels.Person, Box = PersonAt(x, y) }, T0, tuning, FollowLimits.Default, AutotrackStarter.Person("u1", "Anna"));
+    private static AutotrackFollow Follow(AutotrackTuning tuning, double x = 0.5, double y = 0.5, DateTimeOffset? started = null) =>
+        new("gate", new FollowReply { TrackId = "gate:7", Label = DetectorLabels.Person, Box = PersonAt(x, y) }, started ?? T0, tuning, FollowLimits.Default, AutotrackStarter.Person("u1", "Anna"));
 
     private static TargetBox Box(double x, double y, DateTimeOffset at, bool matched = true, bool lost = false, string reason = "", string track = "gate:7") =>
         new() { CameraId = "gate", TrackId = track, Box = PersonAt(x, y), AtUnixMs = at.ToUnixTimeMilliseconds(), Matched = matched, Lost = lost, Reason = reason };
@@ -97,6 +97,26 @@ public class AutotrackFollowTests
         Assert.False(replaced.AiEnded);
         Assert.Null(other.Command);
         Assert.True(undone.AiEnded);
+    }
+
+    [Fact]
+    public void A_late_lost_box_of_the_follow_before_does_not_end_a_new_follow_of_the_same_track()
+    {
+        // The follow before was stopped at T0 + 1.9 s; a click at T0 + 2 s picks the same object, which keeps its track id on the AI host.
+        DateTimeOffset started = T0 + TimeSpan.FromSeconds(2);
+        AutotrackFollow follow = Follow(Continuous, started: started);
+        DateTimeOffset stoppedAt = started - TimeSpan.FromMilliseconds(100);
+
+        AutotrackDecision stopped = follow.Target(Box(0.5, 0.5, stoppedAt, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Stopped), started + TimeSpan.FromMilliseconds(50));
+        AutotrackDecision undone = follow.Target(Box(0.5, 0.5, stoppedAt, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Undone), started + TimeSpan.FromMilliseconds(60));
+
+        Assert.False(stopped.AiEnded);
+        Assert.False(undone.AiEnded);
+        Assert.Equal(FollowState.Following, undone.State);
+
+        // The new follow's own stop, stamped after it started, still ends it.
+        DateTimeOffset later = started + TimeSpan.FromMilliseconds(300);
+        Assert.True(follow.Target(Box(0.5, 0.5, later, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Stopped), later).AiEnded);
     }
 
     [Fact]
@@ -247,8 +267,8 @@ public class AutotrackFollowTests
         var range = new PtzRangeWatch();
 
         // A dome whose pan turns all the way round, moving right past 0.97 and 0.99: no end is known, so it has all the room it needs.
-        range.Read(new PtzPoint(0.97, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
-        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        range.Read(new PtzPoint(0.97, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
+        range.Read(new PtzPoint(0.99, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
         AutotrackFollow across = Follow(new AutotrackTuning { Mode = AutotrackMoveKind.Steps });
         across.Controller.Blocked = range.Blocked;
         across.Controller.Room = range.Room;
@@ -261,11 +281,60 @@ public class AutotrackFollowTests
 
         // A camera held at its top in two reads has an end there: from then on its room near it is what is left.
         var stops = new PtzRangeWatch();
-        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
-        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
-        stops.Read(new PtzPoint(0.95, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25);
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
+        stops.Read(new PtzPoint(1, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (1, 0));
+        stops.Read(new PtzPoint(0.95, 0, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (-1, 0));
 
         Assert.Equal(0.1, stops.Room.Right, 6);
+    }
+
+    [Fact]
+    public void A_tilt_only_step_with_pan_resting_at_its_seam_learns_no_pan_end_and_a_pan_only_step_no_tilt_end()
+    {
+        var pan = new PtzSpan(-1, 1);
+        var tilt = new PtzSpan(-1, 1);
+        (double Right, double Up) up = (0, 1);
+        (double Right, double Up) right = (1, 0);
+
+        // A dome whose pan turns all the way round, resting at its seam (1) while tilt-only steps run up into the tilt's top: pan never asked, so no pan end.
+        var seam = new PtzRangeWatch();
+        seam.Read(new PtzPoint(1, 0.9, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
+        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
+        seam.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, up);
+        seam.Read(new PtzPoint(0.95, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, 0));
+
+        Assert.Equal(double.PositiveInfinity, seam.Room.Right);
+        Assert.False(seam.Blocked.Right);
+        Assert.Equal(0, seam.Room.Up, 6);
+
+        // Pan-only steps with tilt held at its top learn no tilt end; a pan asked right that does not change learns the pan end.
+        var flat = new PtzRangeWatch();
+        flat.Read(new PtzPoint(0.9, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, right);
+
+        Assert.False(flat.Blocked.Up);
+        Assert.Equal(double.PositiveInfinity, flat.Room.Up);
+        Assert.True(flat.Blocked.Right);
+        Assert.Equal(0, flat.Room.Right, 6);
+
+        // The pan end, once blocked, stays blocked through a tilt-only step that leaves pan where it is.
+        flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, -1));
+        Assert.True(flat.Blocked.Right);
+
+        // With the axes swapped the picture's up turns the camera's pan: a picture-up step learns the pan end, a picture-right one does not.
+        var swap = new PtzAxes(true, false, false);
+        var swappedUp = new PtzRangeWatch();
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
+        var swappedRight = new PtzRangeWatch();
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
+
+        Assert.True(swappedUp.Blocked.Up);
+        Assert.Equal(0, swappedUp.Room.Up, 6);
+        Assert.False(swappedRight.Blocked.Up);
+        Assert.Equal(double.PositiveInfinity, swappedRight.Room.Up);
     }
 
     [Fact]
