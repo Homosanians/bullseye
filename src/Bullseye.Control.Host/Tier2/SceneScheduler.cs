@@ -53,6 +53,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     private readonly Dictionary<(string Camera, string Module), CameraScenes> _state = [];
     private readonly Channel<Trigger> _triggers = Channel.CreateUnbounded<Trigger>(new UnboundedChannelOptions { SingleReader = true });
     private IDisposable? _subscription;
+    private DateTimeOffset _nextTicks = DateTimeOffset.MinValue;
 
     /// <param name="modules">The modules to schedule for: those of them that declare scenes are used.</param>
     public SceneScheduler(IEnumerable<ModuleManifest> modules, Tier2JobStore queue, SettingsStore settings, SceneJobOrigins origins, TimeProvider time, ILoggerFactory loggers)
@@ -77,6 +78,12 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
 
     /// <summary>The camera's picture now, small and grey (the AI host's copy of its last frame); null when there is none.</summary>
     public Func<string, CancellationToken, Task<PictureSample?>>? Picture { get; init; }
+
+    /// <summary>
+    /// How often the cameras' ticks are looked at (a read of the cameras and of each one's settings): the least interval is a minute, so
+    /// a tick a few seconds late costs nothing, and a box with the module off reads its cameras only this often. Triggers are taken each pass.
+    /// </summary>
+    public TimeSpan TicksEvery { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Where the motion episodes' ends are heard. Without it, none.</summary>
     public IEventBus? Bus { get; init; }
@@ -124,11 +131,13 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
             }
         }
 
-        if (Cameras is null)
+        DateTimeOffset now = _time.GetUtcNow();
+        if (Cameras is null || now < _nextTicks)
         {
             return;
         }
 
+        _nextTicks = now + TicksEvery;
         foreach (string camera in Cameras())
         {
             foreach (ModuleManifest module in _modules)

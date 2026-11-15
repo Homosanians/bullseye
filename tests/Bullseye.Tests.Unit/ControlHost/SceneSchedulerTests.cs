@@ -56,6 +56,7 @@ public sealed class SceneSchedulerTests : IDisposable
         _picture = Pattern(0);
         _scheduler = new SceneScheduler(registry.All, _jobs, _settings, _origins, _harness.Time, _harness.Loggers)
         {
+            TicksEvery = TimeSpan.Zero,
             Cameras = () => [Camera],
             Picture = (_, _) =>
             {
@@ -470,6 +471,7 @@ public sealed class SceneSchedulerTests : IDisposable
         Settings(new SettingsLayer { SmartSearch = true, SmartSearchSceneInterval = TimeSpan.FromSeconds(60) });
         using var withoutModels = new SceneScheduler(ModuleRegistry.Builtin().All, _jobs, _settings, _origins, _harness.Time, _harness.Loggers)
         {
+            TicksEvery = TimeSpan.Zero,
             Cameras = () => [Camera],
             ModelsPresent = _ => false,
             Picture = (_, _) => Task.FromResult<PictureSample?>(_picture),
