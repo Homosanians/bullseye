@@ -767,6 +767,7 @@ export function createMockControlPlane(
     zone: () => boxZone(),
     savedFilter: (filterId, event) => filters.passes(filterId, event),
     savedCritical: (filterId) => filters.critical(filterId),
+    zoneUsers: (cameraId, zone) => filters.zoneUsers(cameraId, zone),
     countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
     detectionModel: () => {
       const model = settingsStore.globalValue('detection.model');

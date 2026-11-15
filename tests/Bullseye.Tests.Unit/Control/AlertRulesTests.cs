@@ -12,9 +12,9 @@ public class AlertRulesTests
 {
     private static readonly DateTimeOffset Monday9 = new(2026, 11, 2, 9, 0, 0, TimeSpan.Zero);
     private static readonly ZonePoint[] Square = [new(0, 0), new(1, 0), new(1, 1)];
-    private static readonly Zone GateZone = new("z-gate", "Gate", ZoneKind.Alert, Square, ["person"], null, null, "zone-1");
-    private static readonly Zone StreetZone = new("z-street", "Street", ZoneKind.Alert, Square, [], null, null, "zone-2");
-    private static readonly Zone YardGate = new("z-yard-gate", "gate", ZoneKind.Alert, Square, [], null, null, "zone-1");
+    private static readonly Zone GateZone = new("z-gate", "Gate", ZoneKind.Zone, Square, ["person"], null, null, "zone-1");
+    private static readonly Zone StreetZone = new("z-street", "Street", ZoneKind.Zone, Square, [], null, null, "zone-2");
+    private static readonly Zone YardGate = new("z-yard-gate", "gate", ZoneKind.Zone, Square, [], null, null, "zone-1");
     private static readonly CameraZones Gate = new([GateZone, StreetZone], true, DetectorLabels.All);
     private static readonly CameraZones Yard = new([YardGate], true, DetectorLabels.All);
 

@@ -116,6 +116,29 @@ export function newFilterDraft(me: { id: string } | null, now = new Date()): Sav
   };
 }
 
+/**
+ * "Make a filter for this zone"'s draft: a new filter of the camera and its zone (by
+ * id), named after the zone; not on the box until Save, like "+ New filter"'s.
+ */
+export function zoneFilterDraft(
+  me: { id: string } | null,
+  zone: { cameraId: string; zoneId: string; name: string },
+  now = new Date(),
+): SavedFilter {
+  const draft = newFilterDraft(me, now);
+  return {
+    ...draft,
+    name: zone.name.trim() === '' ? draft.name : zone.name.trim(),
+    conditions: {
+      version: 1,
+      all: [
+        { kind: 'camera', include: [zone.cameraId], leaveOut: [] },
+        { kind: 'zone', include: [{ id: zone.zoneId }], leaveOut: [] },
+      ],
+    },
+  };
+}
+
 /** Whether I may change a filter: never a built-in; a public one as an admin; a private one as its owner. */
 export function mayWrite(
   filter: SavedFilter,
@@ -1007,7 +1030,7 @@ function useZones(cameras: readonly SheetCamera[]): FoundZones {
       ids.map((id) =>
         api.getZones(id).then(
           (list) =>
-            list.filter((zone) => zone.kind === 'alert').map((zone) => ({ ...zone, cameraId: id })),
+            list.filter((zone) => zone.kind === 'zone').map((zone) => ({ ...zone, cameraId: id })),
           () => null,
         ),
       ),

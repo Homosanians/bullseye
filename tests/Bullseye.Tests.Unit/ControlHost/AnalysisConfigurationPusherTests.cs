@@ -45,7 +45,7 @@ public sealed class AnalysisConfigurationPusherTests
         MediaLinkTests.AddCamera(host, "gate");
         host.Services.GetRequiredService<ZoneStore>().Replace(
             "gate",
-            [new Zone("z-1", "Path", ZoneKind.Alert, [new ZonePoint(0, 0), new ZonePoint(1, 0), new ZonePoint(1, 1)], [DetectorLabels.Person], null, null, "accent")]);
+            [new Zone("z-1", "Path", ZoneKind.Zone, [new ZonePoint(0, 0), new ZonePoint(1, 0), new ZonePoint(1, 1)], [DetectorLabels.Person], null, null, "accent")]);
         settings.SaveGlobal(settings.Global() with { DetectionEnabled = true });
         AnalysisConfiguration current = await ai.NextAsync(pushed => pushed.Cameras.Any(camera => camera.Zones.Count == 1));
         int pushes = ai.Applied.Count;

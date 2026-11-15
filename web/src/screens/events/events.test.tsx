@@ -518,6 +518,21 @@ test('+ New filter opens an editor for a draft; back to the results leaves nothi
   expect(filterNames()).not.toContain('New filter');
 });
 
+test('make a filter for this zone opens a new filter of the camera and zone, on a wide screen and a phone', async () => {
+  const path = '?newFilterCamera=gate&newFilterZone=zone-gate&newFilterName=Gate';
+  const wide = renderEvents(path, 1600);
+  // Its editor, named after the zone, holds the camera and the zone; nothing is saved until Save.
+  expect(await screen.findByRole('region', { name: 'Gate: conditions' })).toBeInTheDocument();
+  expect(wide.box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
+  wide.unmount();
+
+  renderEvents(path, 375);
+  const dialog = await screen.findByRole('dialog', { name: 'New filter' });
+  expect(
+    await within(dialog).findByRole('region', { name: 'Gate: conditions' }),
+  ).toBeInTheDocument();
+});
+
 test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {
   const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText(/results?$/);

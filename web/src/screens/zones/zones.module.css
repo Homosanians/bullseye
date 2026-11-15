@@ -92,6 +92,18 @@
   cursor: move;
 }
 
+/* Where a dragged corner snaps: a ring on the target before the corner is let go. */
+.zoneSnapRing {
+  position: absolute;
+  width: calc(var(--space-4) + var(--space-1));
+  height: calc(var(--space-4) + var(--space-1));
+  transform: translate(-50%, -50%);
+  border: calc(var(--border-width) * 2) solid var(--color-text-on-overlay);
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--border-width) var(--color-thumb-overlay);
+  pointer-events: none;
+}
+
 .zoneLabel {
   position: absolute;
   max-width: 100%;
@@ -265,11 +277,35 @@
   backdrop-filter: var(--blur-chrome);
 }
 
-/* An alert zone's rule, in place of its labels and hours: the rule's name, then "Edit its filter". */
-.zoneRuleLine {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+/*
+ * A zone's "Used by": the filters that refer to it, one link a line, then "Make a
+ * filter for this zone". Its words start on the control's line, as a field's value does.
+ */
+.zoneUsedBy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
   min-height: var(--size-control);
+  justify-content: center;
+  min-width: 0;
+}
+
+.zoneUsedByList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.zoneUsedByList a {
+  overflow-wrap: anywhere;
+}
+
+.zoneUsedByNote {
+  margin: 0;
+  color: var(--color-text-secondary);
 }

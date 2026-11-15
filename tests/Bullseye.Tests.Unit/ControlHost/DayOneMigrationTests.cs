@@ -27,7 +27,7 @@ public sealed class DayOneMigrationTests
         Assert.True(settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = true }).IsSaved);
         Assert.True(settings.SaveCamera("yard", new SettingsLayer { DetectionEnabled = true }).IsSaved);
         Assert.True(settings.SaveGlobal(new SettingsLayer { PtzAwayAlerts = false }).IsSaved);
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate", "the Gate", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate", "the Gate", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
         host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -88,7 +88,7 @@ public sealed class DayOneMigrationTests
         Assert.Throws<SqliteException>(() => Migration(host, () => "same").Run());
 
         // Saved while day one waits for the next start: the write-through makes the Gate's rule.
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate", "the Gate", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate", "the Gate", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
         Assert.True(Migration(host).Run());
 
         Assert.Equal(

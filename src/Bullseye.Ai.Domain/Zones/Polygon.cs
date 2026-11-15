@@ -65,7 +65,7 @@ public sealed class Polygon
     }
 }
 
-/// <summary>One zone of a camera. <paramref name="Kind"/> is alert, exclude or motion_mask; <paramref name="MinBoxHeight"/> is a fraction of the frame height, null for the camera's value.</summary>
+/// <summary>One zone of a camera. <paramref name="Kind"/> is zone, object_mask or motion_mask (<see cref="ZoneKinds"/>, which reads the older names too); <paramref name="Labels"/> are an object mask's, none for every label; <paramref name="MinBoxHeight"/> is a fraction of the frame height, null for the camera's value.</summary>
 public sealed record ZoneSpec(string Id, string Kind, Polygon Shape, IReadOnlyList<string> Labels, float? MinBoxHeight);
 
 /// <summary>One stay of a track in a zone. <paramref name="Out"/> is null while it is still inside.</summary>

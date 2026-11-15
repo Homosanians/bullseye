@@ -9,10 +9,9 @@ import type { Places } from './places';
 const zone = (id: string, name: string): Zone => ({
   id,
   name,
-  kind: 'alert',
+  kind: 'zone',
   points: [],
   labels: [],
-  schedule: null,
   minBoxHeight: null,
   color: 'zone-1',
 });

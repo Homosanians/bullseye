@@ -26,9 +26,9 @@ import { useSettingsScope } from '../settings/useSettingsScope';
 import { PICTURE_LATE, pictureWords, wakeText, ZONE_PICTURE_WAIT_MS } from './ZoneEditor';
 
 /*
- * The zone editor in a camera's side panel. The mocked box gives `gate` an alert zone "Gate"
- * (person, evenings) and an exclusion zone "Street" (5 %); every other camera has none, and
- * `yard` has PTZ.
+ * The zone editor in a camera's side panel. The mocked box gives `gate` a zone "Gate" (its day one
+ * rule's filter refers to it) and an object mask "Street" (vehicles, 5 %); every other camera has
+ * none, and `yard` has PTZ.
  */
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -137,46 +137,72 @@ test('the zones of the camera are drawn with their names', async () => {
   expect(within(picture).getAllByRole('button', { name: /^Corner \d of Gate$/ })).toHaveLength(4);
 });
 
-test('a saved alert zone names its rule in place of its labels and hours', async () => {
+test('a zone lists the filters that use it and makes a filter for itself', async () => {
   const { user, zones } = await openZones('gate');
   await choose(user, zones, 'Gate');
-  // Since the Rules tab the labels and hours are the rule's, edited there alone.
-  expect(await within(zones).findByText('Through the rule Gate')).toBeInTheDocument();
-  expect(within(zones).getByRole('link', { name: 'Edit its filter' })).toHaveAttribute(
+  // A zone carries no labels or hours; the filters that refer to it say what matters.
+  const usedBy = await within(zones).findByTestId('zone-used-by');
+  expect(within(usedBy).getByRole('link', { name: 'Gate' })).toHaveAttribute(
     'href',
     '#/events?filter=rule-gate',
   );
   expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
   expect(within(zones).queryByRole('radiogroup', { name: 'Schedule' })).toBeNull();
+  await user.click(within(usedBy).getByRole('button', { name: 'Make a filter for this zone' }));
+  expect(window.location.hash).toBe(
+    '#/events?newFilterCamera=gate&newFilterZone=zone-gate&newFilterName=Gate',
+  );
 
+  // An object mask hides the types ticked, every type when none; it is used by no filter.
   await choose(user, zones, 'Street');
-  expect(within(zones).queryByTestId('zone-rule')).toBeNull();
-  expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
-  expect(within(zones).queryByRole('grid', { name: 'Hours of the week' })).toBeNull();
+  expect(within(zones).queryByTestId('zone-used-by')).toBeNull();
+  const hides = within(zones).getByRole('group', { name: 'Hides' });
+  expect(within(hides).getByRole('checkbox', { name: 'Vehicle' })).toBeChecked();
+  expect(within(hides).getByRole('checkbox', { name: 'Person' })).not.toBeChecked();
 });
 
-test('saving the zones tab after a rule edit keeps the rule labels and schedule', async () => {
-  const { user, zones, panel, puts, client } = await openZones('gate');
-  // The Gate's rule is edited in Rules: vehicles too, at all hours.
-  const gate = (await client.listAlertRules()).find((rule) => rule.id === 'rule-gate');
-  if (!gate) throw new Error('no Gate rule');
-  await client.updateAlertRule(gate.id, {
-    ...gate,
-    conditions: { ...gate.conditions, labels: { include: ['person', 'vehicle'], leaveOut: [] } },
-    schedule: null,
-  });
+test('a filter is made only once the zone edits are saved, so none is dropped on the way', async () => {
+  const { user, zones } = await openZones('gate');
   await choose(user, zones, 'Street');
-  const name = within(zones).getByRole('textbox', { name: 'Name' });
-  await user.type(name, ' 2');
+  await user.type(within(zones).getByRole('textbox', { name: 'Name' }), ' 2');
+  await choose(user, zones, 'Gate');
+  const usedBy = await within(zones).findByTestId('zone-used-by');
+  expect(
+    within(usedBy).getByText('Save your zone changes to make a filter for this zone.'),
+  ).toBeInTheDocument();
+  expect(within(usedBy).queryByRole('button', { name: 'Make a filter for this zone' })).toBeNull();
+});
+
+test('a save that leaves filters without their zone asks first, and Keep editing saves nothing', async () => {
+  const { user, zones, panel, puts } = await openZones('gate');
+  await choose(user, zones, 'Gate');
+  await user.click(within(zones).getByRole('radio', { name: 'Object mask' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Filters use this zone' });
+  expect(dialog).toHaveTextContent('1 filter uses a zone this save removes or makes a mask.');
+  await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+  expect(puts).toHaveLength(0);
+  expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
+
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await user.click(
+    within(await screen.findByRole('dialog', { name: 'Filters use this zone' })).getByRole(
+      'button',
+      { name: 'Save anyway' },
+    ),
+  );
   await waitFor(() => {
     expect(puts).toHaveLength(1);
   });
-  // The zones went back as read (the rule's labels and hours), and the rule kept its edit.
-  const after = (await client.listAlertRules()).find((rule) => rule.id === 'rule-gate');
-  expect(after?.conditions.labels.include).toEqual(['person', 'vehicle']);
-  expect(after?.schedule).toBeNull();
-  expect(within(panel).queryByText(/Edit it in the alert rule/)).toBeNull();
+  expect(puts[0]?.[0]?.kind).toBe('object_mask');
+});
+
+test('a new zone is saved before a filter can be made for it', async () => {
+  const { user, zones } = await openZones('porch');
+  await user.click(within(zones).getByRole('button', { name: 'Add zone' }));
+  const usedBy = await within(zones).findByTestId('zone-used-by');
+  expect(within(usedBy).getByText('Save the zone to make a filter for it.')).toBeInTheDocument();
+  expect(within(usedBy).queryByRole('button', { name: 'Make a filter for this zone' })).toBeNull();
 });
 
 test('the zones have no save of their own: the panel save bar is the one save', async () => {
@@ -514,7 +540,7 @@ test('a ptz camera shows the home view note and the away alerts switch off by de
   const { zones, panel } = await openZones('yard');
   expect(
     await within(panel).findByText(
-      'Zones belong to the home view: use Go home and take the picture before drawing. Away from home, zone alerts pause; detection continues.',
+      'Zones belong to the home view: use Go home and take the picture before drawing. Away from home, zones and masks pause; detection continues.',
     ),
   ).toBeInTheDocument();
   const away = await within(panel).findByRole('switch', {
@@ -537,23 +563,21 @@ test('a camera without ptz has no home view note', async () => {
   ).toBeNull();
 });
 
-test('a detecting camera without an alert zone says the whole picture alerts', async () => {
+test('saving a first zone on a detecting camera says nothing about alerts', async () => {
   const { panel, zones, user } = await openZones('porch', {
     before: (client) =>
       client.updateCameraSettings('porch', { values: { 'detection.enabled': true } }),
   });
-  const line = 'No alert zone yet: the whole picture alerts. Draw one to alert only there.';
-  expect(await within(panel).findByText(line)).toBeInTheDocument();
-  // A new zone starts as an alert zone in the middle; the line goes once it is saved.
+  // Zones are places: no zone, or a first one, changes what notifies.
+  await within(zones).findByRole('button', { name: 'Add zone' });
+  expect(within(panel).queryByText(/alert/i)).toBeNull();
   await user.click(within(zones).getByRole('button', { name: 'Add zone' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  await waitFor(() => {
-    expect(within(panel).queryByText(line)).toBeNull();
-  });
   // The Save that went with the zones leaves the focus in the panel, not on the page's body.
   await waitFor(() => {
     expect(document.body).not.toHaveFocus();
   });
+  expect(within(panel).queryByText(/whole picture alerts/)).toBeNull();
 });
 
 test('a picture that never comes ends its loading with words, on a camera with no home', async () => {

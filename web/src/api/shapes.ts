@@ -1843,8 +1843,6 @@ export function isFootageDays(value: unknown): value is FootageDays {
 // ---------- Phase 1d ----------
 
 const isUnit = (value: unknown): value is number => isNumber(value) && value >= 0 && value <= 1;
-const isScheduleDay = (value: unknown): value is string =>
-  isString(value) && /^[01]{24}$/.test(value);
 
 function isZonePoint(value: unknown): value is ZonePoint {
   return isRecord(value) && isUnit(value.x) && isUnit(value.y);
@@ -1860,12 +1858,11 @@ export function isZone(value: unknown): value is Zone {
     value.points.every(isZonePoint) &&
     Array.isArray(value.labels) &&
     value.labels.every((label) => isOneOf(DETECTOR_LABELS, label)) &&
-    (value.schedule === null ||
-      (Array.isArray(value.schedule) &&
-        value.schedule.length === 7 &&
-        value.schedule.every(isScheduleDay))) &&
     isNullable(isNumber)(value.minBoxHeight) &&
-    isString(value.color)
+    isString(value.color) &&
+    (value.usedBy === undefined ||
+      (Array.isArray(value.usedBy) &&
+        value.usedBy.every((user) => isRecord(user) && isString(user.id) && isString(user.name))))
   );
 }
 

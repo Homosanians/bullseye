@@ -2,8 +2,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
-using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -17,14 +17,18 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>A corner of a zone: fractions 0 to 1 of the sub-stream picture, from its top left.</summary>
 public sealed record ZonePointModel(double X, double Y);
 
+/// <summary>A filter that refers to a zone: its id and name, for the zone editor's "Used by".</summary>
+public sealed record ZoneUserModel(string Id, string Name);
+
 /// <summary>
-/// A zone (1d D9), as the zones routes answer it and take it. <paramref name="Kind"/> is <c>alert</c>, <c>exclude</c> or
-/// <c>motion_mask</c>; <paramref name="Labels"/> (person, vehicle, animal) and <paramref name="Schedule"/> (7 strings of 24
-/// <c>0</c>/<c>1</c>, Monday first, in the box's time zone; null is always) belong to an alert zone; <paramref name="MinBoxHeight"/>
-/// is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>; <paramref name="Color"/> names a
-/// colour token. A zone sent without an id, or with one this camera's zones do not have, is given a new id. <paramref name="RuleId"/>,
-/// in an answer only: the alert rule made from an alert zone, whose labels and schedule the zone answers and which alone
-/// edits them since the Rules tab (15f); null for any other zone, or when the rule was edited to name other zones.
+/// A zone (1d D9), as the zones routes answer it. <paramref name="Kind"/> is <c>zone</c> (a place: it tags detections, and
+/// filters refer to it), <c>object_mask</c> (an object of its <paramref name="Labels"/>, every label when none, is no detection there) or
+/// <c>motion_mask</c>. A zone carries no labels or schedule: they live on filters, so a zone and a motion mask answer no
+/// labels. <paramref name="MinBoxHeight"/> is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>;
+/// <paramref name="Color"/> names a colour token. <paramref name="UsedBy"/>: the filters the signed-in user may use (the built-in and
+/// public ones and their own) that refer to it (<see cref="ZoneUses"/>), by name; never anyone else's private filter.
+/// <paramref name="Schedule"/> is always null, kept for one release so that a tab of the web app from before a project decision, which
+/// reads it, still loads the zones; remove it in the release after.
 /// </summary>
 public sealed record ZoneModel(
     string Id,
@@ -32,26 +36,28 @@ public sealed record ZoneModel(
     string Kind,
     IReadOnlyList<ZonePointModel> Points,
     IReadOnlyList<string> Labels,
-    IReadOnlyList<string>? Schedule,
     double? MinBoxHeight,
     string Color,
-    string? RuleId = null);
+    IReadOnlyList<ZoneUserModel> UsedBy,
+    IReadOnlyList<string>? Schedule = null);
 
 /// <summary>A corner of a zone as sent: both coordinates are needed, so one left out is refused on its point rather than read as 0.</summary>
 public sealed record ZonePointRequest(double? X, double? Y);
 
 /// <summary>
-/// A zone as <c>PUT devices/{id}/zones</c> takes it: <see cref="ZoneModel"/>, with the id optional. A new zone is sent without one,
-/// and a zone keeps its id only when it is one of this camera's (the server makes the others).
+/// A zone as <c>PUT devices/{id}/zones</c> takes it: <see cref="ZoneModel"/> without <c>usedBy</c>, the id optional. A new zone is sent
+/// without one, and a zone keeps its id only when it is one of this camera's (the server makes the others). An older client's values are
+/// still taken: the kinds <c>alert</c> and <c>exclude</c> are read as <c>zone</c> and <c>object_mask</c>, and a zone's labels and
+/// <paramref name="Schedule"/> are dropped (a mask's schedule is refused: a mask has none).
 /// </summary>
 public sealed record ZoneRequest(
     string Name,
     string Kind,
     IReadOnlyList<ZonePointRequest> Points,
-    IReadOnlyList<string> Labels,
-    IReadOnlyList<string>? Schedule,
     double? MinBoxHeight,
     string Color,
+    IReadOnlyList<string>? Labels = null,
+    IReadOnlyList<string>? Schedule = null,
     string? Id = null);
 
 /// <summary>
@@ -68,7 +74,7 @@ public sealed record ZoneRequest(
 /// </summary>
 public static class ZonesApi
 {
-    /// <summary>16 zones of 32 points, with names, labels and schedules, fit well within this.</summary>
+    /// <summary>16 zones of 24 points, with names and labels (and an older client's schedules), fit well within this.</summary>
     public const int MaxBodyBytes = 64 * 1024;
 
     /// <summary>
@@ -124,12 +130,7 @@ public static class ZonesApi
             return Problems.Invalid([.. check.Problems.Select(found => new FieldError(found.Path, found.Message))]);
         }
 
-        List<FieldError> owned = RuleOwned(id, zones.List(id), check.Zones, context);
-        if (owned.Count > 0)
-        {
-            return Problems.Invalid([.. owned]);
-        }
-
+        // Zones are places: the save touches no filter and no rule, whatever it adds, changes or removes.
         if (!zones.Replace(id, check.Zones))
         {
             return Problems.Missing("The device");
@@ -228,70 +229,27 @@ public static class ZonesApi
     }
 
     /// <summary>
-    /// The zones as answered. An alert zone with a rule made from it that still names it alone answers that rule's id, and the rule's
-    /// labels and schedule (since 15f the rule is their one place; a zone split by label answers its rules' labels together).
+    /// The zones as answered: a zone and a motion mask with no labels (a zone's from before a project decision are day one's alone), each with
+    /// the filters the signed-in user may use that refer to it, in the order the box lists them.
     /// </summary>
     private static List<ZoneModel> Models(string cameraId, IReadOnlyList<Zone> zones, HttpContext context)
     {
-        IReadOnlyList<Domain.Alerts.AlertRule> rules = context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [];
-        return [.. zones.Select(zone => Model(zone, zone.Kind == ZoneKind.Alert ? ZoneRuleShim.RulesOf(rules, cameraId, zone.Id) : []))];
+        string? user = context.SignedInUser()?.Id;
+        IReadOnlyList<Filter> filters = user is null ? [] : context.RequestServices.GetService<FilterStore>()?.Usable(user) ?? [];
+        return [.. zones.Select(zone => Model(zone, [.. filters
+            .Where(filter => ZoneUses.Refers(filter.Conditions, cameraId, zone))
+            .Select(filter => new ZoneUserModel(filter.Id, filter.Name))]))];
     }
 
-    /// <summary>The labels an alert zone answers from its rules: their labels together, in the order the rules name them.</summary>
-    private static List<string> LabelsOf(IReadOnlyList<Domain.Alerts.AlertRule> rules) =>
-        [.. rules.SelectMany(rule => rule.Conditions.Labels.Include).Distinct(StringComparer.Ordinal)];
-
-    private static ZoneModel Model(Zone zone, IReadOnlyList<Domain.Alerts.AlertRule> rules) => new(
+    private static ZoneModel Model(Zone zone, IReadOnlyList<ZoneUserModel> usedBy) => new(
         zone.Id,
         zone.Name,
         ZoneRules.NameOf(zone.Kind),
         [.. zone.Points.Select(point => new ZonePointModel(point.X, point.Y))],
-        rules.Count > 0 ? LabelsOf(rules) : zone.Labels,
-        rules.Count > 0 ? rules[0].Schedule?.Days : zone.Schedule?.Days,
+        zone.Kind == ZoneKind.ObjectMask ? zone.Labels : [],
         zone.MinBoxHeight,
         zone.Color,
-        rules.Count > 0 ? rules[0].Id : null);
-
-    /// <summary>
-    /// The field errors of a save that changes the labels or the schedule of a saved alert zone whose rule holds them (15f): those are
-    /// edited in the rule. Values equal to the rule's (as the zones route answers them) or to the zone's stored ones (a tab read before
-    /// the rule was edited) are taken back as they are and change nothing.
-    /// </summary>
-    private static List<FieldError> RuleOwned(string cameraId, IReadOnlyList<Zone> before, IReadOnlyList<Zone> after, HttpContext context)
-    {
-        var errors = new List<FieldError>();
-        IReadOnlyList<Domain.Alerts.AlertRule> rules = context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [];
-        for (int i = 0; i < after.Count; i++)
-        {
-            Zone zone = after[i];
-            Zone? stored = before.FirstOrDefault(old => old.Id == zone.Id && old.Kind == ZoneKind.Alert);
-            IReadOnlyList<Domain.Alerts.AlertRule> mine = zone.Kind == ZoneKind.Alert && stored is not null ? ZoneRuleShim.RulesOf(rules, cameraId, zone.Id) : [];
-            if (mine.Count == 0)
-            {
-                continue;
-            }
-
-            string path = string.Create(CultureInfo.InvariantCulture, $"zones[{i}]");
-            string words = $"Edit it in the alert rule {mine[0].Name}.";
-            if (!SameLabels(zone.Labels, LabelsOf(mine)) && !SameLabels(zone.Labels, stored!.Labels))
-            {
-                errors.Add(new FieldError(path + ".labels", words));
-            }
-
-            if (!SameHours(zone.Schedule?.Days, mine[0].Schedule?.Days) && !SameHours(zone.Schedule?.Days, stored!.Schedule?.Days))
-            {
-                errors.Add(new FieldError(path + ".schedule", words));
-            }
-        }
-
-        return errors;
-    }
-
-    private static bool SameLabels(IReadOnlyList<string> a, IReadOnlyList<string> b) =>
-        a.Order(StringComparer.Ordinal).SequenceEqual(b.Order(StringComparer.Ordinal), StringComparer.Ordinal);
-
-    private static bool SameHours(IReadOnlyList<string>? a, IReadOnlyList<string>? b) =>
-        a is null ? b is null : b is not null && a.SequenceEqual(b, StringComparer.Ordinal);
+        usedBy);
 
     /// <summary>A zone as sent, with whatever is missing left null for the rules to name.</summary>
     private static ZoneDraft? Draft(ZoneRequest? model) => model is null

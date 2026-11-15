@@ -30,7 +30,7 @@ public sealed class FiltersReviewTests
     public async Task A_public_filter_counts_what_its_reader_may_not_see_condition_by_condition_and_an_owners_own_is_never_cut()
     {
         await using ControlHostFixture host = await FiltersApiTests.HostAsync();
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard", "Yard", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard", "Yard", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
         string yardOnly = await FiltersApiTests.MakeAsync(host.Client, "Yard only", "public", Conditions(
             new { kind = "camera", include = Yard, leaveOut = Array.Empty<string>() },
             new { kind = "zone", include = new[] { new { id = "z-yard" } }, leaveOut = Array.Empty<object>() }));

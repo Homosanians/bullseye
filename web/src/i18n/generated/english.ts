@@ -179,6 +179,7 @@ export const english = {
         whoIsNotified: 'Who is notified',
         allPeople: 'All people',
       },
+      newFilter: 'New filter',
     },
     urgency: {
       label: 'Urgency',
@@ -944,6 +945,36 @@ export const english = {
       endCameraGone: 'The camera went offline; the follow ended',
       endCannotTurn: 'The camera does not turn; the follow ended',
       endOther: 'The follow ended',
+    },
+    zones: {
+      name: 'Name',
+      kind: 'Kind',
+      kindZone: 'Zone',
+      kindObjectMask: 'Object mask',
+      kindMotionMask: 'Motion mask',
+      kindInfo:
+        'Zone: a named place. It marks the detections inside it, so filters, search and notifications can pick it; by itself it notifies nobody. Object mask: objects inside it are not detections, such as parked cars. Motion mask: movement inside it never wakes the detector, such as trees in the wind or a clock on the wall.',
+      hides: 'Hides',
+      hidesInfo: 'The types of object this mask hides. None ticked: every type.',
+      minBox: 'Ignore objects smaller than',
+      minBoxInfo:
+        "Objects shorter than this share of the picture's height are ignored in this zone. Empty: the camera's own value.",
+      minBoxCamera: 'Camera',
+      minBoxCameraValue: '{value}, camera',
+      usedBy: 'Used by',
+      usedByInfo:
+        'The filters you can use that pick this zone, by itself or by its name. A zone notifies nobody by itself: a filter does, once someone subscribes to it.',
+      usedByNone: 'No filter uses this zone.',
+      makeFilter: 'Make a filter for this zone',
+      saveFirst: 'Save the zone to make a filter for it.',
+      ptzNote:
+        'Zones belong to the home view: use Go home and take the picture before drawing. Away from home, zones and masks pause; detection continues.',
+      leftTitle: 'Filters use this zone',
+      leftBody:
+        '{count, plural, one {# filter uses} other {# filters use}} a zone this save removes or makes a mask. They will match nothing through it; the filters themselves are not changed.',
+      leftConfirm: 'Save anyway',
+      leftCancel: 'Keep editing',
+      saveChangesFirst: 'Save your zone changes to make a filter for this zone.',
     },
   },
 } as const;

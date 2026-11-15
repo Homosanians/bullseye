@@ -199,7 +199,7 @@ public sealed class StaysFlowTests
     {
         await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
         AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
-        Edit(walk, rules.List().Single(ZoneRuleShim.IsObjectsAnywhere), rule => rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) });
+        Edit(walk, rules.List().Single(DayOneRules.IsMadeAnywhere), rule => rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) });
         var person = new Walker(walk, 1);
 
         await walk.WalkAsync(person.Confirmed(0.5f, 0.3f, entered: []));

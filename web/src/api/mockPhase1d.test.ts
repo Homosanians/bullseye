@@ -92,51 +92,49 @@ test('the mock intelligence shows a running host with figures per camera', async
   expect(status.wrongDetections.count).toBeGreaterThan(0);
 });
 
-test('the mock gate has an alert zone and an exclude zone and the yard has none', async () => {
+test('the mock gate has a zone and an object mask and the yard has none', async () => {
   const { client } = box();
 
   const gate = await client.getZones('gate');
 
   expect(gate.map((zone) => [zone.name, zone.kind])).toEqual([
-    ['Gate', 'alert'],
-    ['Street', 'exclude'],
+    ['Gate', 'zone'],
+    ['Street', 'object_mask'],
   ]);
-  expect(gate[0]?.labels).toEqual(['person']);
-  expect(gate[0]?.schedule).toHaveLength(7);
+  // A zone carries no labels; the mask hides parked cars.
+  expect(gate.map((zone) => zone.labels)).toEqual([[], ['vehicle']]);
+  // The Gate's rule from day one refers to it.
+  expect(gate[0]?.usedBy?.map((user) => user.name)).toContain('Gate');
   expect(await client.getZones('yard')).toEqual([]);
   expect((await problemOf(client.getZones('nope'))).problem.type).toBe(PROBLEM_NOT_FOUND);
 });
 
-test('the zone list round trips through put with every field', async () => {
+test('the zone list round trips through put and a save touches no rule', async () => {
   const { client } = box();
   const zone: Zone = {
     id: 'z-back',
     name: 'Back door',
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0, y: 0 },
       { x: 1, y: 0 },
       { x: 0.5, y: 1 },
     ],
-    labels: ['person', 'animal'],
-    schedule: Array.from({ length: 7 }, () => '1'.repeat(24)),
+    labels: [],
     minBoxHeight: 12.5,
     color: 'status-danger',
   };
+  const rulesBefore = await client.listAlertRules();
 
   const kept = await client.putZones('yard', [zone]);
 
-  // A new alert zone makes its rule, whose labels and hours it then answers.
-  const ruled = { ...zone, ruleId: expect.any(String) as string };
-  expect(kept).toEqual([ruled]);
-  expect(await client.getZones('yard')).toEqual([ruled]);
-  const rule = (await client.listAlertRules()).find((one) => one.id === kept[0]?.ruleId);
-  expect(rule).toMatchObject({ name: 'Back door', push: true });
-  expect(rule?.conditions.labels.include).toEqual(['person', 'animal']);
+  // Zones are places: no rule is made, and nothing uses the new zone yet.
+  expect(kept).toEqual([{ ...zone, usedBy: [] }]);
+  expect(await client.getZones('yard')).toEqual([{ ...zone, usedBy: [] }]);
+  expect(await client.listAlertRules()).toEqual(rulesBefore);
   expect(await client.putZones('yard', [])).toEqual([]);
   expect(await client.getZones('yard')).toEqual([]);
-  // Removing the zone removes its rule.
-  expect((await client.listAlertRules()).some((one) => one.id === rule?.id)).toBe(false);
+  expect(await client.listAlertRules()).toEqual(rulesBefore);
 });
 
 test('the mock refuses a zone list with each fault as a field error', async () => {
@@ -144,14 +142,13 @@ test('the mock refuses a zone list with each fault as a field error', async () =
   const base: Zone = {
     id: 'a',
     name: 'A',
-    kind: 'alert',
+    kind: 'zone',
     points: [
       { x: 0, y: 0 },
       { x: 1, y: 0 },
       { x: 1, y: 1 },
     ],
     labels: [],
-    schedule: null,
     minBoxHeight: null,
     color: 'status-info',
   };
@@ -164,10 +161,9 @@ test('the mock refuses a zone list with each fault as a field error', async () =
   ]);
   expect(await paths([{ ...base, name: '' }])).toEqual(['zones[0].name']);
   expect(await paths([base, { ...base, id: 'b' }])).toEqual(['zones[1].name']);
-  expect(await paths([{ ...base, kind: 'exclude', labels: ['person'] }])).toEqual([
+  expect(await paths([{ ...base, kind: 'motion_mask', labels: ['person'] }])).toEqual([
     'zones[0].labels',
   ]);
-  expect(await paths([{ ...base, schedule: ['1'] }])).toEqual(['zones[0].schedule']);
   expect(await paths([{ ...base, minBoxHeight: 31 }])).toEqual(['zones[0].minBoxHeight']);
   expect(
     await paths(

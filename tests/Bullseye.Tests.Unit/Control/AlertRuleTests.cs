@@ -16,7 +16,7 @@ public class AlertRuleTests
         return schedule;
     }
 
-    private static Zone ZoneOf(ZoneKind kind = ZoneKind.Alert, string[]? labels = null, WeekSchedule? schedule = null) =>
+    private static Zone ZoneOf(ZoneKind kind = ZoneKind.Zone, string[]? labels = null, WeekSchedule? schedule = null) =>
         new("z1", "Gate", kind, [new(0, 0), new(1, 0), new(1, 1)], labels ?? ["person"], schedule, null, "zone-1");
 
     [Fact]
@@ -29,7 +29,7 @@ public class AlertRuleTests
         Assert.True(AlertRule.Fires("person", night, at, Berlin));
         Assert.False(AlertRule.Fires("vehicle", night, at, Berlin));
         Assert.False(AlertRule.Fires("person", night, at.AddHours(1), Berlin));
-        Assert.False(AlertRule.Fires("person", ZoneOf(ZoneKind.Exclude, labels: []), at, Berlin));
+        Assert.False(AlertRule.Fires("person", ZoneOf(ZoneKind.ObjectMask, labels: []), at, Berlin));
         Assert.False(AlertRule.Fires("person", ZoneOf(ZoneKind.MotionMask, labels: []), at, Berlin));
     }
 

@@ -188,8 +188,8 @@ public class AutotrackRuleStarterTests
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
         [
-            new Zone(Drive, "Drive", ZoneKind.Alert, square, ["person", "vehicle"], null, null, "zone-1"),
-            new Zone(Lawn, "Lawn", ZoneKind.Alert, square, ["person", "vehicle"], null, null, "zone-2"),
+            new Zone(Drive, "Drive", ZoneKind.Zone, square, ["person", "vehicle"], null, null, "zone-1"),
+            new Zone(Lawn, "Lawn", ZoneKind.Zone, square, ["person", "vehicle"], null, null, "zone-2"),
         ]));
 
         // A person in Drive, on any camera.
@@ -272,7 +272,7 @@ public class AutotrackRuleStarterTests
     {
         await using Rig rig = await RigAsync();
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
-        Assert.True(rig.Host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard-drive", "Drive", ZoneKind.Alert, square, ["person"], null, null, "zone-1")]));
+        Assert.True(rig.Host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard-drive", "Drive", ZoneKind.Zone, square, ["person"], null, null, "zone-1")]));
 
         // The yard's person passes the filter (any camera), but the rule names the gate: handoff is Phase 3.
         rig.Walk(1, zone: "z-yard-drive", camera: "yard");

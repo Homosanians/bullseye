@@ -558,29 +558,30 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
-    public async Task Adding_an_alert_zone_keeps_the_camera_in_objects_anywhere_and_its_zone_matches_too()
+    public async Task Drawing_a_zone_keeps_the_camera_in_objects_anywhere_and_makes_no_rule_of_its_own()
     {
         // A project decision and 1d question 2: "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
-        // where PR 27 ended the whole picture's alerts at the first alert zone.
+        // where PR 27 ended the whole picture's alerts at the first alert zone. Since zones are places the new zone notifies
+        // nobody by itself: only a filter that refers to it would.
         await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
         await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
         Assert.Single(walk.Push.Calls);
 
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
-            [new Zone(AlertWalk.DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2")]));
+            [new Zone(AlertWalk.DriveZone, "Drive", ZoneKind.Zone, square, ["vehicle"], null, null, "zone-2")]));
         walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
         await walk.WalkAsync(walk.Track("confirmed", 2), walk.Track("ended", 2, ended: true));
         Assert.Equal(2, walk.Push.Calls.Count);
 
-        // A vehicle seen, then entering Drive: two rows of the feed, one push.
+        // A vehicle seen, then entering Drive: one row of the feed, Objects anywhere's, and its push.
         walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
         await walk.WalkAsync(walk.Track("confirmed", 3, label: "vehicle"), walk.Track("updated", 3, label: "vehicle", entered: [AlertWalk.DriveZone]));
         Assert.Equal(3, walk.Push.Calls.Count);
         Assert.Equal(walk.AnywhereTrigger, walk.Push.Calls[^1].Notice.Trigger);
         Assert.Equal(AlertRule.WholeFrame, walk.EventOf(3).Data[AlertData.Zone]);
         IReadOnlyList<AlertMatchRow> rows = walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(3).Id);
-        Assert.Equal([(MatchTriggers.Enters, false), (MatchTriggers.NoZone, true)], rows.Select(row => (row.Trigger, row.Pushed)).Order());
+        Assert.Equal([(MatchTriggers.NoZone, true)], rows.Select(row => (row.Trigger, row.Pushed)));
     }
 
     [Fact]
@@ -669,7 +670,7 @@ public sealed class AlertFlowTests
         await using AlertWalk walk = await AlertWalk.StartAsync();
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
-            [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1")]));
+            [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Zone, square, ["person"], null, null, "zone-1")]));
         // The Gate's rule looks for vehicles too, edited in Rules (the zone no longer writes its labels, 1d Task 15f).
         walk.EditRule(AlertWalk.GateZone, rule => rule with { Conditions = rule.Conditions with { Labels = new Pick<string>(["person", "vehicle"], []) } });
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
@@ -771,17 +772,51 @@ internal sealed class AlertWalk : IAsyncDisposable
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer);
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
-        var exclude = new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3");
+        var exclude = new Zone(ExcludeZone, "Hedge", ZoneKind.ObjectMask, square, [], null, null, "zone-3");
         Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", alertZones
             ?
             [
-                new Zone(GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1"),
-                new Zone(DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2"),
-                new Zone(PorchZone, "the Porch", ZoneKind.Alert, square, ["person"], null, null, "zone-4"),
+                new Zone(GateZone, "the Gate", ZoneKind.Zone, square, ["person"], null, null, "zone-1"),
+                new Zone(DriveZone, "Drive", ZoneKind.Zone, square, ["vehicle"], null, null, "zone-2"),
+                new Zone(PorchZone, "the Porch", ZoneKind.Zone, square, ["person"], null, null, "zone-4"),
                 exclude,
             ]
             : [exclude]));
+        DayOneFor(host, "gate");
         return new AlertWalk(host, push, layer, mail);
+    }
+
+    /// <summary>
+    /// The camera's rules and their filters as day one makes them for zones from before a project decision (one per alert zone, push on, and
+    /// "Objects anywhere" for a camera with no zone): saving zones makes none since zones are places, so the walk makes them as the box's
+    /// upgrade would.
+    /// </summary>
+    public static void DayOneFor(ControlHostFixture host, string cameraId)
+    {
+        AlertRuleStore rules = host.Services.GetRequiredService<AlertRuleStore>();
+        AlertRuleInputs inputs = host.Services.GetRequiredService<AlertRuleInputs>();
+        IReadOnlyList<Zone> zones = host.Services.GetRequiredService<ZoneStore>().List(cameraId);
+        using var random = System.Security.Cryptography.RandomNumberGenerator.Create();
+        DayOneResult result = DayOneRules.Make([inputs.Camera(cameraId, zones)], inputs.Users(), () => Bullseye.Security.GlobalIds.New(host.Time.GetUtcNow(), random), rules.List());
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            foreach (Rule rule in result.Rules)
+            {
+                rules.Insert(connection, transaction, rule);
+                FilterSync.Rule(connection, transaction, rule, null, host.Time.GetUtcNow());
+            }
+
+            AlertRuleInputs.WriteRows(connection, transaction, result.Rows);
+            if (Bullseye.Control.Host.Notifications.SubscriptionSync.Switched(connection, transaction))
+            {
+                foreach (Rule rule in result.Rules)
+                {
+                    Bullseye.Control.Host.Notifications.SubscriptionSync.Everyone(connection, transaction, host.Time.GetUtcNow(), rule.Id);
+                }
+            }
+
+            return 0;
+        });
     }
 
     public static void AddCamera(ControlHostFixture host, string id, string name) =>
@@ -809,7 +844,7 @@ internal sealed class AlertWalk : IAsyncDisposable
 
     /// <summary>The matrix row of the rule "Objects anywhere": what a camera's whole-picture alerts push by while it has no alert zone.</summary>
     public string AnywhereTrigger =>
-        Host.Services.GetRequiredService<AlertRuleStore>().List().Single(Bullseye.Control.Host.Alerts.ZoneRuleShim.IsObjectsAnywhere).MatrixTrigger;
+        Host.Services.GetRequiredService<AlertRuleStore>().List().Single(DayOneRules.IsMadeAnywhere).MatrixTrigger;
 
     /// <summary>Saves the gate's layer again with these event types switched on or off.</summary>
     public void Switch(params (string Path, bool On)[] kinds) => Save(_layer with { EventRecording = kinds.ToDictionary(kind => kind.Path, kind => kind.On, StringComparer.Ordinal) });
