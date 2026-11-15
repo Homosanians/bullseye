@@ -23,14 +23,19 @@ interface Read {
 
 const reads = new WeakMap<ApiClient, Map<string, Read>>();
 
-function readMasks(api: ApiClient, cameraId: string, now: number): Promise<PrivacyMasks> {
+function readMasks(
+  api: ApiClient,
+  cameraId: string,
+  now: number,
+  fresh = false,
+): Promise<PrivacyMasks> {
   let byCamera = reads.get(api);
   if (byCamera === undefined) {
     byCamera = new Map();
     reads.set(api, byCamera);
   }
   const kept = byCamera.get(cameraId);
-  if (kept !== undefined && now - kept.at < KEEP_MS) return kept.masks;
+  if (!fresh && kept !== undefined && now - kept.at < KEEP_MS) return kept.masks;
   let asked: Promise<ZonePoint[][]>;
   try {
     asked = api.getPrivacyMasks(cameraId);
@@ -79,16 +84,34 @@ export function usePrivacyMasks(cameraId: string | null | undefined): PrivacyMas
   useEffect(() => {
     if (cameraId == null) return undefined;
     let live = true;
-    readMasks(api, cameraId, Date.now()).then(
-      (read) => {
-        if (live) setMasks({ cameraId, masks: read });
-      },
-      () => {
-        // Not known: the picture stays covered.
-      },
-    );
+    const read = (fresh = false) => {
+      readMasks(api, cameraId, Date.now(), fresh).then(
+        (found) => {
+          if (!live) return;
+          // The same masks keep their object, so an open player does not draw them again.
+          setMasks((last) =>
+            last !== null &&
+            last.cameraId === cameraId &&
+            JSON.stringify(last.masks) === JSON.stringify(found)
+              ? last
+              : { cameraId, masks: found },
+          );
+        },
+        () => {
+          // Not known: the picture stays as it is, covered if it was never read.
+        },
+      );
+    };
+    read();
+    // A mask drawn elsewhere (another tab, another user) reaches an open player within the keep time.
+    const timer = setInterval(() => {
+      read(true);
+    }, KEEP_MS);
+    const stop = onPrivacyMasksChanged(read);
     return () => {
       live = false;
+      clearInterval(timer);
+      stop();
     };
   }, [api, cameraId]);
   if (cameraId == null) return [];

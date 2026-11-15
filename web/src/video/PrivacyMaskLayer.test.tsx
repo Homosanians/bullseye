@@ -77,7 +77,8 @@ test('a player reads the masks of its camera from their route, covered until the
   await waitFor(() => {
     expect(view.getByTestId('probe').textContent).toBe('0');
   });
-  expect(getPrivacyMasks.mock.calls.map(([id]) => id)).toEqual(['gate', 'yard']);
+  // The save makes the open player of gate read again too.
+  expect(getPrivacyMasks.mock.calls.map(([id]) => id)).toEqual(['gate', 'gate', 'yard']);
 });
 
 test('masks that cannot be read (a camera not answered, the box away) keep the picture covered', async () => {
@@ -91,6 +92,38 @@ test('masks that cannot be read (a camera not answered, the box away) keep the p
   );
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(view.getByTestId('probe').textContent).toBe('pending');
+});
+
+test('an open player gets a mask drawn meanwhile: on a save here at once, from elsewhere within the keep time', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let masks: { x: number; y: number }[][] = [];
+    const api = { getPrivacyMasks: vi.fn(() => Promise.resolve(masks)) } as unknown as ApiClient;
+    const view = render(
+      <ApiContext.Provider value={api}>
+        <Probe cameraId="gate" />
+      </ApiContext.Provider>,
+    );
+    await waitFor(() => {
+      expect(view.getByTestId('probe').textContent).toBe('0');
+    });
+
+    // Saved in this tab: the players read again at once.
+    masks = WINDOW.map((mask) => [...mask]);
+    forgetPrivacyMasks(api);
+    await waitFor(() => {
+      expect(view.getByTestId('probe').textContent).toBe('1');
+    });
+
+    // Removed in another tab: seen after the keep time, with no save heard here.
+    masks = [];
+    await vi.advanceTimersByTimeAsync(31_000);
+    await waitFor(() => {
+      expect(view.getByTestId('probe').textContent).toBe('0');
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('a privacy mask goes to the box with no labels and no size', () => {

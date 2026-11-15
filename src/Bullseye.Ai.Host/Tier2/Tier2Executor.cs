@@ -684,9 +684,9 @@ public sealed class Tier2Executor
     /// can lay the camera's privacy masks over that part.
     /// </summary>
     internal static float[] Window(PixelRect rect, int width, int height) =>
-        width <= 0 || height <= 0
+        width <= 0 || height <= 0 || FfmpegCropEncoder.CutRect(width, height, rect) is not { } cut
             ? []
-            : [(float)rect.X / width, (float)rect.Y / height, (float)rect.Width / width, (float)rect.Height / height];
+            : [(float)cut.X / width, (float)cut.Y / height, (float)cut.Width / width, (float)cut.Height / height];
 
     /// <summary>A box in fractions of a frame as whole pixels of it.</summary>
     private static PixelRect Pixels(Box box, int width, int height)

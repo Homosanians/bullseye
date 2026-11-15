@@ -170,7 +170,11 @@ public partial class PtzApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains(ZonesApi.PtzPrivacyMaskRefused, await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        // A mask drawn before the box knew it turns (written past the check): every turn is refused with why, going home is not.
+        // Asked once, the camera's node is kept: the next save is refused all the same, not taken for a camera that does not turn.
+        using HttpResponseMessage again = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/zones", window);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, again.StatusCode);
+
+        // A mask drawn before the box knew it turns (written past the check): every move is refused with why, going home too.
         Assert.True(rig.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
             [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
                 [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
@@ -178,6 +182,22 @@ public partial class PtzApiTests
         JsonElement center = await PostAsync(rig, "center", new { x = 1.0, y = 0.5 }, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("This camera has a privacy mask", move.GetProperty("title").GetString());
         Assert.Contains("Remove the mask", center.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        JsonElement home = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("This camera has a privacy mask", home.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_whose_test_could_not_check_its_moves_takes_no_privacy_mask()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, withDeviceService: false);
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", new PtzCapabilities { CanMove = false, MoveUnchecked = true });
+
+        using HttpResponseMessage refused = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/zones", new object[]
+        {
+            new { name = "Window", kind = "privacy_mask", points = new[] { new { x = 0.1, y = 0.1 }, new { x = 0.4, y = 0.1 }, new { x = 0.4, y = 0.5 } }, color = "series-2" },
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
     }
 
     [Fact]

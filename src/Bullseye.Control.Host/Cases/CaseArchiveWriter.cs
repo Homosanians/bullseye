@@ -157,6 +157,9 @@ public static class CaseArchiveWriter
             DateTimeOffset started = default;
             // A camera with privacy masks: the file is copied to the box first, then encoded again into the archive with the masks
             // burned in.
+            // The masks as this file begins: its writes stop if they change meanwhile.
+            string maskRevision = masking?.Revision(clip.CameraId) ?? string.Empty;
+            bool Same() => (masking?.Revision(clip.CameraId) ?? string.Empty) == maskRevision;
             await using MaskedClip? masked = masking is null ? null : await masking.ForAsync(clip.CameraId, wait: true, cancellation).ConfigureAwait(false);
             ClipMp4Writer.Result result;
             try
@@ -172,7 +175,7 @@ public static class CaseArchiveWriter
                     {
                         started = first;
                         name = forShare ? SharedFileName(number, cameraName(clip.CameraId), stream, first) : FileName(number, clip.CameraId, stream, first);
-                        return masked is null ? await zip.BeginEntryAsync(name, first, token).ConfigureAwait(false) : masked.Stream;
+                        return masked is null ? new MaskGuardStream(await zip.BeginEntryAsync(name, first, token).ConfigureAwait(false), Same) : masked.Stream;
                     },
                     cancellation).ConfigureAwait(false);
             }
@@ -185,7 +188,7 @@ public static class CaseArchiveWriter
                 if (masked is not null)
                 {
                     Stream entry = await zip.BeginEntryAsync(name, started, cancellation).ConfigureAwait(false);
-                    await masked.EncodeIntoAsync(masking!.Masker, entry, cancellation).ConfigureAwait(false);
+                    await masked.EncodeIntoAsync(masking!.Masker, new MaskGuardStream(entry, Same), cancellation).ConfigureAwait(false);
                 }
 
                 await zip.EndEntryAsync(cancellation).ConfigureAwait(false);

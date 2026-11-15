@@ -71,7 +71,7 @@ What it does not do, in this release:
 - **A camera that turns cannot have one.** Once a PTZ camera leaves its home view, a mask drawn on the
   home view would cover the wrong place, and Bullseye keeps no record of where the camera pointed for
   playback and downloads. A camera whose PTZ Bullseye cannot check is refused too. If a camera with a
-  privacy mask turns out to turn, Bullseye does not move it (going home still works) until the mask is
+  privacy mask turns out to turn, Bullseye does not move it at all, home included, until the mask is
   removed.
 - **The masks are drawn on the sub stream's picture and laid over the main stream's as the same share
   of the picture.** This holds when both streams show the same view, as cameras do, also when the sub

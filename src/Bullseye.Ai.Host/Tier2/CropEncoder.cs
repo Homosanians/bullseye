@@ -61,16 +61,27 @@ public sealed class FfmpegCropEncoder : ICropEncoder, IDisposable
     public void Dispose() => _jpeg.Dispose();
 
     /// <summary>The area's pixels as a frame of their own, both sides even (the encoder's 4:2:0); null when nothing is left.</summary>
+    /// <summary>
+    /// The part of a frame of <paramref name="frameWidth"/> by <paramref name="frameHeight"/> a cut of <paramref name="area"/> takes: clamped into the
+    /// frame, its width and height even; null when too small to cut. What a picture's window says is this, not the area asked for.
+    /// </summary>
+    internal static PixelRect? CutRect(int frameWidth, int frameHeight, PixelRect area)
+    {
+        int x = Math.Clamp(area.X, 0, frameWidth);
+        int y = Math.Clamp(area.Y, 0, frameHeight);
+        int width = (Math.Min(area.Right, frameWidth) - x) & ~1;
+        int height = (Math.Min(area.Bottom, frameHeight) - y) & ~1;
+        return width < 2 || height < 2 ? null : new PixelRect(x, y, width, height);
+    }
+
     internal static DecodedFrame? Cut(DecodedFrame frame, PixelRect area)
     {
-        int x = Math.Clamp(area.X, 0, frame.Width);
-        int y = Math.Clamp(area.Y, 0, frame.Height);
-        int width = (Math.Min(area.Right, frame.Width) - x) & ~1;
-        int height = (Math.Min(area.Bottom, frame.Height) - y) & ~1;
-        if (width < 2 || height < 2)
+        if (CutRect(frame.Width, frame.Height, area) is not { } cut)
         {
             return null;
         }
+
+        int x = cut.X, y = cut.Y, width = cut.Width, height = cut.Height;
 
         byte[] bgr = new byte[width * height * 3];
         ReadOnlySpan<byte> source = frame.Bgr.Span;

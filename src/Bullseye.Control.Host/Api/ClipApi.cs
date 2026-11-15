@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Media;
 
@@ -102,6 +103,11 @@ public static class ClipApi
         // A camera with privacy masks: the clip is copied to a file of the box's own, then encoded again with the masks burned in
         //; nothing of it goes out unmasked.
         // The encoder slot is taken before the copy: another such download being prepared answers 429, a box short of room 503.
+        // The masks as the download begins: every write to the browser checks they are still these, and stops it if a mask was drawn,
+        // moved or removed meanwhile.
+        PrivacyMasks? privacy = context.RequestServices.GetService<PrivacyMasks>();
+        string maskRevision = privacy?.Revision(id) ?? string.Empty;
+        Stream guarded = new MaskGuardStream(response.Body, () => (privacy?.Revision(id) ?? string.Empty) == maskRevision);
         MaskedClip? taken;
         try
         {
@@ -123,7 +129,7 @@ public static class ClipApi
         Stream Output()
         {
             outputTaken = true;
-            return masked is null ? response.Body : masked.Stream;
+            return masked is null ? guarded : masked.Stream;
         }
 
         try
@@ -181,7 +187,7 @@ public static class ClipApi
             written = result.Fragments;
             if (masked is not null && written > 0)
             {
-                await masked.EncodeIntoAsync(context.RequestServices.GetRequiredService<ClipMasking>().Masker, response.Body, context.RequestAborted).ConfigureAwait(false);
+                await masked.EncodeIntoAsync(context.RequestServices.GetRequiredService<ClipMasking>().Masker, guarded, context.RequestAborted).ConfigureAwait(false);
             }
             if (result.Rest.Count > 0)
             {
@@ -197,6 +203,10 @@ public static class ClipApi
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             // The browser went away; nobody reads an answer. Whether the audit row is written depends on whether anything was sent.
+        }
+        catch (PrivacyMasksChangedException) when (!response.HasStarted)
+        {
+            return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The camera's privacy masks changed", "A mask was drawn, moved or removed while the download was prepared. Ask for it again.");
         }
         catch (MediaRefusedException) when (!response.HasStarted)
         {

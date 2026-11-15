@@ -202,7 +202,11 @@ public static class ZonesApi
     {
         if (context.RequestServices.GetService<PtzStore>()?.Capabilities(id) is { } known)
         {
-            return known.CanMove ? PtzPrivacyMaskRefused : null;
+            // A node the camera told of, a move that worked, or one the test could not check: all a camera that turns.
+            if (known.Node is not null || known.CanMove || known.MoveUnchecked)
+            {
+                return PtzPrivacyMaskRefused;
+            }
         }
 
         if (context.RequestServices.GetService<CameraStore>()?.Find(id) is not { DeviceService: not null }

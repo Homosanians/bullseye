@@ -207,6 +207,37 @@ public sealed class ClipApiTests
     }
 
     [Fact]
+    public async Task A_download_whose_camera_masks_change_while_it_is_made_stops_and_writes_nothing_more()
+    {
+        var masker = new FakeClipMasker { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using ControlHostFixture host = await CasesApiTests.HostAsync(services: services => services.AddSingleton<IClipMasker>(masker));
+        Serve(host);
+        var zones = host.Services.GetRequiredService<ZoneStore>();
+        Assert.True(zones.Replace("gate", [WindowMask()]));
+        string query = $"api/v1/devices/gate/clip?{Query(Noon.AddSeconds(5.5), Noon.AddSeconds(24.5))}";
+
+        // The copy is made with one mask; a second is drawn before the encoder writes.
+        Task<HttpResponseMessage> asked = host.Client.GetAsync(query);
+        await masker.Started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(zones.Replace("gate", [WindowMask(), WindowMask() with { Id = "p2", Name = "Door" }]));
+        masker.Hold.SetResult();
+        using HttpResponseMessage stopped = await asked;
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, stopped.StatusCode);
+        Assert.Contains("privacy masks changed", await stopped.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(host.DataDirectory, "exports")));
+
+        // The guard itself: a write once the masks are not the same throws, before anything reaches the stream.
+        using var sink = new MemoryStream();
+        bool same = true;
+        await using var guard = new MaskGuardStream(sink, () => same);
+        await guard.WriteAsync(new byte[] { 1 });
+        same = false;
+        await Assert.ThrowsAsync<PrivacyMasksChangedException>(async () => await guard.WriteAsync(new byte[] { 2 }));
+        Assert.Equal([1], sink.ToArray());
+    }
+
+    [Fact]
     public async Task A_renewed_copy_starts_empty_in_a_new_file_and_the_old_one_is_gone()
     {
         using var directory = new Bullseye.Tests.Unit.Storage.TempDirectory();

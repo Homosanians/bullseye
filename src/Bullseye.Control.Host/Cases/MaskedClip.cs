@@ -121,6 +121,9 @@ public sealed class ClipMasking(PrivacyMasks masks, IClipMasker masker, string d
 
     public IClipMasker Masker => masker;
 
+    /// <summary>The camera's privacy masks as they are now, by name (<see cref="PrivacyMasks.Revision"/>): an export checks it stays the same.</summary>
+    public string Revision(string cameraId) => masks.Revision(cameraId);
+
     public void Dispose() => _slot.Dispose();
 
     private string Folder => Path.Combine(dataDirectory, "exports");
