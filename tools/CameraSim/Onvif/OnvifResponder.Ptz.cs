@@ -161,7 +161,7 @@ public sealed partial class OnvifResponder
             case "GetStatus":
                 {
                     SimulatedPosition reported = behaviour.FrozenPosition ? new SimulatedPosition(0.3, 0.1, 0) : state.Position;
-                    string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(reported)}</tt:Position>" : string.Empty;
+                    string at = behaviour.ReportsPosition ? $"<tt:Position>{PositionXml(reported, behaviour.ReportsZoom)}</tt:Position>" : string.Empty;
                     string moving = state.Moving && !behaviour.FrozenPosition ? "MOVING" : "IDLE";
                     return Ok($"<tptz:GetStatusResponse><tptz:PTZStatus>{at}<tt:MoveStatus><tt:PanTilt>{moving}</tt:PanTilt><tt:Zoom>{moving}</tt:Zoom></tt:MoveStatus></tptz:PTZStatus></tptz:GetStatusResponse>");
                 }
@@ -170,7 +170,7 @@ public sealed partial class OnvifResponder
                 return Ok("<tptz:GetPresetsResponse>"
                     + string.Concat(state.Presets().Select(preset =>
                         $"<tptz:Preset token=\"{Escape(preset.Token)}\"><tt:Name>{Escape(preset.Name)}</tt:Name>"
-                        + (behaviour.ReportsPosition ? $"<tt:PTZPosition>{PositionXml(preset.Position)}</tt:PTZPosition>" : string.Empty)
+                        + (behaviour.ReportsPosition ? $"<tt:PTZPosition>{PositionXml(preset.Position, behaviour.ReportsZoom)}</tt:PTZPosition>" : string.Empty)
                         + "</tptz:Preset>"))
                     + "</tptz:GetPresetsResponse>");
 
@@ -259,8 +259,9 @@ public sealed partial class OnvifResponder
         return null;
     }
 
-    private static string PositionXml(SimulatedPosition position) =>
-        string.Create(CultureInfo.InvariantCulture, $"<tt:PanTilt x=\"{position.Pan:0.####}\" y=\"{position.Tilt:0.####}\"/><tt:Zoom x=\"{position.Zoom:0.####}\"/>");
+    private static string PositionXml(SimulatedPosition position, bool zoom = true) =>
+        string.Create(CultureInfo.InvariantCulture, $"<tt:PanTilt x=\"{position.Pan:0.####}\" y=\"{position.Tilt:0.####}\"/>")
+        + (zoom ? string.Create(CultureInfo.InvariantCulture, $"<tt:Zoom x=\"{position.Zoom:0.####}\"/>") : string.Empty);
 
     private static string Range(string element, string min, string max, string? name = null) =>
         $"<tt:{name ?? element}><tt:Min>{min}</tt:Min><tt:Max>{max}</tt:Max></tt:{name ?? element}>";

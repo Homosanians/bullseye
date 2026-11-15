@@ -9,6 +9,9 @@ public sealed record SimulatedPtz
     /// <summary>False: GetStatus says whether the camera moves, and nothing about where it points; presets list no position.</summary>
     public bool ReportsPosition { get; init; } = true;
 
+    /// <summary>False: the position GetStatus and the presets report has pan and tilt and no zoom (a camera that does not say how far it is zoomed).</summary>
+    public bool ReportsZoom { get; init; } = true;
+
     /// <summary>False: the node lists no absolute space and AbsoluteMove is refused.</summary>
     public bool SupportsAbsolute { get; init; } = true;
 

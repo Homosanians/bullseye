@@ -88,6 +88,14 @@ public sealed partial class PtzService
             return [];
         }
 
+        if (start.Zoom is null)
+        {
+            // Nothing would bring the zoom back: an absolute move without a zoom leaves it where the curve's last level put it, fully zoomed in.
+            missing[PtzResponseGaps.ZoomCurve] = "How much the zoom narrows the picture was not measured: the camera does not say how far it is zoomed, so it could "
+                + "not be zoomed back. Autotrack uses a rough guess.";
+            return [];
+        }
+
         if (await PictureAsync(cameraId, token).ConfigureAwait(false) is null)
         {
             missing[PtzResponseGaps.ZoomCurve] = "The camera's live picture was not available (detection is not running on it), so how much its zoom narrows the picture was not "

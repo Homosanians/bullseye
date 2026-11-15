@@ -57,6 +57,13 @@ public class PtzResponseMeasurementTests
                 start += "<s:Body>".Length + 1;
                 string call = body[start..body.IndexOfAny([' ', '>', '/'], start)];
                 calls.Enqueue(call);
+                if (call == "AbsoluteMove")
+                {
+                    // The zoom an absolute move sends, as a call of its own ("zoom:0.4", or "zoom:none" for a move that leaves the zoom as it is).
+                    System.Text.RegularExpressions.Match zoom = System.Text.RegularExpressions.Regex.Match(body, "<Zoom [^>]*x=\"([^\"]+)\"");
+                    calls.Enqueue("zoom:" + (zoom.Success ? zoom.Groups[1].Value : "none"));
+                }
+
                 if (refused.TryRemove("drop:" + call, out _))
                 {
                     throw new HttpRequestException("The test dropped the call.");
@@ -422,9 +429,9 @@ public class PtzResponseMeasurementTests
     /// head and how many pictures came before) something else. The widest picture spans a quarter of the pan range of 2 (0.5 units, as the calibration says):
     /// 128 pixels of the 64-wide picture a unit of pan. Frames are stamped on the box's clock, a millisecond apart.
     /// </summary>
-    private static async Task<Rig> CurveRigAsync(Func<double, double> narrowing, Func<SimulatedPosition, int, PictureSample?>? spoil = null)
+    private static async Task<Rig> CurveRigAsync(Func<double, double> narrowing, Func<SimulatedPosition, int, PictureSample?>? spoil = null, SimulatedPtz? ptz = null)
     {
-        Rig rig = await RigAsync(Camera(new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true }), calibrated: true);
+        Rig rig = await RigAsync(Camera(ptz ?? new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true }), calibrated: true);
         FakeAiHost ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
         int calls = 0;
         ai.Picture = _ =>
@@ -550,6 +557,49 @@ public class PtzResponseMeasurementTests
         Assert.Equal(
             "If the camera was calibrated while zoomed in, calibrate it again.",
             measured.GetProperty("missing").GetProperty(PtzResponseGaps.Recalibrate).GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_that_does_not_say_how_far_it_is_zoomed_is_never_zoomed_and_says_why()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom), ptz: new SimulatedPtz { MoveTime = TimeSpan.FromMilliseconds(60), NoDiagonalMoves = true, ReportsZoom = false });
+        await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.3);
+        double least = 1;
+        double most = 0;
+        using var watching = new CancellationTokenSource();
+        Task watch = Task.Run(async () =>
+        {
+            while (!watching.IsCancellationRequested)
+            {
+                double zoom = rig.Responder.PtzHead?.Zoom ?? 0;
+                least = Math.Min(least, zoom);
+                most = Math.Max(most, zoom);
+                await Task.Delay(2);
+            }
+        });
+
+        JsonElement measured = await MeasureAsync(rig);
+        await watching.CancelAsync();
+        await watch;
+
+        Assert.Equal(0.3, least, 3);
+        Assert.Equal(0.3, most, 3);
+        Assert.Contains("does not say how far it is zoomed", measured.GetProperty("missing").GetProperty(PtzResponseGaps.ZoomCurve).GetString(), StringComparison.Ordinal);
+        Assert.Empty(rig.Stored!.ZoomNarrowing);
+    }
+
+    [Fact]
+    public async Task The_zoom_curve_ends_by_zooming_back_to_where_the_camera_began()
+    {
+        await using Rig rig = await CurveRigAsync(zoom => 1 + (2 * zoom));
+        await MoveHeadAsync(rig.Responder, 0.1, 0.05, 0.4);
+
+        await MeasureAsync(rig);
+
+        // The last two absolute moves: the curve's zoom back, then the measurement's turn back, both to the zoom it began at. The one before them is the
+        // curve's last turn back on pan, fully zoomed in, which leaves the zoom as it is.
+        string[] zooms = [.. rig.Calls.Where(call => call.StartsWith("zoom:", StringComparison.Ordinal))];
+        Assert.Equal(["zoom:none", "zoom:0.4", "zoom:0.4"], zooms[^3..]);
     }
 
     [Fact]
