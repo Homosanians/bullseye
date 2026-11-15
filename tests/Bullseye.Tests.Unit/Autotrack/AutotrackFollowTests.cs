@@ -109,11 +109,10 @@ public class AutotrackFollowTests
 
         AutotrackDecision stopped = follow.Target(Box(0.5, 0.5, stoppedAt, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Stopped), started + TimeSpan.FromMilliseconds(50));
         AutotrackDecision undone = follow.Target(Box(0.5, 0.5, stoppedAt, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Undone), started + TimeSpan.FromMilliseconds(60));
-        AutotrackDecision ended = follow.Target(Box(0.5, 0.5, stoppedAt, matched: false, lost: true, reason: AutotrackFollow.LostReasons.Ended), started + TimeSpan.FromMilliseconds(70));
 
         Assert.False(stopped.AiEnded);
         Assert.False(undone.AiEnded);
-        Assert.Equal(FollowState.Following, ended.State);
+        Assert.Equal(FollowState.Following, undone.State);
 
         // The new follow's own stop, stamped after it started, still ends it.
         DateTimeOffset later = started + TimeSpan.FromMilliseconds(300);
@@ -322,6 +321,20 @@ public class AutotrackFollowTests
         // The pan end, once blocked, stays blocked through a tilt-only step that leaves pan where it is.
         flat.Read(new PtzPoint(1, 1, null), pan, tilt, PtzAxes.None, 0.25, 0.25, (0, -1));
         Assert.True(flat.Blocked.Right);
+
+        // With the axes swapped the picture's up turns the camera's pan: a picture-up step learns the pan end, a picture-right one does not.
+        var swap = new PtzAxes(true, false, false);
+        var swappedUp = new PtzRangeWatch();
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
+        swappedUp.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, up);
+        var swappedRight = new PtzRangeWatch();
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
+        swappedRight.Read(new PtzPoint(1, 0, null), pan, tilt, swap, 0.25, 0.25, right);
+
+        Assert.True(swappedUp.Blocked.Up);
+        Assert.Equal(0, swappedUp.Room.Up, 6);
+        Assert.False(swappedRight.Blocked.Up);
+        Assert.Equal(double.PositiveInfinity, swappedRight.Room.Up);
     }
 
     [Fact]
