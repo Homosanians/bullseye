@@ -270,6 +270,27 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   await expect(page).toHaveURL(/#\/settings\/cameras$/);
 });
 
+for (const width of [768, 1024]) {
+  test(`at ${String(width)} px a camera opens over the page, which keeps its column and does not scroll sideways`, async ({
+    page,
+  }) => {
+    // Docked beside the menu and the page, the panel left the content 22 px wide at 768 px: one
+    // letter a line (2026-11-15). Below 1230 px it is modal (`usePanelDocks`).
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/settings/cameras');
+    const content = page.locator('[data-scope="global"]');
+    await expect(content).toBeVisible();
+    const before = await content.boundingBox();
+    await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
+
+    await expect(page.getByRole('dialog', { name: 'Yard' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Yard' })).toHaveCount(0);
+    const after = await content.boundingBox();
+    expect(after?.width).toBe(before?.width);
+    await expectNoSidewaysScroll(page);
+  });
+}
+
 test('at phone width the menu is a page of its own, a field sits right of its label, and nothing scrolls sideways', async ({
   page,
 }) => {

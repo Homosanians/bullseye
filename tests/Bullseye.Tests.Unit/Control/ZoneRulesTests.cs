@@ -63,6 +63,37 @@ public class ZoneRulesTests
     }
 
     [Fact]
+    public void A_privacy_mask_is_a_fourth_kind_with_no_labels_schedule_or_size()
+    {
+        string[] week = [.. Enumerable.Repeat(new string('1', 24), 7)];
+        ZoneCheck check = Check([Draft("Neighbour", "privacy_mask")]);
+
+        Zone mask = Assert.Single(check.Zones);
+        Assert.Equal(ZoneKind.PrivacyMask, mask.Kind);
+        Assert.Equal("privacy_mask", ZoneRules.NameOf(ZoneKind.PrivacyMask));
+        Assert.Equal(
+            [
+                new ZoneProblem("zones[0].labels", "Only an object mask has labels."),
+                new ZoneProblem("zones[1].schedule", "A mask has no schedule."),
+                new ZoneProblem("zones[2].minBoxHeight", "A privacy mask has no minimum size."),
+            ],
+            Check([
+                Draft("Window", "privacy_mask", labels: ["person"]),
+                Draft("Door", "privacy_mask") with { Schedule = week },
+                Draft("Yard", "privacy_mask", minBoxHeight: 5),
+            ]).Problems);
+    }
+
+    [Fact]
+    public void Privacy_masks_count_towards_the_sixteen()
+    {
+        ZoneDraft[] sixteen = [.. Enumerable.Range(1, 16).Select(i => Draft($"Mask {i}", "privacy_mask"))];
+
+        Assert.Equal(16, Check(sixteen).Zones.Count);
+        Assert.Equal(new ZoneProblem("zones", "A camera has at most 16 zones and masks together."), Assert.Single(Check([.. sixteen, Draft("Zone 17")]).Problems));
+    }
+
+    [Fact]
     public void An_object_mask_takes_labels_and_none_means_every_label()
     {
         ZoneCheck check = Check([Draft("Parked cars", "object_mask", labels: ["vehicle"]), Draft("Hedge", "object_mask")]);
@@ -156,7 +187,7 @@ public class ZoneRulesTests
 
         Assert.Equal(
             [
-                new ZoneProblem("zones[0].kind", "Must be zone, object_mask or motion_mask."),
+                new ZoneProblem("zones[0].kind", "Must be zone, object_mask, motion_mask or privacy_mask."),
                 new ZoneProblem("zones[1].color", "Must be the name of a colour: lower-case letters, digits and dashes."),
                 new ZoneProblem("zones[2].color", "Must be the name of a colour: lower-case letters, digits and dashes."),
                 new ZoneProblem("zones[3]", "The zone is empty."),

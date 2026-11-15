@@ -8,7 +8,7 @@ import { SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
-import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
 import { navigate } from '../../navigation';
 import { areaHref } from '../areas';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
@@ -119,9 +119,9 @@ export interface CamerasSectionProps {
 
 /**
  * The cameras, as a dense table; a row opens the camera's panel with its overrides, docked
- * beside the table (which narrows), or over the page on a phone. Another row swaps the panel
- * (the page asks first when it holds unsaved changes); when it closes, the focus returns to the
- * camera's row.
+ * beside the table (which narrows) from 1230 px, or over the page below it (`usePanelDocks`).
+ * Another row swaps the panel (the page asks first when it holds unsaved changes); when it
+ * closes, the focus returns to the camera's row.
  */
 export function CamerasSection({
   devices,
@@ -134,6 +134,7 @@ export function CamerasSection({
 }: CamerasSectionProps) {
   const open = devices?.find((device) => device.id === openId) ?? null;
   const phone = useMediaQuery(PHONE_QUERY);
+  const docks = usePanelDocks();
   const tableArea = useRef<HTMLDivElement>(null);
   const lastOpen = useRef<Device | null>(null);
 
@@ -167,7 +168,7 @@ export function CamerasSection({
     );
 
   return (
-    <div className={open && !phone ? styles.dockedRoom : undefined}>
+    <div className={open && docks ? styles.dockedRoom : undefined}>
       <div className={styles.stack}>
         {global.settings !== null && (
           <SectionForm scope={global} name="Cameras">
@@ -232,7 +233,7 @@ export function CamerasSection({
           overview={<CameraFacts device={open} />}
           names={names}
           global={global}
-          modal={phone}
+          modal={!docks}
           onSaved={onSaved}
           onDirty={onDirty}
           onClose={() => {

@@ -102,7 +102,8 @@ public sealed partial class PtzService(
     PtzStopAlerts? stopAlerts = null,
     SettingsStore? settings = null,
     PtzRoundTrips? roundTrips = null,
-    Analysis.IAiHost? pictures = null) : IPtzSessionEnds, IDisposable, IAsyncDisposable
+    Analysis.IAiHost? pictures = null,
+    Stills.PrivacyMasks? privacyMasks = null) : IPtzSessionEnds, IDisposable, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, PtzCameraActor> _actors = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.Ordinal);
@@ -341,9 +342,10 @@ public sealed partial class PtzService(
             CenterApproximate: move && clickRoute == PtzStepRoute.Pulses,
             // A camera nothing turns cannot follow; the box refuses it too (AutotrackApi.Off). The test's "does not move" takes Follow and
             // click to move away, unlike the pad, whose buttons stay (2026-10-29).
-            Follow: hasPtz && route != PtzStepRoute.None,
+            // A camera with a privacy mask does not turn, so nothing that only turns it is offered either.
+            Follow: hasPtz && route != PtzStepRoute.None && !Masked(camera.Id),
             // Autotrack zooms by timed continuous zooms whatever turns the camera (1k Task 12): offered where it zooms and says how far.
-            FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route));
+            FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
@@ -1315,7 +1317,8 @@ public sealed partial class PtzService(
             // The one door every command goes through to the camera: each move is reported from here (1d D26), whoever sent it.
             IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
             string cameraId = camera.Id;
-            return session is null ? null : new ReportingPtz(session, (kind, holds) => Report(cameraId, kind, operation, holds: holds));
+            // Every move through it is refused for a camera with a privacy mask, whoever sends it (a rule, a follow, the return home).
+            return session is null ? null : new ReportingPtz(session, (kind, holds) => Report(cameraId, kind, operation, holds: holds), () => RefuseTurningMasked(cameraId, PtzOperation.Move));
         }
         catch (Exception error) when (error is OnvifException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -1329,11 +1332,35 @@ public sealed partial class PtzService(
         }
     }
 
-    private async Task<IPtz> OpenAsync(CameraRecord camera, PtzOperation operation, CancellationToken cancellationToken) =>
-        await OpenOrNullAsync(camera, operation, cancellationToken).ConfigureAwait(false)
+    private async Task<IPtz> OpenAsync(CameraRecord camera, PtzOperation operation, CancellationToken cancellationToken)
+    {
+        RefuseTurningMasked(camera.Id, operation);
+        return await OpenOrNullAsync(camera, operation, cancellationToken).ConfigureAwait(false)
         ?? throw PtzProblemException.Unsupported(
             camera.DeviceService is null ? "This camera has no PTZ Bullseye can use" : "This camera has no PTZ",
             camera.DeviceService is null ? "It was added by its stream addresses, so there is no ONVIF to move it with." : "It offers no PTZ service, or none of its profiles has a PTZ configuration.");
+    }
+
+    /// <summary>The camera has a privacy mask, so it does not turn.</summary>
+    private bool Masked(string cameraId) => privacyMasks is not null && privacyMasks.Revision(cameraId).Length > 0;
+
+    /// <summary>The operations that change what the camera shows, going home among them (home need not be where the mask was drawn): refused while it has a privacy mask.</summary>
+    private static readonly HashSet<PtzOperation> Turning = [PtzOperation.Move, PtzOperation.Center, PtzOperation.Zoom, PtzOperation.GoToPreset, PtzOperation.SelfTest, PtzOperation.GoHome];
+
+    /// <summary>
+    /// A camera with a privacy mask does not turn: the mask is drawn on one picture of it, and once it turned it would
+    /// cover the wrong place. A camera found to turn only after its mask was drawn is held still by this, every move refused with why,
+    /// until the mask is removed; going home too, so no rule, follow or return to home moves it either.
+    /// </summary>
+    private void RefuseTurningMasked(string cameraId, PtzOperation operation)
+    {
+        if (Turning.Contains(operation) && Masked(cameraId))
+        {
+            throw PtzProblemException.Unsupported(
+                "This camera has a privacy mask",
+                "A camera with a privacy mask does not turn: the mask would cover the wrong place. Remove the mask on its Zones tab to use PTZ.");
+        }
+    }
 
     private async Task CallAsync(string cameraId, PtzOperation operation, Func<CancellationToken, Task> call, CancellationToken cancellationToken) =>
         await CallAsync<bool>(cameraId, operation, async token =>

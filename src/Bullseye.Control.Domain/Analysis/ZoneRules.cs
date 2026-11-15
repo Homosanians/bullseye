@@ -16,6 +16,13 @@ public enum ZoneKind
 
     /// <summary>The box's motion detection ignores it.</summary>
     MotionMask,
+
+    /// <summary>
+    /// Blacked out wherever the picture is shown: live, playback, stills, crops and exports ("a privacy mask over everything"). Detection
+    /// still sees what is under it: the spec masks at display, and inside the recording only later. It takes no labels, hours or size,
+    /// and is never sent to the AI host.
+    /// </summary>
+    PrivacyMask,
 }
 
 /// <summary>A corner of a zone, as fractions of the sub-stream picture from its top left: 0 to 1 each way.</summary>
@@ -78,6 +85,7 @@ public static class ZoneRules
         ZoneKind.Zone => "zone",
         ZoneKind.ObjectMask => "object_mask",
         ZoneKind.MotionMask => "motion_mask",
+        ZoneKind.PrivacyMask => "privacy_mask",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a zone kind."),
     };
 
@@ -89,6 +97,7 @@ public static class ZoneRules
             "zone" or "alert" => (true, ZoneKind.Zone),
             "object_mask" or "exclude" => (true, ZoneKind.ObjectMask),
             "motion_mask" => (true, ZoneKind.MotionMask),
+            "privacy_mask" => (true, ZoneKind.PrivacyMask),
             _ => (false, ZoneKind.Zone),
         };
         return known;
@@ -142,7 +151,7 @@ public static class ZoneRules
             bool known = TryParseKind(draft.Kind, out ZoneKind kind);
             if (!known)
             {
-                problems.Add(new ZoneProblem(path + ".kind", "Must be zone, object_mask or motion_mask."));
+                problems.Add(new ZoneProblem(path + ".kind", "Must be zone, object_mask, motion_mask or privacy_mask."));
             }
 
             IReadOnlyList<ZonePoint> points = Points(draft.Points, path, problems);
@@ -151,8 +160,13 @@ public static class ZoneRules
             IReadOnlyList<string> labels = place ? [] : Labels(draft.Labels, known && kind == ZoneKind.ObjectMask, path, problems);
             WeekSchedule? schedule = place ? null : Schedule(draft.Schedule, path, problems);
 
+            if (known && kind == ZoneKind.PrivacyMask && draft.MinBoxHeight is not null)
+            {
+                problems.Add(new ZoneProblem(path + ".minBoxHeight", "A privacy mask has no minimum size."));
+            }
+
             // Written so that NaN, which fails every comparison, is a problem too.
-            if (draft.MinBoxHeight is double height && !(height >= SettingLimits.MinBoxHeightPercent && height <= SettingLimits.MaxBoxHeightPercent))
+            else if (draft.MinBoxHeight is double height && !(height >= SettingLimits.MinBoxHeightPercent && height <= SettingLimits.MaxBoxHeightPercent))
             {
                 problems.Add(new ZoneProblem(path + ".minBoxHeight", Invariant($"Must be a number from {SettingLimits.MinBoxHeightPercent} to {SettingLimits.MaxBoxHeightPercent} percent of the picture's height, or none for the camera's own.")));
             }

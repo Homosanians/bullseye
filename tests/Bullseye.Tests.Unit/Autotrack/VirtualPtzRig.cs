@@ -144,6 +144,9 @@ internal sealed class VirtualPtzRig
     /// <summary>How many times narrower the picture is than at the widest zoom.</summary>
     private double Narrowing => PtzGeometry.Narrowing(_zoom);
 
+    /// <summary>No zoom is on its way to the camera or under way: a read now tells what the last zoom did, as the service's read after a zoom does.</summary>
+    private bool ZoomSettled => Now >= _zoomUntil && !_pending.Any(pending => pending.Command is AutotrackZoom);
+
     /// <summary>The width of the picture in pan units now.</summary>
     private double PictureWidth => WideWidth / Narrowing;
 
@@ -218,7 +221,7 @@ internal sealed class VirtualPtzRig
                 }
 
                 // The service reads the zoom after each command; the rig tells it at each decision.
-                controller.ZoomLevel = _zoom;
+                controller.ReadZoom(_zoom, ZoomSettled);
                 zoomAtEnd ??= session.State == FollowState.Ended ? _zoom : null;
                 AutotrackCommand? command = session.State switch
                 {
@@ -318,7 +321,7 @@ internal sealed class VirtualPtzRig
                     continue;
                 }
 
-                follow.Controller.ZoomLevel = _zoom;
+                follow.Controller.ReadZoom(_zoom, ZoomSettled);
                 AutotrackDecision decision = box is null ? follow.Tick(Now) : follow.Target(box, Now);
                 if (decision.Command is not { } command)
                 {

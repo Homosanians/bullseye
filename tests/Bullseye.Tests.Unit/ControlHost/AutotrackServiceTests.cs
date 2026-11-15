@@ -292,43 +292,90 @@ public class AutotrackServiceTests
         await rig.UntilAsync(() => rig.Ai.OwnMoves.Any(state => state.CameraId == "gate" && !state.Moving && state.OwnMove), "the move's end told as our own");
     }
 
-    [Fact]
-    public async Task A_zoom_tells_the_AI_host_its_growth_before_the_camera_zooms()
+    /// <summary>A follow of the gate with zoom on, on a camera that zooms and says how far (1k Task 12).</summary>
+    private static Task<Rig> ZoomingAsync() => FollowingAsync(before: rig =>
     {
-        // 1k Task 12: a small person in the middle with zoom on. The zoom call returns only once the zoom is over, so its motion must reach the AI host first,
-        // while it still lies ahead: held at the AI host, no zoom has reached the camera yet.
-        var gate = new TaskCompletionSource();
-        await using Rig rig = await FollowingAsync(before: rig =>
+        PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+        store.SaveCapabilities("gate", store.Capabilities("gate")! with
         {
-            PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
-            store.SaveCapabilities("gate", store.Capabilities("gate")! with
-            {
-                Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsolutePanWidth = 2, AbsoluteZoomWidth = 1 },
-            });
-            rig.Set(new() { ["autotrack.zoom"] = true });
+            Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsolutePanWidth = 2, AbsoluteZoomWidth = 1 },
         });
+        rig.Set(new() { ["autotrack.zoom"] = true });
+    });
+
+    /// <summary>A small person in the middle of the picture: 0.1 of its height, so a follow with zoom on zooms in.</summary>
+    private static void SmallInTheMiddle(Rig rig) => rig.Ai.Send(new AnalysisResult
+    {
+        Target = new TargetBox
+        {
+            CameraId = "gate",
+            TrackId = "gate:7",
+            Box = new FrameBox { X1 = 0.48f, Y1 = 0.465f, X2 = 0.52f, Y2 = 0.565f },
+            AtUnixMs = rig.Host.Time.GetUtcNow().ToUnixTimeMilliseconds(),
+            Matched = true,
+        },
+    });
+
+    [Fact]
+    public async Task A_zoom_tells_the_AI_host_its_growth_once_the_camera_took_it_and_while_it_runs()
+    {
+        // 1k Task 12: the zoom call returns only once the zoom is over, so its motion goes to the AI host as soon as the camera took the zoom: held at the AI
+        // host, the zoom has reached the camera and has not been stopped yet.
+        var gate = new TaskCompletionSource();
+        await using Rig rig = await ZoomingAsync();
         rig.Ai.MotionGate = gate.Task;
         int movesBefore = rig.Count("ContinuousMove");
+        int stopsBefore = rig.Count("Stop");
 
-        rig.Ai.Send(new AnalysisResult
-        {
-            Target = new TargetBox
-            {
-                CameraId = "gate",
-                TrackId = "gate:7",
-                Box = new FrameBox { X1 = 0.48f, Y1 = 0.465f, X2 = 0.52f, Y2 = 0.565f },
-                AtUnixMs = rig.Host.Time.GetUtcNow().ToUnixTimeMilliseconds(),
-                Matched = true,
-            },
-        });
+        SmallInTheMiddle(rig);
         await rig.UntilAsync(() => rig.Ai.MotionAttempts > 0, "the zoom's motion on its way", TimeSpan.Zero);
 
-        Assert.Equal(movesBefore, rig.Count("ContinuousMove"));
+        Assert.Equal(movesBefore + 1, rig.Count("ContinuousMove"));
+        Assert.Equal(stopsBefore, rig.Count("Stop"));
         gate.SetResult();
-        await rig.UntilAsync(() => rig.Count("ContinuousMove") > movesBefore, "the zoom sent to the camera", TimeSpan.Zero);
+        await rig.UntilAsync(() => rig.Count("Stop") > stopsBefore, "the zoom stopped after its time", TimeSpan.Zero);
         PtzMotionSegment zoom = rig.Ai.Motions.SelectMany(motion => motion.Segments).Single(segment => segment.ScalePerS != 0);
         Assert.True(zoom.ScalePerS > 0, "a zoom in grows the picture");
         Assert.True(zoom.DxPerS == 0 && zoom.DyPerS == 0, "the camera does not turn while it zooms");
+    }
+
+    [Fact]
+    public async Task A_zoom_cut_short_by_a_person_is_cut_at_the_AI_host_too()
+    {
+        // The zoom's motion is on its way when a person moves the camera: their move stops the zoom, so what was planned from then on is cut at the AI host.
+        var gate = new TaskCompletionSource();
+        await using Rig rig = await ZoomingAsync();
+        rig.Ai.MotionGate = gate.Task;
+        SmallInTheMiddle(rig);
+        await rig.UntilAsync(() => rig.Ai.MotionAttempts > 0, "the zoom's motion on its way", TimeSpan.Zero);
+
+        using var move = new HttpRequestMessage(HttpMethod.Post, Base + "move") { Content = JsonContent.Create(new { pan = -0.5, tilt = 0, zoom = 0, timeoutMs = 500 }) };
+        move.Headers.Add("X-Bullseye-Ptz-Client", "tab-2");
+        using HttpResponseMessage moved = await rig.Client.SendAsync(move);
+        gate.SetResult();
+        await rig.UntilAsync(() => Ended(rig) is not null, "the follow's end");
+
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal("taken_over", Ended(rig)!.Reason);
+        IReadOnlyList<PtzMotion> motions = rig.Ai.Motions;
+        int zoomed = motions.ToList().FindIndex(motion => motion.Segments.Any(segment => segment.ScalePerS > 0));
+        Assert.True(zoomed >= 0, "the zoom was told");
+        Assert.Contains(motions.Skip(zoomed + 1), motion => motion.Segments.Count == 1 && motion.Segments[0].FromUnixMs == motion.Segments[0].ToUnixMs);
+    }
+
+    [Fact]
+    public async Task A_zoom_the_camera_refuses_never_scales_the_AI_hosts_boxes()
+    {
+        await using Rig rig = await ZoomingAsync();
+        rig.Camera.Refused["ContinuousMove"] = 0;
+        int movesBefore = rig.Count("ContinuousMove");
+
+        SmallInTheMiddle(rig);
+        await rig.UntilAsync(() => rig.Count("ContinuousMove") > movesBefore, "the zoom asked of the camera", TimeSpan.Zero);
+        await rig.Autotrack.SettledAsync();
+
+        Assert.DoesNotContain(rig.Ai.Motions, motion => motion.Segments.Any(segment => segment.ScalePerS != 0));
+        Assert.Equal("following", rig.Autotrack.State("gate").State);
     }
 
     [Fact]

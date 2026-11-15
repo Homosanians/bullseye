@@ -56,6 +56,54 @@ public sealed class StillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_kept_from_before_a_mask_goes_when_the_service_starts_even_if_the_mask_was_saved_before_it()
+    {
+        // A picture on disk from before the mask, and the cache that indexed it at the start.
+        Directory.CreateDirectory(Path.GetDirectoryName(CachedFile())!);
+        await File.WriteAllBytesAsync(CachedFile(), FakeStillEncoder.Picture);
+        var cache = new StillCache(_directory.Path, _time, NullLogger.Instance);
+        Assert.NotNull(cache.TryGet("gate", "sub", Keyframe));
+
+        // The mask is saved before any still is asked for, so before the service exists to hear of it.
+        using var database = Bullseye.Control.Host.Store.ControlDatabase.Open(Path.Combine(_directory.Path, Bullseye.Control.Host.Store.ControlDatabase.FileName));
+        new Bullseye.Control.Host.Store.CameraStore(database, new Bullseye.Security.SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], Bullseye.Security.SecretPurposes.CameraCredential), _time)
+            .Add(new Bullseye.Control.Host.Store.CameraRecord("gate", "Gate", "CameraSim", "H264", "192.0.2.10", null, null, null, _time.GetUtcNow()),
+                new Bullseye.Control.Host.Store.CameraSecret("viewer", "sim-password", new Uri("rtsp://192.0.2.10:554/main"), null));
+        var zones = new Bullseye.Control.Host.Store.ZoneStore(database, _time, NullLogger.Instance);
+        var masks = new PrivacyMasks(zones);
+        Assert.True(zones.Replace("gate", [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
+            [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)], [], null, null, "series-2")]));
+        var tickets = new MediaTickets(Path.Combine(_directory.Path, "media-ticket.key"), _time, NullLogger.Instance);
+        var service = new StillService(_media, tickets, _encoder, cache, new StillMeasurements(_meter, () => cache.Bytes), _time, NullLogger.Instance, masks);
+
+        StillResult result = await service.GetAsync("amy", "gate", "sub", Moment, StillWidths.Default, CancellationToken.None);
+
+        Assert.IsType<StillResult.Picture>(result);
+        Assert.StartsWith("data:image/png;base64,", Assert.Single(_encoder.Masks), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_picture_made_while_the_cameras_pictures_were_thrown_away_is_not_kept()
+    {
+        // The encoder runs; meanwhile a mask is saved and the camera's pictures go. What it made then is not kept.
+        _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<StillResult> asked = AskAsync();
+        while (_encoder.Active == 0)
+        {
+            await Task.Delay(5);
+        }
+
+        _cache.DeleteCamera("gate");
+        _encoder.Hold.SetResult();
+        await asked;
+
+        Assert.False(File.Exists(CachedFile()));
+        Assert.Null(_cache.TryGet("gate", "sub", Keyframe));
+        Assert.False(_cache.Put("gate", "sub", Keyframe, FakeStillEncoder.Picture, StillWidths.Default, _cache.Generation("gate") - 1));
+        Assert.True(_cache.Put("gate", "sub", Keyframe, FakeStillEncoder.Picture, StillWidths.Default, _cache.Generation("gate")));
+    }
+
+    [Fact]
     public async Task Two_asks_for_one_keyframe_at_once_share_one_run_of_the_encoder()
     {
         _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

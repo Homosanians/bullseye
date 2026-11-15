@@ -32,6 +32,22 @@
   overflow: visible;
 }
 
+/* The camera's privacy masks: opaque black in both themes over everything drawn, boxes and words too. */
+.privacy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.privacyShape {
+  fill: var(--color-privacy-mask);
+  stroke: var(--color-privacy-mask);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
 /* A zone's outline: no fill, so the boxes under it stay clear; an exclude zone or a mask dashed. */
 .zoneLine {
   fill: none;

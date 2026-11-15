@@ -11,7 +11,6 @@ import type {
   SavedFilter,
   UserSummary,
 } from '../../api/types';
-import { PHONE_QUERY } from '../../breakpoints';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
@@ -20,7 +19,7 @@ import { SearchField } from '../../components/SearchField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { CompactRows, SettingGroup, SettingRow } from '../../components/SettingRow';
-import { useMediaQuery } from '../../components/useMediaQuery';
+import { usePanelDocks } from '../../components/useMediaQuery';
 import {
   CHANNEL_WORDS,
   LEVEL_WORDS,
@@ -80,7 +79,8 @@ export function NotificationsList({
     if (openFilterId !== null) setOpenId(openFilterId);
   }
   const [now] = useState(() => Date.now());
-  const phone = useMediaQuery(PHONE_QUERY);
+  // The list leaves the panel's room only while the panel docks (the same rule as its mode).
+  const docks = usePanelDocks();
 
   const rows = useMemo(
     () => (mine === null ? [] : noticeRows(filters.filters, me?.id, mine, activity)),
@@ -104,7 +104,7 @@ export function NotificationsList({
     <section
       className={tab.tab}
       aria-labelledby="notifications-title"
-      data-docked={open !== null && !phone ? '' : undefined}
+      data-docked={open !== null && docks ? '' : undefined}
     >
       <div className={tab.head}>
         <h2 id="notifications-title" className={tab.title}>

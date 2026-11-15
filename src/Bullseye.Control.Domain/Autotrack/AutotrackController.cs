@@ -98,6 +98,18 @@ public static class AutotrackFigures
     /// <inheritdoc cref="ZoomShortest"/>
     public static readonly TimeSpan ZoomLongest = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// After a zoom, how long no zoom the other way is sent (the lost target's zoom out apart): a wrong zoom speed then overshoots the band once and settles,
+    /// never swings in and out.
+    /// </summary>
+    public static readonly TimeSpan ZoomReverseHold = TimeSpan.FromSeconds(4);
+
+    /// <summary>The slowest and the fastest zoom speed a read-back may correct the speed to, in shares of the range a second.</summary>
+    public const double ZoomRateLeast = 0.02;
+
+    /// <inheritdoc cref="ZoomRateLeast"/>
+    public const double ZoomRateMost = 4;
+
     /// <summary>The longest zoom out of a lost target: the whole range at <see cref="ZoomRate"/>.</summary>
     public static readonly TimeSpan ZoomOutLongest = TimeSpan.FromSeconds(4);
 
@@ -382,16 +394,34 @@ public sealed class AutotrackController
     /// <summary>When the last step is over: its step time for a step, the end of its turn for a pulse.</summary>
     private DateTimeOffset? _stepDone;
 
-    /// <summary>When the last zoom is over.</summary>
-    private DateTimeOffset? _zoomDone;
     private (double Pan, double Tilt)? _sent;
     private DateTimeOffset _sentAt;
+
+    /// <summary>When the camera is still after the last stop: the stop takes the command delay to reach it.</summary>
+    private DateTimeOffset? _stillFrom;
+
+    /// <summary>What the controller knows of the zoom (1k Task 12), kept and put back with the rest on <see cref="Revert"/>.</summary>
+    private ZoomState _zoom;
 
     public AutotrackController(AutotrackTuning tuning)
     {
         ArgumentNullException.ThrowIfNull(tuning);
         _tuning = tuning;
+        _zoom = new ZoomState { Rate = tuning.ZoomRate };
     }
+
+    /// <summary>
+    /// The zoom's state: the last zoom's end, direction and what it should reach (for the read-back), the speed the zooms are timed by (corrected by the
+    /// read-backs), whether the camera's zoom read has been seen to change, and whether it was seen not to follow a zoom.
+    /// </summary>
+    private record struct ZoomState(
+        DateTimeOffset? Done,
+        int Sign,
+        (double From, double Expected, TimeSpan Length)? Pending,
+        double Rate,
+        double? LastRead,
+        bool Seen,
+        bool Frozen);
 
     /// <summary>The tuning the controller moves by.</summary>
     public AutotrackTuning Tuning => _tuning;
@@ -416,10 +446,69 @@ public sealed class AutotrackController
     public AxisRoom Room { get; set; } = AxisRoom.None;
 
     /// <summary>
-    /// How far the camera is zoomed, a share of its zoom range (0 the widest), or null where it does not say: the caller sets it from the camera's reported
-    /// position, and a zoom the controller sends moves it by what it expects until the next read.
+    /// How far the camera is zoomed, a share of its zoom range (0 the widest), or null where it does not say: set from the camera's reported position
+    /// (<see cref="ReadZoom"/>), and moved by what a zoom the controller sends should do until the next read.
     /// </summary>
     public double? ZoomLevel { get; set; }
+
+    /// <summary>The zoom speed the zooms are timed by now, in shares of the range a second: the tuning's, corrected by what the reads showed a zoom did.</summary>
+    public double ZoomRate => _zoom.Rate;
+
+    /// <summary>
+    /// A read of how far the camera is zoomed (null: the read said nothing of the zoom, which changes nothing). <paramref name="settled"/>: taken once the zoom
+    /// last sent is over, so it tells what that zoom did: the zoom speed is corrected from it (away from the ends of the range, where the camera stops by
+    /// itself), and a zoom that left the read unchanged marks the read as not following the zoom, after which nothing is zoomed. The speeds are scaled by the
+    /// zoom only once its read has been seen to change.
+    /// </summary>
+    public void ReadZoom(double? level, bool settled)
+    {
+        if (level is not { } read)
+        {
+            return;
+        }
+
+        if (_zoom.LastRead is { } before && Math.Abs(read - before) > AutotrackFigures.ZoomLeast / 2)
+        {
+            _zoom.Seen = true;
+        }
+
+        _zoom.LastRead = read;
+        if (settled && _zoom.Pending is { } pending)
+        {
+            _zoom.Pending = null;
+            double moved = read - pending.From;
+            bool atEnd = read <= AutotrackFigures.ZoomLeast || read >= 1 - AutotrackFigures.ZoomLeast;
+            if (!atEnd && Math.Abs(moved) < AutotrackFigures.ZoomLeast / 2)
+            {
+                _zoom.Frozen = true;
+            }
+            else if (!atEnd && Math.Sign(moved) == Math.Sign(pending.Expected) && pending.Length > TimeSpan.Zero)
+            {
+                _zoom.Rate = Math.Clamp(Math.Abs(moved) / pending.Length.TotalSeconds, AutotrackFigures.ZoomRateLeast, AutotrackFigures.ZoomRateMost);
+            }
+        }
+
+        ZoomLevel = read;
+    }
+
+    /// <summary>
+    /// The zoom under way was cut short at <paramref name="at"/> (a person's command or our own stopped it): its own motion ends there, and nothing is
+    /// learnt from it. The caller reads the zoom again.
+    /// </summary>
+    public void CutZoom(DateTimeOffset at)
+    {
+        for (int i = 0; i < _own.Count; i++)
+        {
+            if (_own[i].Scale != 0 && _own[i].To > at)
+            {
+                _own[i] = _own[i] with { To = at > _own[i].From ? at : _own[i].From };
+            }
+        }
+
+        _own.RemoveAll(stretch => stretch.To <= stretch.From);
+        _zoom.Pending = null;
+        _zoom.Done = at;
+    }
 
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
     public AutotrackCommand? Next(TargetSighting target, DateTimeOffset now)
@@ -441,11 +530,30 @@ public sealed class AutotrackController
             return Stop(now);
         }
 
-        bool still = (_zoomDone is not { } zoomed || now >= zoomed) && (_stepDone is not { } stepped || now >= stepped);
-        return _tuning.Zoom && ZoomLevel is { } level && still
-            ? ZoomTo(level, 0, AutotrackFigures.ZoomOutLongest, now)
-            : null;
+        if (!_tuning.Zoom || ZoomLevel is not { } level || !Still(now, now) || level < AutotrackFigures.ZoomLeast)
+        {
+            return null;
+        }
+
+        if (!_zoom.Seen)
+        {
+            // The zoom read was never seen to change, so it is not counted on: the whole range out, and no growth planned that may not be.
+            _zoom = _zoom with { Done = now + _tuning.CommandDelay + AutotrackFigures.ZoomOutLongest, Sign = -1, Pending = null };
+            ZoomLevel = 0;
+            return new AutotrackZoom(-AutotrackFigures.ZoomVelocity, AutotrackFigures.ZoomOutLongest);
+        }
+
+        return ZoomTo(level, 0, AutotrackFigures.ZoomOutLongest, now);
     }
+
+    /// <summary>
+    /// The camera is otherwise still at <paramref name="now"/>, and a sighting at <paramref name="seen"/> shows it still: no step or zoom under way, and the
+    /// last stop has reached it.
+    /// </summary>
+    private bool Still(DateTimeOffset now, DateTimeOffset seen) =>
+        !Zooming(now, seen)
+        && (_stepDone is not { } stepped || (now >= stepped && seen >= stepped))
+        && (_stillFrom is not { } still || (now >= still && seen >= still));
 
     /// <summary>
     /// The command the last <see cref="Next"/> or <see cref="Hold"/> asked for never reached the camera: the controller forgets it, its own motion included, as if
@@ -463,17 +571,18 @@ public sealed class AutotrackController
         _stepDone = saved.StepDone;
         _sent = saved.Sent;
         _sentAt = saved.SentAt;
-        _zoomDone = saved.ZoomDone;
+        _stillFrom = saved.StillFrom;
+        _zoom = saved.Zoom;
         ZoomLevel = saved.ZoomLevel;
         _saved = null;
     }
 
-    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? ZoomDone, double? ZoomLevel)? _saved;
+    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? StillFrom, ZoomState Zoom, double? ZoomLevel)? _saved;
 
-    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _zoomDone, ZoomLevel);
+    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _stillFrom, _zoom, ZoomLevel);
 
     /// <summary>A zoom is under way, or the sighting was taken before it was over (it shows the picture mid-zoom).</summary>
-    private bool Zooming(DateTimeOffset now, DateTimeOffset seen) => _zoomDone is { } done && (now < done || seen < done);
+    private bool Zooming(DateTimeOffset now, DateTimeOffset seen) => _zoom.Done is { } done && (now < done || seen < done);
 
     private AutotrackCommand? NextStep(TargetSighting target, DateTimeOffset now)
     {
@@ -638,7 +747,8 @@ public sealed class AutotrackController
     /// </summary>
     private AutotrackZoom? Size(TargetSighting target, double x, double y, DateTimeOffset now)
     {
-        if (!_tuning.Zoom || ZoomLevel is not { } level || Math.Abs(x - 0.5) > _tuning.DeadZone || Math.Abs(y - 0.5) > _tuning.DeadZone)
+        if (!_tuning.Zoom || _zoom.Frozen || ZoomLevel is not { } level || !Still(now, target.At)
+            || Math.Abs(x - 0.5) > _tuning.DeadZone || Math.Abs(y - 0.5) > _tuning.DeadZone)
         {
             return null;
         }
@@ -652,7 +762,14 @@ public sealed class AutotrackController
 
         double factor = Math.Clamp((low + high) / 2 / height, 1 / AutotrackFigures.ZoomMostPerStep, AutotrackFigures.ZoomMostPerStep);
         double wanted = Math.Clamp(PtzGeometry.Narrowing(level) * factor, 1, PtzGeometry.Narrowing(1));
-        return ZoomTo(level, (wanted - 1) / PtzGeometry.ZoomGain, AutotrackFigures.ZoomLongest, now);
+        double to = (wanted - 1) / PtzGeometry.ZoomGain;
+        if (_zoom.Done is { } done && Math.Sign(to - level) != _zoom.Sign && now < done + AutotrackFigures.ZoomReverseHold)
+        {
+            // Not back the other way so soon: an overshoot from a wrong zoom speed settles instead of swinging.
+            return null;
+        }
+
+        return ZoomTo(level, to, AutotrackFigures.ZoomLongest, now);
     }
 
     /// <summary>
@@ -662,29 +779,31 @@ public sealed class AutotrackController
     private AutotrackZoom? ZoomTo(double level, double to, TimeSpan longest, DateTimeOffset now)
     {
         double change = Math.Clamp(to, 0, 1) - level;
-        if (Math.Abs(change) < AutotrackFigures.ZoomLeast || _tuning.ZoomRate <= 0)
+        double rate = _zoom.Rate;
+        if (Math.Abs(change) < AutotrackFigures.ZoomLeast || rate <= 0)
         {
             return null;
         }
 
-        double seconds = Math.Clamp(Math.Abs(change) / _tuning.ZoomRate, AutotrackFigures.ZoomShortest.TotalSeconds, longest.TotalSeconds);
-        double reached = Math.Clamp(level + (Math.Sign(change) * _tuning.ZoomRate * seconds), 0, 1);
+        double seconds = Math.Clamp(Math.Abs(change) / rate, AutotrackFigures.ZoomShortest.TotalSeconds, longest.TotalSeconds);
+        double reached = Math.Clamp(level + (Math.Sign(change) * rate * seconds), 0, 1);
         DateTimeOffset from = now + _tuning.CommandDelay;
         TimeSpan length = TimeSpan.FromSeconds(seconds);
         double scale = Math.Log(PtzGeometry.Narrowing(reached) / PtzGeometry.Narrowing(level)) / seconds;
         Record(new ImageMotion(from, from + length, 0, 0, scale), now);
         ZoomLevel = reached;
-        _zoomDone = from + length;
+        _zoom = _zoom with { Done = from + length, Sign = Math.Sign(change), Pending = (level, reached - level, length) };
         return new AutotrackZoom(Math.Sign(change) * AutotrackFigures.ZoomVelocity, length);
     }
 
     /// <summary>
     /// The camera's speeds as they turn the picture now: zoomed in, the same turn crosses more of a narrower picture. Only with zoom on, so a follow with zoom
-    /// off moves as before.
+    /// off moves as before, and only once the zoom read was seen to change: <see cref="PtzGeometry.ZoomGain"/> is a guess, and a read that never moves may be
+    /// a camera that reports a fixed figure.
     /// </summary>
     private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps)
     {
-        double narrowing = _tuning.Zoom ? PtzGeometry.Narrowing(ZoomLevel) : 1;
+        double narrowing = _tuning.Zoom && _zoom.Seen ? PtzGeometry.Narrowing(ZoomLevel) : 1;
         return narrowing == 1 ? steps : [.. steps.Select(step => step with { ImageSpeed = step.ImageSpeed * narrowing })];
     }
 
@@ -695,6 +814,7 @@ public sealed class AutotrackController
     {
         _sent = null;
         DateTimeOffset from = now + _tuning.CommandDelay;
+        _stillFrom = from;
         Record(new ImageMotion(from, from, 0, 0), now);
         return AutotrackStop.Instance;
     }

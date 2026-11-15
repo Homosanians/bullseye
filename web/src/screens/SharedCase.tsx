@@ -1,5 +1,6 @@
 import { Cctv, Download, Pause, Play, RotateCcw } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError, type ShareClient } from '../api/client';
 import { ShareClientContext } from '../api/context';
 import {
@@ -19,6 +20,7 @@ import { FetchBytesContext } from '../video/context';
 import { fetchWhole, RecordedPlayer, type PlaybackState } from '../video/recordedPlayer';
 import { formatMoment, formatSpan } from './cases/caseText';
 import { ScrubBar } from './search/ScrubBar';
+import { PrivacyMaskLayer } from '../video/PrivacyMaskLayer';
 import styles from './screens.module.css';
 
 const NOT_VALID = 'This link has expired or was withdrawn.';
@@ -136,6 +138,7 @@ function OpenCase({
   found: SharedCaseModel;
   follow: (url: string) => void;
 }) {
+  const { t } = useTranslation('core');
   const [selected, setSelected] = useState<{ id: string; play: boolean } | null>(() => {
     const first = found.clips[0];
     return first === undefined ? null : { id: first.id, play: false };
@@ -185,14 +188,21 @@ function OpenCase({
       ) : (
         <div className={styles.sharedColumns}>
           <div className={styles.sharedStage}>
-            {clip !== undefined && (
-              <SharedPlayer
-                key={`${clip.id}-${String(selected?.play)}`}
-                share={share}
-                clip={clip}
-                autoplay={selected?.play === true}
-              />
-            )}
+            {clip !== undefined &&
+              ((clip.privacyMasks?.length ?? 0) > 0 ? (
+                // The box does not play a clip with a privacy mask to a share: the download has it
+                // burned in.
+                <p className={styles.sharedEmpty} data-testid="shared-masked">
+                  {t('zones.privacyShared')}
+                </p>
+              ) : (
+                <SharedPlayer
+                  key={`${clip.id}-${String(selected?.play)}`}
+                  share={share}
+                  clip={clip}
+                  autoplay={selected?.play === true}
+                />
+              ))}
           </div>
           <ol className={styles.sharedClips} aria-label="Clips">
             {found.clips.map((each) => (
@@ -364,6 +374,8 @@ function SharedPlayer({
           playsInline
           disableRemotePlayback
         />
+        {/* The camera's privacy masks, which the share answers with the clip. */}
+        <PrivacyMaskLayer masks={clip.privacyMasks ?? []} />
         {pictureBusy.mark}
       </div>
       <div className={styles.sharedScrub}>

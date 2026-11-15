@@ -52,6 +52,7 @@ export function ZoneForm({
     { value: 'zone', label: t('zones.kindZone') },
     { value: 'object_mask', label: t('zones.kindObjectMask') },
     { value: 'motion_mask', label: t('zones.kindMotionMask') },
+    { value: 'privacy_mask', label: t('zones.kindPrivacyMask') },
   ];
   return (
     <>
@@ -124,35 +125,41 @@ export function ZoneForm({
         </SettingRow>
       )}
       {zone.kind === 'zone' && <UsedBy zone={zone} cameraId={cameraId} unsaved={unsaved} />}
-      <SettingRow
-        label={t('zones.minBox')}
-        info={t('zones.minBoxInfo')}
-        error={error('minBoxHeight')}
-      >
-        {(ids) => (
-          <NumberField
-            id={ids.controlId}
-            label={t('zones.minBox')}
-            externalLabel
-            unit="%"
-            min={0}
-            max={ZONE_MIN_BOX_MAX}
-            step="any"
-            value={minText}
-            placeholder={
-              cameraMinBoxHeight === null
-                ? t('zones.minBoxCamera')
-                : t('zones.minBoxCameraValue', { value: String(cameraMinBoxHeight) })
-            }
-            invalid={ids.invalid}
-            describedBy={ids.describedBy}
-            onChange={(text) => {
-              setMinText(text);
-              onSet(zone.key, 'minBoxHeight', parseNumber(text));
-            }}
-          />
-        )}
-      </SettingRow>
+      {zone.kind === 'privacy_mask' ? (
+        <p className={styles.zonePrivacyNote} data-testid="zone-privacy-note">
+          {t('zones.privacyNote')}
+        </p>
+      ) : (
+        <SettingRow
+          label={t('zones.minBox')}
+          info={t('zones.minBoxInfo')}
+          error={error('minBoxHeight')}
+        >
+          {(ids) => (
+            <NumberField
+              id={ids.controlId}
+              label={t('zones.minBox')}
+              externalLabel
+              unit="%"
+              min={0}
+              max={ZONE_MIN_BOX_MAX}
+              step="any"
+              value={minText}
+              placeholder={
+                cameraMinBoxHeight === null
+                  ? t('zones.minBoxCamera')
+                  : t('zones.minBoxCameraValue', { value: String(cameraMinBoxHeight) })
+              }
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={(text) => {
+                setMinText(text);
+                onSet(zone.key, 'minBoxHeight', parseNumber(text));
+              }}
+            />
+          )}
+        </SettingRow>
+      )}
     </>
   );
 }

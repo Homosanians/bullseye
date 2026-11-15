@@ -6,15 +6,17 @@ title: Zones and masks
 
 A camera's **Zones** tab (in its settings panel, for users who may edit the camera) draws places and
 masks on the camera's picture. A PTZ camera's zones belong to its home view: use **Go home and take
-the picture** before drawing, and away from home its zones and masks pause.
+the picture** before drawing, and away from home its zones and masks pause. A PTZ camera cannot have a
+privacy mask yet (see below).
 
 ## The kinds
 
-| Kind            | What it does                                                                                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Zone**        | A named place, such as Dune or Gate. It marks the detections inside it, so a filter, a search or a notification can pick it. By itself a zone notifies nobody.                      |
-| **Object mask** | Objects inside it are not detections while they are there (they are still tracked). Tick the types it hides, such as **Vehicle** for parked cars; with none ticked it hides every type. |
-| **Motion mask** | Movement inside it never wakes the detector, such as trees in the wind or a clock on the wall.                                                                                          |
+| Kind             | What it does                                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Zone**         | A named place, such as Dune or Gate. It marks the detections inside it, so a filter, a search or a notification can pick it. By itself a zone notifies nobody.                      |
+| **Object mask**  | Objects inside it are not detections while they are there (they are still tracked). Tick the types it hides, such as **Vehicle** for parked cars; with none ticked it hides every type. |
+| **Motion mask**  | Movement inside it never wakes the detector, such as trees in the wind or a clock on the wall.                                                                                          |
+| **Privacy mask** | Blacked out wherever the camera's picture is shown, such as a neighbour's window. See [Privacy masks](#privacy-masks).                                                                  |
 
 Inside means the bottom centre of an object's box: a person whose feet are in the zone is in it.
 
@@ -43,6 +45,39 @@ across cameras: "Street" picks every zone called Street on the cameras the filte
 - **Limits:** at most 16 zones and masks on a camera, each with 3 to 24 corners. A zone drawn before
   this limit with more than 24 corners is simplified to 24 at the next start, keeping its shape as
   closely as it can, and the change is written to the audit log.
+
+## Privacy masks
+
+A privacy mask is blacked out, in solid black, everywhere the camera's picture is shown, for every
+user, administrators too:
+
+- live, in the grid and the one-camera view, with digital zoom too;
+- playback, clips on **Events** and hover previews; a share link does not play such a camera's clips,
+  and says to download the case instead;
+- the pictures Bullseye makes: timeline and search stills, best frames, plate pictures, the zone
+  editor's picture and notification pictures;
+- downloads: a clip download and a case archive (a share link's too) are encoded again with the masks
+  burned in, so they take longer to prepare than a plain copy, and are H.264 without sound. One such
+  download is prepared at a time: another is asked to wait, and the box needs 2 GB free to prepare
+  one.
+
+What it does not do, in this release:
+
+- **Detection still sees under it.** A person behind a privacy mask is still detected and can still
+  notify; mask what should not be detected with an object mask too.
+- **The recording keeps the full picture.** The masks are laid over the picture whenever it is shown or
+  downloaded; masking inside the recording itself comes later. A plate picture read before this
+  release (where it was cut from is not known) is not shown on a camera with a privacy mask.
+- **A camera that turns cannot have one.** Once a PTZ camera leaves its home view, a mask drawn on the
+  home view would cover the wrong place, and Bullseye keeps no record of where the camera pointed for
+  playback and downloads. A camera whose PTZ Bullseye cannot check is refused too. If a camera with a
+  privacy mask turns out to turn, Bullseye does not move it at all, home included, until the mask is
+  removed.
+- **The masks are drawn on the sub stream's picture and laid over the main stream's as the same share
+  of the picture.** This holds when both streams show the same view, as cameras do, also when the sub
+  stream is squeezed to another shape (704 × 576 under a 16:9 main stream).
+
+Changing or removing a privacy mask is written to the audit log, like any change of zones.
 
 ## After an upgrade
 

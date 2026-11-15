@@ -101,6 +101,87 @@ public class AutotrackZoomTests
         Assert.Contains(motions, sent => sent.Command is AutotrackZoom && sent.Motion.Segments.Any(segment => segment.ScalePerS > 0 && segment.DxPerS == 0 && segment.DyPerS == 0));
     }
 
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(0.5)]
+    public void A_camera_that_zooms_at_another_speed_than_assumed_settles_without_swinging(double times)
+    {
+        // The zoom speed assumed is 0.25 of the range a second; this camera zooms at twice or half that. Its read-backs correct the speed, and no zoom goes
+        // back the other way within the hold: the size settles in the band, at most one turn of direction.
+        var camera = new RigCamera { ZoomRate = AutotrackFigures.ZoomRate * times };
+
+        // A person 0.2 of the picture tall, just under the band: the zoom that is meant to bring it to the band's middle overshoots it at twice the speed.
+        var near = new Walker(1, DetectorLabels.Person, 0.48, 0.43, 0.04, 0.2, [new WalkLeg(60, 0, 0)]);
+
+        RigRun run = new VirtualPtzRig(camera).Run(near, 40, Zooming());
+
+        int[] directions = [.. run.Commands.Select(sent => sent.Command).OfType<AutotrackZoom>().Select(zoom => Math.Sign(zoom.Velocity))];
+        int turns = directions.Zip(directions.Skip(1)).Count(pair => pair.First != pair.Second);
+        Assert.InRange(run.Height, AutotrackFigures.PersonHeightLow, AutotrackFigures.PersonHeightHigh);
+        Assert.True(turns <= 1, $"directions {string.Join(" ", directions)}");
+        Assert.Empty(run.Commands.Where(sent => sent.At > T(run, 25)).Select(sent => sent.Command).OfType<AutotrackZoom>());
+    }
+
+    [Fact]
+    public void The_zoom_speed_is_corrected_from_what_the_read_back_showed()
+    {
+        var controller = new AutotrackController(Zooming());
+        controller.ReadZoom(0, settled: false);
+        AutotrackZoom zoom = Assert.IsType<AutotrackZoom>(controller.Next(new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.48, 0.465, 0.04, 0.1), 0, 0, T0), T0));
+
+        // The camera went twice as far as expected in the zoom's time.
+        double expected = AutotrackFigures.ZoomRate * zoom.Length.TotalSeconds;
+        controller.ReadZoom(2 * expected, settled: true);
+
+        Assert.Equal(2 * AutotrackFigures.ZoomRate, controller.ZoomRate, 6);
+        Assert.Equal(2 * expected, controller.ZoomLevel!.Value, 6);
+
+        // A read that says nothing of the zoom keeps what is known.
+        controller.ReadZoom(null, settled: true);
+        Assert.Equal(2 * expected, controller.ZoomLevel!.Value, 6);
+    }
+
+    [Fact]
+    public void A_zoom_read_that_does_not_follow_the_zoom_stops_the_zooming_and_scales_no_speed()
+    {
+        var sighting = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.48, 0.465, 0.04, 0.1), 0, 0, T0);
+        var controller = new AutotrackController(Zooming());
+        controller.ReadZoom(0.3, settled: false);
+        AutotrackZoom zoom = Assert.IsType<AutotrackZoom>(controller.Next(sighting, T0));
+
+        // After the zoom the read still says 0.3: it does not follow the zoom, so it is not counted on.
+        DateTimeOffset later = T0 + AutotrackFigures.CommandDelay + zoom.Length + TimeSpan.FromSeconds(5);
+        controller.ReadZoom(0.3, settled: true);
+
+        Assert.Null(controller.Next(sighting with { At = later }, later));
+
+        // A lost target is zoomed out of over the whole range, with no growth planned for the AI host, since the read was never seen to change.
+        AutotrackZoom outward = Assert.IsType<AutotrackZoom>(controller.Hold(later + TimeSpan.FromSeconds(1)));
+        Assert.True(outward.Velocity < 0);
+        Assert.Equal(AutotrackFigures.ZoomOutLongest, outward.Length);
+        Assert.DoesNotContain(controller.OwnMotion, stretch => stretch.From > later && stretch.Scale != 0);
+    }
+
+    [Fact]
+    public void No_zoom_before_a_stop_has_reached_the_camera()
+    {
+        // Continuous mode: the camera was keeping pace, then the target stopped in the middle. The stop takes the command delay to reach the camera; no zoom
+        // goes before that, and none on a sighting taken before it.
+        var tuning = Zooming(AutotrackMoveKind.Continuous);
+        var controller = new AutotrackController(tuning);
+        controller.ReadZoom(0, settled: false);
+        var walking = new TargetSighting(1, DetectorLabels.Person, new PictureBox(0.78, 0.465, 0.04, 0.1), 0.1, 0, T0);
+        Assert.IsType<AutotrackVelocity>(controller.Next(walking, T0));
+        DateTimeOffset stopAt = T0 + TimeSpan.FromMilliseconds(400);
+        var standing = walking with { Box = new PictureBox(0.48, 0.465, 0.04, 0.1), Vx = 0, At = stopAt };
+        Assert.IsType<AutotrackStop>(controller.Next(standing, stopAt));
+
+        DateTimeOffset soon = stopAt + TimeSpan.FromMilliseconds(200);
+        Assert.Null(controller.Next(standing with { At = soon }, soon));
+        DateTimeOffset settled = stopAt + tuning.CommandDelay + TimeSpan.FromMilliseconds(200);
+        Assert.IsType<AutotrackZoom>(controller.Next(standing with { At = settled }, settled));
+    }
+
     [Fact]
     public void Zoom_off_sends_no_zoom()
     {

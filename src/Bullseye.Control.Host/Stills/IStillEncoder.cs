@@ -11,6 +11,15 @@ public interface IStillEncoder
     /// <paramref name="widthPx"/> wide (one of <see cref="StillWidths"/>), its height keeping the picture's aspect ratio.
     /// </summary>
     Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation);
+
+    /// <summary>
+    /// As <see cref="EncodeAsync(Stream, int, CancellationToken)"/>, with the camera's privacy masks laid over the picture:
+    /// <paramref name="maskAddress"/> is their picture as a <c>data:</c> address; none when null.
+    /// </summary>
+    Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, string? maskAddress, CancellationToken cancellation);
+
+    /// <summary>A JPEG kept on the box (a best frame, a crop) with the privacy masks' picture laid over it, at its own size.</summary>
+    Task<StillEncoding> MaskAsync(byte[] jpeg, string maskAddress, CancellationToken cancellation);
 }
 
 /// <summary>

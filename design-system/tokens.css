@@ -82,6 +82,7 @@
   --color-thumb-overlay: rgba(0, 0, 0, 0.5);   /* estimate */
   --color-overlay-hover: rgb(255 255 255 / 15%);  /* a control under the pointer on a picture or a dark overlay */
   --color-text-on-overlay: #ffffff;       /* text and glyphs on --color-thumb-overlay or a picture, in both themes */
+  --color-privacy-mask: #000000;          /* a privacy mask over a picture (PrivacyMaskLayer, the zone editor): opaque black in both themes, as the box burns it in */
   --color-replay-motion: rgb(255 170 40 / 24%);  /* an analysis replay's motion heat over the picture (ReplayOverlay), in both themes */
   --color-replay-muted: rgb(255 255 255 / 62%);  /* a dropped or weak box's dashed line over the picture (ReplayOverlay), in both themes */
 

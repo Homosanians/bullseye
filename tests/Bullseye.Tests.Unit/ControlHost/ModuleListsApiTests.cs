@@ -30,9 +30,9 @@ public sealed class ModuleListsApiTests
     private static readonly string[] TwoTexts = ["QX7KZ93", "QX7KZ94"];
     private static readonly string[] OneText = ["WW1234"];
 
-    private static async Task<ControlHostFixture> StartAsync()
+    private static async Task<ControlHostFixture> StartAsync(Action<IServiceCollection>? services = null)
     {
-        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
@@ -42,7 +42,7 @@ public sealed class ModuleListsApiTests
 
     /// <summary>A vehicle track on a camera and its plate read, with its crop (and context picture) on the disk.</summary>
     private static string Read(ControlHostFixture host, string camera, string text, double confidence, int minutesAgo, bool context = true, bool low = false,
-        string? format = null, string? country = null, string? script = null)
+        string? format = null, string? country = null, string? script = null, string? windows = null)
     {
         DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo);
         var objects = host.Services.GetRequiredService<ObjectStore>();
@@ -54,7 +54,7 @@ public sealed class ModuleListsApiTests
         string crop = host.Services.GetRequiredService<EnrichmentCropStore>().Write("plates", camera, start, id, [0xFF, 0xD8, 1], context ? [0xFF, 0xD8, 2] : default);
         string normal = EnrichmentText.Normalize(text);
         Assert.True(enrichments.Add(new Enrichment(id, objectId, "plates", "plate", "recorded", "ocr", "v1", JsonSerializer.Serialize(new { text = normal, low, format, country, script }),
-            confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start)));
+            confidence, EnrichmentText.Fold(normal), crop, start.AddSeconds(1), start, windows)));
         return id;
     }
 
@@ -161,6 +161,35 @@ public sealed class ModuleListsApiTests
         // The plate texts are personal data: no audit row carries one.
         Assert.DoesNotContain(audit, entry => entry.Description.Contains("QX7KZ9", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task A_crop_or_context_picture_of_a_masked_camera_is_masked_for_the_part_it_was_cut_from_and_one_of_unknown_place_is_not_shown()
+    {
+        var encoder = new FakeStillEncoder();
+        await using ControlHostFixture host = await StartAsync(services => services.AddSingleton<Bullseye.Control.Host.Stills.IStillEncoder>(encoder));
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { Plates = true });
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone("p1", "Window", ZoneKind.PrivacyMask, [new ZonePoint(0, 0), new ZonePoint(0.5, 0), new ZonePoint(0.5, 1), new ZonePoint(0, 1)], [], null, null, "series-2")]));
+
+        // The plate clear of the mask, its context cut wide enough to reach into it.
+        string reaching = Read(host, "gate", "QX7KZ93", 0.9, 30, windows: Windows([0.7f, 0.4f, 0.1f, 0.05f], [0.3f, 0.1f, 0.6f, 0.8f]));
+        // Cut by an older AI host: where is not known.
+        string unknown = Read(host, "gate", "WW1234", 0.9, 20);
+        string elsewhere = Read(host, "yard", "WW1235", 0.9, 15);
+
+        byte[] crop = await host.Client.GetByteArrayAsync($"{Reads}/{reaching}/crop");
+        byte[] context = await host.Client.GetByteArrayAsync($"{Reads}/{reaching}/context");
+
+        // The crop meets no mask and is served as cut; the context picture has the mask laid over it on the box.
+        Assert.Equal([0xFF, 0xD8, 1], crop);
+        Assert.Equal([0xFF, 0xD8, 2, .. FakeStillEncoder.MaskedMark], context);
+        Assert.StartsWith("data:image/png;base64,", Assert.Single(encoder.Masks), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{unknown}/crop")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"{Reads}/{unknown}/context")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync($"{Reads}/{elsewhere}/crop")).StatusCode);
+    }
+
+    private static string Windows(float[] crop, float[] context) => EnrichmentWindows.Of(crop, context).Text!;
 
     [Fact]
     public async Task A_camera_scoped_user_sees_only_reads_of_their_cameras()

@@ -60,8 +60,15 @@ public static class PtzCommandKinds
 /// A continuous move carries the camera's own timeout, so that a held joystick reads as one move. A stop ends one, so it is reported only once the camera took it:
 /// a stop that fails leaves the camera moving until its own timeout, and the AI host must not hear "stopped" before that.
 /// </summary>
-internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report) : IPtz
+internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report, Action? beforeMove = null) : IPtz
 {
+    /// <summary>Reports a move after the gate (a camera with a privacy mask does not turn: it throws) has let it through.</summary>
+    private void Moving(TimeSpan? holds)
+    {
+        beforeMove?.Invoke();
+        report(PtzCommandKind.Move, holds);
+    }
+
     public PtzNode Node => inner.Node;
 
     public async Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken)
@@ -74,7 +81,7 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
             return;
         }
 
-        report(PtzCommandKind.Move, PtzMessages.CameraTimeout(timeout));
+        Moving(PtzMessages.CameraTimeout(timeout));
         await inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken).ConfigureAwait(false);
     }
 
@@ -86,13 +93,13 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
 
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken)
     {
-        report(PtzCommandKind.Move, null);
+        Moving(null);
         return inner.RelativeMoveAsync(move, cancellationToken);
     }
 
     public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken)
     {
-        report(PtzCommandKind.Move, null);
+        Moving(null);
         return inner.AbsoluteMoveAsync(position, cancellationToken);
     }
 
@@ -102,7 +109,7 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
 
     public Task GotoPresetAsync(string token, CancellationToken cancellationToken)
     {
-        report(PtzCommandKind.Move, null);
+        Moving(null);
         return inner.GotoPresetAsync(token, cancellationToken);
     }
 
@@ -112,7 +119,7 @@ internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?>
 
     public Task GotoHomeAsync(CancellationToken cancellationToken)
     {
-        report(PtzCommandKind.Move, null);
+        Moving(null);
         return inner.GotoHomeAsync(cancellationToken);
     }
 

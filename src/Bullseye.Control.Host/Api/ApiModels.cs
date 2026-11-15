@@ -252,9 +252,10 @@ public sealed record DeviceStreamModel(string Role, string State, string? Codec,
 /// null when there is none; <paramref name="OfferedCertificate"/> is one the camera presented instead,
 /// which is not used until a user trusts it (<c>POST devices/{id}/certificate</c>).
 /// <paramref name="Dropped"/> is true for a camera that received since the host started and now is <c>connecting</c> or <c>unreachable</c>: a problem, where a camera that never connected is only starting up until the offline delay passes.
+/// <paramref name="PrivacyMasks"/> are the camera's privacy masks, each a polygon of fractions of the picture, which the browser lays over its live and recorded video in opaque black; null when it has none.
 /// For a camera the caller may not edit, <paramref name="Address"/> is empty and both certificates are null: they may see it, not where it is.
 /// </summary>
-public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null, string? StatusReason = null, bool Dropped = false);
+public sealed record DeviceModel(string Id, string Kind, string Name, string Status, string Model, string Address, string? LinkQuality, DateTimeOffset? LastEventAt, string RecordingMode, IReadOnlyList<DeviceStreamModel> Streams, CertificateModel? Certificate = null, CertificateModel? OfferedCertificate = null, string? StatusReason = null, bool Dropped = false, IReadOnlyList<IReadOnlyList<ZonePointModel>>? PrivacyMasks = null);
 
 /// <summary>
 /// A camera's HTTPS certificate as the box saw it: its SHA-256 fingerprint in 64

@@ -405,9 +405,11 @@ public sealed partial class PtzService
     /// <summary>
     /// An autotrack zoom (1k Task 12): a continuous zoom at <paramref name="velocity"/> (-1..1 of the camera's zoom range, in positive) for
     /// <paramref name="length"/>, then the zoom stops, through a script at the holder's priority as a pulse is. Timed here, not by the camera's own timeout, which
-    /// some cameras round to whole seconds. A person's command stops the script and takes the camera.
+    /// some cameras round to whole seconds. A person's command stops the script and takes the camera. <paramref name="started"/> runs once the camera took the
+    /// zoom, before its time runs: autotrack tells the AI host the zoom's motion then, and never for a zoom the camera refused. A stop the camera does not take
+    /// after the zoom's time is no failure: the zoom happened, and the camera's own timeout ends it.
     /// </summary>
-    public async Task<PtzActionResult> ZoomForAsync(string cameraId, PtzHolder holder, double velocity, TimeSpan length, int priority, CancellationToken cancellationToken)
+    public async Task<PtzActionResult> ZoomForAsync(string cameraId, PtzHolder holder, double velocity, TimeSpan length, int priority, CancellationToken cancellationToken, Func<Task>? started = null)
     {
         CameraRecord camera = Camera(cameraId);
         await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
@@ -424,6 +426,11 @@ public sealed partial class PtzService
         script.Moved();
         try
         {
+            if (started is not null)
+            {
+                await started().ConfigureAwait(false);
+            }
+
             await options.Pause(length, script.Token).ConfigureAwait(false);
         }
         finally
@@ -434,9 +441,10 @@ public sealed partial class PtzService
             {
                 await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(false, true, call), bound.Token).ConfigureAwait(false);
             }
-            catch (PtzProblemException) when (script.Token.IsCancellationRequested)
+            catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
             {
-                // The camera's own timeout ends the zoom; the cancellation is what the caller hears.
+                // The camera's own timeout ends the zoom: what the caller hears is the zoom (done, or cut by the cancellation), not the stop.
+                ControlLog.PtzStopFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : "no answer in time");
             }
         }
 

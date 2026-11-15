@@ -30,7 +30,7 @@ import { FactList, FactRow, type FactTone } from '../../components/FactRow';
 import { SettingGroup, SettingNote } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { Table, type TableColumn } from '../../components/Table';
-import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
 import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
 import { useModules, MODULES_CHANGED } from '../../modules/useModules';
 import { targetOf } from '../../modules/targets';
@@ -315,7 +315,7 @@ function ModulePanel({
   global: SettingsScope;
   devices: readonly Device[];
   modal: boolean;
-  /** The Save bar, when the panel is over the page (a phone). */
+  /** The Save bar, when the panel is over the page (below 1230 px). */
   footer?: ReactNode;
   onClose: () => void;
 }) {
@@ -653,8 +653,8 @@ export interface ModulesSectionProps {
 
 /**
  * Settings › Modules: the box's modules in a table; a row opens the module's panel, docked beside
- * the table (which narrows) or over the page on a phone. Only the modules the box has are listed;
- * one that is not licensed is listed with that state.
+ * the table (which narrows) from 1230 px, or over the page below it. Only the modules the box
+ * has are listed; one that is not licensed is listed with that state.
  */
 export function ModulesSection({
   scope,
@@ -668,6 +668,7 @@ export function ModulesSection({
   const { t } = useTranslation('core');
   const modules = useModules();
   const phone = useMediaQuery(PHONE_QUERY);
+  const docks = usePanelDocks();
   const open = modules.find((module) => module.id === openId) ?? null;
   const cameraIds = useMemo(() => (devices ?? []).map((device) => device.id), [devices]);
   const tableArea = useRef<HTMLDivElement>(null);
@@ -685,7 +686,7 @@ export function ModulesSection({
     }
   }, [open]);
 
-  const modalBar = open !== null && phone;
+  const modalBar = open !== null && !docks;
   const saveBar = (variant: 'page' | 'panel') => (
     <LayersSaveBar
       scope={scope}
@@ -739,7 +740,7 @@ export function ModulesSection({
       ownPaths={moduleSwitches(modules)}
       onSaved={onSaved}
     >
-      <div className={open && !phone ? styles.dockedRoom : undefined}>
+      <div className={open && docks ? styles.dockedRoom : undefined}>
         <div className={styles.stack}>
           <div ref={tableArea} className={styles.tableWrap}>
             <Table
@@ -764,7 +765,7 @@ export function ModulesSection({
             module={open}
             global={scope}
             devices={devices ?? []}
-            modal={phone}
+            modal={!docks}
             footer={modalBar ? saveBar('panel') : undefined}
             onClose={() => {
               navigate(moduleHref(), { force: true });
@@ -772,7 +773,7 @@ export function ModulesSection({
           />
         )}
       </div>
-      {/* Over the page on a phone, the panel holds the bar: the page behind it is inert. */}
+      {/* Over the page (below 1230 px), the panel holds the bar: the page behind it is inert. */}
       {!modalBar && saveBar('page')}
     </CameraScopesProvider>
   );

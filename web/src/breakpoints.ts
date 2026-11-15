@@ -29,7 +29,18 @@ export const XWIDE_MIN_PX = 2560;
  */
 export const THUMBS_BOTTOM_MAX_PX = 1300;
 
+/**
+ * From this width a side panel docks beside its page; below it the panel is modal, over the page
+ * (layout.md: "Side panels dock from 1230"). Devices' columns: rail 50 + folded filters 48 +
+ * padding 32 + panel 400 + 700 = 1230 px. Settings: rail 50 + menu 248 + padding 48 + panel 400
+ * leaves the content 484 px here, and only 22 px at 768 (a column one letter wide). Used in
+ * TypeScript only (`usePanelDocks`).
+ */
+export const PANEL_DOCK_MIN_PX = 1230;
+
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;
+/** Too narrow for a side panel to dock beside its page: it opens over the page instead. */
+export const PANEL_UNDOCKED_QUERY = `(max-width: ${String(PANEL_DOCK_MIN_PX - 1)}px)`;
 export const TABLET_QUERY = `(min-width: ${String(TABLET_MIN_PX)}px) and (max-width: ${String(TABLET_MAX_PX)}px)`;
 export const DESKTOP_QUERY = `(min-width: ${String(DESKTOP_MIN_PX)}px)`;
 export const THUMBS_BOTTOM_QUERY = `(max-width: ${String(THUMBS_BOTTOM_MAX_PX)}px)`;

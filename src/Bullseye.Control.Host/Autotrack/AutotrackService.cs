@@ -798,7 +798,7 @@ public sealed class AutotrackService : BackgroundService
         if (follow.Tuning.Zoom && !runner.ZoomRead)
         {
             runner.ZoomRead = true;
-            follow.Controller.ZoomLevel = (await _ptz.ReadPlaceAsync(cameraId, runner.Cancel.Token).ConfigureAwait(false))?.ZoomLevel;
+            follow.Controller.ReadZoom((await _ptz.ReadPlaceAsync(cameraId, runner.Cancel.Token).ConfigureAwait(false))?.ZoomLevel, settled: false);
         }
 
         DateTimeOffset now = _time.GetUtcNow();
@@ -923,22 +923,31 @@ public sealed class AutotrackService : BackgroundService
                     break;
                 case AutotrackZoom zoom:
                     // 1k Task 12: a timed zoom while the camera is otherwise still, by continuous zoom whatever turns it (steps, pulses or continuous moves).
-                    // The call returns once the zoom is over, so its motion goes to the AI host first, while it still lies ahead (the camera starts after
-                    // its delay); a zoom the camera did not take cuts it again.
-                    if (motion is not null && Reached(runner, await SendMotionAsync(motion, token).ConfigureAwait(false)) is { } unreached)
-                    {
-                        return unreached;
-                    }
-
+                    // The call returns once the zoom is over, so its motion goes to the AI host as soon as the camera took the zoom, while it still lies
+                    // ahead (the camera starts after its delay), and never for a zoom it refused. A zoom cut short (a person's command, the box stopping
+                    // the script) is cut at the AI host too, and the zoom read again.
+                    PtzMotion? planned = motion;
                     motion = null;
+                    bool? told = null;
                     try
                     {
-                        await _ptz.ZoomForAsync(cameraId, runner.Holder, zoom.Velocity, zoom.Length, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                        await _ptz.ZoomForAsync(cameraId, runner.Holder, zoom.Velocity, zoom.Length, PtzLeases.AutotrackPriority, token, async () =>
+                        {
+                            told = planned is null || await SendMotionAsync(planned, token).ConfigureAwait(false);
+                        }).ConfigureAwait(false);
                     }
-                    catch (Exception failure) when (failure is PtzProblemException or PtzActorDeadException)
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested && told is not null)
                     {
-                        await SendMotionAsync(AutotrackFollow.Cut(cameraId, _time.GetUtcNow()), token).ConfigureAwait(false);
+                        DateTimeOffset cut = _time.GetUtcNow();
+                        runner.Follow.Controller.CutZoom(cut);
+                        await SendMotionAsync(AutotrackFollow.Cut(cameraId, cut), CancellationToken.None).ConfigureAwait(false);
+                        runner.Follow.Controller.ReadZoom((await _ptz.ReadPlaceAsync(cameraId, CancellationToken.None).ConfigureAwait(false))?.ZoomLevel, settled: false);
                         throw;
+                    }
+
+                    if (told is { } reached && Reached(runner, reached) is { } unreached)
+                    {
+                        return unreached;
                     }
 
                     break;
@@ -989,7 +998,7 @@ public sealed class AutotrackService : BackgroundService
         if (await _ptz.ReadPlaceAsync(cameraId, token).ConfigureAwait(false) is { } place)
         {
             // And how far it is zoomed: zoomed in, its speeds turn the picture faster, and a zoom goes no further than the range (1k Task 12).
-            runner.Follow.Controller.ZoomLevel = place.ZoomLevel;
+            runner.Follow.Controller.ReadZoom(place.ZoomLevel, settled: command is AutotrackZoom);
             EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
             var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
             runner.Range.Read(place.Position, place.Pan, place.Tilt, axes, settings.PtzViewPanShare ?? PtzGeometry.WidePanShare, settings.PtzViewTiltShare ?? PtzGeometry.WideTiltShare, PtzRangeWatch.Asked(command));
