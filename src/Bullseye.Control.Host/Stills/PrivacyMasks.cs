@@ -43,6 +43,13 @@ public sealed class PrivacyMasks
     /// <summary>A short name of the camera's masks as they are now: equal names, equal masks. Empty for none.</summary>
     public string Revision(string cameraId) => Get(cameraId).Revision;
 
+    /// <summary>The camera's masks and their revision read together, so a save in between cannot pair one with the other (1g D17).</summary>
+    public PrivacyMaskSet Set(string cameraId)
+    {
+        Kept kept = Get(cameraId);
+        return kept.Masks.Count == 0 ? PrivacyMaskSet.None : new PrivacyMaskSet(kept.Masks, kept.Revision);
+    }
+
     /// <summary>The masks' picture for a still or the zone editor's picture, as a <c>data:</c> address; null when the camera has none.</summary>
     public string? StillAddress(string cameraId) => Get(cameraId).StillAddress;
 
@@ -127,4 +134,10 @@ public sealed class PrivacyMasks
     {
         public static Kept None { get; } = new([], string.Empty, null, null);
     }
+}
+
+/// <summary>A camera's privacy masks, each a polygon of fractions of the whole picture, and their revision (<see cref="PrivacyMasks.Revision"/>).</summary>
+public sealed record PrivacyMaskSet(IReadOnlyList<IReadOnlyList<ZonePoint>> Masks, string Revision)
+{
+    public static PrivacyMaskSet None { get; } = new([], string.Empty);
 }

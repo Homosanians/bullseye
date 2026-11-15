@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
@@ -303,6 +304,40 @@ public sealed class Tier2QueueTests : IDisposable
         Tier2Job wire = dispatcher.ToWire(Enqueue(Tier2Classes.Detection));
 
         Assert.Equal(new Dictionary<string, string> { ["plates.min_height"] = wire.CameraId + "/" + wire.Module }, wire.Settings);
+    }
+
+    [Fact]
+    public void The_job_carries_the_cameras_mask_revision()
+    {
+        Bullseye.Control.Domain.Analysis.ZonePoint[] window = [new(0.1, 0.1), new(0.4, 0.1), new(0.4, 0.5)];
+        using Tier2Dispatcher dispatcher = new(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Masks = camera => camera == "gate" ? new PrivacyMaskSet([window], "rev-1") : PrivacyMaskSet.None,
+        };
+
+        Tier2Job wire = dispatcher.ToWire(Enqueue(Tier2Classes.Detection));
+        Tier2Job yard = dispatcher.ToWire(Enqueue(Tier2Classes.Detection, camera: "yard"));
+        Tier2Job offset = dispatcher.ToWire(Enqueue(Tier2Classes.Offset, module: "_core"));
+
+        // Every module's job gets them (the plates' too), as fractions of the picture, x then y.
+        Assert.Equal("rev-1", wire.MaskRevision);
+        Assert.Equal([0.1f, 0.1f, 0.4f, 0.1f, 0.4f, 0.5f], Assert.Single(wire.PrivacyMasks).Xy);
+        Assert.Empty(yard.PrivacyMasks);
+        Assert.Equal(string.Empty, yard.MaskRevision);
+
+        // The core's offset job reads no picture for a module: it goes without them.
+        Assert.Empty(offset.PrivacyMasks);
+    }
+
+    [Fact]
+    public async Task An_older_ai_host_or_none_answers_a_sentence_unavailable()
+    {
+        TextEmbedReply none = await new NoTier2Runner().EmbedTextAsync(new TextEmbedRequest { Text = "a red car", Model = "m" }, CancellationToken.None);
+        TextEmbedReply fake = await ((ITier2Runner)_runner).EmbedTextAsync(new TextEmbedRequest { Text = "a red car", Model = "m" }, CancellationToken.None);
+
+        Assert.Equal("unavailable", none.Refused);
+        Assert.Equal("unavailable", fake.Refused);
+        Assert.Empty(none.Vector);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Tier2;
 using Bullseye.Contracts.Ai;
 using Microsoft.Extensions.Logging;
@@ -35,6 +36,7 @@ public sealed record Tier2Limits
 public sealed class Tier2ModelPool : IDisposable
 {
     private readonly Dictionary<string, Slot> _slots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TextSlot> _texts = new(StringComparer.Ordinal);
     private readonly Tier2Limits _limits;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
@@ -42,7 +44,9 @@ public sealed class Tier2ModelPool : IDisposable
     private readonly Func<long> _residentBytes;
 
     /// <param name="residentBytes">The process's memory now, read around a load; the working set by default.</param>
-    public Tier2ModelPool(IEnumerable<ITier2Family> families, Tier2Limits limits, TimeProvider time, ILogger logger, Tier2Metrics? metrics = null, Func<long>? residentBytes = null)
+    /// <param name="textFamilies">The modules' text models (1g D11), by model name; none by default.</param>
+    public Tier2ModelPool(IEnumerable<ITier2Family> families, Tier2Limits limits, TimeProvider time, ILogger logger, Tier2Metrics? metrics = null, Func<long>? residentBytes = null,
+        IEnumerable<ITextEmbedFamily>? textFamilies = null)
     {
         ArgumentNullException.ThrowIfNull(families);
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
@@ -57,12 +61,186 @@ public sealed class Tier2ModelPool : IDisposable
                 throw new ArgumentException($"Two tier-2 families serve the module '{family.ModuleId}'.", nameof(families));
             }
         }
+
+        foreach (ITextEmbedFamily family in textFamilies ?? [])
+        {
+            if (!_texts.TryAdd(family.Model, new TextSlot(family)))
+            {
+                throw new ArgumentException($"Two text families are the model '{family.Model}'.", nameof(textFamilies));
+            }
+        }
     }
 
     /// <summary>The modules this worker runs, in name order.</summary>
     public IReadOnlyList<string> Modules => [.. _slots.Keys.Order(StringComparer.Ordinal)];
 
     public ITier2Family? Family(string module) => _slots.TryGetValue(module, out Slot? slot) ? slot.Family : null;
+
+    /// <summary>The text model of that name this worker runs (1g D11), or null.</summary>
+    public ITextEmbedFamily? TextFamily(string model) => _texts.TryGetValue(model, out TextSlot? slot) ? slot.Family : null;
+
+    /// <summary>
+    /// One sentence through its text model (1g D11): loaded now if it is not, one sentence at a time (the next waits its turn), and
+    /// unloaded after <see cref="Tier2Limits.IdleUnload"/> without one. Its time goes to its module's CPU or accelerator total (the AI
+    /// load), never to the module's jobs. Null with the reason when there is no vector: <c>no_model</c> (no such model here, or it is
+    /// not installed) or <c>unavailable</c> (it would not load, or it failed; a failed model is loaded afresh next time).
+    /// </summary>
+    public async Task<(TextVector? Vector, string Reason)> EmbedTextAsync(string model, string text, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!_texts.TryGetValue(model, out TextSlot? slot))
+        {
+            return (null, Tier2Reasons.NoModel);
+        }
+
+        await slot.Gate.WaitAsync(cancellation).ConfigureAwait(false);
+        ITextEmbedModel? failed = null;
+        try
+        {
+            slot.IdleTimer?.Dispose();
+            slot.IdleTimer = null;
+            if (slot.Models is null)
+            {
+                try
+                {
+                    slot.Models = slot.Family.Load(cancellation);
+                }
+                catch (DetectorLoadException refused)
+                {
+                    AiLog.Tier2ModelsNotLoaded(_logger, "text", slot.Family.ModuleId, refused.Message);
+                    return (null, Tier2Reasons.NoModel);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    AiLog.Tier2JobFailed(_logger, "text", slot.Family.ModuleId, Tier2Reasons.Model, error.GetType().Name);
+                    return (null, Tier2Reasons.Unavailable);
+                }
+
+                _metrics?.Loaded(slot.Family.ModuleId);
+                AiLog.Tier2Loaded(_logger, slot.Family.ModuleId, slot.Models.Model, slot.Models.Device);
+            }
+
+            ITextEmbedModel models = slot.Models;
+            long started = _time.GetTimestamp();
+            float[] vector;
+            try
+            {
+                vector = models.Embed(text, cancellation);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // The words never go to the log: a sentence is named by its length.
+                AiLog.Tier2JobFailed(_logger, "text:" + text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), slot.Family.ModuleId, Tier2Reasons.Model, error.GetType().Name);
+                failed = models;
+                slot.Models = null;
+                return (null, Tier2Reasons.Unavailable);
+            }
+            finally
+            {
+                TextSpent(slot.Family.ModuleId, models.Device, _time.GetElapsedTime(started));
+            }
+
+            return (new TextVector(vector, models.Model, models.ModelVersion), string.Empty);
+        }
+        finally
+        {
+            slot.LastUsedAt = _time.GetUtcNow();
+            slot.IdleTimer = slot.Models is null ? null : _time.CreateTimer(_ => TextIdleCheck(slot), null, _limits.IdleUnload, Timeout.InfiniteTimeSpan);
+            slot.Gate.Release();
+            if (failed is not null)
+            {
+                failed.Dispose();
+                TrimHeap();
+                _metrics?.Unloaded(slot.Family.ModuleId);
+                AiLog.Tier2Unloaded(_logger, slot.Family.ModuleId, "failed");
+            }
+        }
+    }
+
+    /// <summary>A sentence's time, on its module's figures when this worker runs the module's jobs too.</summary>
+    private void TextSpent(string module, string device, TimeSpan spent)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return;
+        }
+
+        lock (slot)
+        {
+            slot.ModelMsTotal += (long)spent.TotalMilliseconds;
+            if (OnAccelerator(device))
+            {
+                slot.AcceleratorSeconds += spent.TotalSeconds;
+            }
+            else
+            {
+                slot.CpuSeconds += spent.TotalSeconds;
+            }
+        }
+    }
+
+    private void TextIdleCheck(TextSlot slot)
+    {
+        // A sentence in progress arms the timer again when it ends.
+        if (!slot.Gate.Wait(0))
+        {
+            return;
+        }
+
+        ITextEmbedModel? models;
+        try
+        {
+            if (slot.Models is null || _time.GetUtcNow() - slot.LastUsedAt < _limits.IdleUnload)
+            {
+                return;
+            }
+
+            models = slot.Models;
+            slot.Models = null;
+            slot.IdleTimer?.Dispose();
+            slot.IdleTimer = null;
+        }
+        finally
+        {
+            slot.Gate.Release();
+        }
+
+        models.Dispose();
+        TrimHeap();
+        _metrics?.Unloaded(slot.Family.ModuleId);
+        AiLog.Tier2Unloaded(_logger, slot.Family.ModuleId, "idle");
+    }
+
+    /// <summary>
+    /// Counts a job answered <c>skipped_masked</c> (1g D17): done, with no time and no models. A name this worker does not run is not counted.
+    /// </summary>
+    public void SkippedMasked(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return;
+        }
+
+        lock (slot)
+        {
+            slot.JobsDone++;
+            slot.SkippedMasked++;
+        }
+    }
+
+    /// <summary>The module's jobs skipped as under the privacy masks since the start (1g D17).</summary>
+    public long SkippedMaskedOf(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return 0;
+        }
+
+        lock (slot)
+        {
+            return slot.SkippedMasked;
+        }
+    }
 
     /// <summary>
     /// Takes the module's slot for one job. Null with the reason when it cannot run one now: <c>busy</c> (one runs) or
@@ -158,6 +336,21 @@ public sealed class Tier2ModelPool : IDisposable
                 slot.IdleTimer?.Dispose();
                 slot.Models?.Dispose();
                 slot.Models = null;
+            }
+        }
+
+        foreach (TextSlot slot in _texts.Values)
+        {
+            slot.Gate.Wait();
+            try
+            {
+                slot.IdleTimer?.Dispose();
+                slot.Models?.Dispose();
+                slot.Models = null;
+            }
+            finally
+            {
+                slot.Gate.Release();
             }
         }
     }
@@ -449,6 +642,8 @@ public sealed class Tier2ModelPool : IDisposable
 
         public long JobsRefused { get; set; }
 
+        public long SkippedMasked { get; set; }
+
         public double CpuSeconds { get; set; }
 
         public double AcceleratorSeconds { get; set; }
@@ -460,6 +655,23 @@ public sealed class Tier2ModelPool : IDisposable
         public HourlyCount OtherMs { get; } = new(time);
     }
 }
+
+/// <summary>A text model's slot (1g D11): its gate lets one sentence through at a time and guards the rest.</summary>
+internal sealed class TextSlot(ITextEmbedFamily family)
+{
+    public ITextEmbedFamily Family { get; } = family;
+
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    public ITextEmbedModel? Models { get; set; }
+
+    public DateTimeOffset LastUsedAt { get; set; }
+
+    public ITimer? IdleTimer { get; set; }
+}
+
+/// <summary>A sentence's vector as its model gave it, with the model and version that made it.</summary>
+public sealed record TextVector(float[] Vector, string Model, string ModelVersion);
 
 /// <summary>The last <c>capacity</c> job times, for their percentiles. Not thread-safe: the slot's lock guards it.</summary>
 internal sealed class RecentTimes(int capacity)
@@ -509,6 +721,12 @@ public static class Tier2Reasons
     public const string Model = "model";
     public const string Decoder = "decoder";
     public const string Read = "read";
+
+    /// <summary>1g D17: done with nothing read, the track half or more under the privacy masks at every moment.</summary>
+    public const string SkippedMasked = "skipped_masked";
+
+    /// <summary>1g D11: no text model of the asked name here, or it is not installed.</summary>
+    public const string NoModel = "no_model";
 }
 
 /// <summary>The states a <see cref="Tier2Reply"/> gives.</summary>

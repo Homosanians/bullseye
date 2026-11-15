@@ -12,6 +12,14 @@ public interface ITier2Runner
     /// <exception cref="AiHostUnavailableException">The job never started: the AI host is not wanted, not reachable, or refused the call at the door.</exception>
     /// <exception cref="Tier2MayHaveRunException">The job went out and no answer came: it may have run, so its time and the attempt count.</exception>
     Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation);
+
+    /// <summary>
+    /// A search sentence as a vector of the asked text model (<c>EmbedText</c>, 1g D11), on the worker. Not a tier-2 job: it is not
+    /// queued and not counted against the hourly cap. One that runs no text model answers refused <c>unavailable</c>.
+    /// </summary>
+    /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
+    Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation) =>
+        Task.FromResult(new TextEmbedReply { Refused = "unavailable" });
 }
 
 /// <summary>A tier-2 call that went out and brought no answer (timed out, or broke after it started): the AI host may have done the work.</summary>

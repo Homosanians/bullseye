@@ -222,6 +222,15 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             : _tier2.RunAsync(request, context?.CancellationToken ?? default);
     }
 
+    /// <summary>1g D11: a search sentence as a vector, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
+    public override Task<TextEmbedReply> EmbedText(TextEmbedRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _tier2 is null
+            ? Task.FromResult(new TextEmbedReply { Refused = Tier2.Tier2Reasons.Unavailable })
+            : _tier2.EmbedTextAsync(request, context?.CancellationToken ?? default);
+    }
+
     public override Task<PtzStateReply> SetPtzState(PtzStateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
