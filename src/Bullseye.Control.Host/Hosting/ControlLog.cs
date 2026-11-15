@@ -1053,8 +1053,11 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
     public static partial void FilterViewPending(ILogger logger, string view);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} changed their alert rules: {Made} made, {Changed} changed, {Removed} removed")]
-    public static partial void AlertRulesFollowedZones(ILogger logger, string camera, int made, int changed, int removed);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The zone {Zone} of {Camera} had {Corners} corners and was simplified to 24")]
+    public static partial void ZonePointsSimplified(ILogger logger, string camera, string zone, int corners);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Simplifying the zones of more than 24 points failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void ZonePointsFailed(ILogger logger, string errorType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A camera event of {Camera} could not wake its detector ({ErrorType}); the event's next renewal tries again, and this is logged once a minute at most for each camera")]
     public static partial void DetectorWakeFailed(ILogger logger, string camera, string errorType);

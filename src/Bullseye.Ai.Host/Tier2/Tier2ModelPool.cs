@@ -123,7 +123,8 @@ public sealed class Tier2ModelPool : IDisposable
                     CpuSecondsTotal = slot.CpuSeconds,
                     AcceleratorSecondsTotal = slot.AcceleratorSeconds,
                     JobMsP50 = slot.JobTimes.Percentile(0.5),
-                    JobMsP95 = slot.JobTimes.Percentile(0.95),
+                    // A 95th percentile of fewer than 5 jobs is only their slowest: not said until there are 5.
+                    JobMsP95 = slot.JobTimes.Count >= 5 ? slot.JobTimes.Percentile(0.95) : 0,
                 });
             }
         }
@@ -466,6 +467,9 @@ internal sealed class RecentTimes(int capacity)
     private readonly double[] _ring = new double[capacity];
     private int _count;
     private int _next;
+
+    /// <summary>How many times are kept.</summary>
+    public int Count => _count;
 
     public void Add(double ms)
     {

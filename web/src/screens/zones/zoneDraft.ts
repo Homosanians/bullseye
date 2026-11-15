@@ -24,19 +24,39 @@ export function zoneColour(name: string): string {
   return /^[a-z0-9-]+$/.test(name) ? `var(--color-${name})` : `var(--color-${ZONE_COLOURS[0]})`;
 }
 
-/** A zone as the server takes it: labels and a schedule only for an alert zone. */
+/**
+ * A zone as the server takes it: labels only for an object mask, and never `usedBy` (the filters
+ * that refer to it are the server's to say; a save touches none).
+ */
 export function toWire(zone: EditZone): Zone {
-  const alert = zone.kind === 'alert';
   return {
     id: zone.id,
     name: zone.name,
     kind: zone.kind,
     points: zone.points.map((point) => ({ x: point.x, y: point.y })),
-    labels: alert ? [...zone.labels] : [],
-    schedule: alert && zone.schedule !== null ? [...zone.schedule] : null,
+    labels: zone.kind === 'object_mask' ? [...zone.labels] : [],
     minBoxHeight: zone.minBoxHeight,
     color: zone.color,
   };
+}
+
+/**
+ * The filters a save would leave matching nothing through their zone: those that use a saved zone
+ * which the edited list removes or makes a mask (by id; a filter counted once). Saving still goes
+ * ahead once confirmed: a save never changes a filter.
+ */
+export function filtersLeftWithoutZone(
+  saved: readonly EditZone[],
+  zones: readonly EditZone[],
+): string[] {
+  const left = new Set<string>();
+  for (const zone of saved) {
+    if (zone.kind !== 'zone' || zone.id === '') continue;
+    const now = zones.find((one) => one.id === zone.id);
+    if (now !== undefined && now.kind === 'zone') continue;
+    for (const user of zone.usedBy ?? []) left.add(user.id);
+  }
+  return [...left];
 }
 
 const sameList = (a: readonly EditZone[], b: readonly EditZone[]) =>
@@ -152,10 +172,9 @@ export function useZoneDraft(deviceId: string): ZoneDraft {
               key,
               id: '',
               name: freshName(was),
-              kind: 'alert',
+              kind: 'zone',
               points: centredRectangle(),
-              labels: ['person', 'vehicle', 'animal'],
-              schedule: null,
+              labels: [],
               minBoxHeight: null,
               color: freshColour(was),
             },

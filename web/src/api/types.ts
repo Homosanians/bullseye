@@ -2928,25 +2928,39 @@ export interface ApiRoutes {
 
 // ---------- Phase 1d: zones, the review feed and intelligence ----------
 
-export type ZoneKind = 'alert' | 'exclude' | 'motion_mask';
+/**
+ * What a zone does, named by what it does: a zone is a place (it tags detections and
+ * filters refer to it), an object mask hides objects of its labels (every label when none), a
+ * motion mask hides movement from the box's motion. The server still reads the older names
+ * `alert` and `exclude` as `zone` and `object_mask`.
+ */
+export type ZoneKind = 'zone' | 'object_mask' | 'motion_mask';
 export type DetectorLabel = 'person' | 'vehicle' | 'animal';
-export const ZONE_KINDS: readonly ZoneKind[] = ['alert', 'exclude', 'motion_mask'];
+export const ZONE_KINDS: readonly ZoneKind[] = ['zone', 'object_mask', 'motion_mask'];
 export const DETECTOR_LABELS: readonly DetectorLabel[] = ['person', 'vehicle', 'animal'];
 export interface ZonePoint {
   x: number;
   y: number;
 } // 0..1
+/** A filter that refers to a zone (the zone editor's "Used by"). */
+export interface ZoneUser {
+  id: string;
+  name: string;
+}
 export interface Zone {
   id: string;
   name: string;
   kind: ZoneKind;
   points: ZonePoint[];
-  labels: DetectorLabel[]; // alert zones; [] otherwise
-  schedule: WeekSchedule | null; // alert zones; null = always
+  /** An object mask's labels, [] for every label; a zone and a motion mask have none. */
+  labels: DetectorLabel[];
   minBoxHeight: number | null; // percent; null = the camera's value (D27)
   color: string; // a token name from the design system
-  /** In an answer: the alert rule made from an alert zone; null or absent otherwise. */
-  ruleId?: string | null;
+  /**
+   * In an answer: the filters I may use that refer to the zone, by id or by name.
+   * Never sent: a save touches no filter.
+   */
+  usedBy?: ZoneUser[];
 }
 /** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
 export type WeekSchedule = string[];
@@ -3154,7 +3168,7 @@ export interface RuleSummary {
   lastMatch: string | null;
 }
 export const ZONES_MAX = 16;
-export const ZONE_POINTS_MAX = 32;
+export const ZONE_POINTS_MAX = 24;
 
 export type ReviewSeverity = 'alert' | 'detection';
 export const REVIEW_SEVERITIES: readonly ReviewSeverity[] = ['alert', 'detection'];

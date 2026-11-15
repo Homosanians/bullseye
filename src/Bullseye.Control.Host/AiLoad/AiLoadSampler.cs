@@ -36,8 +36,14 @@ public sealed class AiLoadSampler(
     /// <summary>Below this many seconds of work a minute (a tenth of one core) no load is far over anything.</summary>
     public const double OverFloorSecondsPerMinute = 6;
 
-    /// <summary>The usual load needs at least this many measured minutes of the day before the recent stretch.</summary>
-    public const int UsualMinutes = 60;
+    /// <summary>The usual load needs at least half the day before the recent stretch measured, so a box a few hours old raises nothing.</summary>
+    public const int UsualMinutes = (AiLoadRing.Slots - RecentMinutes) / 2;
+
+    /// <summary>Hysteresis: a row over its usual stays so until its last <see cref="ClearMinutes"/> minutes are under this many times the usual.</summary>
+    public const double ClearFactor = 2;
+
+    /// <summary>The stretch that has to be back under <see cref="ClearFactor"/> times the usual before the alarm ends.</summary>
+    public const int ClearMinutes = 5;
 
     /// <summary>The sparkline's points: a day in ten-minute means.</summary>
     public const int SparkPoints = 144;
@@ -45,7 +51,8 @@ public sealed class AiLoadSampler(
     private readonly AiLoadBuilder _builder = new();
     private readonly Dictionary<string, (double Sum, int Count)> _minute = new(StringComparer.Ordinal);
     private long _openMinute = -1;
-    private long _lastFactsMs;
+    private SystemFactsReading? _lastReading;
+    private readonly HashSet<string> _over = new(StringComparer.Ordinal);
     private AiLoadNow _now = AiLoadNow.Empty;
     private IReadOnlyList<AiLoadTrouble> _troubles = [];
     private bool _failing;
@@ -61,7 +68,7 @@ public sealed class AiLoadSampler(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
-        ring.Load();
+        ring.Load(time.GetUtcNow().ToUnixTimeMilliseconds());
         try
         {
             using var timer = new PeriodicTimer(Interval, time);
@@ -83,18 +90,21 @@ public sealed class AiLoadSampler(
             SystemFactsReading reading = facts.Latest;
             long unixMs = time.GetUtcNow().ToUnixTimeMilliseconds();
 
-            // The AI host's figures are those of the system sampler's last reading: a reading already used gives no new rates.
-            AiStatusReply? ai = reading.UnixMs > _lastFactsMs ? reading.Ai : null;
-            if (reading.UnixMs <= _lastFactsMs && Now.Sources.Count > 0)
+            // The AI host's figures are those of the system sampler's last reading: a reading already used gives no new rates. A new one
+            // is a new object, whatever the wall clock says (a clock stepped back never stops the sampling); the time between two is
+            // measured on the monotonic clock.
+            if (ReferenceEquals(reading, _lastReading) && Now.Sources.Count > 0)
             {
                 return;
             }
 
-            _lastFactsMs = reading.UnixMs;
+            double? elapsed = _lastReading is { Stamp: > 0 } before && reading.Stamp > 0 ? time.GetElapsedTime(before.Stamp, reading.Stamp).TotalSeconds : null;
+            _lastReading = reading;
+            AiStatusReply? ai = reading.Ai;
             long at = reading.UnixMs > 0 ? reading.UnixMs : unixMs;
             ModuleManifest[] modules = [.. registry.All.Where(module => module.Tier2 is not null || module.Metrics.Count > 0)];
             string detectorName = registry.Find(AiLoadBuilder.Detector)?.Name ?? "Detection";
-            (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest, dropped);
+            (AiLoadNow now, Dictionary<string, double?> values) = _builder.Sample(ai, at, detectorName, modules, queue(), figures.Latest, dropped, elapsed);
             Add(at, values);
             Volatile.Write(ref _now, now);
             Volatile.Write(ref _troubles, Judge(now, at));
@@ -129,19 +139,26 @@ public sealed class AiLoadSampler(
     /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
     /// times the 95th percentile of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor.
     /// </summary>
-    public bool OverUsual(string source, long nowUnixMs)
+    public bool OverUsual(string source, long nowUnixMs) =>
+        Usual(source, nowUnixMs) is { } load && load.Recent > OverFloorSecondsPerMinute && load.Recent > load.Usual * OverFactor;
+
+    /// <summary>Whether a row over its usual has settled: its last <see cref="ClearMinutes"/> minutes under <see cref="ClearFactor"/> times the usual, or under the floor.</summary>
+    public bool Settled(string source, long nowUnixMs) =>
+        Usual(source, nowUnixMs) is not { } load || load.Last < load.Usual * ClearFactor || load.Last <= OverFloorSecondsPerMinute;
+
+    private (double Usual, double Recent, double Last)? Usual(string source, long nowUnixMs)
     {
         (_, IReadOnlyList<double?> minutes) = ring.Series($"{source}.load", nowUnixMs);
         double[] recent = [.. minutes.Skip(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value)];
+        double[] last = [.. minutes.Skip(minutes.Count - ClearMinutes).Where(v => v is not null).Select(v => v!.Value)];
         double[] before = [.. minutes.Take(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value).Order()];
         if (recent.Length < RecentMinutes / 2 || before.Length < UsualMinutes)
         {
-            return false;
+            return null;
         }
 
         double usual = before[Math.Min(before.Length - 1, (int)Math.Ceiling(before.Length * 0.95) - 1)];
-        double mean = recent.Average();
-        return mean > OverFloorSecondsPerMinute && mean > usual * OverFactor;
+        return (usual, recent.Average(), last.Length > 0 ? last.Average() : 0);
     }
 
     private List<AiLoadTrouble> Judge(AiLoadNow now, long unixMs)
@@ -152,10 +169,19 @@ public sealed class AiLoadSampler(
             if (source.StuckSinceUnixMs is long since)
             {
                 troubles.Add(new AiLoadTrouble(source.Id, source.Name, Stuck: true, DateTimeOffset.FromUnixTimeMilliseconds(since)));
+                continue;
             }
-            else if (source.State is not null && OverUsual(source.Id, unixMs))
+
+            // Over at 3 times its usual; back only under 2 times for 5 minutes, so a load near the line does not flap the alarm.
+            bool over = source.State is not null && (_over.Contains(source.Id) ? !Settled(source.Id, unixMs) : OverUsual(source.Id, unixMs));
+            if (over)
             {
+                _over.Add(source.Id);
                 troubles.Add(new AiLoadTrouble(source.Id, source.Name, Stuck: false, null));
+            }
+            else
+            {
+                _over.Remove(source.Id);
             }
         }
 

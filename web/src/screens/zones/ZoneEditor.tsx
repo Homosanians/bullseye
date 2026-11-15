@@ -1,6 +1,7 @@
 import { Maximize2, Plus } from 'lucide-react';
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { Device, PtzCapabilities } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
@@ -158,6 +159,7 @@ export interface ZoneEditorProps {
  */
 export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorProps) {
   const api = useApi();
+  const { t } = useTranslation('core');
   const { load } = draft;
   useEffect(() => {
     load();
@@ -222,8 +224,6 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
   const zone = draft.zones.find((one) => one.key === draft.selected) ?? null;
   const pointsError = zone ? draft.errors[`${zone.key}.points`] : undefined;
   const listError = draft.errors.zones;
-  const detecting = scope.settings !== null && current(scope, 'detection.enabled') === true;
-  const noAlertZone = draft.status === 'ready' && !draft.saved.some((one) => one.kind === 'alert');
   const minBox = current(scope, MIN_BOX_PATH);
 
   const select = (key: string) => {
@@ -271,13 +271,7 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
         {ptz && (
           <Callout>
             {/* The picture is the newest recorded frame, wherever the camera points: the button moves it home first. */}
-            Zones belong to the home view: use Go home and take the picture before drawing. Away
-            from home, zone alerts pause; detection continues.
-          </Callout>
-        )}
-        {detecting && noAlertZone && (
-          <Callout>
-            No alert zone yet: the whole picture alerts. Draw one to alert only there.
+            {t('zones.ptzNote')}
           </Callout>
         )}
         <div className={settingsStyles.panelForm}>
@@ -421,6 +415,8 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                     <ZoneForm
                       key={`${zone.key}-${String(draft.version)}`}
                       zone={zone}
+                      cameraId={device.id}
+                      unsaved={draft.changed}
                       errors={draft.errors}
                       onSet={draft.set}
                       cameraMinBoxHeight={typeof minBox === 'number' ? minBox : null}

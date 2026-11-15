@@ -460,16 +460,21 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<AccountStore>(),
             services.GetRequiredService<NotificationStore>()));
-        builder.Services.AddSingleton(services => new ZoneRuleShim(
-            services.GetRequiredService<AlertRuleStore>(),
-            services.GetRequiredService<AlertRuleInputs>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        // Zones are places: saving them never makes, changes or removes a filter or a rule.
         builder.Services.AddSingleton(services => new ZoneStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
+        // A zone of more than 24 points, drawn before the limit, is simplified to 24 at start, each one audited.
+        builder.Services.AddSingleton(services => new ZonePointsMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
-            services.GetRequiredService<ZoneRuleShim>()));
+            services.GetRequiredService<IAuditLog>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<ZonePointsMigration>());
         builder.Services.AddSingleton(services => new DayOneMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<ZoneStore>(),

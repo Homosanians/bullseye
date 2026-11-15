@@ -402,8 +402,8 @@ public sealed class CameraPipeline
         _labels.Clear();
         _labels.UnionWith(settings.Labels);
         _alertZones.Clear();
-        _alertZones.UnionWith(settings.Zones.Where(z => z.Kind == "alert").Select(z => z.Id));
-        _masks = [.. settings.Zones.Where(z => z.Kind == "motion_mask").Select(z => z.Shape)];
+        _alertZones.UnionWith(settings.Zones.Where(z => ZoneKinds.IsZone(z.Kind)).Select(z => z.Id));
+        _masks = [.. settings.Zones.Where(z => ZoneKinds.IsMotionMask(z.Kind)).Select(z => z.Shape)];
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
         _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
@@ -873,7 +873,7 @@ public sealed class CameraPipeline
         track.Excluded = false;
         if (_ptz.ZonesApply)
         {
-            ZoneStep step = _zones.Step(track.Number, at, update.Box);
+            ZoneStep step = _zones.Step(track.Number, at, update.Box, track.Label);
             track.Excluded = step.Excluded;
             foreach (string zone in step.Entered)
             {

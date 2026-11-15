@@ -40,8 +40,8 @@ public sealed class EventSearchZoneTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate-street", "Street", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard-street", "Street", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate-street", "Street", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard-street", "Street", ZoneKind.Zone, Square, ["person"], null, null, "zone-1")]));
         await host.SignInAsync();
         string gateStreet = Seen(host, "gate", 1, "person", "z-gate-street");
         string yardStreet = Seen(host, "yard", 2, "vehicle", "z-yard-street");

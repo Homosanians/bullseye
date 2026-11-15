@@ -12,14 +12,13 @@ import type { IntelligenceStatus, Zone } from './types';
 const ZONE: Zone = {
   id: 'zone-1',
   name: 'Gate',
-  kind: 'alert',
+  kind: 'zone',
   points: [
     { x: 0.1, y: 0.1 },
     { x: 0.9, y: 0.1 },
     { x: 0.5, y: 0.9 },
   ],
   labels: ['person', 'vehicle'],
-  schedule: Array.from({ length: 7 }, () => '000000000000000000111100'),
   minBoxHeight: 4,
   color: 'status-warning',
 };
@@ -76,11 +75,14 @@ test('the guards refuse a zone with a point outside zero to one', () => {
   );
 });
 
-test('the zone guard refuses a wrong kind label or schedule', () => {
+test('the zone guard refuses a wrong kind, label or user of the zone', () => {
   expect(isZone({ ...ZONE, kind: 'other' })).toBe(false);
+  expect(isZone({ ...ZONE, kind: 'alert' })).toBe(false);
   expect(isZone({ ...ZONE, labels: ['cat'] })).toBe(false);
-  expect(isZone({ ...ZONE, schedule: ['1'] })).toBe(false);
-  expect(isZone({ ...ZONE, schedule: null, minBoxHeight: null })).toBe(true);
+  expect(isZone({ ...ZONE, usedBy: [{ id: 'f1' }] })).toBe(false);
+  expect(isZone({ ...ZONE, usedBy: [{ id: 'f1', name: 'Gate people' }], minBoxHeight: null })).toBe(
+    true,
+  );
 });
 
 test('a put that the box answers with a bad zone is a malformed response', async () => {

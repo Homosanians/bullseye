@@ -2,7 +2,7 @@ using Bullseye.Ai.Domain.Detection;
 
 namespace Bullseye.Ai.Domain.Zones;
 
-/// <summary>Excluded is true while the ground point is inside an exclude zone, with the enter and leave inertia of D10 (D9); Entered lists the zones entered by this step, Left those left.</summary>
+/// <summary>Excluded is true while the ground point is inside an object mask that hides the track's label, with the enter and leave inertia of D10 (D9); Entered lists the zones entered by this step, Left those left.</summary>
 public sealed record ZoneStep(bool Excluded, IReadOnlyList<string> Entered, IReadOnlyList<string> Left);
 
 /// <summary>
@@ -26,16 +26,24 @@ public sealed class ZoneTracker
     public ZoneTracker(IReadOnlyList<ZoneSpec> zones)
     {
         ArgumentNullException.ThrowIfNull(zones);
-        _zones = [.. zones.Where(z => z.Kind is "alert" or "exclude")];
+        _zones = [.. zones.Where(z => ZoneKinds.IsZone(z.Kind) || ZoneKinds.IsObjectMask(z.Kind))];
     }
 
-    public ZoneStep Step(long track, DateTimeOffset at, Box box)
+    /// <summary>
+    /// One detection of a track. <paramref name="label"/> is this detection's: an object mask that names labels hides only those,
+    /// and one that names none hides every label. What a mask hides is decided by the track's stable label, the one most of its
+    /// detections named so far (the first on a tie), so a label that flickers between steps never flips the hiding; a track with no
+    /// known label yet is hidden by every object mask.
+    /// </summary>
+    public ZoneStep Step(long track, DateTimeOffset at, Box box, string? label = null)
     {
         if (!_tracks.TryGetValue(track, out TrackState? state))
         {
             state = new TrackState(_zones.Length);
             _tracks[track] = state;
         }
+
+        label = state.Vote(label);
 
         (float x, float y) = box.GroundPoint;
         List<string>? entered = null;
@@ -51,7 +59,7 @@ public sealed class ZoneTracker
             if (!zs.Started)
             {
                 zs.Started = true;
-                if (inside && zone.Kind == "exclude")
+                if (inside && Hides(zone, label))
                 {
                     // Excluded from its start: no inertia on the way in.
                     zs.In = true;
@@ -101,7 +109,7 @@ public sealed class ZoneTracker
                 }
             }
 
-            if (zs.In && zone.Kind == "exclude")
+            if (zs.In && Hides(zone, label))
             {
                 excluded = true;
             }
@@ -109,6 +117,11 @@ public sealed class ZoneTracker
 
         return new ZoneStep(excluded, entered ?? (IReadOnlyList<string>)None, left ?? (IReadOnlyList<string>)None);
     }
+
+    /// <summary>True when the zone is an object mask that hides this label: it names none (every label), or names this one.</summary>
+    private static bool Hides(ZoneSpec zone, string? label) =>
+        ZoneKinds.IsObjectMask(zone.Kind)
+        && (zone.Labels.Count == 0 || label is null || zone.Labels.Contains(label, StringComparer.Ordinal));
 
     public IReadOnlyList<ZoneVisit> Visits(long track) =>
         _tracks.TryGetValue(track, out TrackState? state) ? [.. state.Visits] : [];
@@ -187,5 +200,24 @@ public sealed class ZoneTracker
         public ZoneState[] Zones { get; }
 
         public List<ZoneVisit> Visits { get; } = [];
+
+        private readonly Dictionary<string, int> _labels = new(StringComparer.Ordinal);
+        private string? _stable;
+
+        /// <summary>Counts this detection's label and gives back the track's stable one: the most counted, the earlier on a tie.</summary>
+        public string? Vote(string? label)
+        {
+            if (label is not null)
+            {
+                int count = _labels.GetValueOrDefault(label) + 1;
+                _labels[label] = count;
+                if (_stable is null || count > _labels[_stable])
+                {
+                    _stable = label;
+                }
+            }
+
+            return _stable;
+        }
     }
 }

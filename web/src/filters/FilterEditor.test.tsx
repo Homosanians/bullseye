@@ -342,7 +342,7 @@ test('the 422s are shown at their fields: the name, a condition', async () => {
 const ZONE_OF_GATE = {
   id: 'drive',
   name: 'Dune',
-  kind: 'alert',
+  kind: 'zone',
   points: [],
   labels: [],
   schedule: null,

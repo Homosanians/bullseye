@@ -12,7 +12,10 @@ internal static partial class AiLoadLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The AI load keeps at most {Cap} series; {Key} and any later one are not kept")]
     public static partial void SeriesNotKept(ILogger logger, string key, int cap);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Module {Module} sent figures the AI load does not keep: {Count} dropped (undeclared, not a finite number, or sooner than 10 s after the last)")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An AI load series key is longer than {Bytes} bytes and is not kept: {Key}")]
+    public static partial void KeyTooLong(ILogger logger, string key, int bytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Module {Module} sent figures the AI load does not keep: {Count} dropped (undeclared, not a finite number, too large, or sooner than 10 s after the last)")]
     public static partial void FiguresDropped(ILogger logger, string module, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An AI load sample failed; the next one tries again: {Problem}")]

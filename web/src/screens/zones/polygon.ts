@@ -114,6 +114,63 @@ export function addCorner(
   return [...points.slice(0, edge + 1), corner, ...points.slice(edge + 1)];
 }
 
+/** A corner dragged this near (screen px) to another shape's corner or edge, or the picture's edge, snaps to it. */
+export const SNAP_PX = 8;
+
+/** Where a dragged corner snaps: another shape's corner, a point on another shape's edge, or the picture's edge. */
+export interface Snap {
+  point: ZonePoint;
+  to: 'corner' | 'edge' | 'picture';
+}
+
+/**
+ * Where a corner dragged to `at` lands ("Corners snap"): within `reach` screen px of
+ * another zone's or mask's corner it takes exactly that corner; failing that, it lands on the
+ * nearest edge of another shape within the same distance; failing that, on the picture's edge
+ * (each axis on its own). Null: nowhere near, the corner goes where it was dragged. The distances
+ * are in pixels of the picture as drawn, so the reach is the same on a small and a big picture.
+ */
+export function snapPoint(
+  at: ZonePoint,
+  others: readonly (readonly ZonePoint[])[],
+  size: PictureSize,
+  reach = SNAP_PX,
+): Snap | null {
+  if (size.width <= 0 || size.height <= 0) return null;
+  let corner: { point: ZonePoint; distance: number } | null = null;
+  for (const shape of others) {
+    for (const point of shape) {
+      const distance = Math.hypot((point.x - at.x) * size.width, (point.y - at.y) * size.height);
+      if (distance <= reach && (corner === null || distance < corner.distance)) {
+        corner = { point, distance };
+      }
+    }
+  }
+  if (corner !== null) return { point: { ...corner.point }, to: 'corner' };
+  let edge: { point: ZonePoint; distance: number } | null = null;
+  for (const shape of others) {
+    for (let index = 0; index < shape.length; index += 1) {
+      const a = shape[index];
+      const b = shape[(index + 1) % shape.length];
+      if (!a || !b) continue;
+      const { t, distance } = projection(a, b, at, size);
+      if (distance <= reach && (edge === null || distance < edge.distance)) {
+        edge = {
+          point: clampPoint({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }),
+          distance,
+        };
+      }
+    }
+  }
+  if (edge !== null) return { point: edge.point, to: 'edge' };
+  const toSide = (value: number, length: number) =>
+    value * length <= reach ? 0 : (1 - value) * length <= reach ? 1 : null;
+  const x = toSide(at.x, size.width);
+  const y = toSide(at.y, size.height);
+  if (x === null && y === null) return null;
+  return { point: clampPoint({ x: x ?? at.x, y: y ?? at.y }), to: 'picture' };
+}
+
 /** The corners without one of them; a triangle keeps all three. */
 export function removeCorner(points: readonly ZonePoint[], index: number): readonly ZonePoint[] {
   if (points.length <= 3) return points;

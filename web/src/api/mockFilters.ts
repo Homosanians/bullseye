@@ -42,6 +42,7 @@ import {
   type FilterSubscription,
   type NoticeLevel,
   type FilterZonePick,
+  type ZoneUser,
   type RulePick,
   type RuleZonePick,
   type SavedFilter,
@@ -272,6 +273,45 @@ export interface MockFilters {
   usable: (filterId: string) => boolean;
   /** Whether a filter's urgency rule is on at critical: its events are critical (the server's verdicts, simply). */
   critical: (filterId: string) => boolean;
+  /** The filters I may use that refer to a zone of a camera, as the box's `ZoneUses`. */
+  zoneUsers: (cameraId: string, zone: { id: string; name: string }) => ZoneUser[];
+}
+
+/** Whether conditions can pass an event of the camera: each camera condition takes it, each OR group in one branch. */
+function coversCamera(conditions: readonly FilterCondition[], cameraId: string): boolean {
+  return conditions.every((condition) => {
+    if (condition.kind === 'camera') {
+      return (
+        (condition.include.length === 0 || condition.include.includes(cameraId)) &&
+        !condition.leaveOut.includes(cameraId)
+      );
+    }
+    if (condition.kind === 'any_of') {
+      return condition.groups.some((group) => coversCamera(group, cameraId));
+    }
+    return true;
+  });
+}
+
+/** Every zone a filter's conditions pick, to include or to leave out, inside OR groups too. */
+function zonePicksOf(conditions: readonly FilterCondition[]): FilterZonePick[] {
+  return conditions.flatMap((condition): FilterZonePick[] => {
+    switch (condition.kind) {
+      case 'zone':
+        return [...condition.include, ...condition.leaveOut];
+      case 'dwell':
+      case 'moving':
+        return [...condition.zones, ...(condition.leaveOut ?? [])];
+      case 'first_step':
+        return condition.leaveOut ?? [];
+      case 'count':
+        return condition.zones;
+      case 'any_of':
+        return condition.groups.flatMap(zonePicksOf);
+      default:
+        return [];
+    }
+  });
 }
 
 export function createMockFilters(env: FiltersEnv): MockFilters {
@@ -1392,5 +1432,20 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         rule.on &&
         rule.params?.level === 'critical',
     );
-  return { handlers, passes, usable: usableId, critical };
+  const zoneUsers = (cameraId: string, zone: { id: string; name: string }): ZoneUser[] =>
+    all()
+      .filter(usable)
+      .filter((filter) => {
+        const conditions = filter.conditions?.all ?? [];
+        // A pick by name covers the cameras the filter covers: one of its camera conditions may leave this one out.
+        const covered = coversCamera(conditions, cameraId);
+        return zonePicksOf(conditions).some((pick) =>
+          pick.id !== undefined
+            ? pick.id === zone.id
+            : covered && pick.name?.toLowerCase() === zone.name.toLowerCase(),
+        );
+      })
+      .map((filter) => ({ id: filter.id, name: filter.name }));
+
+  return { handlers, passes, usable: usableId, critical, zoneUsers };
 }

@@ -163,7 +163,7 @@ public sealed class SystemSampler(
 
             long unixMs = time.GetUtcNow().ToUnixTimeMilliseconds();
             history.Add(unixMs, kept);
-            facts.Set(new SystemFactsReading(host, status, detection, _processor, ReadLinkBitsPerSecond(), unixMs, _window.Add(unixMs, status)));
+            facts.Set(new SystemFactsReading(host, status, detection, _processor, ReadLinkBitsPerSecond(), unixMs, _window.Add(unixMs, status), stamp));
             if (time.GetElapsedTime(_lastCompact) >= CompactEvery)
             {
                 Compact();

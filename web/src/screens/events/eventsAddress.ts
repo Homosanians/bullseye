@@ -49,6 +49,33 @@ export function linkedEventOf(path: string): string | null {
   return id === null || id === '' ? null : id;
 }
 
+/** A new filter to open, one camera and one of its zones already chosen (`zoneFilterHref`). */
+export interface ZoneFilterDraft {
+  cameraId: string;
+  zoneId: string;
+  /** The zone's name: the new filter's, until it is renamed. */
+  name: string;
+}
+
+/**
+ * "Make a filter for this zone": the Events page with a new filter's editor open,
+ * the camera and the zone (by its id) already chosen. Not a search: the filter is on the box only
+ * once saved, and the address goes back to the list's own at once.
+ */
+export const zoneFilterHref = ({ cameraId, zoneId, name }: ZoneFilterDraft) =>
+  `${EVENTS_HREF}?${new URLSearchParams({ newFilterCamera: cameraId, newFilterZone: zoneId, newFilterName: name }).toString()}`;
+
+/** The new filter `zoneFilterHref` asks for; null for none. */
+export function zoneFilterOf(path: string): ZoneFilterDraft | null {
+  const queryAt = path.indexOf('?');
+  if (queryAt < 0 || path.slice(0, queryAt) !== '') return null;
+  const params = new URLSearchParams(path.slice(queryAt + 1));
+  const cameraId = params.get('newFilterCamera') ?? '';
+  const zoneId = params.get('newFilterZone') ?? '';
+  if (cameraId === '' || zoneId === '') return null;
+  return { cameraId, zoneId, name: params.get('newFilterName') ?? '' };
+}
+
 export interface EventsAddress {
   /** The list the address names; null for the one chosen last. */
   list: FeedChoice | null;

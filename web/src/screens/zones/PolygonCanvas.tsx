@@ -17,8 +17,10 @@ import {
   movePolygon,
   nearestEdge,
   removeCorner,
+  snapPoint,
   TAP_SLOP_PX,
   type PictureSize,
+  type Snap,
 } from './polygon';
 import { zoneColour, type EditZone } from './zoneDraft';
 import styles from './zones.module.css';
@@ -71,7 +73,9 @@ const nameOf = (zone: EditZone) => (zone.name.trim() === '' ? 'the unnamed zone'
  * handles of `--size-touch` (at least 44 px) at every pointer, kept inside the picture. Pointer
  * events serve the mouse, a pen and a finger alike: drag a corner, or the zone by its inside; tap
  * an edge for a new corner; hold a corner to remove it. Arrow keys move a focused corner and
- * Delete removes it.
+ * Delete removes it. A dragged corner snaps to another zone's or mask's corner, else
+ * its edge, else the picture's edge, within `SNAP_PX`, a ring showing where before it is let go;
+ * holding Alt places it freely.
  */
 export function PolygonCanvas({
   zones,
@@ -92,6 +96,8 @@ export function PolygonCanvas({
   const [size, setSize] = useState<PictureSize>({ width: 0, height: 0 });
   const [handle, setHandle] = useState(HANDLE_MIN_PX);
   const [aspect, setAspect] = useState<number | null>(null);
+  // Where the dragged corner snaps, while it does: the ring drawn there.
+  const [snap, setSnap] = useState<Snap | null>(null);
 
   useLayoutEffect(() => {
     const node = box.current;
@@ -128,6 +134,7 @@ export function PolygonCanvas({
     const was = drag.current;
     if (was?.timer) clearTimeout(was.timer);
     drag.current = null;
+    setSnap(null);
   };
 
   const begin = (event: PointerEvent, zone: EditZone, index: number | null): Drag => {
@@ -158,12 +165,15 @@ export function PolygonCanvas({
       now.timer = null;
     }
     const at = toUnit(event);
-    onPoints(
-      now.key,
-      now.index === null
-        ? movePolygon(now.points, at.x - now.start.x, at.y - now.start.y)
-        : moveCorner(now.points, now.index, at),
-    );
+    if (now.index === null) {
+      onPoints(now.key, movePolygon(now.points, at.x - now.start.x, at.y - now.start.y));
+      return;
+    }
+    // A corner snaps to the other shapes' corners and edges, or the picture's edge; Alt places it freely.
+    const others = zones.filter((zone) => zone.key !== now.key).map((zone) => zone.points);
+    const snapped = event.altKey ? null : snapPoint(at, others, size);
+    setSnap(snapped);
+    onPoints(now.key, moveCorner(now.points, now.index, snapped?.point ?? at));
   };
 
   const shapeDown = (event: PointerEvent<SVGPolygonElement>, zone: EditZone) => {
@@ -287,7 +297,7 @@ export function PolygonCanvas({
               style={{ '--zone-color': zoneColour(zone.color) } as CSSProperties}
               className={cx(
                 styles.zoneGroup,
-                zone.kind !== 'alert' && styles.zoneMasked,
+                zone.kind !== 'zone' && styles.zoneMasked,
                 zone.key === selected && styles.zoneChosen,
               )}
             >
@@ -322,6 +332,14 @@ export function PolygonCanvas({
           </span>
         );
       })}
+      {snap !== null && (
+        <span
+          className={styles.zoneSnapRing}
+          style={{ left: px(snap.point).x, top: px(snap.point).y }}
+          data-snap={snap.to}
+          aria-hidden="true"
+        />
+      )}
       {chosen?.points.map((point, index) => {
         const at = px(point);
         const left = place(at.x, size.width);

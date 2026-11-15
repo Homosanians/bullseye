@@ -11,6 +11,8 @@ import {
   notificationFilterOf,
   notificationHref,
   parseEvents,
+  zoneFilterHref,
+  zoneFilterOf,
 } from './eventsAddress';
 
 test('an old search address opens the same search on the events page, its query kept', () => {
@@ -102,4 +104,15 @@ test("a notice's event has an address, the box's own (NoticeTexts.EventPath), re
   expect(linkedEventOf('notifications?event=e1')).toBeNull();
   // The event is not a list nor a condition.
   expect(parseEvents('?event=e1')).toEqual({ list: null, conditions: LIST_AS_IS });
+});
+
+test('make a filter for this zone opens a new filter of the camera and its zone, not a search', () => {
+  const href = zoneFilterHref({ cameraId: 'gate', zoneId: 'z-1', name: 'Front & back' });
+  expect(href).toBe('#/events?newFilterCamera=gate&newFilterZone=z-1&newFilterName=Front+%26+back');
+  const path = href.slice('#/events'.length);
+  expect(zoneFilterOf(path)).toEqual({ cameraId: 'gate', zoneId: 'z-1', name: 'Front & back' });
+  // Its camera is the new filter's, never the search's.
+  expect(parseEvents(path).conditions.cameras).toEqual([]);
+  expect(zoneFilterOf('?newFilterCamera=gate')).toBeNull();
+  expect(zoneFilterOf('notifications?newFilterCamera=gate&newFilterZone=z-1')).toBeNull();
 });

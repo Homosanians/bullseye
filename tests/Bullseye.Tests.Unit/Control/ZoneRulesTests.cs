@@ -6,8 +6,8 @@ public class ZoneRulesTests
 {
     private static readonly ZonePoint?[] Triangle = [new ZonePoint(0.1, 0.1), new ZonePoint(0.9, 0.1), new ZonePoint(0.5, 0.8)];
 
-    private static ZoneDraft Draft(string name, string kind = "alert", IReadOnlyList<ZonePoint?>? points = null, IReadOnlyList<string?>? labels = null, double? minBoxHeight = null, string? id = null) =>
-        new(id, name, kind, points ?? Triangle, labels ?? (kind == "alert" ? ["person"] : []), null, minBoxHeight, "zone-blue");
+    private static ZoneDraft Draft(string name, string kind = "zone", IReadOnlyList<ZonePoint?>? points = null, IReadOnlyList<string?>? labels = null, double? minBoxHeight = null, string? id = null) =>
+        new(id, name, kind, points ?? Triangle, labels ?? [], null, minBoxHeight, "zone-blue");
 
     private static int _made;
 
@@ -15,15 +15,15 @@ public class ZoneRulesTests
         ZoneRules.Check(drafts, kept, () => $"new-{Interlocked.Increment(ref _made)}");
 
     [Fact]
-    public void More_than_sixteen_zones_are_refused_on_the_list()
+    public void More_than_sixteen_zones_and_masks_are_refused_on_the_list()
     {
-        ZoneDraft[] sixteen = [.. Enumerable.Range(1, 16).Select(i => Draft($"Zone {i}"))];
+        ZoneDraft[] sixteen = [.. Enumerable.Range(1, 16).Select(i => Draft($"Zone {i}", i % 2 == 0 ? "zone" : "object_mask"))];
 
         Assert.Equal(16, Check(sixteen).Zones.Count);
-        ZoneCheck seventeen = Check([.. sixteen, Draft("Zone 17")]);
+        ZoneCheck seventeen = Check([.. sixteen, Draft("Mask 17", "motion_mask")]);
 
         ZoneProblem problem = Assert.Single(seventeen.Problems);
-        Assert.Equal(new ZoneProblem("zones", "A camera has at most 16 zones."), problem);
+        Assert.Equal(new ZoneProblem("zones", "A camera has at most 16 zones and masks together."), problem);
         Assert.Empty(seventeen.Zones);
     }
 
@@ -42,32 +42,53 @@ public class ZoneRulesTests
     }
 
     [Fact]
-    public void A_zone_has_three_to_thirty_two_points()
+    public void A_zone_or_mask_has_three_to_twenty_four_points()
     {
-        ZonePoint?[] many = [.. Enumerable.Range(0, 33).Select(i => (ZonePoint?)new ZonePoint(i / 40.0, 0.5))];
+        ZonePoint?[] many = [.. Enumerable.Range(0, 25).Select(i => (ZonePoint?)new ZonePoint(i / 40.0, 0.5))];
+        var problem = new ZoneProblem("zones[0].points", "A zone or mask has 3 to 24 points.");
 
-        Assert.Equal(new ZoneProblem("zones[0].points", "A zone has 3 to 32 points."), Assert.Single(Check([Draft("Line", points: [.. Triangle.Take(2)])]).Problems));
-        Assert.Equal(new ZoneProblem("zones[0].points", "A zone has 3 to 32 points."), Assert.Single(Check([Draft("Many", points: many)]).Problems));
-        Assert.Empty(Check([Draft("Most", points: many[..32])]).Problems);
+        Assert.Equal(problem, Assert.Single(Check([Draft("Line", points: [.. Triangle.Take(2)])]).Problems));
+        Assert.Equal(problem, Assert.Single(Check([Draft("Many", points: many)]).Problems));
+        Assert.Equal(problem, Assert.Single(Check([Draft("Many", "object_mask", points: many)]).Problems));
+        Assert.Empty(Check([Draft("Most", points: many[..24])]).Problems);
     }
 
     [Fact]
-    public void Labels_on_an_exclude_zone_are_refused()
+    public void The_kinds_are_named_by_what_they_do_and_the_old_names_are_still_read()
     {
-        ZoneCheck check = Check([Draft("Tree", "exclude", labels: ["person"]), Draft("Road", "motion_mask", labels: ["vehicle"]), Draft("Hedge", "exclude")]);
+        ZoneCheck check = Check([Draft("Gate", "zone"), Draft("Cars", "object_mask"), Draft("Trees", "motion_mask"), Draft("Old gate", "alert"), Draft("Old tree", "exclude")]);
 
+        Assert.Equal([ZoneKind.Zone, ZoneKind.ObjectMask, ZoneKind.MotionMask, ZoneKind.Zone, ZoneKind.ObjectMask], check.Zones.Select(zone => zone.Kind));
+        Assert.Equal(["zone", "object_mask", "motion_mask"], new[] { ZoneKind.Zone, ZoneKind.ObjectMask, ZoneKind.MotionMask }.Select(ZoneRules.NameOf));
+    }
+
+    [Fact]
+    public void An_object_mask_takes_labels_and_none_means_every_label()
+    {
+        ZoneCheck check = Check([Draft("Parked cars", "object_mask", labels: ["vehicle"]), Draft("Hedge", "object_mask")]);
+
+        Assert.Equal([["vehicle"], []], check.Zones.Select(zone => zone.Labels));
         Assert.Equal(
-            [
-                new ZoneProblem("zones[0].labels", "Only an alert zone has labels."),
-                new ZoneProblem("zones[1].labels", "Only an alert zone has labels."),
-            ],
-            check.Problems);
+            new ZoneProblem("zones[0].labels", "Only an object mask has labels."),
+            Assert.Single(Check([Draft("Road", "motion_mask", labels: ["vehicle"])]).Problems));
     }
 
     [Fact]
-    public void An_alert_zone_takes_person_vehicle_and_animal_each_once()
+    public void A_zones_labels_and_schedule_from_an_older_client_are_taken_and_dropped()
     {
-        ZoneCheck check = Check([Draft("Gate", labels: ["person", "cat", "person"])]);
+        string[] week = [.. Enumerable.Repeat(new string('1', 24), 7)];
+
+        // A tab of the web app from before a project decision sends an alert zone with labels and hours: they live on filters now.
+        Zone zone = Assert.Single(Check([Draft("Gate", "alert", labels: ["person", "cat"]) with { Schedule = week }]).Zones);
+
+        Assert.Equal((ZoneKind.Zone, 0, (WeekSchedule?)null), (zone.Kind, zone.Labels.Count, zone.Schedule));
+        Assert.Equal(new ZoneProblem("zones[0].schedule", "A mask has no schedule."), Assert.Single(Check([Draft("Tree", "object_mask") with { Schedule = week }]).Problems));
+    }
+
+    [Fact]
+    public void An_object_mask_takes_person_vehicle_and_animal_each_once()
+    {
+        ZoneCheck check = Check([Draft("Gate", "object_mask", labels: ["person", "cat", "person"])]);
 
         Assert.Equal(
             [
@@ -75,6 +96,33 @@ public class ZoneRulesTests
                 new ZoneProblem("zones[0].labels[2]", "Each label may be listed once."),
             ],
             check.Problems);
+    }
+
+    [Fact]
+    public void A_shape_of_more_than_twenty_four_corners_is_simplified_to_twenty_four_keeping_its_corners_in_order()
+    {
+        // A square with seven extra corners on each side, nearly on its edges: those go first, the square's corners stay.
+        var corners = new List<ZonePoint>();
+        (double X, double Y)[] square = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)];
+        for (int side = 0; side < 4; side++)
+        {
+            (double x0, double y0) = square[side];
+            (double x1, double y1) = square[(side + 1) % 4];
+            corners.Add(new ZonePoint(x0, y0));
+            for (int step = 1; step <= 7; step++)
+            {
+                double t = step / 8.0;
+                corners.Add(new ZonePoint(x0 + ((x1 - x0) * t) + (step % 2 * 0.001), y0 + ((y1 - y0) * t) + (step % 2 * 0.001)));
+            }
+        }
+
+        IReadOnlyList<ZonePoint> kept = ZoneRules.Simplify(corners);
+
+        Assert.Equal(32, corners.Count);
+        Assert.Equal(24, kept.Count);
+        Assert.All(square, corner => Assert.Contains(new ZonePoint(corner.X, corner.Y), kept));
+        Assert.Equal(kept, corners.Where(kept.Contains));
+        Assert.Equal(3, ZoneRules.Simplify([.. Triangle.Select(point => point!.Value)]).Count);
     }
 
     [Fact]
@@ -102,23 +150,13 @@ public class ZoneRulesTests
     }
 
     [Fact]
-    public void A_schedule_belongs_to_an_alert_zone_and_has_seven_days_of_twenty_four_hours()
-    {
-        string[] week = [.. Enumerable.Repeat(new string('1', 24), 7)];
-
-        Assert.NotNull(Assert.Single(Check([Draft("Gate") with { Schedule = week }]).Zones).Schedule);
-        Assert.Equal(new ZoneProblem("zones[0].schedule", "Must be 7 days, Monday first, each of 24 hours written 0 or 1."), Assert.Single(Check([Draft("Gate") with { Schedule = [.. week.Take(6)] }]).Problems));
-        Assert.Equal(new ZoneProblem("zones[0].schedule", "Only an alert zone has a schedule."), Assert.Single(Check([Draft("Tree", "exclude") with { Schedule = week }]).Problems));
-    }
-
-    [Fact]
     public void A_kind_and_a_colour_are_needed()
     {
-        ZoneCheck check = Check([Draft("Gate", "fence") with { Labels = [] }, Draft("Yard") with { Color = "Blue!" }, Draft("Drive") with { Color = null }, null]);
+        ZoneCheck check = Check([Draft("Gate", "fence"), Draft("Yard") with { Color = "Blue!" }, Draft("Drive") with { Color = null }, null]);
 
         Assert.Equal(
             [
-                new ZoneProblem("zones[0].kind", "Must be alert, exclude or motion_mask."),
+                new ZoneProblem("zones[0].kind", "Must be zone, object_mask or motion_mask."),
                 new ZoneProblem("zones[1].color", "Must be the name of a colour: lower-case letters, digits and dashes."),
                 new ZoneProblem("zones[2].color", "Must be the name of a colour: lower-case letters, digits and dashes."),
                 new ZoneProblem("zones[3]", "The zone is empty."),

@@ -138,8 +138,7 @@
   "screens/UserMenu.tsx": 5,
   "screens/ViewOptions.tsx": 34,
   "screens/zones/PolygonCanvas.tsx": 3,
-  "screens/zones/ZoneEditor.tsx": 14,
-  "screens/zones/ZoneForm.tsx": 16,
+  "screens/zones/ZoneEditor.tsx": 12,
   "screens/ZoomControl.tsx": 11,
   "search/StillImage.tsx": 1
 }

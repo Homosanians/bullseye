@@ -3,14 +3,16 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Analysis;
 
-/// <summary>What a zone does (1d D9). A kind added later is one more value.</summary>
+/// <summary>
+/// What a zone does, named by what it does: zones are places, masks hide. A kind added later is one more value.
+/// </summary>
 public enum ZoneKind
 {
-    /// <summary>An object of one of the zone's labels in it alerts, in the hours of its schedule.</summary>
-    Alert,
+    /// <summary>A named place: it tags the detections inside it, and filters refer to it. It notifies nobody by itself.</summary>
+    Zone,
 
-    /// <summary>An object is left out while its ground point is in it; it is still tracked.</summary>
-    Exclude,
+    /// <summary>An object of one of its labels (every label when it names none) is no detection while its ground point is in it; it is still tracked.</summary>
+    ObjectMask,
 
     /// <summary>The box's motion detection ignores it.</summary>
     MotionMask,
@@ -20,8 +22,9 @@ public enum ZoneKind
 public readonly record struct ZonePoint(double X, double Y);
 
 /// <summary>
-/// A zone as it is kept: checked by <see cref="ZoneRules"/>. <paramref name="Labels"/> is empty unless the zone alerts,
-/// <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height (D27), null for
+/// A zone as it is kept: checked by <see cref="ZoneRules"/>. <paramref name="Labels"/> are an object mask's (empty: every label).
+/// A <see cref="ZoneKind.Zone"/>'s <paramref name="Labels"/> and <paramref name="Schedule"/> are only ever those of an alert zone from
+/// before a project decision, read by day one (<c>DayOneRules</c>) and never answered. <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height (D27), null for
 /// the camera's <c>detection.min_box_height</c>. <paramref name="Color"/> names a colour token of the design system.
 /// </summary>
 public sealed record Zone(
@@ -52,16 +55,18 @@ public sealed record ZoneProblem(string Path, string Message);
 public sealed record ZoneCheck(IReadOnlyList<Zone> Zones, IReadOnlyList<ZoneProblem> Problems);
 
 /// <summary>
-/// The rules of a camera's zones (1d D9; the plan's validation of <c>PUT devices/{id}/zones</c>): at most 16 zones, each with 3 to
-/// 32 points within the picture; a name of 1 to 40 characters, one per camera whatever its case; labels and a schedule on an alert
-/// zone only; a minimum size from 0 to 30 percent or none. Every problem is reported at once, each on the field it is about.
+/// The rules of a camera's zones (1d D9; the validation of <c>PUT devices/{id}/zones</c>): at most 16 zones and masks,
+/// each with 3 to 24 points within the picture (hard limits against a denial of service by anyone with write rights); a name of 1 to
+/// 40 characters, one per camera whatever its case; labels on an object mask only; a minimum size from 0 to 30 percent or none. A
+/// zone carries no labels or schedule (they live on filters): an older client's are taken and dropped, as its kind names
+/// <c>alert</c> and <c>exclude</c> are read as <c>zone</c> and <c>object_mask</c>. Every problem is reported at once, each on the field it is about.
 /// Everything the database refuses is refused here first, so a save never fails on a constraint.
 /// </summary>
 public static class ZoneRules
 {
     public const int MaxZones = 16;
     public const int MinPoints = 3;
-    public const int MaxPoints = 32;
+    public const int MaxPoints = 24;
     public const int MaxNameLength = 40;
     public const int MaxColorLength = 40;
 
@@ -70,20 +75,21 @@ public static class ZoneRules
     /// <summary>The names of the kinds as the API and the database write them.</summary>
     public static string NameOf(ZoneKind kind) => kind switch
     {
-        ZoneKind.Alert => "alert",
-        ZoneKind.Exclude => "exclude",
+        ZoneKind.Zone => "zone",
+        ZoneKind.ObjectMask => "object_mask",
         ZoneKind.MotionMask => "motion_mask",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a zone kind."),
     };
 
+    /// <summary>Reads a kind's name. The names from before a project decision are still read, as the kinds they became: <c>alert</c> a zone, <c>exclude</c> an object mask.</summary>
     public static bool TryParseKind(string? name, out ZoneKind kind)
     {
         (bool known, kind) = name switch
         {
-            "alert" => (true, ZoneKind.Alert),
-            "exclude" => (true, ZoneKind.Exclude),
+            "zone" or "alert" => (true, ZoneKind.Zone),
+            "object_mask" or "exclude" => (true, ZoneKind.ObjectMask),
             "motion_mask" => (true, ZoneKind.MotionMask),
-            _ => (false, ZoneKind.Alert),
+            _ => (false, ZoneKind.Zone),
         };
         return known;
     }
@@ -107,7 +113,7 @@ public static class ZoneRules
 
         if (drafts.Count > MaxZones)
         {
-            problems.Add(new ZoneProblem(ListPath, Invariant($"A camera has at most {MaxZones} zones.")));
+            problems.Add(new ZoneProblem(ListPath, Invariant($"A camera has at most {MaxZones} zones and masks together.")));
         }
 
         var zones = new List<Zone>();
@@ -136,12 +142,14 @@ public static class ZoneRules
             bool known = TryParseKind(draft.Kind, out ZoneKind kind);
             if (!known)
             {
-                problems.Add(new ZoneProblem(path + ".kind", "Must be alert, exclude or motion_mask."));
+                problems.Add(new ZoneProblem(path + ".kind", "Must be zone, object_mask or motion_mask."));
             }
 
             IReadOnlyList<ZonePoint> points = Points(draft.Points, path, problems);
-            IReadOnlyList<string> labels = Labels(draft.Labels, known && kind == ZoneKind.Alert, path, problems);
-            WeekSchedule? schedule = Schedule(draft.Schedule, known && kind == ZoneKind.Alert, path, problems);
+            // A zone's labels and schedule can only be an older client's, an alert zone's: taken, and dropped.
+            bool place = known && kind == ZoneKind.Zone;
+            IReadOnlyList<string> labels = place ? [] : Labels(draft.Labels, known && kind == ZoneKind.ObjectMask, path, problems);
+            WeekSchedule? schedule = place ? null : Schedule(draft.Schedule, path, problems);
 
             // Written so that NaN, which fails every comparison, is a problem too.
             if (draft.MinBoxHeight is double height && !(height >= SettingLimits.MinBoxHeightPercent && height <= SettingLimits.MaxBoxHeightPercent))
@@ -164,6 +172,39 @@ public static class ZoneRules
         return problems.Count > 0 ? new ZoneCheck([], problems) : new ZoneCheck(zones, []);
     }
 
+    /// <summary>
+    /// A shape of more than <paramref name="most"/> corners with that many, keeping it as closely as it can (a zone from
+    /// before the 24-point limit is simplified, not refused): the corner whose triangle with its two neighbours is smallest goes first,
+    /// again and again (Visvalingam). The corners kept stay in their order. A shape within the limit is given back as it is.
+    /// </summary>
+    public static IReadOnlyList<ZonePoint> Simplify(IReadOnlyList<ZonePoint> points, int most = MaxPoints)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        ArgumentOutOfRangeException.ThrowIfLessThan(most, MinPoints);
+        var kept = new List<ZonePoint>(points);
+        while (kept.Count > most)
+        {
+            int smallest = 0;
+            double least = double.MaxValue;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                ZonePoint before = kept[(i + kept.Count - 1) % kept.Count];
+                ZonePoint here = kept[i];
+                ZonePoint after = kept[(i + 1) % kept.Count];
+                double area = Math.Abs(((here.X - before.X) * (after.Y - before.Y)) - ((after.X - before.X) * (here.Y - before.Y)));
+                if (area < least)
+                {
+                    least = area;
+                    smallest = i;
+                }
+            }
+
+            kept.RemoveAt(smallest);
+        }
+
+        return kept;
+    }
+
     private static string Fresh(Func<string> newId, HashSet<string> ids)
     {
         string id = newId();
@@ -176,7 +217,7 @@ public static class ZoneRules
         var kept = new List<ZonePoint>();
         if (points is null || points.Count is < MinPoints or > MaxPoints)
         {
-            problems.Add(new ZoneProblem(path + ".points", Invariant($"A zone has {MinPoints} to {MaxPoints} points.")));
+            problems.Add(new ZoneProblem(path + ".points", Invariant($"A zone or mask has {MinPoints} to {MaxPoints} points.")));
         }
 
         for (int j = 0; j < (points?.Count ?? 0); j++)
@@ -195,7 +236,7 @@ public static class ZoneRules
         return kept;
     }
 
-    private static List<string> Labels(IReadOnlyList<string?>? labels, bool alerts, string path, List<ZoneProblem> problems)
+    private static List<string> Labels(IReadOnlyList<string?>? labels, bool masksObjects, string path, List<ZoneProblem> problems)
     {
         var kept = new List<string>();
         if (labels is not { Count: > 0 })
@@ -203,9 +244,9 @@ public static class ZoneRules
             return kept;
         }
 
-        if (!alerts)
+        if (!masksObjects)
         {
-            problems.Add(new ZoneProblem(path + ".labels", "Only an alert zone has labels."));
+            problems.Add(new ZoneProblem(path + ".labels", "Only an object mask has labels."));
             return kept;
         }
 
@@ -229,25 +270,15 @@ public static class ZoneRules
         return kept;
     }
 
-    private static WeekSchedule? Schedule(IReadOnlyList<string?>? days, bool alerts, string path, List<ZoneProblem> problems)
+    /// <summary>A mask has no schedule: none, as every client sends for one, is the only value taken.</summary>
+    private static WeekSchedule? Schedule(IReadOnlyList<string?>? days, string path, List<ZoneProblem> problems)
     {
-        if (days is null)
+        if (days is not null)
         {
-            return null;
+            problems.Add(new ZoneProblem(path + ".schedule", "A mask has no schedule."));
         }
 
-        if (!alerts)
-        {
-            problems.Add(new ZoneProblem(path + ".schedule", "Only an alert zone has a schedule."));
-            return null;
-        }
-
-        if (!WeekSchedule.TryParse(days, out WeekSchedule? schedule))
-        {
-            problems.Add(new ZoneProblem(path + ".schedule", "Must be 7 days, Monday first, each of 24 hours written 0 or 1."));
-        }
-
-        return schedule;
+        return null;
     }
 
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

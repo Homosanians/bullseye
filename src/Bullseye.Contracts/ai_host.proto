@@ -80,9 +80,9 @@ message CameraAnalysis {
 }
 message Zone {
   string id = 1;
-  string kind = 2;                   // alert | exclude | motion_mask
+  string kind = 2;                   // zone | object_mask | motion_mask (alert and exclude still read)
   repeated Point points = 3;         // fractions 0..1 of the sub-stream picture (the home view for PTZ)
-  repeated string labels = 4;        // alert zones only
+  repeated string labels = 4;        // an object mask's: the labels it hides, none for every label
   double min_box_height = 5;         // 0 = the camera's value (D27)
 }
 message Point { float x = 1; float y = 2; }
@@ -216,7 +216,7 @@ message ModuleStatus {
   double cpu_seconds_total = 11;
   double accelerator_seconds_total = 12;
   double job_ms_p50 = 13;            // whole-job wall time over the module's last 128 jobs that ran; 0 before the first
-  double job_ms_p95 = 14;
+  double job_ms_p95 = 14;            // 0 below 5 jobs
 }
 // One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
 message Tier2Job {

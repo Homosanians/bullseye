@@ -72,13 +72,19 @@ public static class AiLoadApi
 
         api.MapGet("system/ai-load/series", (string? source, string? metric, AiLoadSampler sampler, TimeProvider time) =>
         {
+            // A row of the last sample, else (right after a restart, before the first sample) a row the ring still keeps a day of.
             AiLoadSourceNow? row = sampler.Now.Sources.FirstOrDefault(each => each.Id == source);
-            if (row is null)
+            string prefix = $"{source}.";
+            string[] kept = [.. sampler.Ring.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Select(key => key[prefix.Length..])];
+            if (row is null && kept.Length == 0)
             {
                 return Problems.Of(StatusCodes.Status404NotFound, Problems.NotFound, "There is no such row of the AI load");
             }
 
-            string[] metrics = [.. Metrics, .. row.Figures.Select(figure => "own." + figure.Id)];
+            string[] metrics = row is null
+                ? [.. Metrics.Where(kept.Contains), .. kept.Where(each => each.StartsWith("own.", StringComparison.Ordinal))]
+                : [.. Metrics, .. row.Figures.Select(figure => "own." + figure.Id)];
+            string id = row?.Id ?? source!;
             if (metric is not null && !metrics.Contains(metric, StringComparer.Ordinal))
             {
                 return Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "The request cannot be used as it is",
@@ -86,12 +92,12 @@ public static class AiLoadApi
             }
 
             long now = time.GetUtcNow().ToUnixTimeMilliseconds();
-            HashSet<string> kept = [.. sampler.Ring.Keys];
+            HashSet<string> held = [.. sampler.Ring.Keys];
             var series = new List<SeriesModel>();
             foreach (string each in metric is null ? metrics : [metric])
             {
-                string key = $"{row.Id}.{each}";
-                if (!kept.Contains(key) && metric is null)
+                string key = $"{id}.{each}";
+                if (!held.Contains(key) && metric is null)
                 {
                     continue;
                 }

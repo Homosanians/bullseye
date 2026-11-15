@@ -17,9 +17,9 @@ public class DayOneRulesTests
         return schedule;
     }
 
-    private static Zone AlertZone(string id, string name, params string[] labels) => new(id, name, ZoneKind.Alert, Square, labels, null, null, "zone-1");
+    private static Zone AlertZone(string id, string name, params string[] labels) => new(id, name, ZoneKind.Zone, Square, labels, null, null, "zone-1");
 
-    private static readonly Zone Hedge = new("z-hedge", "Hedge", ZoneKind.Exclude, Square, [], null, null, "zone-3");
+    private static readonly Zone Hedge = new("z-hedge", "Hedge", ZoneKind.ObjectMask, Square, [], null, null, "zone-3");
 
     private static DayOneCamera Camera(string id, bool detector = true, bool ptzAway = false, params Zone[] zones) => new(id, id.ToUpperInvariant(), zones, detector, DetectorLabels.All, ptzAway);
 

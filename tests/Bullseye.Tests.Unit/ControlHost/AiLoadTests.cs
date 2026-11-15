@@ -95,7 +95,7 @@ public sealed class AiLoadTests
         using var directory = new TempDirectory();
         string path = Path.Combine(directory.Path, "ai-load.bin");
         var ring = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 4);
-        ring.Load();
+        ring.Load(T0.ToUnixTimeMilliseconds());
         long size = new FileInfo(path).Length;
         Assert.Equal(ring.FileBytes, size);
 
@@ -116,7 +116,7 @@ public sealed class AiLoadTests
 
         long now = start + (2999 * 60_000L);
         var again = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 4);
-        again.Load();
+        again.Load(now);
         (long first, IReadOnlyList<double?> cpu) = again.Series("detection.cpu", now);
         Assert.Equal(AiLoadRing.Slots, cpu.Count);
         Assert.Equal(now - ((AiLoadRing.Slots - 1) * 60_000L), first);
@@ -134,7 +134,7 @@ public sealed class AiLoadTests
         string path = Path.Combine(directory.Path, "ai-load.bin");
         File.WriteAllBytes(path, [1, 2, 3]);
         var ring = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 2);
-        ring.Load();
+        ring.Load(T0.ToUnixTimeMilliseconds());
         Assert.Equal(ring.FileBytes, new FileInfo(path).Length);
 
         long start = T0.ToUnixTimeMilliseconds();
@@ -261,38 +261,194 @@ public sealed class AiLoadTests
         Assert.Contains("Licence plates", alert.Message, StringComparison.Ordinal);
     }
 
+    private static AiLoadSampler Sampler(AiLoadRing ring, SystemFacts facts, ManualTimeProvider time) =>
+        new(facts, ring, Registry(ModuleManifestTests.Plates()), new ModuleFigureIntake(Registry(), time, NullLogger<ModuleFigureIntake>.Instance),
+            () => new Dictionary<string, int>(), time, NullLogger<AiLoadSampler>.Instance);
+
+    /// <summary>A whole day of plates' load, a minute each, ending at minute 1439: one minute in ten at 18 s/min, the rest at 2, then the given last minutes.</summary>
+    private static void Day(AiLoadRing ring, long start, params double[] last)
+    {
+        for (int minute = 0; minute < AiLoadRing.Slots; minute++)
+        {
+            int fromEnd = AiLoadRing.Slots - minute;
+            double load = fromEnd <= last.Length ? last[^fromEnd] : minute % 10 == 0 ? 18 : 2;
+            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = load });
+        }
+    }
+
     [Fact]
-    public void A_load_far_over_its_usual_is_judged_over_a_day_of_minutes()
+    public void A_load_far_over_its_usual_is_judged_over_a_day_of_minutes_and_ends_only_once_it_settles()
     {
         using var directory = new TempDirectory();
         var time = new ManualTimeProvider(T0);
         var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
-        ring.Load();
-        var facts = new SystemFacts();
-        var sampler = new AiLoadSampler(facts, ring, Registry(ModuleManifestTests.Plates()), new ModuleFigureIntake(Registry(), time, NullLogger<ModuleFigureIntake>.Instance),
-            () => new Dictionary<string, int>(), time, NullLogger<AiLoadSampler>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        AiLoadSampler sampler = Sampler(ring, new SystemFacts(), time);
         long start = T0.ToUnixTimeMilliseconds();
-        long now = start + (199 * 60_000L);
+        long now = start + ((AiLoadRing.Slots - 1) * 60_000L);
 
-        // A quiet day with bursts (a vehicle now and then: one minute in ten at 18 s/min): ten busy minutes like its bursts are usual.
-        void Day(double recent)
-        {
-            for (int minute = 0; minute < 200; minute++)
-            {
-                double load = minute >= 190 ? recent : minute % 10 == 0 ? 18 : 2;
-                ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = load });
-            }
-        }
-
-        Day(recent: 20);
+        // A quiet day with bursts (one minute in ten at 18 s/min): ten busy minutes like its bursts are usual.
+        Day(ring, start, [.. Enumerable.Repeat(20.0, 10)]);
         Assert.False(sampler.OverUsual("plates", now));
 
-        // Far above even its bursts for ten minutes: over its usual.
-        Day(recent: 60);
+        // Far above even its bursts for ten minutes: over its usual (3 times its 95th percentile of 18).
+        Day(ring, start, [.. Enumerable.Repeat(60.0, 10)]);
         Assert.True(sampler.OverUsual("plates", now));
 
+        // Hysteresis: back to 40 (under 3 times, over 2 times) it stays over; under 2 times for its last 5 minutes it has settled.
+        Day(ring, start, [.. Enumerable.Repeat(60.0, 5), .. Enumerable.Repeat(40.0, 5)]);
+        Assert.False(sampler.Settled("plates", now));
+        Day(ring, start, [.. Enumerable.Repeat(60.0, 5), .. Enumerable.Repeat(30.0, 5)]);
+        Assert.True(sampler.Settled("plates", now));
+
         // Under a tenth of a core nothing is far over anything.
-        Day(recent: 5.9);
+        Day(ring, start, [.. Enumerable.Repeat(5.9, 10)]);
         Assert.False(sampler.OverUsual("plates", now));
+    }
+
+    [Fact]
+    public void Less_than_half_a_day_measured_is_no_usual_load_to_be_over()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        AiLoadSampler sampler = Sampler(ring, new SystemFacts(), time);
+        long start = T0.ToUnixTimeMilliseconds();
+        for (int minute = 0; minute < 600; minute++)
+        {
+            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["plates.load"] = minute >= 590 ? 60 : 2 });
+        }
+
+        Assert.False(sampler.OverUsual("plates", start + (599 * 60_000L)));
+    }
+
+    // ----- Review, 2026-11-15 -----
+
+    [Fact]
+    public void A_huge_figure_is_dropped_at_the_intake_and_never_kept_as_infinity()
+    {
+        var time = new ManualTimeProvider(T0);
+        var intake = new ModuleFigureIntake(Registry(PlatesWithMetrics()), time, NullLogger<ModuleFigureIntake>.Instance);
+        Assert.Equal(0, intake.Take("plates", [new AiWire.ModuleFigure { Id = "backlog", Value = 1e300 }]));
+        Assert.Equal(0, intake.Take("plates", [new AiWire.ModuleFigure { Id = "backlog", Value = -2e15 }]));
+        Assert.Equal(1, intake.Take("plates", [new AiWire.ModuleFigure { Id = "backlog", Value = 1e15 }]));
+
+        // A value past a float's range reads as not measured, never as infinity (which JSON cannot carry).
+        using var directory = new TempDirectory();
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        long start = T0.ToUnixTimeMilliseconds();
+        ring.Load(start);
+        ring.Record(start, new Dictionary<string, double?> { ["plates.own.backlog"] = 1e300, ["plates.cpu"] = 1 });
+        Assert.Null(ring.Series("plates.own.backlog", start).Values[^1]);
+        Assert.Equal(1, ring.Series("plates.cpu", start).Values[^1]);
+    }
+
+    [Fact]
+    public void A_wall_clock_stepped_back_never_stops_the_sampling_nor_the_figures()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadSampler sampler = Sampler(ring, facts, time);
+
+        AiWire.AiStatusReply Status(bool stuck, long done)
+        {
+            var ai = new AiWire.AiStatusReply { StartId = "s1" };
+            ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "loaded", JobsDoneTotal = done, StuckSinceUnixMs = stuck ? T0.ToUnixTimeMilliseconds() : 0 });
+            return ai;
+        }
+
+        void Read(AiWire.AiStatusReply ai) =>
+            facts.Set(new SystemFactsReading(null, null, ai, null, null, time.GetUtcNow().ToUnixTimeMilliseconds(), Stamp: time.GetTimestamp()));
+
+        // A monotonic stamp of 0 is "not known": the test clock starts there.
+        time.Advance(TimeSpan.FromSeconds(1));
+        Read(Status(stuck: true, done: 0));
+        sampler.SampleOnce();
+        Assert.True(Assert.Single(sampler.Troubles).Stuck);
+
+        // An hour back on the wall clock, 10 s on the monotonic one: the new reading is sampled, its rate measured on the 10 s, and the
+        // stuck alarm ends with it.
+        time.Advance(TimeSpan.FromSeconds(10));
+        time.StepWallClock(TimeSpan.FromHours(-1));
+        Read(Status(stuck: false, done: 5));
+        sampler.SampleOnce();
+        Assert.Empty(sampler.Troubles);
+        Assert.Equal(0.5, sampler.Now.Sources.Single(source => source.Id == "plates").RatePerSecond);
+
+        // The figures' 10 s are the monotonic clock's too.
+        var intake = new ModuleFigureIntake(Registry(PlatesWithMetrics()), time, NullLogger<ModuleFigureIntake>.Instance);
+        Assert.Equal(1, intake.Take("plates", [new AiWire.ModuleFigure { Id = "reads", Value = 1 }]));
+        time.StepWallClock(TimeSpan.FromHours(-1));
+        time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, intake.Take("plates", [new AiWire.ModuleFigure { Id = "reads", Value = 2 }]));
+    }
+
+    [Fact]
+    public void A_series_with_nothing_for_a_day_gives_its_place_back_and_a_long_key_is_not_kept()
+    {
+        using var directory = new TempDirectory();
+        string path = Path.Combine(directory.Path, "ai-load.bin");
+        var ring = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 2);
+        long start = T0.ToUnixTimeMilliseconds();
+        ring.Load(start);
+        ring.Record(start, new Dictionary<string, double?> { ["gone.cpu"] = 1, ["kept.cpu"] = 1 });
+        Assert.Equal(2, ring.Keys.Count);
+
+        // A day later gone.cpu has had nothing since; its place goes to a new series, and the file says so after a restart.
+        for (int minute = 1; minute <= AiLoadRing.Slots; minute++)
+        {
+            ring.Record(start + (minute * 60_000L), new Dictionary<string, double?> { ["kept.cpu"] = 2, ["new.cpu"] = minute == AiLoadRing.Slots ? 3 : null });
+        }
+
+        Assert.Equal(["kept.cpu", "new.cpu"], ring.Keys.Order());
+        long now = start + (AiLoadRing.Slots * 60_000L);
+        var again = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 2);
+        again.Load(now);
+        Assert.Equal(["kept.cpu", "new.cpu"], again.Keys.Order());
+        Assert.Equal(3, again.Series("new.cpu", now).Values[^1]);
+
+        string tooLong = new('k', AiLoadRing.KeyBytes + 1);
+        ring.Record(now + 60_000, new Dictionary<string, double?> { [tooLong] = 1, ["kept.cpu"] = 2 });
+        Assert.DoesNotContain(tooLong, ring.Keys);
+    }
+
+    [Fact]
+    public void A_ring_that_could_not_be_made_at_start_is_made_by_the_next_minute_and_leaves_no_temporary_file()
+    {
+        using var directory = new TempDirectory();
+        string folder = Path.Combine(directory.Path, "later");
+        string path = Path.Combine(folder, "ai-load.bin");
+        var ring = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 2);
+        long start = T0.ToUnixTimeMilliseconds();
+        ring.Load(start);
+        Assert.False(File.Exists(path));
+
+        Directory.CreateDirectory(folder);
+        ring.Record(start, new Dictionary<string, double?> { ["detection.cpu"] = 4 });
+
+        Assert.Equal(ring.FileBytes, new FileInfo(path).Length);
+        Assert.False(File.Exists(path + ".tmp"));
+        var again = new AiLoadRing(path, NullLogger<AiLoadRing>.Instance, seriesCap: 2);
+        again.Load(start);
+        Assert.Equal(4, again.Series("detection.cpu", start).Values[^1]);
+    }
+
+    [Fact]
+    public async Task Right_after_a_restart_a_row_the_ring_keeps_serves_its_day_before_the_first_sample()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AiLoadRing ring = host.Services.GetRequiredService<AiLoadSampler>().Ring;
+        long now = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        ring.Record(now, new Dictionary<string, double?> { ["detection.cpu"] = 2, ["detection.load"] = 3 });
+        await host.SignInAsync();
+
+        JsonElement all = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/ai-load/series?source=detection");
+        Assert.Equal(["detection.load", "detection.cpu"], all.GetProperty("series").EnumerateArray().Select(series => series.GetProperty("key").GetString()));
+        using HttpResponseMessage unknown = await host.Client.GetAsync("api/v1/system/ai-load/series?source=ghost");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 }

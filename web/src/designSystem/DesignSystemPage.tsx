@@ -129,6 +129,7 @@ import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
+import { ZonesSpecimen } from './ZonesSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { FollowSpecimen } from './FollowSpecimen';
 
@@ -427,6 +428,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['options', 'Options panel'],
       ['analysis-budget', 'Analysis budget and re-analysis'],
       ['autotrack', 'Autotrack settings'],
+      ['zones', 'Zones and masks'],
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
@@ -768,6 +770,7 @@ export function DesignSystemPage() {
         <AnalysisBudgetPattern />
         <AiLoadPattern />
         <AutotrackPattern />
+        <ZonesPattern />
         <PtzStepsPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -1728,10 +1731,9 @@ const DS_PLACES_CAMERAS = [
 const dsZone = (id: string, name: string): Zone => ({
   id,
   name,
-  kind: 'alert',
+  kind: 'zone',
   points: [],
   labels: [],
-  schedule: null,
   minBoxHeight: null,
   color: 'zone-1',
 });
@@ -2749,6 +2751,18 @@ function AutotrackPattern() {
       rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced. Follow automatically (1k D13), for an admin, is a picker of the filters that cover the camera, saved at once as the filter's rule (patterns/settings.md, A choice that is a rule on a filter)."
     >
       <AutotrackSpecimen />
+    </Block>
+  );
+}
+
+function ZonesPattern() {
+  return (
+    <Block
+      id="zones"
+      title="Zones and masks"
+      rule="Zones are places, masks hide (patterns/devices.md, Zones tab). The kind is a SegmentedControl of Zone, Object mask and Motion mask. A zone carries no labels, hours, priority or push: its Used by row lists the filters I may use that refer to it, one link a line, then the link button Make a filter for this zone, which opens a new filter on Events with the camera and the zone chosen, saved only by its Save. An object mask's Hides is a Checklist of the types, none for every type. Saving zones never makes, changes or removes a filter. A dragged corner snaps to another shape's corner, else its edge, else the picture's edge, a ring on the target; Alt places it freely."
+    >
+      <ZonesSpecimen />
     </Block>
   );
 }

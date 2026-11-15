@@ -78,13 +78,18 @@ public sealed class AiLoadBuilder
         IReadOnlyList<ModuleManifest> modules,
         IReadOnlyDictionary<string, int> queue,
         Func<string, string, KeptFigure?> figure,
-        Func<string, long>? dropped = null)
+        Func<string, long>? dropped = null,
+        double? elapsedSeconds = null)
     {
         _droppedNow = dropped ?? (_ => 0);
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(figure);
-        double? seconds = ai is not null && _startId == ai.StartId && unixMs > _lastUnixMs ? (unixMs - _lastUnixMs) / 1000.0 : null;
+
+        // The time since the previous sample: the monotonic clock's when the caller has it (a wall clock stepped back or forward then
+        // changes nothing), else the wall clock's. None, or none forward, gives no rates and the totals start again from this sample.
+        double? since = elapsedSeconds ?? (unixMs > _lastUnixMs ? (unixMs - _lastUnixMs) / 1000.0 : null);
+        double? seconds = ai is not null && _startId == ai.StartId && since > 0 ? since : null;
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
         var sources = new List<AiLoadSourceNow> { DetectorRow(ai, seconds, detectorName, values) };
         foreach (ModuleManifest module in modules.Where(module => module.Id != Detector))

@@ -81,7 +81,8 @@ public static class AlertKinds
 
     /// <summary>
     /// Warning: an AI module's (or the detector's) CPU and accelerator load over the last 10 minutes is more than 3 times its usual (the
-    /// day's median) and over a tenth of a core. Ends when it settles. AI load, 2026-11-15.
+    /// 95th percentile of the day before them, at least half the day measured) and over a tenth of a core. Ends once its last 5 minutes are
+    /// under 2 times the usual. AI load, 2026-11-15.
     /// </summary>
     public const string AiModuleOverUsual = "ai-module-over-usual";
     /// <summary>

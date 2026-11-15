@@ -77,7 +77,7 @@ public sealed class ModuleLoadAccountingTests : IDisposable
         Assert.Equal(0.05, facesStatus.CpuSecondsTotal, 3);
         Assert.Equal(0, facesStatus.AcceleratorSecondsTotal);
         Assert.Equal(50, facesStatus.JobMsP50, 3);
-        Assert.Equal(50, facesStatus.JobMsP95, 3);
+        Assert.Equal(0, facesStatus.JobMsP95);
     }
 
     [Fact]
