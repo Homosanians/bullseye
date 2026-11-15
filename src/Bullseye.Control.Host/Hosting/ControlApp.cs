@@ -854,10 +854,10 @@ public static class ControlApp
             return grants;
         });
         // 1f Task 12: the modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
-        // 1g Task 6: smart search's answers are vectors, attributes and the appearance event; its ended tracks get their direction.
-        // None when the box has no such manifest (a registry without it).
+        // 1g Task 6: a module whose tier-2 kind is appearance has its answers stored as vectors, attributes and the appearance event,
+        // and its ended tracks get their direction. None when no manifest declares that kind.
         builder.Services.AddSingleton<IReadOnlyList<AppearanceIngest>>(services =>
-            services.GetRequiredService<ModuleRegistry>().Find(SceneStore.Module) is { Tier2: not null } smartSearch
+            services.GetRequiredService<ModuleRegistry>().All.FirstOrDefault(module => module.Tier2?.Kind == AppearanceIngest.Tier2Kind) is { } smartSearch
                 ? [new AppearanceIngest(
                     smartSearch,
                     services.GetRequiredService<EnrichmentStore>(),
@@ -877,7 +877,7 @@ public static class ControlApp
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
-            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Id != SceneStore.Module).Select(module => new Tier2.EnrichmentIngest(
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Tier2.Kind != AppearanceIngest.Tier2Kind).Select(module => new Tier2.EnrichmentIngest(
                 module,
                 services.GetRequiredService<EnrichmentStore>(),
                 services.GetRequiredService<EnrichmentCropStore>(),

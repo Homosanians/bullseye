@@ -61,6 +61,9 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// </summary>
 public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackListener
 {
+    /// <summary>The tier-2 kind whose answers this ingest stores: a module whose manifest's <c>tier2.kind</c> is it gets this ingest.</summary>
+    public const string Tier2Kind = "appearance";
+
     /// <summary>The kind of the attribute rows (D3).</summary>
     public const string AttributeKind = "attribute";
 
