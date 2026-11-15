@@ -170,3 +170,25 @@ test('the manifest and the service worker are served by the app', async ({ page 
   const worker = await page.request.get('./sw.js');
   expect(worker.ok()).toBe(true);
 });
+
+for (const width of [768, 1024]) {
+  test(`at ${String(width)} px a row's panel opens over the page, which keeps its list and does not scroll sideways`, async ({
+    page,
+  }) => {
+    // Docked below 1230 px, the panel squeezed the list to 286 px at 768 and lay over a row's
+    // switch (2026-11-15). Below 1230 px it is modal (`usePanelDocks`).
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/events/notifications');
+    const list = page.locator('section[aria-labelledby="notifications-title"]');
+    const gate = page.getByRole('list', { name: 'Shared' }).getByRole('button', { name: /^Gate/ });
+    await expect(gate).toBeVisible();
+    const before = await list.boundingBox();
+    await gate.click();
+
+    await expect(page.getByRole('dialog', { name: 'Gate' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Gate' })).toHaveCount(0);
+    const after = await list.boundingBox();
+    expect(after?.width).toBe(before?.width);
+    await expectNoSidewaysScroll(page);
+  });
+}
