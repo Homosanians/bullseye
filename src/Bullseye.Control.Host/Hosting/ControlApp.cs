@@ -27,6 +27,7 @@ using Bullseye.Control.Host.Objects;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
+using Bullseye.Control.Host.SmartSearch;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.SystemHealth;
@@ -663,6 +664,16 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new BestFrameSweep(
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        // 1g Task 5: smart search's scenes and encoded queries, and the sweep that follows the footage and smart_search.vector_days.
+        builder.Services.AddSingleton(services => new SceneStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new TextVectorCache(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHostedService(services => new SceneSweep(
+            services.GetRequiredService<SceneStore>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));

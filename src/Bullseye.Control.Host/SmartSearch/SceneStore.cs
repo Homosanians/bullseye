@@ -1,0 +1,224 @@
+using System.Security.Cryptography;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.SmartSearch;
+
+/// <summary>What made a scene (1g D7): the interval timer, an event, the end of a motion episode, or a picture change.</summary>
+public static class SceneTriggers
+{
+    public const string Interval = "interval";
+    public const string Event = "event";
+    public const string Motion = "motion";
+    public const string Change = "change";
+}
+
+/// <summary>
+/// A span of one camera's picture that one vector describes (1g D9): from the moment it was made until the last moment a still
+/// picture extended it (D8). <paramref name="MaskRevision"/> is the privacy masks' revision the frame was masked with, empty for none;
+/// <paramref name="CostMs"/> the job's wall time.
+/// </summary>
+public sealed record Scene(
+    string Id,
+    string CameraId,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    string Trigger,
+    string? EventId,
+    string MaskRevision,
+    long CostMs,
+    string Model,
+    string ModelVersion,
+    DateTimeOffset Created);
+
+/// <summary>
+/// Smart search's scenes, <c>smart_search_scenes</c> in <c>logs.sqlite</c> (1g Task 5, D9), each with its vector in <c>embeddings</c>
+/// (owner kind <c>scene</c>, kind <c>image</c>). A scene and its vector are written and deleted together, in one transaction. Scenes
+/// go when their footage goes or after <c>smart_search.vector_days</c> (<see cref="SceneSweep"/>), and with the module's data. May be
+/// used from several threads at once.
+/// </summary>
+public sealed class SceneStore(LogDatabase database, TimeProvider time)
+{
+    /// <summary>The module whose scenes these are: its vectors carry it, so its data delete takes them.</summary>
+    public const string Module = "smart_search";
+
+    /// <summary>The embedding kind of a scene's vector and of an object's image vector.</summary>
+    public const string VectorKind = "image";
+
+    private const string Columns = "id, camera_id, from_ms, to_ms, trigger, event_id, mask_revision, cost_ms, model, model_version, created_ms";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    /// <summary>A new scene id: a global id (1d D30) that sorts by when it was made.</summary>
+    public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
+
+    /// <summary>Adds a scene and its vector, both or neither. False when a scene of that id is already there: nothing is written.</summary>
+    public bool Add(Scene scene, IReadOnlyList<float> vector)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(vector);
+        byte[] bytes = EmbeddingVectors.Encode(vector);
+        string vectorId = GlobalIds.New(time.GetUtcNow(), Random);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO smart_search_scenes ({Columns})
+                VALUES ($id, $camera, $from, $to, $trigger, $event, $mask, $cost, $model, $version, $created)
+                ON CONFLICT (id) DO NOTHING;
+                """;
+            command.Parameters.AddWithValue("$id", scene.Id);
+            command.Parameters.AddWithValue("$camera", scene.CameraId);
+            command.Parameters.AddWithValue("$from", scene.From.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$to", scene.To.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$trigger", scene.Trigger);
+            command.Parameters.AddWithValue("$event", (object?)scene.EventId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$mask", scene.MaskRevision);
+            command.Parameters.AddWithValue("$cost", scene.CostMs);
+            command.Parameters.AddWithValue("$model", scene.Model);
+            command.Parameters.AddWithValue("$version", scene.ModelVersion);
+            command.Parameters.AddWithValue("$created", scene.Created.ToUnixTimeMilliseconds());
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return false;
+            }
+
+            using SqliteCommand embedding = connection.CreateCommand();
+            embedding.Transaction = transaction;
+            embedding.CommandText = $"""
+                INSERT INTO embeddings ({EmbeddingStore.Columns})
+                VALUES ($id, 'scene', $owner, $module, $kind, $model, $version, $dim, $vector, $created);
+                """;
+            embedding.Parameters.AddWithValue("$id", vectorId);
+            embedding.Parameters.AddWithValue("$owner", scene.Id);
+            embedding.Parameters.AddWithValue("$module", Module);
+            embedding.Parameters.AddWithValue("$kind", VectorKind);
+            embedding.Parameters.AddWithValue("$model", scene.Model);
+            embedding.Parameters.AddWithValue("$version", scene.ModelVersion);
+            embedding.Parameters.AddWithValue("$dim", vector.Count);
+            embedding.Parameters.AddWithValue("$vector", bytes);
+            embedding.Parameters.AddWithValue("$created", scene.Created.ToUnixTimeMilliseconds());
+            embedding.ExecuteNonQuery();
+            return true;
+        });
+    }
+
+    /// <summary>The scene of that id, or null.</summary>
+    public Scene? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM smart_search_scenes WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>
+    /// The camera's latest scene of one model and version, the one a new still scene would extend (D8); null when there is none. Through
+    /// <c>smart_search_scenes_by_camera</c>, newest first.
+    /// </summary>
+    public Scene? Latest(string cameraId, string model, string modelVersion)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(modelVersion);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {Columns} FROM smart_search_scenes WHERE camera_id = $camera AND model = $model AND model_version = $version
+            ORDER BY from_ms DESC, id DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$model", model);
+        command.Parameters.AddWithValue("$version", modelVersion);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? Read(reader) : null;
+    }
+
+    /// <summary>Moves a scene's end forward to <paramref name="to"/> (a still picture, D8); never back. False when the scene is gone.</summary>
+    public bool Extend(string id, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE smart_search_scenes SET to_ms = max(to_ms, $to) WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() == 1;
+        });
+    }
+
+    /// <summary>The cameras that have scenes.</summary>
+    public IReadOnlyList<string> Cameras()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT camera_id FROM smart_search_scenes ORDER BY camera_id;";
+        var cameras = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cameras.Add(reader.GetString(0));
+        }
+
+        return cameras;
+    }
+
+    /// <summary>
+    /// Deletes the camera's scenes that ended before <paramref name="before"/>, with their vectors, in one transaction; returns their
+    /// ids, so the index can drop them. The range on <c>from_ms</c> lets the camera's index find them (a scene starts before it ends).
+    /// </summary>
+    public IReadOnlyList<string> DeleteEndedBefore(string cameraId, DateTimeOffset before)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        long cutoff = before.ToUnixTimeMilliseconds();
+        IReadOnlyList<string> ids = database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand vectors = connection.CreateCommand())
+            {
+                vectors.Transaction = transaction;
+                vectors.CommandText = """
+                    DELETE FROM embeddings WHERE owner_kind = 'scene' AND owner_id IN (
+                        SELECT id FROM smart_search_scenes WHERE camera_id = $camera AND from_ms < $before AND to_ms < $before);
+                    """;
+                vectors.Parameters.AddWithValue("$camera", cameraId);
+                vectors.Parameters.AddWithValue("$before", cutoff);
+                vectors.ExecuteNonQuery();
+            }
+
+            using SqliteCommand scenes = connection.CreateCommand();
+            scenes.Transaction = transaction;
+            scenes.CommandText = "DELETE FROM smart_search_scenes WHERE camera_id = $camera AND from_ms < $before AND to_ms < $before RETURNING id;";
+            scenes.Parameters.AddWithValue("$camera", cameraId);
+            scenes.Parameters.AddWithValue("$before", cutoff);
+            var gone = new List<string>();
+            using SqliteDataReader reader = scenes.ExecuteReader();
+            while (reader.Read())
+            {
+                gone.Add(reader.GetString(0));
+            }
+
+            return gone;
+        });
+        return ids;
+    }
+
+    private static Scene Read(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        reader.GetString(1),
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+        reader.GetString(4),
+        reader.IsDBNull(5) ? null : reader.GetString(5),
+        reader.GetString(6),
+        reader.GetInt64(7),
+        reader.GetString(8),
+        reader.GetString(9),
+        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)));
+}
