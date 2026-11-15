@@ -42,7 +42,8 @@ import type { SettingsScope } from './useSettingsScope';
 /*
  * Autotrack's settings (1k Task 9): a PTZ camera follows a person or a vehicle by itself. Globally, the values a camera inherits;
  * on a camera, those and what depends on the camera itself: what it still needs, its measured response, how it moves and where it
- * goes back to. Zoom (`autotrack.zoom`) comes with 1k Task 12. The words are `autotrackSettings` in the core catalog.
+ * goes back to, and, on a camera that zooms, whether a follow zooms to keep the target's size (`autotrack.zoom`, 1k Task 12). The words are
+ * `autotrackSettings` in the core catalog.
  */
 
 /** Autotrack's settings a camera can take from the global ones. */
@@ -52,6 +53,7 @@ export const AUTOTRACK_GLOBAL_PATHS = [
   'autotrack.max_duration',
   'autotrack.dead_zone',
   'autotrack.cooldown',
+  'autotrack.zoom',
 ] as const;
 
 /** Autotrack's settings a camera's panel edits: the global ones and its own. */
@@ -144,6 +146,23 @@ function AutotrackTimes({ scope, layer }: { scope: SettingsScope; layer: Layer }
   );
 }
 
+/**
+ * Zoom to keep the target's size (1k Task 12): a switch, off unless switched on. Globally always; on a camera only where it can zoom (`offer.followZoom`):
+ * a switch that does nothing on a camera is never shown.
+ */
+function AutotrackZoom({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  return (
+    <OnOffSetting
+      scope={scope}
+      layer={layer}
+      path="autotrack.zoom"
+      label={t('autotrackSettings.zoom')}
+      info={t('autotrackSettings.zoomInfo')}
+    />
+  );
+}
+
 /** Settings › Cameras › Autotrack: what every PTZ camera's follows take unless a camera sets its own. */
 export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; open?: boolean }) {
   const { t } = useTranslation('core');
@@ -151,6 +170,7 @@ export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; o
     <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
       <AutotrackSwitch scope={scope} layer="global" />
       <AutotrackTimes scope={scope} layer="global" />
+      <AutotrackZoom scope={scope} layer="global" />
       <AutotrackAdvanced scope={scope} layer="global" open={open} />
     </SettingGroup>
   );
@@ -587,6 +607,9 @@ export function AutotrackGroup({
       <AutoStartRow deviceId={deviceId} />
       <ReturnPresetSetting scope={scope} presets={presets} />
       <AutotrackTimes scope={scope} layer="camera" />
+      {caps.offer.followZoom === true && !cannotTurn && (
+        <AutotrackZoom scope={scope} layer="camera" />
+      )}
       <AutotrackAdvanced scope={scope} layer="camera" open={false} />
     </SettingGroup>
   );

@@ -46,6 +46,12 @@ public sealed record PtzResponse
     public bool TiltContinuous { get; init; }
 
     /// <summary>
+    /// How fast the camera zooms at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of its zoom range a second (1k Task 12, for <c>autotrack.zoom</c>);
+    /// null where the camera takes no continuous zoom or does not say how far it is zoomed. Older measurements have none.
+    /// </summary>
+    public double? ZoomRate { get; init; }
+
+    /// <summary>
     /// For each part the measurement could not do, why, in plain words (keys <see cref="PtzResponseGaps.Continuous"/>, <see cref="PtzResponseGaps.Steps"/>,
     /// <see cref="PtzResponseGaps.PutBack"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
     /// </summary>

@@ -993,6 +993,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['ptz', 'autotrack', 'follow', 'cooldown', 'pause', 'filter', 'again'],
   },
   {
+    key: 'autotrack.zoom',
+    card: 'cameras.autotrack',
+    label: english.core.autotrackSettings.zoom,
+    help: english.core.autotrackSettings.zoomInfo,
+    keywords: ['ptz', 'autotrack', 'follow', 'zoom', 'size', 'closer', 'auto zoom'],
+  },
+  {
     key: VIDEO_CODEC_PATH,
     card: 'cameras.wanted',
     label: 'Video codecs',

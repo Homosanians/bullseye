@@ -215,7 +215,33 @@ public sealed class AutotrackFollow
         ToUnixMs = motion.To.ToUnixTimeMilliseconds(),
         DxPerS = (float)(0 - motion.Pan),
         DyPerS = (float)motion.Tilt,
+        ScalePerS = (float)Math.Clamp(motion.Scale, -MaxScalePerS, MaxScalePerS),
     };
+
+    /// <summary>The largest zoom rate the AI host takes in a motion segment (its <c>MotionPlan.MaxScalePerS</c>): it refuses a segment past it.</summary>
+    public const double MaxScalePerS = 4;
+
+    /// <summary>
+    /// Whether autotrack can zoom the camera (1k Task 12): something turns it (it can follow), it zooms continuously, and it says how far it is zoomed (an
+    /// absolute pan, tilt and zoom and a position it reports, or it is not tested yet). The Autotrack card offers <c>autotrack.zoom</c> only then
+    /// (<c>offer.followZoom</c>). The zoom goes by timed continuous zooms whatever turns the camera, its steps or short timed turns alike.
+    /// </summary>
+    public static bool CanZoom(PtzCapabilities? capabilities, PtzStepRoute route) =>
+        route != PtzStepRoute.None
+        && capabilities?.Node is { ContinuousZoom: true, Absolute: true, AbsoluteZoomWidth: > 0 }
+        && (capabilities.CanReportPosition || !capabilities.Tested);
+
+    /// <summary>The zoom of a follow (1k Task 12): on where <c>autotrack.zoom</c> is and the camera can (<see cref="CanZoom"/>), at its measured zoom speed.</summary>
+    public static AutotrackTuning Zoomed(AutotrackTuning tuning, EffectiveSettings settings, PtzCapabilities? capabilities, PtzStepRoute route)
+    {
+        ArgumentNullException.ThrowIfNull(tuning);
+        ArgumentNullException.ThrowIfNull(settings);
+        return tuning with
+        {
+            Zoom = settings.AutotrackZoom && CanZoom(capabilities, route),
+            ZoomRate = capabilities?.Response?.ZoomRate is > 0 and var rate ? rate : AutotrackFigures.ZoomRate,
+        };
+    }
 
     /// <summary>
     /// The tuning of a follow on a camera (1k D6): the move mode, the dead zone and the camera's measured response. Continuous moves only where the measurement
@@ -240,7 +266,7 @@ public sealed class AutotrackFollow
 
         AutotrackMoveKind mode = continuous ? AutotrackMoveKind.Continuous : AutotrackMoveKind.Steps;
         TimeSpan delay = (continuous ? response?.ContinuousDelay : response?.StepDelay) ?? AutotrackFigures.CommandDelay;
-        return new AutotrackTuning
+        return Zoomed(new AutotrackTuning
         {
             Mode = mode,
             DeadZone = settings.AutotrackDeadZone,
@@ -249,7 +275,7 @@ public sealed class AutotrackFollow
             PanSpeeds = continuous ? horizontal : AutotrackFigures.SpeedSteps,
             TiltSpeeds = continuous ? vertical : AutotrackFigures.SpeedSteps,
             CanMoveDiagonally = capabilities is not { Tested: true, CanMoveDiagonally: false },
-        };
+        }, settings, capabilities, route);
     }
 
     /// <summary>The tuning of a follow whose steps are pulses: the pulse speeds, the continuous delay, the dead zone and the diagonal as for steps.</summary>
@@ -258,7 +284,7 @@ public sealed class AutotrackFollow
         ArgumentNullException.ThrowIfNull(settings);
         PtzResponse? response = capabilities?.Response;
         (IReadOnlyList<SpeedStep> horizontal, IReadOnlyList<SpeedStep> vertical) = PtzPulse.Speeds(response, settings.PtzViewPanShare, settings.PtzViewTiltShare, settings.PtzSwapAxes);
-        return new AutotrackTuning
+        return Zoomed(new AutotrackTuning
         {
             Mode = AutotrackMoveKind.Pulses,
             DeadZone = settings.AutotrackDeadZone,
@@ -267,7 +293,7 @@ public sealed class AutotrackFollow
             PanSpeeds = horizontal,
             TiltSpeeds = vertical,
             CanMoveDiagonally = capabilities is not { Tested: true, CanMoveDiagonally: false },
-        };
+        }, settings, capabilities, PtzStepRoute.Pulses);
     }
 
     /// <summary>How long a follow on a camera may be lost and last (<c>autotrack.lost_after</c>, <c>autotrack.max_duration</c>).</summary>

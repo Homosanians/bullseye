@@ -206,6 +206,21 @@ public class PtzResponseMeasurementTests
     }
 
     [Fact]
+    public async Task The_zoom_speed_is_measured_and_the_zoom_put_back()
+    {
+        // 1k Task 12: the simulated camera zooms at half the velocity sent a second, and autotrack sends half speed: a quarter of the range a second.
+        await using Rig rig = await RigAsync(Camera(), calibrated: true);
+        PtzStatus before = await StatusAsync(rig.Responder);
+
+        await MeasureAsync(rig);
+
+        PtzStatus after = await StatusAsync(rig.Responder);
+        Assert.NotNull(rig.Stored!.ZoomRate);
+        Assert.InRange(rig.Stored.ZoomRate!.Value, 0.2, 0.3);
+        Assert.Equal(before.Position!.Value.Zoom!.Value, after.Position!.Value.Zoom!.Value, 2);
+    }
+
+    [Fact]
     public async Task The_camera_is_turned_back_after_measuring()
     {
         await using Rig rig = await RigAsync(Camera(), calibrated: true);

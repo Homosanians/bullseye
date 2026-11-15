@@ -27883,7 +27883,8 @@
           "selfTest",
           "nudge",
           "centerApproximate",
-          "follow"
+          "follow",
+          "followZoom"
         ],
         "type": "object",
         "properties": {
@@ -27933,6 +27934,9 @@
             "type": "boolean"
           },
           "follow": {
+            "type": "boolean"
+          },
+          "followZoom": {
             "type": "boolean"
           }
         }

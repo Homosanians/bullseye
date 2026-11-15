@@ -105,8 +105,7 @@ public sealed class FollowSession
     public ((double X, double Y) Seen, (double X, double Y) Ahead) Path(DateTimeOffset at, IReadOnlyList<ImageMotion>? own = null)
     {
         (double x, double y) = MotionPredictor.Aim(Target);
-        (double pan, double tilt) = MotionPredictor.OwnShift(Target.At, at, own);
-        return ((x - pan, y + tilt), MotionPredictor.Predict(Target, at, own, AutotrackFigures.LostLead));
+        return (MotionPredictor.Carry(x, y, Target.At, at, own), MotionPredictor.Predict(Target, at, own, AutotrackFigures.LostLead));
     }
 
     /// <summary>

@@ -1270,6 +1270,7 @@ export const CAMERAS_PATHS = [
   'autotrack.max_duration',
   'autotrack.dead_zone',
   'autotrack.cooldown',
+  'autotrack.zoom',
   'camera.prefer.video_codecs',
   'camera.prefer.audio_codecs',
 ] as const;

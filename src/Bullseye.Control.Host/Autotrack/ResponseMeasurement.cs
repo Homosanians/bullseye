@@ -238,8 +238,11 @@ public sealed partial class PtzService
             }
         }
 
+        double? zoomRate = await ZoomRunAsync(cameraId, ptz, pressed, token).ConfigureAwait(false);
+
         return new PtzResponse
         {
+            ZoomRate = zoomRate,
             MeasuredAt = time.GetUtcNow(),
             StepDelay = delay,
             StepTime = stepTime,
@@ -411,13 +414,76 @@ public sealed partial class PtzService
         return PtzResponseFit.Rates(measured);
     }
 
-    /// <summary>The stop at the end of a speed run, with a time of its own. A camera that does not take it still stops at the run's own timeout.</summary>
-    private async Task StopRunAsync(string cameraId, IPtz ptz)
+    /// <summary>
+    /// The zoom run (1k Task 12, for <c>autotrack.zoom</c>): a continuous zoom at <see cref="AutotrackFigures.ZoomVelocity"/>, toward the side of the zoom range
+    /// with room, read for the sample time after it sets off, then stopped; the turn back puts the zoom back. The speed in shares of the zoom range a second, or
+    /// null where the camera takes no continuous zoom, cannot be put back (no absolute move), does not say its zoom, or did not zoom.
+    /// </summary>
+    private async Task<double?> ZoomRunAsync(string cameraId, IPtz ptz, Func<bool> pressed, CancellationToken token)
+    {
+        PtzNode node = ptz.Node;
+        if (node.ContinuousZoom is not { } speeds || node.AbsoluteZoom is not { Width: > 0 } range || !node.CanAbsolute)
+        {
+            return null;
+        }
+
+        PtzStatus? here = await SettleAsync(cameraId, ptz, token).ConfigureAwait(false);
+        if (here?.Position?.Zoom is not { } at)
+        {
+            return null;
+        }
+
+        double velocity = (TowardLow(at, range) ? speeds.Min : speeds.Max) * AutotrackFigures.ZoomVelocity;
+        var samples = new List<PositionSample> { new(TimeSpan.Zero, at) };
+        long sent = Stopwatch.GetTimestamp();
+        try
+        {
+            await CallAsync(cameraId, PtzOperation.Zoom, call => ptz.ContinuousMoveAsync(0, 0, velocity, ResponseRunTimeout, call), token).ConfigureAwait(false);
+        }
+        catch (PtzProblemException failure) when (failure.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+        {
+            return null;
+        }
+
+        try
+        {
+            while (true)
+            {
+                await options.Pause(ResponsePoll, token).ConfigureAwait(false);
+                PtzStatus? status = await TryStatusAsync(cameraId, ptz, token).ConfigureAwait(false);
+                TimeSpan elapsed = Stopwatch.GetElapsedTime(sent);
+                if (status?.Position?.Zoom is not { } now)
+                {
+                    break;
+                }
+
+                samples.Add(new PositionSample(elapsed, now));
+                TimeSpan? off = PtzResponseFit.FirstMotion(samples, null);
+                if (off is null ? elapsed > ResponseStartLimit : elapsed - off.Value >= options.ResponseSample)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            // As a speed run's: stopped whatever happened, but never after a person's press.
+            if (!pressed())
+            {
+                await StopRunAsync(cameraId, ptz, zoom: true).ConfigureAwait(false);
+            }
+        }
+
+        return PtzResponseFit.Speed(samples) is { } unitsPerSecond && unitsPerSecond != 0 ? Math.Abs(unitsPerSecond) / range.Width : null;
+    }
+
+    /// <summary>The stop at the end of a speed run (or of the zoom run, <paramref name="zoom"/>), with a time of its own. A camera that does not take it still stops at the run's own timeout.</summary>
+    private async Task StopRunAsync(string cameraId, IPtz ptz, bool zoom = false)
     {
         try
         {
             using var bounded = new CancellationTokenSource(options.StopSendTimeout, time);
-            await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, false, call), bounded.Token).ConfigureAwait(false);
+            await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(!zoom, zoom, call), bounded.Token).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
         {
@@ -436,7 +502,9 @@ public sealed partial class PtzService
         var point = new PtzPoint(start.Pan, start.Tilt, null);
         if (ptz.Node.CanAbsolute)
         {
-            await CallAsync(cameraId, PtzOperation.Move, call => ptz.AbsoluteMoveAsync(new PtzPosition(start.Pan, start.Tilt, null), call), token).ConfigureAwait(false);
+            // The zoom too, which the zoom run changed (1k Task 12), where the camera has an absolute zoom.
+            double? zoom = ptz.Node.AbsoluteZoom is not null ? start.Zoom : null;
+            await CallAsync(cameraId, PtzOperation.Move, call => ptz.AbsoluteMoveAsync(new PtzPosition(start.Pan, start.Tilt, zoom), call), token).ConfigureAwait(false);
         }
         else if (ptz.Node.RelativePan is not null)
         {

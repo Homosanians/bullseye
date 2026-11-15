@@ -402,6 +402,55 @@ public sealed partial class PtzService
         return new PtzActionResult(true, false, "The camera turned for a moment.", Method: "pulse");
     }
 
+    /// <summary>
+    /// An autotrack zoom (1k Task 12): a continuous zoom at <paramref name="velocity"/> (-1..1 of the camera's zoom range, in positive) for
+    /// <paramref name="length"/>, then the zoom stops, through a script at the holder's priority as a pulse is. Timed here, not by the camera's own timeout, which
+    /// some cameras round to whole seconds. A person's command stops the script and takes the camera. <paramref name="started"/> runs once the camera took the
+    /// zoom, before its time runs: autotrack tells the AI host the zoom's motion then, and never for a zoom the camera refused. A stop the camera does not take
+    /// after the zoom's time is no failure: the zoom happened, and the camera's own timeout ends it.
+    /// </summary>
+    public async Task<PtzActionResult> ZoomForAsync(string cameraId, PtzHolder holder, double velocity, TimeSpan length, int priority, CancellationToken cancellationToken, Func<Task>? started = null)
+    {
+        CameraRecord camera = Camera(cameraId);
+        await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
+        IPtz opened = await OpenAsync(camera, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
+        if (opened.Node.ContinuousZoom is not { } range)
+        {
+            throw PtzProblemException.Unsupported("This camera doesn't zoom on request", "It takes no continuous zoom.");
+        }
+
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
+        IPtz ptz = await OpenAsync(camera, PtzOperation.Zoom, script.Token).ConfigureAwait(false);
+        double sent = Scale(velocity, range);
+        await CallAsync(cameraId, PtzOperation.Zoom, call => ptz.ContinuousMoveAsync(0, 0, sent, length, call), script.Token).ConfigureAwait(false);
+        script.Moved();
+        try
+        {
+            if (started is not null)
+            {
+                await started().ConfigureAwait(false);
+            }
+
+            await options.Pause(length, script.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Stopped however the pause ended, inside the script, bounded on its own: the zoom only, as nothing else was moving.
+            using var bound = new CancellationTokenSource(options.StopSendTimeout, time);
+            try
+            {
+                await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(false, true, call), bound.Token).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
+            {
+                // The camera's own timeout ends the zoom: what the caller hears is the zoom (done, or cut by the cancellation), not the stop.
+                ControlLog.PtzStopFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : "no answer in time");
+            }
+        }
+
+        return new PtzActionResult(true, false, "The camera zoomed for a moment.", Method: "zoom");
+    }
+
     /// <summary>Where the camera was before a move, by its position where that is known to change, and by its picture where the AI host has one.</summary>
     private sealed record MoveCheck(PtzPoint? Position, PictureSample? Picture);
 

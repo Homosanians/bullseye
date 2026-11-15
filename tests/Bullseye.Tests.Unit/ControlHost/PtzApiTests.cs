@@ -174,6 +174,8 @@ public partial class PtzApiTests
         using HttpResponseMessage again = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/zones", window);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, again.StatusCode);
 
+        Assert.True((await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("offer").GetProperty("follow").GetBoolean());
+
         // A mask drawn before the box knew it turns (written past the check): every move is refused with why, going home too.
         Assert.True(rig.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
             [new Bullseye.Control.Domain.Analysis.Zone("p1", "Window", Bullseye.Control.Domain.Analysis.ZoneKind.PrivacyMask,
@@ -184,6 +186,11 @@ public partial class PtzApiTests
         Assert.Contains("Remove the mask", center.GetProperty("detail").GetString(), StringComparison.Ordinal);
         JsonElement home = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("This camera has a privacy mask", home.GetProperty("title").GetString());
+
+        // Nor is Follow offered, or zoom while following (1k Task 12): every turn and zoom they would send is refused.
+        JsonElement offer = (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("offer");
+        Assert.False(offer.GetProperty("follow").GetBoolean());
+        Assert.False(offer.GetProperty("followZoom").GetBoolean());
     }
 
     [Fact]
