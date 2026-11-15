@@ -118,7 +118,7 @@ public class AutotrackZoomTests
     [Fact]
     public void The_switch_turns_zoom_on_only_on_a_camera_that_zooms_and_says_how_far()
     {
-        var zooms = new PtzCapabilities { CanMove = true, CanReportPosition = true, TestedAt = T0, Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, AbsoluteZoomWidth = 1 }, Response = new PtzResponse { ZoomRate = 0.4 } };
+        var zooms = new PtzCapabilities { CanMove = true, CanReportPosition = true, TestedAt = T0, Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsoluteZoomWidth = 1 }, Response = new PtzResponse { ZoomRate = 0.4 } };
         var noZoom = zooms with { Node = zooms.Node! with { ContinuousZoom = false } };
         var silent = zooms with { CanReportPosition = false };
         EffectiveSettings on = BuiltInDefaults.Settings with { AutotrackZoom = true };

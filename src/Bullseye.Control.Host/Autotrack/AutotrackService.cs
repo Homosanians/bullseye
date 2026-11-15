@@ -923,7 +923,24 @@ public sealed class AutotrackService : BackgroundService
                     break;
                 case AutotrackZoom zoom:
                     // 1k Task 12: a timed zoom while the camera is otherwise still, by continuous zoom whatever turns it (steps, pulses or continuous moves).
-                    await _ptz.ZoomForAsync(cameraId, runner.Holder, zoom.Velocity, zoom.Length, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    // The call returns once the zoom is over, so its motion goes to the AI host first, while it still lies ahead (the camera starts after
+                    // its delay); a zoom the camera did not take cuts it again.
+                    if (motion is not null && Reached(runner, await SendMotionAsync(motion, token).ConfigureAwait(false)) is { } unreached)
+                    {
+                        return unreached;
+                    }
+
+                    motion = null;
+                    try
+                    {
+                        await _ptz.ZoomForAsync(cameraId, runner.Holder, zoom.Velocity, zoom.Length, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
+                    }
+                    catch (Exception failure) when (failure is PtzProblemException or PtzActorDeadException)
+                    {
+                        await SendMotionAsync(AutotrackFollow.Cut(cameraId, _time.GetUtcNow()), token).ConfigureAwait(false);
+                        throw;
+                    }
+
                     break;
                 default:
                     await _ptz.StopAsync(cameraId, runner.Holder, false, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);

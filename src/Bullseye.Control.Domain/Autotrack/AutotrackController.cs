@@ -678,10 +678,13 @@ public sealed class AutotrackController
         return new AutotrackZoom(Math.Sign(change) * AutotrackFigures.ZoomVelocity, length);
     }
 
-    /// <summary>The camera's speeds as they turn the picture now: zoomed in, the same turn crosses more of a narrower picture.</summary>
+    /// <summary>
+    /// The camera's speeds as they turn the picture now: zoomed in, the same turn crosses more of a narrower picture. Only with zoom on, so a follow with zoom
+    /// off moves as before.
+    /// </summary>
     private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps)
     {
-        double narrowing = PtzGeometry.Narrowing(ZoomLevel);
+        double narrowing = _tuning.Zoom ? PtzGeometry.Narrowing(ZoomLevel) : 1;
         return narrowing == 1 ? steps : [.. steps.Select(step => step with { ImageSpeed = step.ImageSpeed * narrowing })];
     }
 

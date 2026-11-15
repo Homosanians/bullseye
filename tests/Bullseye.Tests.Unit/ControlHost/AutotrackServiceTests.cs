@@ -293,6 +293,45 @@ public class AutotrackServiceTests
     }
 
     [Fact]
+    public async Task A_zoom_tells_the_AI_host_its_growth_before_the_camera_zooms()
+    {
+        // 1k Task 12: a small person in the middle with zoom on. The zoom call returns only once the zoom is over, so its motion must reach the AI host first,
+        // while it still lies ahead: held at the AI host, no zoom has reached the camera yet.
+        var gate = new TaskCompletionSource();
+        await using Rig rig = await FollowingAsync(before: rig =>
+        {
+            PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
+            store.SaveCapabilities("gate", store.Capabilities("gate")! with
+            {
+                Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, Absolute = true, AbsolutePanWidth = 2, AbsoluteZoomWidth = 1 },
+            });
+            rig.Set(new() { ["autotrack.zoom"] = true });
+        });
+        rig.Ai.MotionGate = gate.Task;
+        int movesBefore = rig.Count("ContinuousMove");
+
+        rig.Ai.Send(new AnalysisResult
+        {
+            Target = new TargetBox
+            {
+                CameraId = "gate",
+                TrackId = "gate:7",
+                Box = new FrameBox { X1 = 0.48f, Y1 = 0.465f, X2 = 0.52f, Y2 = 0.565f },
+                AtUnixMs = rig.Host.Time.GetUtcNow().ToUnixTimeMilliseconds(),
+                Matched = true,
+            },
+        });
+        await rig.UntilAsync(() => rig.Ai.MotionAttempts > 0, "the zoom's motion on its way", TimeSpan.Zero);
+
+        Assert.Equal(movesBefore, rig.Count("ContinuousMove"));
+        gate.SetResult();
+        await rig.UntilAsync(() => rig.Count("ContinuousMove") > movesBefore, "the zoom sent to the camera", TimeSpan.Zero);
+        PtzMotionSegment zoom = rig.Ai.Motions.SelectMany(motion => motion.Segments).Single(segment => segment.ScalePerS != 0);
+        Assert.True(zoom.ScalePerS > 0, "a zoom in grows the picture");
+        Assert.True(zoom.DxPerS == 0 && zoom.DyPerS == 0, "the camera does not turn while it zooms");
+    }
+
+    [Fact]
     public async Task A_person_moving_the_camera_ends_the_follow_taken_over_and_it_stays_put()
     {
         await using Rig rig = await FollowingAsync();
