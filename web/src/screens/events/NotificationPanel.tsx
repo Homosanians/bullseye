@@ -8,14 +8,13 @@ import {
   type FilterSubscriptionDraft,
   type SubscriptionChannel,
 } from '../../api/types';
-import { PHONE_QUERY } from '../../breakpoints';
 import { Button, useConfirmation } from '../../components/Button';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { DurationField, formatDuration } from '../../components/DurationField';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SidePanel } from '../../components/SidePanel';
 import { Switch } from '../../components/Switch';
-import { useMediaQuery } from '../../components/useMediaQuery';
+import { usePanelDocks } from '../../components/useMediaQuery';
 import { useSaveFailures } from '../../components/saveFailure';
 import { PanelRow, SwitchRow } from '../../filters/SettingRows';
 import { CHANNEL_WORDS, CRITICAL_KEEPS_ONE, MAY_NOT_LEAVE } from '../../filters/SubscriptionForm';
@@ -78,7 +77,8 @@ type Editing = 'level' | 'channels' | 'break' | null;
  * under it, then calm label and value rows (Notify me, Urgency, Channels, At most once every);
  * a press on a row edits it in place and each change saves itself, a refused one marking its
  * control. Then "Send a test" and "Pause 1 h", two equal secondary buttons with their state on
- * themselves, and a plain "Edit the filter". Docked on a wide screen, the whole screen on a phone.
+ * themselves, and a plain "Edit the filter". Docked from 1230 px, over the page below it
+ * (`usePanelDocks`).
  */
 export function NotificationPanel({
   row,
@@ -94,7 +94,7 @@ export function NotificationPanel({
   onClose: () => void;
 }) {
   const api = useApi();
-  const phone = useMediaQuery(PHONE_QUERY);
+  const docks = usePanelDocks();
   const tested = useConfirmation();
   const paused = useConfirmation();
   const failures = useSaveFailures();
@@ -186,7 +186,7 @@ export function NotificationPanel({
   const available = (delivery?.available ?? ['push', 'email']) as SubscriptionChannel[];
 
   return (
-    <SidePanel title={row.name} mode={phone ? 'modal' : 'docked'} onClose={onClose}>
+    <SidePanel title={row.name} mode={docks ? 'docked' : 'modal'} onClose={onClose}>
       <div className={tab.panel}>
         <p className={tab.panelActivity}>{activityText(row.activity, now)}</p>
         <ul className={tab.list} aria-label="How it notifies me">
