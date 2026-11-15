@@ -1,4 +1,4 @@
-import { fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useRef, type ReactNode } from 'react';
 import { expect, test, vi } from 'vitest';
 import { ApiContext } from '../../api/context';
@@ -6,6 +6,8 @@ import { MeContext } from '../../api/permissions';
 import { clientWithAnswers } from '../../api/testClient';
 import { PERMISSIONS, type Device, type Me } from '../../api/types';
 import { ADMIN_ME } from '../../test/asAdmin';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
 import { TimeCell, type PlaybackView } from '../playback';
 import { ClipBar } from '../timeline/ClipBar';
 import type { RangeSession } from '../timeline/useRangeSelect';
@@ -120,4 +122,61 @@ test("an event's span is its window, its first seconds when long, and never past
     toMs: T0 + 120_000,
   });
   expect(eventSpan(T0, null, 120, T0 + 30_000)).toEqual({ fromMs: T0, toMs: T0 + 30_000 });
+});
+
+test('the view going live closes the panel and cancels its replay', async () => {
+  const { api, requests } = clientWithAnswers({
+    'GET settings': { values: [], revision: 1 },
+    'GET devices/{id}/zones': [],
+    'POST devices/{id}/replay': {
+      replayId: 'r1',
+      stream: 'sub',
+      offsetMs: 0,
+      notes: [],
+      settings: {
+        minScore: 0.6,
+        minBoxHeight: 3,
+        motionSensitivity: 50,
+        rateFps: 5,
+        labels: ['person'],
+        keepWeak: false,
+      },
+    },
+    'DELETE devices/{id}/replay/{replayId}': undefined,
+  });
+  const sockets = fakeSockets();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  const hook = renderHook(
+    ({ playing }) => {
+      const page = useRef<HTMLDivElement>(null);
+      return useLiveReplay({
+        device: GATE,
+        playing,
+        playback: PLAYBACK,
+        clock,
+        page,
+        settingsOpen: false,
+        closeSettings: () => undefined,
+      });
+    },
+    { wrapper, initialProps: { playing: true } },
+  );
+  act(() => {
+    hook.result.current.entry?.open({ fromMs: T0, toMs: T0 + 30_000 });
+  });
+  expect(hook.result.current.open).toBe(true);
+  await waitFor(() => {
+    expect(sockets.opened).toHaveLength(1);
+  });
+  hook.rerender({ playing: false });
+  expect(hook.result.current.open).toBe(false);
+  await waitFor(() => {
+    expect(requests.find((one) => one.method === 'DELETE')?.url).toBe(
+      '/api/v1/devices/gate/replay/r1',
+    );
+  });
 });

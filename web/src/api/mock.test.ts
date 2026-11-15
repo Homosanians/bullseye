@@ -619,8 +619,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 99 box-wide settings (with the detection group and its motion lookback, the plates module's five, the analysis budget's four, the event lead-in, face recognition's four, F7's three weaker-detection settings and autotrack's six that are not per camera only, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(99);
+  // The catalog's 102 box-wide settings (with the detection group and its motion lookback, the plates module's five, the analysis budget's four, the analysis replay's three, the event lead-in, face recognition's four, F7's three weaker-detection settings and autotrack's six that are not per camera only, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(102);
   expect(paths(global)).not.toContain('events.counted');
   // The plate formats, an ordered list, are a box's setting a camera can override.
   expect(paths(global)).toContain('plates.formats');

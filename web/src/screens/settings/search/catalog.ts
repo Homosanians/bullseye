@@ -1221,7 +1221,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'intelligence.replay',
     module: DETECTION,
     label: english.core.analysisReplay.settings.preroll,
-    keywords: ['replay', 'analysis replay', 'pre-roll', 'warm up', 'tracker'],
+    keywords: ['replay', 'analysis replay', 'warm up', 'tracker', 'before the span'],
   },
   {
     key: 'analysis.replay_live_impact_percent',
