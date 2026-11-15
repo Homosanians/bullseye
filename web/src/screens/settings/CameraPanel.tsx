@@ -201,6 +201,7 @@ export function CameraPanel({
       // A kind the global layer does not list yet is recorded there: the built-in default.
       return value === undefined ? settingDefault(path) : value.value;
     },
+    inheritedSettled: (path) => global.draft[path] === undefined,
     onSaved: () => {
       setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
       onSaved();

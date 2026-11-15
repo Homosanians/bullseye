@@ -42,6 +42,7 @@ function CameraScope({
       const value = global.stored(path);
       return value === undefined ? settingDefault(path) : value.value;
     },
+    inheritedSettled: (path) => global.draft[path] === undefined,
     onSaved,
   });
   const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);

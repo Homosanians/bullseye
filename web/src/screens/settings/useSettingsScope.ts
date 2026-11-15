@@ -66,6 +66,11 @@ export interface SettingsScope {
   reset: (path: string) => void;
   /** What the setting inherits when it is not set in this layer; undefined when not known. */
   inherited: (path: string) => SettingData | null | undefined;
+  /**
+   * On a camera, whether this value is the one the camera would inherit anyway, with the global
+   * layer not being edited for this setting: such a value is no override.
+   */
+  followsInherited: (path: string, wire: SettingData | null) => boolean;
   /** A setting to take the focus once its row is in the page (a link from the save bar). */
   focusRequest: string | null;
   requestFocus: (path: string | null) => void;
@@ -90,6 +95,8 @@ export interface ScopeOptions {
   ownPaths: readonly string[];
   /** What a setting inherits when it leaves this layer (built-in default, global value). */
   inheritedValue: (path: string) => SettingData | null | undefined;
+  /** False while the layer this one inherits from has an unsaved edit of the setting. */
+  inheritedSettled?: (path: string) => boolean;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -122,6 +129,7 @@ export function useSettingsScope({
   onSaved,
   ownPaths,
   inheritedValue,
+  inheritedSettled,
 }: ScopeOptions): SettingsScope {
   const ownLayer = (value: SettingValue) => value.source === layer;
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -173,6 +181,12 @@ export function useSettingsScope({
     [settings],
   );
 
+  const followsInherited = (path: string, wire: SettingData | null) => {
+    if (layer !== 'camera' || inheritedSettled?.(path) === false) return false;
+    const inherited = inheritedValue(path);
+    return inherited !== undefined && same(wire, inherited);
+  };
+
   const changed = (paths: readonly string[] = Object.keys(draft)) =>
     paths.filter((path) => {
       const edit = draft[path];
@@ -180,6 +194,9 @@ export function useSettingsScope({
       const was = stored(path);
       // Inheriting changes something only when the layer holds the setting now.
       if (edit.inherit) return was !== undefined && ownLayer(was);
+      // A camera's own value, even one equal to the inherited value, touched back to that value
+      // is saved as following it again: the row already says so.
+      if (was !== undefined && ownLayer(was) && followsInherited(path, edit.wire)) return true;
       return !same(edit.wire, was?.value ?? null);
     });
 
@@ -278,8 +295,11 @@ export function useSettingsScope({
       const edited = changed(paths);
       setFocusRequest(null);
       if (pending || edited.length === 0 || !complete(paths)) return;
-      const inherit = edited.filter((path) => draft[path]?.inherit === true);
-      const values = edited.filter((path) => draft[path]?.inherit !== true);
+      // A camera's own value taken back to the one it inherits is saved as following it again.
+      const inherits = (path: string) =>
+        draft[path]?.inherit === true || followsInherited(path, draft[path]?.wire ?? null);
+      const inherit = edited.filter(inherits);
+      const values = edited.filter((path) => !inherits(path));
       send({
         ...(values.length > 0
           ? { values: Object.fromEntries(values.map((path) => [path, draft[path]?.wire ?? null])) }
@@ -302,6 +322,7 @@ export function useSettingsScope({
       setErrors((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== path)));
     },
     inherited: inheritedValue,
+    followsInherited,
     focusRequest,
     requestFocus: setFocusRequest,
     discardUnreadable: () => {

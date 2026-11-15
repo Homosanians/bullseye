@@ -135,8 +135,10 @@ export function caption(
   const stored = scope.stored(path);
   if (!stored) return { marked: false };
   const words = format ?? ((value: SettingData | null) => describeValue(value, stored.unit));
-  const edit = scope.draft[path];
-  if (edit?.inherit) {
+  const draft = scope.draft[path];
+  // On a camera, an edit back to the value it inherits anyway is no override: no mark, no reset.
+  const back = draft !== undefined && !draft.inherit && scope.followsInherited(path, draft.wire);
+  if (draft?.inherit || (back && stored.source === layer)) {
     return {
       description:
         layer === 'global'
@@ -145,6 +147,7 @@ export function caption(
       marked: false,
     };
   }
+  const edit = back ? undefined : draft;
   const own = edit !== undefined || stored.source === layer;
   const inherited = scope.inherited(path);
   const effective = edit !== undefined ? edit.wire : stored.value;
