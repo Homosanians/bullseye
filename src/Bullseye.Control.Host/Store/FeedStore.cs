@@ -553,11 +553,13 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(asked == NoticeLevel.Critical ? critical : $"NOT {critical}");
         }
 
-        // Each event's object (1g D4): a module's read names it in its data, a track's event is its object's event_id. The web folds a
-        // read into its track's card by it.
+        // Each event's object and its label (1g D4): a module's read names it in its data, a track's event is its object's event_id. The
+        // web folds a read into its track's card by it, and the track's card shows the read through the module's slot by the label.
         command.CommandText = $"""
             SELECT id, camera_id, start_ms, end_ms, source, kind,
-                   COALESCE(json_extract(data, '$.objectId'), (SELECT o.id FROM objects o WHERE o.event_id = events.id LIMIT 1))
+                   COALESCE(json_extract(data, '$.objectId'), (SELECT o.id FROM objects o WHERE o.event_id = events.id LIMIT 1)),
+                   COALESCE((SELECT o.label FROM objects o WHERE o.id = json_extract(events.data, '$.objectId')),
+                            (SELECT o.label FROM objects o WHERE o.event_id = events.id LIMIT 1))
             FROM events WHERE {string.Join(" AND ", where)} ORDER BY id DESC LIMIT $take;
             """;
         command.Parameters.AddWithValue("$take", take);
@@ -574,7 +576,8 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
                 reader.GetString(0), FeedShow.All, reader.IsDBNull(1) ? null : reader.GetString(1),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
                 reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
-                reader.GetString(0), reader.IsDBNull(6) ? null : reader.GetString(6), null, reader.GetString(4), reader.GetString(5), null, null, [],
+                reader.GetString(0), reader.IsDBNull(6) ? null : reader.GetString(6), null, reader.GetString(4), reader.GetString(5),
+                reader.IsDBNull(7) ? null : reader.GetString(7), null, [],
                 null, null, urgency, null, false, false, null));
         }
 

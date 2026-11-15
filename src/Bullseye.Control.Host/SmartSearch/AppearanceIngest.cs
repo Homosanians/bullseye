@@ -55,7 +55,8 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// the best value of each attribute at or above the camera's value of the module's confidence setting (its tier-2 <c>minConfidence</c>). Its data: <see cref="ObjectData"/>,
 /// <see cref="LabelData"/>, <see cref="AttributesData"/> (a JSON object of attribute to value), <see cref="EnrichmentsData"/> (a JSON array of
 /// the rows named) and <see cref="ConfidenceData"/> (the surest model value's). It is rewritten whenever what it names changes. No value
-/// at the bar: no event, so no card that says nothing. Its kind is a decision-67 switch like every kind.
+/// at the bar: no event, so no card that says nothing; one made already is emptied (a re-index that found nothing), so it never names a
+/// row that is gone. Its kind is a decision-67 switch like every kind.
 /// </para>
 /// </summary>
 public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackListener
@@ -309,12 +310,18 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             }
         }
 
-        if (chosen.Count == 0)
+        string id = EventIdOf(_module.Id, row.Id);
+        BoxEvent? existing = _events.Find(id);
+        if (chosen.Count == 0 && existing is null)
         {
+            // Nothing at the bar and no event yet: no card that says nothing. One already made is emptied below (a re-index that
+            // found nothing), so it never names rows that are gone.
             return;
         }
 
-        double confidence = chosen.Where(each => each.Key != Vocabulary.Direction).Select(each => each.Value.Row.Confidence ?? 0).DefaultIfEmpty(1).Max();
+        double confidence = chosen.Count == 0
+            ? 0
+            : chosen.Where(each => each.Key != Vocabulary.Direction).Select(each => each.Value.Row.Confidence ?? 0).DefaultIfEmpty(1).Max();
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ObjectData] = row.Id,
@@ -324,11 +331,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             [ConfidenceData] = confidence.ToString("0.000", CultureInfo.InvariantCulture),
         };
 
-        string id = EventIdOf(_module.Id, row.Id);
-        DateTimeOffset latest = chosen.Values.Select(each => each.Row.At ?? row.Start).Max();
+        DateTimeOffset latest = chosen.Values.Select(each => each.Row.At ?? row.Start).DefaultIfEmpty(row.Start).Max();
         DateTimeOffset end = row.End ?? (latest > row.Start ? latest : row.Start);
         var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
-        if (_events.Find(id) is not { } held2)
+        if (existing is not { } held2)
         {
             _open.Record(made);
             return;

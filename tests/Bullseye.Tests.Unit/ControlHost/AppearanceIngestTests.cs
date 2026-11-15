@@ -244,6 +244,14 @@ public sealed class AppearanceIngestTests : IDisposable
         Assert.Equal("2", vector.ModelVersion);
         string[] ids = JsonSerializer.Deserialize<string[]>(e.Data[AppearanceIngest.EnrichmentsData])!;
         Assert.Equal(AttributeRows(job.ObjectId!).Select(row => row.Id), ids);
+
+        // A re-index that finds nothing at the bar empties the event: it never names a row that is gone.
+        Tier2QueuedJob again = _jobs.Claim(_jobs.Enqueue(job.ObjectId, Camera, Module, Tier2Classes.Reindex, B, B.AddSeconds(5)).Id)!;
+        _appearance.Accept(again, Reply(again, Crop(2, Unit(3), Top("green", 0.3), version: "2")));
+
+        e = Assert.Single(AppearanceEvents());
+        Assert.Empty(Attributes(e));
+        Assert.Empty(JsonSerializer.Deserialize<string[]>(e.Data[AppearanceIngest.EnrichmentsData])!);
     }
 
     [Fact]

@@ -225,9 +225,15 @@ public sealed class FeedApiTests
         host.Events.Insert(read);
         host.Events.Insert(motion);
 
-        Dictionary<string, string?> objects = (await GetAsync(host.Client, "?show=all")).GetProperty("items").EnumerateArray()
-            .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.TryGetProperty("objectId", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null);
-        Assert.Equal(new Dictionary<string, string?> { [motion.Id] = null, [read.Id] = objectId, [person] = objectId }, objects);
+        static string? Text(JsonElement item, string name) =>
+            item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        JsonElement[] items = [.. (await GetAsync(host.Client, "?show=all")).GetProperty("items").EnumerateArray()];
+        Assert.Equal(new Dictionary<string, string?> { [motion.Id] = null, [read.Id] = objectId, [person] = objectId },
+            items.ToDictionary(item => Text(item, "id")!, item => Text(item, "objectId")));
+
+        // The track's card carries its object's label, so the module's read slot knows the track is one it reads.
+        Assert.Equal(new Dictionary<string, string?> { [motion.Id] = null, [read.Id] = "person", [person] = "person" },
+            items.ToDictionary(item => Text(item, "id")!, item => Text(item, "label")));
     }
 
     [Fact]
