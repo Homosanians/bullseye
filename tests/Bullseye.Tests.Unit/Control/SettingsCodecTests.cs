@@ -122,6 +122,12 @@ public class SettingsCodecTests
         [SettingPaths.AutotrackMaxDuration] = "120",
         [SettingPaths.AutotrackReturnPreset] = "\"slot:2\"",
         [SettingPaths.AutotrackZoom] = "true",
+        [SettingPaths.SmartSearch] = "true",
+        [SettingPaths.SmartSearchSceneInterval] = "600",
+        [SettingPaths.SmartSearchSceneEventGap] = "60",
+        [SettingPaths.SmartSearchSceneChange] = "20",
+        [SettingPaths.SmartSearchMinConfidence] = "0.6",
+        [SettingPaths.SmartSearchVectorDays] = "30",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

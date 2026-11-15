@@ -329,6 +329,147 @@ public class ModuleManifestTests
             new SettingsLayer { FaceMatchThreshold = 0.6, FaceMinSize = 60, FaceMiddleTier = MiddleTierMode.Off, FaceEmbeddingDays = 0 }, SettingLayer.Camera));
     }
 
+    private static ModuleManifest SmartSearchManifest() => ModuleRegistry.Builtin().Find("smart_search")!;
+
+    private static JsonObject SmartSearch() =>
+        JsonNode.Parse(ModuleRegistry.BuiltinTexts().Single(text => text.Name == "smart_search.json").Json)!.AsObject();
+
+    [Fact]
+    public void The_smart_search_manifest_is_the_plans_contract()
+    {
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        ModuleManifest smart = SmartSearchManifest();
+
+        Assert.Empty(registry.Failed);
+        Assert.Equal("Smart search", smart.Name);
+        Assert.Equal(SettingPaths.SmartSearch, smart.Switch.Setting);
+        Assert.True(smart.Switch.PerCamera);
+        Assert.Equal(
+            [SettingPaths.SmartSearch, SettingPaths.SmartSearchSceneInterval, SettingPaths.SmartSearchSceneEventGap, SettingPaths.SmartSearchSceneChange,
+                SettingPaths.SmartSearchMinConfidence, SettingPaths.SmartSearchVectorDays],
+            smart.Settings);
+        Assert.Equal("/api/v1/smart-search", smart.ApiPrefix);
+        Assert.Equal(["image_embed", "text_embed"], smart.Models);
+        Assert.Equal(["server_analytics.appearance"], smart.EventKinds);
+        Assert.Equal(["attribute", "describes"], smart.SearchFilters);
+        // The two condition kinds are contributed when the core has them (Task 9): a kind it does not know turns the module off.
+        Assert.Empty(smart.Contributes.FilterConditions);
+        ModuleTier2 tier2 = smart.Tier2!;
+        Assert.Equal(("appearance", "server_analytics.appearance", SettingPaths.SmartSearchMinConfidence, false, 3, 0), (tier2.Kind, tier2.Event, tier2.MinConfidence, tier2.Text, tier2.Moments, tier2.CropCapMiB));
+        Assert.Equal(["person", "vehicle"], tier2.Labels);
+        Assert.Equal(new ModuleScenes(SettingPaths.SmartSearchSceneInterval, SettingPaths.SmartSearchSceneEventGap, SettingPaths.SmartSearchSceneChange), smart.Scenes);
+        Assert.Contains(smart.Tables, table => table is { Database: "logs", Table: "smart_search_scenes", Shared: false });
+        Assert.Contains(smart.Tables, table => table is { Database: "logs", Table: "smart_search_text_vectors", Shared: false });
+        Assert.Equal(["object_jobs", "scene_jobs", "scenes_extended", "query_ms", "index_rows", "text_encodes"], smart.Metrics.Select(metric => metric.Id));
+        Assert.Equal("smart_search", smart.UserAccess!.Feature);
+        Assert.False(smart.Budget.Measured);
+        Assert.Equal(new ModulePermission("footage.read", "sensitive"), Assert.Single(smart.Permissions));
+    }
+
+    [Fact]
+    public void A_scenes_path_not_among_the_modules_settings_is_refused()
+    {
+        ModuleManifest smart = SmartSearchManifest();
+        ModuleManifest wrong = smart with { Scenes = smart.Scenes! with { EventGap = "smart_search.elsewhere" } };
+        ModuleManifest schemaOne = smart with { Schema = 1 };
+
+        IReadOnlyList<string> problems = ModuleManifestRules.Own(wrong, SettingCatalog.All.ToDictionary(info => info.Path, StringComparer.Ordinal), Targets());
+
+        Assert.Contains(problems, problem => problem.Contains("smart_search.elsewhere", StringComparison.Ordinal) && problem.Contains("scene", StringComparison.Ordinal));
+        Assert.Contains(ModuleScenesRules.Problems(schemaOne), problem => problem.Contains("schema 2", StringComparison.Ordinal));
+        Assert.Empty(ModuleScenesRules.Problems(smart));
+    }
+
+    [Fact]
+    public void A_manifest_without_scenes_still_validates()
+    {
+        JsonObject manifest = SmartSearch();
+        manifest.Remove("scenes");
+        using JsonDocument without = JsonDocument.Parse(manifest.ToJsonString());
+
+        Assert.Empty(Schema.Check(without.RootElement));
+        Assert.Null(PlatesManifest().Scenes);
+        Assert.Empty(ModuleScenesRules.Problems(PlatesManifest()));
+
+        // The schema states the field's shape: the interval and the gap, the picture change optional, nothing else.
+        manifest["scenes"] = new JsonObject { ["interval"] = "smart_search.scene_interval", ["extra"] = "smart_search.vector_days" };
+        using JsonDocument wrong = JsonDocument.Parse(manifest.ToJsonString());
+        IReadOnlyList<string> problems = Schema.Check(wrong.RootElement);
+        Assert.Contains(problems, problem => problem.StartsWith("$.scenes.eventGap is missing", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem.StartsWith("$.scenes.extra", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_smart_search_module_is_off_on_a_new_box()
+    {
+        ModuleManifest smart = SmartSearchManifest();
+        var fresh = new View(BuiltInDefaults.Settings, new Dictionary<string, EffectiveSettings>());
+
+        Assert.False(BuiltInDefaults.Settings.SmartSearch);
+        Assert.False(ModuleState.IsOn(smart, fresh, ["gate", "drive"]));
+        Assert.Empty(ModuleState.OnCameras(smart, fresh, ["gate", "drive"]));
+    }
+
+    [Fact]
+    public void A_newly_adopted_camera_has_smart_search_off()
+    {
+        var globalLayer = new SettingsLayer();
+        EffectiveSettings adopted = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, new SettingsLayer(), null).Settings;
+        EffectiveSettings onCamera = SettingsResolver.Resolve(BuiltInDefaults.Settings, globalLayer, new SettingsLayer { SmartSearch = true }, null).Settings;
+
+        Assert.False(adopted.SmartSearch);
+        Assert.True(onCamera.SmartSearch);
+        var view = new View(BuiltInDefaults.Settings, new Dictionary<string, EffectiveSettings> { ["drive"] = onCamera, ["new"] = adopted });
+        Assert.Equal(["drive"], ModuleState.OnCameras(SmartSearchManifest(), view, ["drive", "new"]));
+    }
+
+    [Fact]
+    public void The_smart_search_settings_start_at_the_plans_values_and_take_a_camera_override()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(300), BuiltInDefaults.Settings.SmartSearchSceneInterval);
+        Assert.Equal(TimeSpan.FromSeconds(30), BuiltInDefaults.Settings.SmartSearchSceneEventGap);
+        Assert.Equal(12, BuiltInDefaults.Settings.SmartSearchSceneChange);
+        Assert.Equal(0.5, BuiltInDefaults.Settings.SmartSearchMinConfidence);
+        Assert.Equal(0, BuiltInDefaults.Settings.SmartSearchVectorDays);
+        foreach (string path in SmartSearchManifest().Settings)
+        {
+            SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);
+            Assert.True(info.AllowedAt(SettingLayer.Global) && info.AllowedAt(SettingLayer.Camera), path);
+            Assert.False(info.AllowedAt(SettingLayer.Mode), path);
+        }
+
+        IReadOnlyList<SettingProblem> refused = SettingsValidator.Validate(
+            new SettingsLayer { SmartSearchSceneEventGap = TimeSpan.FromSeconds(601), SmartSearchSceneChange = 256, SmartSearchMinConfidence = 0.1, SmartSearchVectorDays = 3651 },
+            SettingLayer.Camera);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.SmartSearchSceneEventGap);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.SmartSearchSceneChange);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.SmartSearchMinConfidence);
+        Assert.Contains(refused, problem => problem.Path == SettingPaths.SmartSearchVectorDays);
+        Assert.Empty(SettingsValidator.Validate(
+            new SettingsLayer { SmartSearchSceneEventGap = TimeSpan.Zero, SmartSearchSceneChange = 0, SmartSearchMinConfidence = 0.9, SmartSearchVectorDays = 0 },
+            SettingLayer.Camera));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(30, false)]
+    [InlineData(59, false)]
+    [InlineData(60, true)]
+    [InlineData(3600, true)]
+    [InlineData(3601, false)]
+    [InlineData(-1, false)]
+    public void Scene_interval_out_of_range_is_refused(int seconds, bool taken)
+    {
+        // 0 is no interval scenes; otherwise 60 to 3600 seconds.
+        IReadOnlyList<SettingProblem> problems = SettingsValidator.Validate(
+            new SettingsLayer { SmartSearchSceneInterval = TimeSpan.FromSeconds(seconds) }, SettingLayer.Camera);
+
+        Assert.Equal(taken, !problems.Any(problem => problem.Path == SettingPaths.SmartSearchSceneInterval));
+    }
+
+    private static Dictionary<string, SettingsTarget> Targets() =>
+        SettingsTargets.Builtin.ToDictionary(target => target.Id, StringComparer.Ordinal);
+
     [Fact]
     public void Prefixes_overlap_by_whole_segments_only()
     {

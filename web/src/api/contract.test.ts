@@ -72,6 +72,11 @@ const NOT_YET_SERVED: readonly string[] = [
   'GET faces/unknown-groups/{id}/crop',
   'GET faces/calibration',
   'POST faces/calibration/accept',
+  // Phase 1g, Task 10: Smart search's ranked answer, an object's attributes, a scene and the vocabulary.
+  'POST smart-search/search',
+  'GET smart-search/objects/{id}',
+  'GET smart-search/scenes/{id}',
+  'GET smart-search/vocabulary',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

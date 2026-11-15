@@ -209,14 +209,14 @@ public sealed class ReindexTests : IDisposable
         _logs.Time.Advance(TimeSpan.FromMinutes(1));
         Car(Hour.AddMinutes(130), read: "v2");
 
-        ReindexStaleModel before = Assert.Single(_reindex.Stale());
+        ReindexStaleModel before = Assert.Single(_reindex.Stale(), model => model.Module == "plates");
         Assert.Equal((Module, "v2", 2), (before.Module, before.ModelVersion, before.Hours));
         Assert.Equal((Camera, 2, 3), (before.Cameras[0].Camera, before.Cameras[0].Hours, before.Cameras[0].Objects));
 
         _reindex.Start(Camera, Module, Hour, Hour.AddHours(1), Admin);
         await DrainAsync();
 
-        ReindexStaleModel after = Assert.Single(_reindex.Stale());
+        ReindexStaleModel after = Assert.Single(_reindex.Stale(), model => model.Module == "plates");
         Assert.Equal(1, after.Hours);
     }
 

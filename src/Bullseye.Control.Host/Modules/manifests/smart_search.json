@@ -1,0 +1,81 @@
+{
+  "schema": 2,
+  "id": "smart_search",
+  "version": "1.0.0",
+  "name": "Smart search",
+  "signing": "bullseye",
+  "licence": { "flag": "smart_search", "kind": "free" },
+  "switch": { "setting": "analysis.smart_search", "scopes": ["global", "camera"] },
+  "settings": [
+    "analysis.smart_search",
+    "smart_search.scene_interval",
+    "smart_search.scene_event_gap",
+    "smart_search.scene_change",
+    "smart_search.min_confidence",
+    "smart_search.vector_days"
+  ],
+  "screens": [],
+  "searchFilters": ["attribute", "describes"],
+  "eventKinds": ["server_analytics.appearance"],
+  "api": { "prefix": "/api/v1/smart-search" },
+  "tables": [
+    { "database": "logs", "table": "embeddings", "shared": true },
+    { "database": "logs", "table": "enrichments", "shared": true },
+    { "database": "logs", "table": "tier2_jobs", "shared": true },
+    { "database": "logs", "table": "tier2_usage", "shared": true },
+    { "database": "control", "table": "reindex_runs", "shared": true },
+    { "database": "logs", "table": "smart_search_scenes", "shared": false },
+    { "database": "logs", "table": "smart_search_text_vectors", "shared": false }
+  ],
+  "models": ["image_embed", "text_embed"],
+  "metrics": [
+    { "id": "object_jobs", "label": "metrics.objectJobs", "unit": "count", "kind": "counter" },
+    { "id": "scene_jobs", "label": "metrics.sceneJobs", "unit": "count", "kind": "counter" },
+    { "id": "scenes_extended", "label": "metrics.scenesExtended", "unit": "count", "kind": "counter" },
+    { "id": "query_ms", "label": "metrics.queryMs", "unit": "ms", "kind": "gauge" },
+    { "id": "index_rows", "label": "metrics.indexRows", "unit": "count", "kind": "gauge" },
+    { "id": "text_encodes", "label": "metrics.textEncodes", "unit": "count", "kind": "counter" }
+  ],
+  "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
+  "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
+  "tier2": {
+    "kind": "appearance",
+    "labels": ["person", "vehicle"],
+    "event": "server_analytics.appearance",
+    "minConfidence": "smart_search.min_confidence",
+    "text": false,
+    "moments": 3,
+    "cropCapMiB": 0
+  },
+  "scenes": {
+    "interval": "smart_search.scene_interval",
+    "eventGap": "smart_search.scene_event_gap",
+    "change": "smart_search.scene_change"
+  },
+  "userAccess": {
+    "feature": "smart_search",
+    "name": "Smart search",
+    "levels": {
+      "view": "Search their cameras by colours, clothing and vehicle type, and by a sentence.",
+      "manage": "The same as view: smart search has nothing to manage."
+    },
+    "defaults": { "viewOnly": "view", "liveOnly": "none" }
+  },
+  "permissions": [{ "name": "footage.read", "level": "sensitive" }],
+  "contributes": {
+    "settings": [
+      {
+        "target": "intelligence",
+        "title": "Smart search",
+        "order": 120,
+        "rows": ["smart_search.min_confidence", "smart_search.scene_interval", "smart_search.vector_days"]
+      },
+      {
+        "target": "camera.detection",
+        "title": "Smart search",
+        "order": 120,
+        "rows": ["analysis.smart_search", "smart_search.scene_interval"]
+      }
+    ]
+  }
+}

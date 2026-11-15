@@ -55,12 +55,13 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(within(table).getByRole('button', { name: 'Face recognition' })).toBeInTheDocument();
   // Detection is a module too (1f Task 4): the demo box detects on its last camera.
   expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
-  expect(within(table).getAllByText('Free')).toHaveLength(3);
+  expect(within(table).getByRole('button', { name: 'Smart search' })).toBeInTheDocument();
+  expect(within(table).getAllByText('Free')).toHaveLength(4);
   expect(await within(table).findByText('1 camera')).toBeInTheDocument();
   // Plates are off, whatever models the library has (1f Q7 is of a module on); faces, with no model
-  // in the catalogue at all, are not available yet.
+  // in the catalogue at all, are not available yet, and neither is Smart search.
   expect(within(table).getAllByText('Off')).toHaveLength(1);
-  expect(within(table).getByText('Coming later')).toBeInTheDocument();
+  expect(within(table).getAllByText('Coming later')).toHaveLength(2);
 });
 
 test('a module the catalogue has no models for is coming later: its switch cannot be turned on, and nothing leads to a download', async () => {

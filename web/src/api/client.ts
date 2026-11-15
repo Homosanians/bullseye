@@ -86,6 +86,10 @@ import {
   isVehicle,
   isVehiclesResponse,
   isFaceCalibration,
+  isSmartSearchAnswer,
+  isSmartSearchObject,
+  isSmartSearchScene,
+  isSmartSearchVocabulary,
   isFaceIdentitiesResponse,
   isFaceIdentity,
   isFaceList,
@@ -204,6 +208,11 @@ import type {
   AddFaceSampleRequest,
   CreateFaceIdentityRequest,
   FaceCalibration,
+  SmartSearchAnswer,
+  SmartSearchObject,
+  SmartSearchRequest,
+  SmartSearchScene,
+  SmartSearchVocabulary,
   FaceIdentity,
   FaceIdentitySummary,
   FaceList,
@@ -824,6 +833,12 @@ export interface ApiClient {
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
   acceptFaceCalibration(): Promise<FaceCalibration>;
+  // Smart search (1g).
+  /** The ranked answer (D15); a sentence the worker could not read is answered with `textNotRead`. */
+  smartSearch(request: SmartSearchRequest): Promise<SmartSearchAnswer>;
+  getSmartSearchObject(objectId: string): Promise<SmartSearchObject>;
+  getSmartSearchScene(sceneId: string): Promise<SmartSearchScene>;
+  getSmartSearchVocabulary(): Promise<SmartSearchVocabulary>;
   // Filters (F5a).
   listFilters(): Promise<SavedFilterList>;
   createFilter(draft: SavedFilterDraft): Promise<SavedFilter>;
@@ -1109,6 +1124,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/sightings/{id}/verdict': null,
   'GET faces/calibration': isFaceCalibration,
   'POST faces/calibration/accept': isFaceCalibration,
+  'POST smart-search/search': isSmartSearchAnswer,
+  'GET smart-search/objects/{id}': isSmartSearchObject,
+  'GET smart-search/scenes/{id}': isSmartSearchScene,
+  'GET smart-search/vocabulary': isSmartSearchVocabulary,
   'GET filters': isSavedFilterList,
   'POST filters': isSavedFilter,
   'GET filters/places': isFilterPlaceList,
@@ -2201,6 +2220,18 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     acceptFaceCalibration() {
       return call('POST faces/calibration/accept', null, undefined);
+    },
+    smartSearch(request) {
+      return call('POST smart-search/search', null, request);
+    },
+    getSmartSearchObject(objectId) {
+      return call('GET smart-search/objects/{id}', objectId, undefined);
+    },
+    getSmartSearchScene(sceneId) {
+      return call('GET smart-search/scenes/{id}', sceneId, undefined);
+    },
+    getSmartSearchVocabulary() {
+      return call('GET smart-search/vocabulary', null, undefined);
     },
     listFilters() {
       return call('GET filters', null, undefined);

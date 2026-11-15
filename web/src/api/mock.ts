@@ -13,6 +13,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1f } from './mockPhase1f';
+import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
@@ -618,6 +619,13 @@ export interface MockOptions {
    * catalogue does not have yet: without them such a module is not available, as on the box.
    */
   catalogued?: readonly string[];
+  /**
+   * Modules whose models the demo has, catalogued and installed (`?modules=`): the demo can then
+   * switch on a module whose models the catalogue does not have yet, and its screens are drawn.
+   */
+  modelsFor?: readonly string[];
+  /** The worker that reads a Smart search sentence is away (1g): a sentence it never read is answered with `textNotRead`. */
+  smartSearchWorkerAway?: boolean;
   /** Modules beyond the built-in ones (plates, faces, detection), answered by `GET modules` as given. */
   modules?: readonly ModuleInfo[];
   /**
@@ -1226,6 +1234,8 @@ export function createMockControlPlane(
     settingsStore.updateCamera(detector.id, { values: { 'detection.enabled': true } });
   }
 
+  /** The models of the modules the demo starts on (`?modules=`): catalogued and present. */
+  const demoTasks = modelTasksOf(options.modelsFor ?? []);
   /** The Phase 1f routes: the modules, the tier-2 backlog, plates and re-index. */
   const phase1f = createMockPhase1f({
     now,
@@ -1236,11 +1246,16 @@ export function createMockControlPlane(
     userName: () => phase1b.me().name,
     globalValue: (path) => settingsStore.globalValue(path),
     cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
-    modelsPresent: (tasks) => phase1d.modelsPresent(tasks),
+    modelsPresent: (tasks) =>
+      tasks.every((task) => phase1d.modelsPresent([task]) || demoTasks.includes(task)),
     modelsCatalogued: (tasks) =>
       tasks.every(
-        (task) => phase1d.modelsCatalogued([task]) || (options.catalogued ?? []).includes(task),
+        (task) =>
+          phase1d.modelsCatalogued([task]) ||
+          (options.catalogued ?? []).includes(task) ||
+          demoTasks.includes(task),
       ),
+    smartSearchWorkerAway: () => options.smartSearchWorkerAway === true,
     ...(options.modules ? { extraModules: options.modules } : {}),
     // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.

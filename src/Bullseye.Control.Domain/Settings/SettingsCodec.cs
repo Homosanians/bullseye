@@ -148,6 +148,12 @@ public static class SettingsCodec
         new Plain<TimeSpan>(SettingPaths.AutotrackMaxDuration, layer => layer.AutotrackMaxDuration, (layer, value) => layer with { AutotrackMaxDuration = value }, Kinds.Seconds, settings => settings.AutotrackMaxDuration),
         new Reference<string>(SettingPaths.AutotrackReturnPreset, layer => layer.AutotrackReturnPreset, (layer, value) => layer with { AutotrackReturnPreset = value }, Kinds.Text, settings => settings.AutotrackReturnPreset),
         new Plain<bool>(SettingPaths.AutotrackZoom, layer => layer.AutotrackZoom, (layer, value) => layer with { AutotrackZoom = value }, Kinds.Boolean, settings => settings.AutotrackZoom),
+        new Plain<bool>(SettingPaths.SmartSearch, layer => layer.SmartSearch, (layer, value) => layer with { SmartSearch = value }, Kinds.Boolean, settings => settings.SmartSearch),
+        new Plain<TimeSpan>(SettingPaths.SmartSearchSceneInterval, layer => layer.SmartSearchSceneInterval, (layer, value) => layer with { SmartSearchSceneInterval = value }, Kinds.Seconds, settings => settings.SmartSearchSceneInterval),
+        new Plain<TimeSpan>(SettingPaths.SmartSearchSceneEventGap, layer => layer.SmartSearchSceneEventGap, (layer, value) => layer with { SmartSearchSceneEventGap = value }, Kinds.Seconds, settings => settings.SmartSearchSceneEventGap),
+        new Plain<int>(SettingPaths.SmartSearchSceneChange, layer => layer.SmartSearchSceneChange, (layer, value) => layer with { SmartSearchSceneChange = value }, Kinds.Int, settings => settings.SmartSearchSceneChange),
+        new Plain<double>(SettingPaths.SmartSearchMinConfidence, layer => layer.SmartSearchMinConfidence, (layer, value) => layer with { SmartSearchMinConfidence = value }, Kinds.Number, settings => settings.SmartSearchMinConfidence),
+        new Plain<int>(SettingPaths.SmartSearchVectorDays, layer => layer.SmartSearchVectorDays, (layer, value) => layer with { SmartSearchVectorDays = value }, Kinds.Int, settings => settings.SmartSearchVectorDays),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

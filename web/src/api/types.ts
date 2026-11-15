@@ -2941,6 +2941,19 @@ export interface ApiRoutes {
   'GET faces/calibration': Route<undefined, FaceCalibration>;
   /** Admin, audited: sets `faces.match_threshold` to the proposed value. 409 while none is proposed. */
   'POST faces/calibration/accept': Route<undefined, FaceCalibration>;
+  /**
+   * Phase 1g (D15): the ranked answer of Smart search. Only the cameras whose recordings the
+   * caller may see; 422 `PROBLEM_VALIDATION` without a `filter`, `text` or other query word, or
+   * with `limit` above `SMART_SEARCH_LIMIT_MAX`. A sentence the worker could not read is answered,
+   * not refused: `textNotRead` says why, and the items are the filter's other conditions alone.
+   */
+  'POST smart-search/search': Route<SmartSearchRequest, SmartSearchAnswer>;
+  /** Phase 1g: what Smart search knows of one tracked object, for a result's details. 404 outside the caller's cameras. */
+  'GET smart-search/objects/{id}': Route<undefined, SmartSearchObject>;
+  /** Phase 1g: one scene (a described moment of the whole picture). 404 outside the caller's cameras. */
+  'GET smart-search/scenes/{id}': Route<undefined, SmartSearchScene>;
+  /** Phase 1g (D5): the attributes Smart search can tell apart, with their words. */
+  'GET smart-search/vocabulary': Route<undefined, SmartSearchVocabulary>;
 }
 
 // ---------- Phase 1d: zones, the review feed and intelligence ----------
@@ -3848,6 +3861,14 @@ export const PHASE_1H_ROUTES = [
   'POST faces/calibration/accept',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1g adds: Smart search, its ranked answer and what it knows of objects and scenes. */
+export const PHASE_1G_ROUTES = [
+  'POST smart-search/search',
+  'GET smart-search/objects/{id}',
+  'GET smart-search/scenes/{id}',
+  'GET smart-search/vocabulary',
+] as const satisfies readonly RouteKey[];
+
 // ---------- Filters (F5a) ----------
 // One entity for the feed, Search, the timeline and notifications. A private filter is its owner's (at most
 // FILTERS_PRIVATE_MAX); a public one is an admin's and belongs to the box. Subscriptions and rules are records on
@@ -4356,6 +4377,7 @@ export const ROUTES = [
   ...SYSTEM_ROUTES,
   ...PHASE_1F_ROUTES,
   ...PHASE_1H_ROUTES,
+  ...PHASE_1G_ROUTES,
   ...FILTERS_ROUTES,
   ...REPLAY_ROUTES,
   ...PHASE_1K_ROUTES,
@@ -5235,4 +5257,120 @@ export interface ReplayTraceMessage {
   records?: TraceRecord[];
   reachedMs?: number;
   end?: ReplayEndInfo;
+}
+
+// ---------- Phase 1g: Smart search ----------
+
+/** The most items one ranked answer holds (D15). */
+export const SMART_SEARCH_LIMIT_MAX = 100;
+/** How sure a reason is, in words (D13): `strong` at 0.8 and above, `good` at `smart_search.min_confidence`. */
+export const SMART_SEARCH_WORDS = ['good', 'strong'] as const;
+export type SmartSearchWord = (typeof SMART_SEARCH_WORDS)[number];
+/** What a ranked item is: a tracked object's read event, or a scene. */
+export const SMART_SEARCH_ITEM_KINDS = ['event', 'scene'] as const;
+export type SmartSearchItemKind = (typeof SMART_SEARCH_ITEM_KINDS)[number];
+/** Why a reason matched: an attribute's value, or the sentence. */
+export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes'] as const;
+export type SmartSearchReasonKind = (typeof SMART_SEARCH_REASON_KINDS)[number];
+/**
+ * Why a camera's span was not searched: Smart search is off there, the worker that reads it is
+ * away, or the span is not indexed yet (a re-index is running or footage was never read).
+ */
+export const SMART_SEARCH_NOT_SEARCHED = ['module_off', 'worker_away', 'not_indexed'] as const;
+export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[number];
+/**
+ * Why the sentence could not be read (D11): the worker that encodes it is away and the box has
+ * no vector of it kept, or the encoder refused it (empty after the place and day words, or too long).
+ */
+export const SMART_SEARCH_TEXT_NOT_READ = ['worker_away', 'refused'] as const;
+export type SmartSearchTextNotRead = (typeof SMART_SEARCH_TEXT_NOT_READ)[number];
+/** Where a scene came from (D7). */
+export const SMART_SEARCH_SCENE_TRIGGERS = ['interval', 'event', 'motion', 'change'] as const;
+export type SmartSearchSceneTrigger = (typeof SMART_SEARCH_SCENE_TRIGGERS)[number];
+
+/**
+ * `POST smart-search/search`: a saved filter or the query words of `search/events`, plus the
+ * sentence. Times are ISO 8601; the box's own span when absent.
+ */
+export interface SmartSearchRequest {
+  filter?: string;
+  text?: string;
+  from?: string;
+  to?: string;
+  cameras?: string[];
+  types?: EventType[];
+  /** At most `SMART_SEARCH_LIMIT_MAX`; 50 when absent. */
+  limit?: number;
+}
+
+/** Why an item ranks where it does: the attribute or the sentence, its score and its word ("strong, 0.31"). */
+export interface SmartSearchReason {
+  kind: SmartSearchReasonKind;
+  /** `<attribute>:<value>` for an attribute, the sentence for `describes`. */
+  label: string;
+  score: number;
+  word: SmartSearchWord;
+}
+
+export interface SmartSearchItem {
+  kind: SmartSearchItemKind;
+  /** The event's id, or the scene's. */
+  id: string;
+  cameraId: string;
+  from: string;
+  to: string;
+  score: number;
+  reasons: SmartSearchReason[];
+}
+
+export interface SmartSearchNotSearched {
+  cameraId: string;
+  from: string;
+  to: string;
+  why: SmartSearchNotSearchedWhy;
+}
+
+export interface SmartSearchAnswer {
+  /** Best first. */
+  items: SmartSearchItem[];
+  notSearched: SmartSearchNotSearched[];
+  /** Null when the sentence was read, or none was asked. */
+  textNotRead: SmartSearchTextNotRead | null;
+}
+
+export interface SmartSearchAttribute {
+  attribute: string;
+  value: string;
+  confidence: number;
+  word: SmartSearchWord | null;
+  model: string;
+  modelVersion: string;
+}
+
+/** `GET smart-search/objects/{id}`. `vector` is null while the object has no vector yet. */
+export interface SmartSearchObject {
+  attributes: SmartSearchAttribute[];
+  vector: { model: string; modelVersion: string } | null;
+}
+
+/** `GET smart-search/scenes/{id}`. */
+export interface SmartSearchScene {
+  cameraId: string;
+  from: string;
+  to: string;
+  trigger: SmartSearchSceneTrigger;
+  stillUrl: string;
+}
+
+/** One attribute of the vocabulary: the labels it describes and its values, each with its word. */
+export interface SmartSearchVocabularyEntry {
+  attribute: string;
+  word: string;
+  labels: string[];
+  values: { value: string; word: string }[];
+}
+
+export interface SmartSearchVocabulary {
+  version: number;
+  items: SmartSearchVocabularyEntry[];
 }

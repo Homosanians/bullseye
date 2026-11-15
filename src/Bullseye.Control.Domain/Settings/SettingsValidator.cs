@@ -126,6 +126,25 @@ public static class SettingLimits
     /// <summary><c>autotrack.max_duration</c>: 0 (no limit) to an hour (1k).</summary>
     public static TimeSpan MaxAutotrackDuration { get; } = TimeSpan.FromSeconds(3600);
 
+    /// <summary><c>smart_search.scene_interval</c>: 0 (no interval scenes), or 60 seconds to an hour (1g).</summary>
+    public static TimeSpan MinSceneInterval { get; } = TimeSpan.FromSeconds(60);
+
+    public static TimeSpan MaxSceneInterval { get; } = TimeSpan.FromSeconds(3600);
+
+    /// <summary><c>smart_search.scene_event_gap</c>: 0 to 600 seconds (1g).</summary>
+    public static TimeSpan MaxSceneEventGap { get; } = TimeSpan.FromSeconds(600);
+
+    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255, a mean grey difference (1g).</summary>
+    public const int MaxSceneChange = 255;
+
+    /// <summary><c>smart_search.min_confidence</c>: from the attribute floor 0.2 (nothing weaker is stored) to 0.99 (1g).</summary>
+    public const double MinSmartSearchConfidence = 0.2;
+
+    public const double MaxSmartSearchConfidence = 0.99;
+
+    /// <summary><c>smart_search.vector_days</c>: up to ten years; 0 keeps them as long as their objects or footage (1g).</summary>
+    public const int MaxSmartSearchVectorDays = 3650;
+
     /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100 (1d D20).</summary>
     public const int MinMotionSensitivity = 1;
 
@@ -401,6 +420,21 @@ public static class SettingsValidator
         check.Level(SettingCatalog.AutotrackReturnPreset, layer.AutotrackReturnPreset is not null);
         check.PresetKey(SettingPaths.AutotrackReturnPreset, layer.AutotrackReturnPreset);
         check.Level(SettingCatalog.AutotrackZoom, layer.AutotrackZoom is not null);
+        check.Level(SettingCatalog.SmartSearch, layer.SmartSearch is not null);
+        check.Level(SettingCatalog.SmartSearchSceneInterval, layer.SmartSearchSceneInterval is not null);
+        if (layer.SmartSearchSceneInterval != TimeSpan.Zero)
+        {
+            check.Range(SettingPaths.SmartSearchSceneInterval, layer.SmartSearchSceneInterval, SettingLimits.MinSceneInterval, SettingLimits.MaxSceneInterval);
+        }
+
+        check.Level(SettingCatalog.SmartSearchSceneEventGap, layer.SmartSearchSceneEventGap is not null);
+        check.Range(SettingPaths.SmartSearchSceneEventGap, layer.SmartSearchSceneEventGap, TimeSpan.Zero, SettingLimits.MaxSceneEventGap);
+        check.Level(SettingCatalog.SmartSearchSceneChange, layer.SmartSearchSceneChange is not null);
+        check.Whole(SettingPaths.SmartSearchSceneChange, layer.SmartSearchSceneChange, 0, SettingLimits.MaxSceneChange, string.Empty);
+        check.Level(SettingCatalog.SmartSearchMinConfidence, layer.SmartSearchMinConfidence is not null);
+        check.Number(SettingPaths.SmartSearchMinConfidence, layer.SmartSearchMinConfidence, SettingLimits.MinSmartSearchConfidence, SettingLimits.MaxSmartSearchConfidence, string.Empty);
+        check.Level(SettingCatalog.SmartSearchVectorDays, layer.SmartSearchVectorDays is not null);
+        check.Whole(SettingPaths.SmartSearchVectorDays, layer.SmartSearchVectorDays, 0, SettingLimits.MaxSmartSearchVectorDays, " days");
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);

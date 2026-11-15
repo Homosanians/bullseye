@@ -17,6 +17,12 @@ const MANIFESTS = Object.values(
 const moduleOf = (task: string): string | null =>
   MANIFESTS.find((manifest) => manifest.models?.includes(task))?.id ?? null;
 
+/** The model tasks the named modules' manifests list. */
+export const modelTasksOf = (moduleIds: readonly string[]): string[] =>
+  MANIFESTS.filter((manifest) => moduleIds.includes(manifest.id)).flatMap(
+    (manifest) => manifest.models ?? [],
+  );
+
 /** A download in the mock moves on by this share of the file at each read of the library. */
 const DOWNLOAD_STEP = 0.35;
 

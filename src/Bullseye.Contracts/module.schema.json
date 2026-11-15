@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema", "id", "version", "name", "signing", "licence", "switch", "settings", "screens", "searchFilters", "eventKinds", "api", "tables", "models", "budget", "placement", "permissions"],
   "properties": {
-    "schema": { "description": "The manifest's schema version: 1, or 2 for a manifest with contributions, delivery steps, tier-2 work, identities or userAccess.", "enum": [1, 2] },
+    "schema": { "description": "The manifest's schema version: 1, or 2 for a manifest with contributions, delivery steps, tier-2 work, scenes, identities or userAccess.", "enum": [1, 2] },
     "id": { "description": "The module's id, unique on the box.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
     "version": { "description": "The module's version, major.minor.patch.", "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
     "name": { "description": "The module's name as people read it.", "type": "string", "minLength": 1, "maxLength": 64 },
@@ -161,6 +161,17 @@
         "text": { "type": "boolean" },
         "moments": { "type": "integer", "minimum": 1, "maximum": 5 },
         "cropCapMiB": { "type": "integer", "minimum": 0, "maximum": 65536 }
+      }
+    },
+    "scenes": {
+      "description": "Schema 2: the whole pictures the module reads from recorded footage with no track, each field one of its settings. interval: how often a scene is made when nothing else made one (0 for none); eventGap: the least gap between scenes made by an event, motion or a picture change; change (optional): the picture change that makes a scene with no event (0 is off).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interval", "eventGap"],
+      "properties": {
+        "interval": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+        "eventGap": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+        "change": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" }
       }
     },
     "identities": {

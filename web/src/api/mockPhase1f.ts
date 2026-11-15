@@ -17,6 +17,8 @@
 import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
 import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
+import smartSearchManifest from '../modules/smart_search/manifest.json';
+import { createSmartSearchMock, type SmartSearchHandlers } from '../modules/smart_search/mock';
 import platesManifest from '../modules/plates/manifest.json';
 import { latinOf } from '../modules/plates/formatRules';
 import type { MockModuleSearch } from './mockPhase1c';
@@ -102,6 +104,8 @@ export interface Phase1fEnv {
   modelsCatalogued?: (tasks: readonly string[]) => boolean;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
+  /** Whether the worker that reads a Smart search sentence is away (1g). Absent: it is there. */
+  smartSearchWorkerAway?: () => boolean;
   /**
    * The filter a new list is born with (1f Task 14): made public and named as the list, its id
    * returned; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
@@ -110,7 +114,7 @@ export interface Phase1fEnv {
 }
 
 export interface Phase1f {
-  handlers: Phase1fHandlers & FacesHandlers;
+  handlers: Phase1fHandlers & FacesHandlers & SmartSearchHandlers;
   /** Search's plate text and lists (1f Task 18): the reads as read events, and their matching; null while plates are off. */
   moduleSearch(): MockModuleSearch | null;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
@@ -182,6 +186,9 @@ export const PLATES_MODULE = moduleFromManifest(platesManifest);
 
 /** The face recognition module (1h) as `GET modules` lists it, from its manifest's copy in its folder. */
 export const FACES_MODULE = moduleFromManifest(facesManifest);
+
+/** Smart search (1g) as `GET modules` lists it, from its manifest's copy in its folder. */
+export const SMART_SEARCH_MODULE = moduleFromManifest(smartSearchManifest);
 
 /**
  * Object detection (1d) as a module (1f Task 4), from its manifest's copy in its folder. Its data is
@@ -319,6 +326,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const modules = () => [
     moduleOf(PLATES_MODULE),
     moduleOf(FACES_MODULE),
+    moduleOf(SMART_SEARCH_MODULE),
     moduleOf(DETECTION_MODULE),
     ...(env.extraModules ?? []),
   ];
@@ -349,6 +357,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return typeof value === 'number' ? value : 0.5;
     },
     userName: () => env.userName(),
+  });
+
+  const smartSearch = createSmartSearchMock({
+    now: env.now,
+    cameraIds: () => env.cameraIds(),
+    mayPlayBack: (camera) => env.mayPlayBack(camera),
+    isOnFor: (camera) =>
+      moduleOf(SMART_SEARCH_MODULE).state === 'on' &&
+      isOn(env.cameraValue(camera, SMART_SEARCH_MODULE.switch)),
+    workerAway: () => env.smartSearchWorkerAway?.() ?? false,
   });
 
   /** The signed-in user's level of the plates feature, as the box decides it. */
@@ -476,8 +494,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     }
   };
 
-  const handlers: Phase1fHandlers & FacesHandlers = {
+  const handlers: Phase1fHandlers & FacesHandlers & SmartSearchHandlers = {
     ...faces.handlers,
+    ...smartSearch.handlers,
     'GET modules': () => ok(200, modules()),
 
     'GET modules/{id}/data': (_request, id) => {
@@ -517,6 +536,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         for (const list of lists.values()) list.members = [];
       }
       if (id === FACES_MODULE.id) faces.deleteAll();
+      if (id === SMART_SEARCH_MODULE.id) smartSearch.deleteAll();
       return noContent;
     },
 
