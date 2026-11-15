@@ -12,6 +12,9 @@ public static class Tier2Tracks
     /// <summary>What a module's read is made from: the recorded main stream.</summary>
     public const string Source = "recorded";
 
+    /// <summary>What a value made from the track itself is made from (its paths, as a direction): no job's answer.</summary>
+    public const string TrackSource = "track";
+
     /// <summary>How far before the track's start the first pass reads (D8).</summary>
     public static readonly TimeSpan FirstPassBefore = TimeSpan.FromMilliseconds(500);
 

@@ -48,7 +48,7 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// </para>
 /// <para>
 /// <b>The direction</b> is written once, when the track ends (<see cref="ITrackListener"/>, off the ingest's lock), from its paths
-/// (<see cref="Direction"/>): model <see cref="DirectionModel"/>, version <see cref="DirectionModelVersion"/>, probability 1.
+/// (<see cref="Direction"/>): model <see cref="DirectionModel"/>, version <see cref="DirectionModelVersion"/>, probability 1, source <see cref="Tier2Tracks.TrackSource"/> (no job's answer, so it never stands in for one at the track's end).
 /// </para>
 /// <para>
 /// <b>The appearance event</b> (D4): one per track, <see cref="EnrichmentIngest.EventIdOf"/>, made from all of the object's attribute rows:
@@ -270,7 +270,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         string key = Vocabulary.KeyOf(Vocabulary.Direction, way);
-        return new Enrichment(IdOf(row.Id, Vocabulary.Direction), row.Id, _module.Id, AttributeKind, Tier2Tracks.Source, DirectionModel, DirectionModelVersion,
+        return new Enrichment(IdOf(row.Id, Vocabulary.Direction), row.Id, _module.Id, AttributeKind, Tier2Tracks.TrackSource, DirectionModel, DirectionModelVersion,
             ValueOf(Vocabulary.Direction, way), 1, key, null, end, now);
     }
 

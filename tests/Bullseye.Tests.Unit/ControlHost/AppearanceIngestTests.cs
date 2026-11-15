@@ -307,6 +307,34 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_track_with_a_job_that_reached_min_confidence_gets_no_end_of_track_job()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.8))));
+        _jobs.Complete(job.Id);
+
+        Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
+
+        Assert.DoesNotContain(Jobs(), each => each.Module == Module);
+    }
+
+    [Fact]
+    public void A_track_whose_jobs_fell_short_gets_its_end_of_track_jobs_though_its_direction_is_written()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
+        _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.3))));
+        _jobs.Complete(job.Id);
+
+        // The direction (made from the path, probability 1) lands before the enqueuer looks: it is no job's answer.
+        _ingest.Apply(new AnalysisResult { Track = Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()) });
+        _appearance.ProcessPending();
+        _enqueuer.ProcessPending();
+
+        Assert.Contains(AttributeRows(job.ObjectId!), row => row.SearchKey == "direction:towards");
+        Assert.Contains(Jobs(), each => each.Module == Module);
+    }
+
+    [Fact]
     public void A_track_on_a_camera_with_smart_search_off_gets_no_job_and_no_direction()
     {
         Assert.True(_settings.SaveCamera(Camera, new SettingsLayer { SmartSearch = false }).IsSaved);
