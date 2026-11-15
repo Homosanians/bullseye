@@ -134,7 +134,7 @@ function Wrong() {
           />
         ))}
       </figure>
-      <p>Following… Stopping…</p>
+      <p>Following the person (Stop)</p>
       <p>Lost the person; going back. (Dismiss)</p>
       <p>Following (rule 0192af7c3e)</p>
     </div>

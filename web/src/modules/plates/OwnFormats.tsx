@@ -4,12 +4,14 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
+import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal, ModalActions } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { SettingRow } from '../../components/SettingRow';
 import { TextInput } from '../../components/TextInput';
+import { KIND_ICONS } from '../../events/EventGlyph';
 import { caption, current } from '../../screens/settings/fields';
 import type { SettingsScope } from '../../screens/settings/useSettingsScope';
 import {
@@ -337,7 +339,9 @@ export function OwnFormatsRow({
             className={styles.own}
           >
             {formats.length === 0 ? (
-              <span className={styles.meta}>{t('plates.own.none')}</span>
+              <EmptyState compact icon={KIND_ICONS.plate}>
+                {t('plates.own.none')}
+              </EmptyState>
             ) : (
               <ul className={styles.ownList}>
                 {formats.map((format) => {

@@ -28,13 +28,15 @@ public class MediaLinkTests
 
     /// <summary>
     /// A host whose only timer on the test clock is the link's, for the tests that read the link's waits from the clock. The PTZ home
-    /// tracker polls on that clock too and its tests need it, so it is left out here rather than in the fixture.
+    /// tracker polls on that clock and autotrack ticks on it every 200 ms, and their tests need them, so they are left out here rather
+    /// than in the fixture.
     /// </summary>
     private static Task<ControlHostFixture> StartWithOnlyTheLinksTimerAsync() => ControlHostFixture.StartAsync(services =>
     {
-        foreach (ServiceDescriptor tracker in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.PtzHomeTracker>).ToList())
+        foreach (ServiceDescriptor timed in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+            && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.PtzHomeTracker> or Func<IServiceProvider, Bullseye.Control.Host.Autotrack.AutotrackService>).ToList())
         {
-            services.Remove(tracker);
+            services.Remove(timed);
         }
     });
 

@@ -659,7 +659,7 @@ export const english = {
         other: 'Another script',
       },
       own: {
-        none: 'None yet',
+        none: 'No formats of your own',
         add: 'Add a format',
         limit: 'At most 16 formats of your own',
         edit: 'Edit',
@@ -966,7 +966,7 @@ export const english = {
       autoStartRuleOff:
         'The rule is off on the filter for now. Pick the filter again to turn it on.',
       autoStartWaiting:
-        'Waiting for the camera to return: after a follow, the filter starts the next one once the camera is back home or at its return preset.',
+        'The camera is not back yet: after a follow, the filter starts the next one once the camera is back home or at its return preset.',
       autoStartUncovered:
         '{filter} no longer covers this camera, so it starts nothing here. Pick another filter, or add this camera to it.',
       cannotTurn: "This camera can't turn, so it can't follow.",
