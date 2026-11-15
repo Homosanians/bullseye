@@ -168,6 +168,7 @@ public static class SettingsComparison
         // Autotrack reads its settings when a follow starts and with each step of it.
         Live(SettingPaths.AutotrackEnabled, before.AutotrackEnabled == after.AutotrackEnabled);
         Live(SettingPaths.AutotrackMoveMode, before.AutotrackMoveMode == after.AutotrackMoveMode);
+        Live(SettingPaths.AutotrackAim, before.AutotrackAim == after.AutotrackAim);
         Live(SettingPaths.AutotrackDeadZone, before.AutotrackDeadZone == after.AutotrackDeadZone);
         Live(SettingPaths.AutotrackLostAfter, before.AutotrackLostAfter == after.AutotrackLostAfter);
         Live(SettingPaths.AutotrackCooldown, before.AutotrackCooldown == after.AutotrackCooldown);

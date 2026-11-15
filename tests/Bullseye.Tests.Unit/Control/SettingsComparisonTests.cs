@@ -112,6 +112,7 @@ public class SettingsComparisonTests
         [SettingPaths.DetectionWeakDays] = s => s with { DetectionWeakDays = 3 },
         [SettingPaths.AutotrackEnabled] = s => s with { AutotrackEnabled = true },
         [SettingPaths.AutotrackMoveMode] = s => s with { AutotrackMoveMode = AutotrackMoveMode.Continuous },
+        [SettingPaths.AutotrackAim] = s => s with { AutotrackAim = AutotrackAim.Edges },
         [SettingPaths.AutotrackDeadZone] = s => s with { AutotrackDeadZone = 0.2 },
         [SettingPaths.AutotrackLostAfter] = s => s with { AutotrackLostAfter = TimeSpan.FromSeconds(15) },
         [SettingPaths.AutotrackCooldown] = s => s with { AutotrackCooldown = TimeSpan.FromSeconds(60) },

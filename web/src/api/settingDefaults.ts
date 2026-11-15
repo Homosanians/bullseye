@@ -120,6 +120,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.weak_days': 7,
   'autotrack.enabled': false,
   'autotrack.move_mode': 'auto',
+  'autotrack.aim': 'head_body',
   'autotrack.dead_zone': 0.15,
   'autotrack.lost_after': 10,
   'autotrack.cooldown': 30,

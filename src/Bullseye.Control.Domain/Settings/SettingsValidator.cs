@@ -409,6 +409,8 @@ public static class SettingsValidator
         check.Level(SettingCatalog.AutotrackEnabled, layer.AutotrackEnabled is not null);
         check.Level(SettingCatalog.AutotrackMoveMode, layer.AutotrackMoveMode is not null);
         check.Defined(SettingPaths.AutotrackMoveMode, layer.AutotrackMoveMode);
+        check.Level(SettingCatalog.AutotrackAim, layer.AutotrackAim is not null);
+        check.Defined(SettingPaths.AutotrackAim, layer.AutotrackAim);
         check.Level(SettingCatalog.AutotrackDeadZone, layer.AutotrackDeadZone is not null);
         check.Number(SettingPaths.AutotrackDeadZone, layer.AutotrackDeadZone, SettingLimits.MinAutotrackDeadZone, SettingLimits.MaxAutotrackDeadZone, " of the picture");
         check.Level(SettingCatalog.AutotrackLostAfter, layer.AutotrackLostAfter is not null);

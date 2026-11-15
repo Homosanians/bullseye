@@ -54,6 +54,7 @@ export const AUTOTRACK_GLOBAL_PATHS = [
   'autotrack.dead_zone',
   'autotrack.cooldown',
   'autotrack.zoom',
+  'autotrack.aim',
 ] as const;
 
 /** Autotrack's settings a camera's panel edits: the global ones and its own. */
@@ -163,6 +164,36 @@ function AutotrackZoom({ scope, layer }: { scope: SettingsScope; layer: Layer })
   );
 }
 
+/**
+ * Which part of the followed target the camera aims at (`autotrack.aim`): stacked radios, globally and on a camera
+ * alike, the chosen one's hint as the row's live line.
+ */
+function AutotrackAim({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  const value = choiceText(current(scope, 'autotrack.aim'));
+  const hints: Record<string, string> = {
+    head_body: t('autotrackSettings.aimHeadBodyHint'),
+    centre: t('autotrackSettings.aimCentreHint'),
+    edges: t('autotrackSettings.aimEdgesHint'),
+  };
+  return (
+    <ChoiceSetting
+      scope={scope}
+      layer={layer}
+      path="autotrack.aim"
+      label={t('autotrackSettings.aim')}
+      info={t('autotrackSettings.aimInfo')}
+      choices={[
+        { value: 'head_body', label: t('autotrackSettings.aimHeadBody') },
+        { value: 'centre', label: t('autotrackSettings.aimCentre') },
+        { value: 'edges', label: t('autotrackSettings.aimEdges') },
+      ]}
+      look="radios"
+      note={hints[value]}
+    />
+  );
+}
+
 /** Settings › Cameras › Autotrack: what every PTZ camera's follows take unless a camera sets its own. */
 export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; open?: boolean }) {
   const { t } = useTranslation('core');
@@ -170,6 +201,7 @@ export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; o
     <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
       <AutotrackSwitch scope={scope} layer="global" />
       <AutotrackTimes scope={scope} layer="global" />
+      <AutotrackAim scope={scope} layer="global" />
       <AutotrackZoom scope={scope} layer="global" />
       <AutotrackAdvanced scope={scope} layer="global" open={open} />
     </SettingGroup>
@@ -607,6 +639,7 @@ export function AutotrackGroup({
       <AutoStartRow deviceId={deviceId} />
       <ReturnPresetSetting scope={scope} presets={presets} />
       <AutotrackTimes scope={scope} layer="camera" />
+      <AutotrackAim scope={scope} layer="camera" />
       {caps.offer.followZoom === true && !cannotTurn && (
         <AutotrackZoom scope={scope} layer="camera" />
       )}

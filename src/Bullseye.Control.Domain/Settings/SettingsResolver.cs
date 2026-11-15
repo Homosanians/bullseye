@@ -153,6 +153,7 @@ public static class SettingsResolver
             DetectionWeakDays = pass.Value(SettingCatalog.DetectionWeakDays, layer => layer.DetectionWeakDays, defaults.DetectionWeakDays),
             AutotrackEnabled = pass.Value(SettingCatalog.AutotrackEnabled, layer => layer.AutotrackEnabled, defaults.AutotrackEnabled),
             AutotrackMoveMode = pass.Value(SettingCatalog.AutotrackMoveMode, layer => layer.AutotrackMoveMode, defaults.AutotrackMoveMode),
+            AutotrackAim = pass.Value(SettingCatalog.AutotrackAim, layer => layer.AutotrackAim, defaults.AutotrackAim),
             AutotrackDeadZone = pass.Value(SettingCatalog.AutotrackDeadZone, layer => layer.AutotrackDeadZone, defaults.AutotrackDeadZone),
             AutotrackLostAfter = pass.Value(SettingCatalog.AutotrackLostAfter, layer => layer.AutotrackLostAfter, defaults.AutotrackLostAfter),
             AutotrackCooldown = pass.Value(SettingCatalog.AutotrackCooldown, layer => layer.AutotrackCooldown, defaults.AutotrackCooldown),

@@ -116,6 +116,7 @@ public class SettingsCodecTests
         [SettingPaths.DetectionWeakDays] = "3",
         [SettingPaths.AutotrackEnabled] = "true",
         [SettingPaths.AutotrackMoveMode] = "\"steps\"",
+        [SettingPaths.AutotrackAim] = "\"edges\"",
         [SettingPaths.AutotrackDeadZone] = "0.2",
         [SettingPaths.AutotrackLostAfter] = "15",
         [SettingPaths.AutotrackCooldown] = "60",

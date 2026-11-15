@@ -122,6 +122,7 @@ public static class SettingPaths
     public const string DetectionWeakDays = "detection.weak_days";
     public const string AutotrackEnabled = "autotrack.enabled";
     public const string AutotrackMoveMode = "autotrack.move_mode";
+    public const string AutotrackAim = "autotrack.aim";
     public const string AutotrackDeadZone = "autotrack.dead_zone";
     public const string AutotrackLostAfter = "autotrack.lost_after";
     public const string AutotrackCooldown = "autotrack.cooldown";
@@ -492,6 +493,10 @@ public static class SettingCatalog
     public static SettingInfo AutotrackMoveMode { get; } = new(
         SettingPaths.AutotrackMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How autotrack moves the camera: auto (continuous where the camera's response measurement found continuous moves with a table of speeds, else steps), steps (moves by an amount through the camera's move mode) or continuous (velocity moves; refused until the measurement found them).");
 
+    // Which point of the followed box the camera aims at. head_body is the behaviour before the setting.
+    public static SettingInfo AutotrackAim { get; } = new(
+        SettingPaths.AutotrackAim, GlobalAndCamera, "aim", "Which part of the followed target the camera keeps in the picture: head_body (a person's head and body, the middle of anything else), centre (the middle of the box) or edges (the camera moves only when an edge of the box nears the edge of the picture, just enough to bring it back; a box too big to fit keeps a person's head, else the middle).");
+
     public static SettingInfo AutotrackDeadZone { get; } = new(
         SettingPaths.AutotrackDeadZone, GlobalAndCamera, "share", "How far from the middle of the picture, as a share of it, a followed target may be before the camera moves, 0.05 to 0.4.");
 
@@ -641,6 +646,7 @@ public static class SettingCatalog
         DetectionWeakDays,
         AutotrackEnabled,
         AutotrackMoveMode,
+        AutotrackAim,
         AutotrackDeadZone,
         AutotrackLostAfter,
         AutotrackCooldown,

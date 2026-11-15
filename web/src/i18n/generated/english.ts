@@ -958,6 +958,17 @@ export const english = {
       modeSteps: 'Steps',
       modeContinuous: 'Continuous',
       modeNotMeasured: '{mode} (not measured)',
+      aim: 'Aim at',
+      aimInfo:
+        'Which part of the followed person or vehicle the camera keeps in the picture. A camera can aim its own way.',
+      aimHeadBody: 'Head and body',
+      aimHeadBodyHint:
+        "Keeps a person's head and upper body in the middle, and the middle of a vehicle.",
+      aimCentre: 'Box centre',
+      aimCentreHint: 'Keeps the middle of the detected box in the middle of the picture.',
+      aimEdges: 'Box edges',
+      aimEdgesHint:
+        'Moves only when the box nears the edge of the picture, and just enough to keep it in.',
       needsCalibration: 'Measured, needs calibration',
       autoStart: 'Follow automatically',
       autoStartInfo:

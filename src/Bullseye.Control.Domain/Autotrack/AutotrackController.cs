@@ -1,5 +1,6 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Autotrack;
 
@@ -40,6 +41,21 @@ public static class AutotrackFigures
 
     /// <summary>Where on a person's box the camera aims: this share of its height down from its top.</summary>
     public const double PersonAim = 0.35;
+
+    /// <summary>
+    /// <c>autotrack.aim</c> <c>edges</c> (<see cref="EdgeFraming"/>): the safe area's margin in from each edge of the picture, as a share of the dead zone
+    /// (0.075 of the picture at the default dead zone). No setting of its own (derived from the dead zone).
+    /// </summary>
+    public const double EdgeMarginShare = 0.5;
+
+    /// <summary>
+    /// The inner band of the safe area, a further share of the dead zone in from its margin: a move brings an edge back to it, and a continuous move stops
+    /// only once the edge is inside it, so an edge on the margin does not make the camera hunt.
+    /// </summary>
+    public const double EdgeReleaseShare = 0.25;
+
+    /// <summary>A box edge this near the edge of the picture is cut off there: the object goes on past it, and the edge is not its own.</summary>
+    public const double EdgeTouch = 0.01;
 
     /// <summary>
     /// How far ahead a lost target is carried by its last velocity; past this it is held where it would be then. A target is looked for anywhere between where it
@@ -150,6 +166,9 @@ public sealed record AutotrackTuning
 
     /// <summary>A share of the picture from its middle on each axis (<c>autotrack.dead_zone</c>).</summary>
     public double DeadZone { get; init; } = AutotrackFigures.DeadZone;
+
+    /// <summary>Which point of the target's box the camera aims at (<c>autotrack.aim</c>); head and body unless set.</summary>
+    public AutotrackAim Aim { get; init; } = AutotrackAim.HeadBody;
 
     public TimeSpan CommandDelay { get; init; } = AutotrackFigures.CommandDelay;
 
@@ -591,12 +610,13 @@ public sealed class AutotrackController
             return null;
         }
 
-        (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay, _own);
-        bool panOut = Math.Abs(x - 0.5) > _tuning.DeadZone && !Blocked.Pan(x - 0.5);
-        bool tiltOut = Math.Abs(y - 0.5) > _tuning.DeadZone && !Blocked.Tilt(0.5 - y);
+        AimPoint aim = AimAt(target, now);
+        (double x, double y) = (aim.X, aim.Y);
+        bool panOut = aim.PanOut && !Blocked.Pan(x - 0.5);
+        bool tiltOut = aim.TiltOut && !Blocked.Tilt(0.5 - y);
         if (!panOut && !tiltOut)
         {
-            return Size(target, x, y, now);
+            return Size(target, aim, now);
         }
 
         var step = new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
@@ -650,14 +670,14 @@ public sealed class AutotrackController
             return null;
         }
 
-        (double x, double y) = MotionPredictor.Predict(target, now + _tuning.CommandDelay, _own);
-        double right = x - 0.5;
-        double up = 0.5 - y;
+        AimPoint aim = AimAt(target, now);
+        double right = aim.X - 0.5;
+        double up = 0.5 - aim.Y;
         (double? movedRight, double? movedUp) = Moved(target);
         IReadOnlyList<SpeedStep> panSpeeds = Scaled(_tuning.PanSpeeds);
         IReadOnlyList<SpeedStep> tiltSpeeds = Scaled(_tuning.TiltSpeeds);
-        double pan = Axis(right, target.Vx, movedRight, panSpeeds);
-        double tilt = Axis(up, -target.Vy, movedUp, tiltSpeeds);
+        double pan = Axis(right, aim.PanOut, target.Vx, movedRight, panSpeeds);
+        double tilt = Axis(up, aim.TiltOut, -target.Vy, movedUp, tiltSpeeds);
         pan = Blocked.Pan(pan) ? 0 : pan;
         tilt = Blocked.Tilt(tilt) ? 0 : tilt;
         if (!_tuning.CanMoveDiagonally)
@@ -667,7 +687,7 @@ public sealed class AutotrackController
 
         if (pan == 0 && tilt == 0)
         {
-            return Moving(now) ? Stop(now) : Size(target, x, y, now);
+            return Moving(now) ? Stop(now) : Size(target, aim, now);
         }
 
         if (_sent == (pan, tilt) && Moving(now) && now - _sentAt < AutotrackFigures.ContinuousTimeout / 2)
@@ -687,17 +707,41 @@ public sealed class AutotrackController
     }
 
     /// <summary>
+    /// Where the camera aims for a sighting (<c>autotrack.aim</c>): the target carried to when a command sent now takes effect. Head and body or centre: that
+    /// point, out on an axis more than the dead zone off the middle. Edges: the predicted box framed by <see cref="EdgeFraming"/>, an axis the camera is turning
+    /// on now held to the smaller band.
+    /// </summary>
+    private AimPoint AimAt(TargetSighting target, DateTimeOffset now)
+    {
+        DateTimeOffset at = now + _tuning.CommandDelay;
+        if (_tuning.Aim == AutotrackAim.Edges)
+        {
+            bool moving = Moving(now);
+            return EdgeFraming.Aim(
+                target, MotionPredictor.PredictBox(target, at, _own), _tuning.DeadZone, moving && _sent is { Pan: not 0 }, moving && _sent is { Tilt: not 0 });
+        }
+
+        (double x, double y) = MotionPredictor.Predict(target, at, _own, aim: _tuning.Aim);
+        return new AimPoint(x, y, Math.Abs(x - 0.5) > _tuning.DeadZone, Math.Abs(y - 0.5) > _tuning.DeadZone);
+    }
+
+    /// <summary>
     /// The velocity on one axis for an <paramref name="offset"/> from the middle and the target's own <paramref name="pace"/> on it (both right or up positive).
-    /// Outside the dead zone: the gain times the offset plus the pace. Inside it: the pace alone when the target is clearly walking, so a walker in the middle is
+    /// Out (<paramref name="isOut"/>: outside the dead zone, or an edge outside the safe area): the gain times the offset plus the pace. Inside: the pace alone when the target is clearly walking, so a walker in the middle is
     /// kept there without the camera stopping and starting; else nothing. Clearly walking: the pace is at least the slowest step, and the box really moved that
     /// way over <see cref="AutotrackFigures.SteadyWindow"/> (<paramref name="moved"/>, a speed) at least half as fast. A person standing still has a noisy pace
     /// but a box that stays put, so the camera does not creep.
     /// </summary>
-    private double Axis(double offset, double pace, double? moved, IReadOnlyList<SpeedStep> steps)
+    private double Axis(double offset, bool isOut, double pace, double? moved, IReadOnlyList<SpeedStep> steps)
     {
-        if (Math.Abs(offset) > _tuning.DeadZone)
+        if (isOut)
         {
-            return Snap((_tuning.Gain * offset) + pace, steps);
+            double velocity = Snap((_tuning.Gain * offset) + pace, steps);
+
+            // An edge out by less than the slowest speed covers is still out: framing by the edges turns at the slowest speed until it is in.
+            return velocity == 0 && _tuning.Aim == AutotrackAim.Edges && offset != 0 && steps.Count > 0
+                ? Math.Sign(offset) * steps.MinBy(step => step.ImageSpeed).Velocity
+                : velocity;
         }
 
         if (steps.Count == 0 || moved is not { } speed)
@@ -734,21 +778,20 @@ public sealed class AutotrackController
             return (null, null);
         }
 
-        (double x0, double y0) = MotionPredictor.Aim(then);
-        (double x1, double y1) = MotionPredictor.Aim(target);
+        (double x0, double y0) = MotionPredictor.Aim(then, _tuning.Aim);
+        (double x1, double y1) = MotionPredictor.Aim(target, _tuning.Aim);
         (double carriedX, double carriedY) = MotionPredictor.Carry(x0, y0, then.At, target.At, _own);
         return ((x1 - carriedX) / seconds, -(y1 - carriedY) / seconds);
     }
 
     /// <summary>
-    /// The zoom that brings the target's height into its band (1k Task 12), or null: zoom is off, the zoom is not known, the predicted aim point
-    /// (<paramref name="x"/>, <paramref name="y"/>) is outside the dead zone (the camera at the end of its range leaves an offset it cannot take away), or the
-    /// height is in the band already. The caller has checked that the camera is otherwise still.
+    /// The zoom that brings the target's height into its band (1k Task 12), or null: zoom is off, the zoom is not known, the predicted <paramref name="aim"/> is
+    /// out on an axis (the camera at the end of its range leaves an offset it cannot take away), or the height is in the band already. The caller has checked
+    /// that the camera is otherwise still.
     /// </summary>
-    private AutotrackZoom? Size(TargetSighting target, double x, double y, DateTimeOffset now)
+    private AutotrackZoom? Size(TargetSighting target, AimPoint aim, DateTimeOffset now)
     {
-        if (!_tuning.Zoom || _zoom.Frozen || ZoomLevel is not { } level || !Still(now, target.At)
-            || Math.Abs(x - 0.5) > _tuning.DeadZone || Math.Abs(y - 0.5) > _tuning.DeadZone)
+        if (!_tuning.Zoom || _zoom.Frozen || ZoomLevel is not { } level || !Still(now, target.At) || !aim.Inside)
         {
             return null;
         }

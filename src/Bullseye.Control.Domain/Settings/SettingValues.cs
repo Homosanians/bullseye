@@ -383,6 +383,21 @@ public enum AutotrackMoveMode
     Continuous,
 }
 
+/// <summary>
+/// Which point of the followed target's box autotrack aims at (<c>autotrack.aim</c>). Global with a per-camera override.
+/// </summary>
+public enum AutotrackAim
+{
+    /// <summary>A person's head and body (<see cref="Autotrack.AutotrackFigures.PersonAim"/> of the box down from its top), the middle of anything else. The default.</summary>
+    HeadBody,
+
+    /// <summary>The middle of the box, for every label.</summary>
+    Centre,
+
+    /// <summary>Framing by the box's edges: the camera moves only when an edge leaves the safe area of the picture, just enough to bring it back.</summary>
+    Edges,
+}
+
 /// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>
 public enum PictureFit
 {

@@ -324,6 +324,48 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(plain).queryByRole('switch', { name: 'Zoom to keep the size' })).toBeNull();
   });
 
+  test('aim at offers head and body, box centre and box edges; a camera takes the global value until it sets its own', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', async (api) => {
+      await autotrackOn(api);
+      await api.updateSettings({ values: { 'autotrack.aim': 'centre' } });
+    });
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const aim = within(group).getByRole('radiogroup', { name: 'Aim at' });
+    expect(
+      within(aim)
+        .getAllByRole('radio')
+        .map((radio) => radio.closest('label')?.textContent),
+    ).toEqual(['Head and body', 'Box centre', 'Box edges']);
+    // The global value holds on the camera, with its hint under the choices.
+    expect(within(aim).getByRole('radio', { name: 'Box centre' })).toBeChecked();
+    expect(
+      within(group).getByText('Keeps the middle of the detected box in the middle of the picture.'),
+    ).toBeInTheDocument();
+
+    await user.click(within(aim).getByRole('radio', { name: 'Box edges' }));
+    expect(
+      within(group).getByText(
+        'Moves only when the box nears the edge of the picture, and just enough to keep it in.',
+      ),
+    ).toBeInTheDocument();
+    const save = screen
+      .getAllByRole('button', { name: 'Save' })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    expect(save).toBeDefined();
+    await user.click(save as HTMLElement);
+    await waitFor(async () => {
+      const own = (await client.getCameraSettings('yard')).values.find(
+        (value) => value.path === 'autotrack.aim',
+      );
+      expect(own).toMatchObject({ source: 'camera', value: 'edges' });
+    });
+    const global = (await client.getSettings()).values.find(
+      (value) => value.path === 'autotrack.aim',
+    );
+    expect(global?.value).toBe('centre');
+  });
+
   test('no sideways scroll at 375 px: the rows wrap, nothing is set wider than the panel', async () => {
     viewport(px);
     const { user, form } = await openCamera('yard', 'Yard', autotrackOn);
@@ -604,4 +646,23 @@ describe('autotrackModeChoices', () => {
       disabled: true,
     });
   });
+});
+
+test('the global Autotrack card has aim at, head and body by default', async () => {
+  window.location.hash = '#/settings/cameras';
+  const client = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+  render(
+    <ApiContext value={client}>
+      <Routed />
+    </ApiContext>,
+  );
+  const card = await screen.findByRole('region', { name: 'Autotrack' }, { timeout: 5_000 });
+  const aim = within(card).getByRole('radiogroup', { name: 'Aim at' });
+  expect(within(aim).getAllByRole('radio')).toHaveLength(3);
+  expect(within(aim).getByRole('radio', { name: 'Head and body' })).toBeChecked();
+  expect(
+    within(card).getByText(
+      "Keeps a person's head and upper body in the middle, and the middle of a vehicle.",
+    ),
+  ).toBeInTheDocument();
 });
