@@ -113,6 +113,15 @@ export function HitRead({
   );
 }
 
+/** Whether a module that is on owns an event kind as its read event, as one stable test: the feed folds those. */
+export function useReadOwner(): (source: string, kind: string) => boolean {
+  const modules = useViewedModules();
+  return useMemo(() => {
+    const reads = readsOn(modules);
+    return (source: string, kind: string) => reads.some(({ read }) => read.owns(source, kind));
+  }, [modules]);
+}
+
 /**
  * Whether a module that is on owns the event as its read event: its confidence is the module's, said
  * in words by its read, so the result shows no percentage (owner: no percentages for a model's

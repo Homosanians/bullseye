@@ -213,6 +213,24 @@ public sealed class FeedApiTests
     }
 
     [Fact]
+    public async Task An_event_row_names_its_object_so_a_read_folds_into_its_tracks_card()
+    {
+        // 1g D4: a track's event is its object's event_id; a module's read names the object in its data. The web folds by it.
+        await using ControlHostFixture host = await HostAsync();
+        (string person, string objectId) = Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5));
+        DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(2);
+        var read = new BoxEvent(EventIds.New(at, Random), AnalysisSources.ServerAnalytics, "appearance", "gate", EventSeverity.Info, at, at.AddSeconds(4), "Smart search: seen",
+            new Dictionary<string, string> { ["objectId"] = objectId });
+        var motion = new BoxEvent(EventIds.New(at.AddSeconds(1), Random), "onvif_profile_s", "motion", "gate", EventSeverity.Info, at.AddSeconds(1), at.AddSeconds(3), "Motion", new Dictionary<string, string>());
+        host.Events.Insert(read);
+        host.Events.Insert(motion);
+
+        Dictionary<string, string?> objects = (await GetAsync(host.Client, "?show=all")).GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.TryGetProperty("objectId", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null);
+        Assert.Equal(new Dictionary<string, string?> { [motion.Id] = null, [read.Id] = objectId, [person] = objectId }, objects);
+    }
+
+    [Fact]
     public async Task All_events_leave_out_a_cameras_status_reports_and_page_without_them()
     {
         // A camera's status reports (its processor load) are in Logs, never in the feed. The box's own events stay.

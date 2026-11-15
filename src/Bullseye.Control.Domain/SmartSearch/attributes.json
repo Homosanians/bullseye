@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "attributes": [
+    {
+      "attribute": "upper_color",
+      "labels": ["person"],
+      "values": ["black", "white", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "beige"]
+    },
+    {
+      "attribute": "lower_color",
+      "labels": ["person"],
+      "values": ["black", "white", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "beige"]
+    },
+    {
+      "attribute": "color",
+      "labels": ["vehicle"],
+      "values": ["black", "white", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "beige"]
+    },
+    {
+      "attribute": "direction",
+      "labels": ["*"],
+      "values": ["towards", "away", "left", "right", "still"]
+    }
+  ]
+}

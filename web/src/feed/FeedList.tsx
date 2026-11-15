@@ -14,8 +14,8 @@ import { useEventStill } from '../search/useStill';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
-import { ModuleRead } from '../modules/ModuleSearchFilters';
-import { durationWords, rowEvent, sameWords } from './feedRows';
+import { ModuleRead, useReadOwner } from '../modules/ModuleSearchFilters';
+import { durationWords, foldReads, rowEvent, sameWords } from './feedRows';
 import styles from './feed.module.css';
 
 /** About a screen of rows stands in for the first page while it is on its way. */
@@ -88,7 +88,10 @@ export function FeedList({
 }: FeedListProps) {
   const list = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
-  const count = rows.length;
+  const owns = useReadOwner();
+  // A module's read event folds into its track's card (1g D4): a track never shows twice.
+  const shown = useMemo(() => foldReads(rows, owns), [rows, owns]);
+  const count = shown.length;
   const zone = clock.timeZone;
   const noun = NOUN[show];
   const oldestMs = useMemo(
@@ -100,12 +103,12 @@ export function FeedList({
 
   const groups = useMemo(() => {
     const out: Group[] = [];
-    const critical = rows.filter((row) => row.urgency === 'critical');
+    const critical = shown.filter((row) => row.urgency === 'critical');
     if (critical.length > 0)
       out.push({ kind: 'rows', key: 'critical', label: 'Critical', rows: critical });
     // Each day once, newest first, wherever its rows are in the list (as Search's `daysOf`).
     const byDay = new Map<string, { kind: 'rows'; key: string; label: string; rows: FeedRow[] }>();
-    for (const row of rows) {
+    for (const row of shown) {
       if (row.urgency === 'critical') continue;
       const start = Date.parse(row.start);
       const key = clock.dateValue(start);
@@ -128,7 +131,7 @@ export function FeedList({
       }
     }
     return out;
-  }, [rows, clock, now, zone, day, pickedKey, reached, count, noun.none]);
+  }, [shown, clock, now, zone, day, pickedKey, reached, count, noun.none]);
 
   // The next page loads when the end of the list is within a panel's height of view.
   useEffect(() => {

@@ -63,6 +63,111 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>
+    /// Adds the vectors of one object in one transaction while it is there, a row whose id is there already left as it is: a job tried
+    /// again after its rows committed adds nothing twice (1g Task 6). False when the object is gone: nothing is written.
+    /// </summary>
+    public bool AddAll(IReadOnlyList<Embedding> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0)
+        {
+            return true;
+        }
+
+        OneObject(rows);
+        return database.Write((connection, transaction) =>
+        {
+            if (!ObjectThere(connection, transaction, rows[0].OwnerId))
+            {
+                return false;
+            }
+
+            foreach (Embedding row in rows)
+            {
+                Insert(connection, transaction, row, orIgnore: true);
+            }
+
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Replaces an object's vectors of one module and kind by <paramref name="fresh"/> in one transaction (1f D15, 1g D18: a re-index).
+    /// False when the object is gone: nothing is written.
+    /// </summary>
+    public bool Replace(string objectId, string module, string kind, IReadOnlyList<Embedding> fresh)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(fresh);
+        if (fresh.Any(row => row.OwnerKind != "object" || row.OwnerId != objectId || row.Module != module || row.Kind != kind))
+        {
+            throw new ArgumentException("Every new vector must be of the object, module and kind it replaces.", nameof(fresh));
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            if (!ObjectThere(connection, transaction, objectId))
+            {
+                return false;
+            }
+
+            using (SqliteCommand delete = connection.CreateCommand())
+            {
+                delete.Transaction = transaction;
+                delete.CommandText = "DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $owner AND kind = $kind AND module = $module;";
+                delete.Parameters.AddWithValue("$owner", objectId);
+                delete.Parameters.AddWithValue("$kind", kind);
+                delete.Parameters.AddWithValue("$module", module);
+                delete.ExecuteNonQuery();
+            }
+
+            foreach (Embedding row in fresh)
+            {
+                Insert(connection, transaction, row, orIgnore: true);
+            }
+
+            return true;
+        });
+    }
+
+    private static void OneObject(IReadOnlyList<Embedding> rows)
+    {
+        if (rows.Any(row => row.OwnerKind != "object" || row.OwnerId != rows[0].OwnerId))
+        {
+            throw new ArgumentException("Every vector must be of one object.", nameof(rows));
+        }
+    }
+
+    private static bool ObjectThere(SqliteConnection connection, SqliteTransaction transaction, string objectId)
+    {
+        using SqliteCommand exists = connection.CreateCommand();
+        exists.Transaction = transaction;
+        exists.CommandText = "SELECT EXISTS (SELECT 1 FROM objects WHERE id = $object);";
+        exists.Parameters.AddWithValue("$object", objectId);
+        return Convert.ToInt64(exists.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 1;
+    }
+
+    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, Embedding embedding, bool orIgnore)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"INSERT {(orIgnore ? "OR IGNORE " : string.Empty)}INTO embeddings ({Columns}) VALUES ($id, $ownerKind, $owner, $module, $kind, $model, $version, $dim, $vector, $created);";
+        command.Parameters.AddWithValue("$id", embedding.Id);
+        command.Parameters.AddWithValue("$ownerKind", embedding.OwnerKind);
+        command.Parameters.AddWithValue("$owner", embedding.OwnerId);
+        command.Parameters.AddWithValue("$module", embedding.Module);
+        command.Parameters.AddWithValue("$kind", embedding.Kind);
+        command.Parameters.AddWithValue("$model", embedding.Model);
+        command.Parameters.AddWithValue("$version", embedding.ModelVersion);
+        command.Parameters.AddWithValue("$dim", embedding.Vector.Count);
+        command.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(embedding.Vector));
+        command.Parameters.AddWithValue("$created", embedding.Created.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>The vectors of one owner, of one kind when <paramref name="kind"/> is given, oldest first.</summary>
     public IReadOnlyList<Embedding> ForOwner(string ownerKind, string ownerId, string? kind = null)
     {

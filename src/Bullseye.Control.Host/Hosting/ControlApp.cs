@@ -648,8 +648,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<AlertMatchStore>())
         {
-            // 1f Task 12: a vehicle's plate jobs are queued as its track is stored.
-            Tracks = services.GetRequiredService<Tier2.Tier2Enqueuer>(),
+            // 1f Task 12: a vehicle's plate jobs are queued as its track is stored. 1g Task 6: an ended track's direction is written.
+            Tracks = new TrackListeners([services.GetRequiredService<Tier2.Tier2Enqueuer>(), .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()]),
         });
         // 1d Task 15c: the stays rules' clock, each second.
         builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
@@ -854,9 +854,30 @@ public static class ControlApp
             return grants;
         });
         // 1f Task 12: the modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
+        // 1g Task 6: smart search's answers are vectors, attributes and the appearance event; its ended tracks get their direction.
+        // None when the box has no such manifest (a registry without it).
+        builder.Services.AddSingleton<IReadOnlyList<AppearanceIngest>>(services =>
+            services.GetRequiredService<ModuleRegistry>().Find(SceneStore.Module) is { Tier2: not null } smartSearch
+                ? [new AppearanceIngest(
+                    smartSearch,
+                    services.GetRequiredService<EnrichmentStore>(),
+                    services.GetRequiredService<EmbeddingStore>(),
+                    services.GetRequiredService<ObjectStore>(),
+                    services.GetRequiredService<EventStore>(),
+                    services.GetRequiredService<OpenEvents>(),
+                    services.GetRequiredService<SettingsStore>(),
+                    services.GetRequiredService<TimeProvider>(),
+                    services.GetRequiredService<ILoggerFactory>())
+                {
+                    ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+                }]
+                : []);
+        builder.Services.AddSingleton<IHostedService>(services =>
+            services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is [{ } appearance] ? appearance : new NothingToRun());
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
-            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null).Select(module => new Tier2.EnrichmentIngest(
+            .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2 is not null && module.Id != SceneStore.Module).Select(module => new Tier2.EnrichmentIngest(
                 module,
                 services.GetRequiredService<EnrichmentStore>(),
                 services.GetRequiredService<EnrichmentCropStore>(),
