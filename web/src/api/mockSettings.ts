@@ -946,6 +946,34 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How many seconds of held analysis work may run over the night, on top of the hourly cap, 0 to 86400.',
     check: between(0, 86_400, true, ' seconds'),
   },
+  // Analysis replay (Task 6), as `SettingCatalog` describes it: global only.
+  {
+    path: 'analysis.replay_max_seconds',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.replay_max_seconds'] ?? null,
+    unit: 'seconds',
+    description:
+      'The longest span of recording an analysis replay runs through detection again, 10 to 600 seconds. A longer span is refused.',
+    check: between(10, 600, true, ' seconds'),
+  },
+  {
+    path: 'analysis.replay_preroll_seconds',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.replay_preroll_seconds'] ?? null,
+    unit: 'seconds',
+    description:
+      "How many seconds before the chosen span an analysis replay starts, so objects already in the picture are followed from the span's first frame, 0 to 30. Never shown and not counted against the longest span.",
+    check: between(0, 30, true, ' seconds'),
+  },
+  {
+    path: 'analysis.replay_live_impact_percent',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['analysis.replay_live_impact_percent'] ?? null,
+    unit: 'percent',
+    description:
+      'The most an analysis replay may slow live analysis, 1 to 100 percent of its pace. Enforced from a later release.',
+    check: between(1, 100, true, ' percent'),
+  },
   {
     path: 'plates.formats',
     levels: BOTH,

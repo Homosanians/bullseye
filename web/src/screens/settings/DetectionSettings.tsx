@@ -120,6 +120,20 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
 };
 
+/**
+ * The fields of the detection numbers: the rows here and an analysis replay's "Try other values"
+ * read them, so a value tried there is one these rows could save.
+ */
+export const DETECTION_NUMBERS = {
+  'detection.motion_sensitivity': { unit: '', min: 1, max: 100, step: 1 },
+  'detection.rate_fps': { unit: 'fps', min: 1, max: 10, step: 1 },
+  'detection.min_score': { unit: '', min: 0.3, max: 0.85, step: 0.05 },
+  'detection.min_box_height': { unit: '%', min: 0, max: 30, step: 'any' },
+} as const satisfies Record<
+  string,
+  { unit: string; min: number; max: number; step: number | 'any' }
+>;
+
 interface DetectionRowsProps {
   scope: SettingsScope;
   layer: Layer;
@@ -182,9 +196,7 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         layer={layer}
         path="detection.motion_sensitivity"
         label={label['detection.motion_sensitivity']}
-        unit=""
-        min={1}
-        max={100}
+        {...DETECTION_NUMBERS['detection.motion_sensitivity']}
       />
       {/* It does something only where the box's own motion wakes the detector; the global card lists it for every camera. */}
       {(layer === 'global' || wokenByMotion) && (
@@ -207,29 +219,21 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
         path="detection.rate_fps"
         label={label['detection.rate_fps']}
         info={RATE_INFO}
-        unit="fps"
-        min={1}
-        max={10}
+        {...DETECTION_NUMBERS['detection.rate_fps']}
       />
       <NumberSetting
         scope={scope}
         layer={layer}
         path="detection.min_score"
         label={label['detection.min_score']}
-        unit=""
-        min={0.3}
-        max={0.85}
-        step={0.05}
+        {...DETECTION_NUMBERS['detection.min_score']}
       />
       <NumberSetting
         scope={scope}
         layer={layer}
         path="detection.min_box_height"
         label={label['detection.min_box_height']}
-        unit="%"
-        min={0}
-        max={30}
-        step="any"
+        {...DETECTION_NUMBERS['detection.min_box_height']}
       />
       {ptz && (
         <OnOffSetting

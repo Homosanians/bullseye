@@ -88,6 +88,7 @@ export const CARD_IDS = [
   'intelligence.model',
   'intelligence.detection',
   'intelligence.budget',
+  'intelligence.replay',
   'events.types',
   'time.box',
   'time.cameras',
@@ -229,6 +230,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'intelligence.budget',
     page: ['Intelligence'],
     title: english.core.tier2.budget.title,
+    href: `${settings}/intelligence`,
+    adminOnly: true,
+  },
+  'intelligence.replay': {
+    id: 'intelligence.replay',
+    page: ['Intelligence'],
+    title: english.core.analysisReplay.settings.title,
     href: `${settings}/intelligence`,
     adminOnly: true,
   },
@@ -1199,6 +1207,28 @@ export const CATALOG: readonly CatalogEntry[] = [
     module: ANY_TIER2,
     label: english.core.tier2.budget.night,
     keywords: ['night', 'overnight', 'catch up', 'backlog', 'budget'],
+  },
+  // Analysis replay (Task 6's settings): drawn and found with detection, for an administrator.
+  {
+    key: 'analysis.replay_max_seconds',
+    card: 'intelligence.replay',
+    module: DETECTION,
+    label: english.core.analysisReplay.settings.maxSeconds,
+    keywords: ['replay', 'analysis replay', 'debug', 'longest', 'span', 'cap'],
+  },
+  {
+    key: 'analysis.replay_preroll_seconds',
+    card: 'intelligence.replay',
+    module: DETECTION,
+    label: english.core.analysisReplay.settings.preroll,
+    keywords: ['replay', 'analysis replay', 'warm up', 'tracker', 'before the span'],
+  },
+  {
+    key: 'analysis.replay_live_impact_percent',
+    card: 'intelligence.replay',
+    module: DETECTION,
+    label: english.core.analysisReplay.settings.liveImpact,
+    keywords: ['replay', 'analysis replay', 'load', 'live analysis', 'slow'],
   },
   // ---------- Events ----------
   {

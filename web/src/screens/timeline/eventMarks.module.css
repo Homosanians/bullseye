@@ -348,3 +348,10 @@
   right: var(--space-1);
   width: var(--size-mark-pill-width);
 }
+
+/* "Play from here" and, for an administrator, "Analysis replay": side by side, wrapping when narrow. */
+.eventActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

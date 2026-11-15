@@ -1,0 +1,222 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { expect, test, vi } from 'vitest';
+import { createApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { clientWithAnswers } from '../../api/testClient';
+import { PROBLEM_REPLAY_BUSY, type ReplayStarted } from '../../api/types';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { TimeCell } from '../playback';
+import { ZoneClock } from '../zoneClock';
+import { ReplayPanel } from './ReplayPanel';
+import { DEFAULT_REPLAY_LAYERS } from './replayLayers';
+import { useReplay } from './useReplay';
+
+const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
+const SPAN = { fromMs: T0, toMs: T0 + 30_000 };
+const clock = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
+
+const STARTED: ReplayStarted = {
+  replayId: 'r1',
+  stream: 'sub',
+  offsetMs: 120,
+  notes: [],
+  settings: {
+    minScore: 0.6,
+    minBoxHeight: 3,
+    motionSensitivity: 50,
+    rateFps: 5,
+    labels: ['person'],
+    keepWeak: false,
+  },
+};
+
+/** The panel as the camera view hosts it: the replay starts on open, and closing cancels it. */
+function Harness({ onClose }: { onClose: () => void }) {
+  const replay = useReplay('gate');
+  const [layers, setLayers] = useState(DEFAULT_REPLAY_LAYERS);
+  const [time] = useState(() => new TimeCell());
+  const { start, cancel } = replay;
+  useEffect(() => {
+    start({
+      from: new Date(SPAN.fromMs).toISOString(),
+      to: new Date(SPAN.toMs).toISOString(),
+      stream: 'auto',
+      playerStream: 'sub',
+    });
+  }, [start]);
+  return (
+    <ReplayPanel
+      span={SPAN}
+      clock={clock}
+      replay={replay}
+      playerStream="sub"
+      spanStream="sub"
+      time={time}
+      onSeek={() => undefined}
+      layers={layers}
+      onLayers={setLayers}
+      sheet={false}
+      onClose={() => {
+        cancel();
+        onClose();
+      }}
+    />
+  );
+}
+
+function setUp(
+  api = clientWithAnswers({
+    'POST devices/{id}/replay': STARTED,
+    'DELETE devices/{id}/replay/{replayId}': undefined,
+  }),
+) {
+  const sockets = fakeSockets();
+  const onClose = vi.fn();
+  render(
+    <ApiContext value={api.api}>
+      <LiveSocketContext value={sockets.create}>
+        <Harness onClose={onClose} />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return { ...api, sockets, onClose };
+}
+
+async function running() {
+  const setup = setUp();
+  await waitFor(() => {
+    expect(setup.sockets.opened).toHaveLength(1);
+  });
+  const socket = setup.sockets.at(-1);
+  act(() => {
+    socket.open();
+  });
+  return { ...setup, socket };
+}
+
+const end = (reason = '') => ({
+  type: 'replayTrace',
+  replayId: 'r1',
+  end: { state: 'done', reason, fragmentsSkipped: 0 },
+});
+
+test('Try other values replays with them and saves nothing', async () => {
+  const { socket, requests } = await running();
+  act(() => {
+    socket.text(end());
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
+  fireEvent.change(screen.getByLabelText('Least score'), { target: { value: '0.7' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Vehicle' }));
+  fireEvent.click(screen.getByTestId('replay-again'));
+  await waitFor(() => {
+    expect(requests.filter((one) => one.method === 'POST')).toHaveLength(2);
+  });
+  const again = requests.filter((one) => one.method === 'POST')[1];
+  expect(again?.body).toMatchObject({
+    stream: 'auto',
+    playerStream: 'sub',
+    values: { minScore: 0.7, labels: ['person', 'vehicle'] },
+  });
+  // Only the values changed are sent, and no setting is ever written.
+  expect(again?.body).not.toHaveProperty('values.rateFps');
+  expect(requests.some((one) => one.url.includes('/settings'))).toBe(false);
+});
+
+test("a value out of the camera row's range is refused and does not replay", async () => {
+  const { socket, requests } = await running();
+  act(() => {
+    socket.text(end());
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
+  fireEvent.change(screen.getByLabelText('Least score'), { target: { value: '0.95' } });
+  expect(screen.getByText('From 0.3 to 0.85')).toBeInTheDocument();
+  expect(screen.getByTestId('replay-again')).toBeDisabled();
+  expect(requests.filter((one) => one.method === 'POST')).toHaveLength(1);
+});
+
+test('a whole-number field refuses a fraction, as the box would', async () => {
+  const { socket, requests } = await running();
+  act(() => {
+    socket.text(end());
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
+  fireEvent.change(screen.getByLabelText('Frames a second, at most'), {
+    target: { value: '2.5' },
+  });
+  expect(screen.getByText('From 1 to 10')).toBeInTheDocument();
+  expect(screen.getByTestId('replay-again')).toBeDisabled();
+  // A fraction where the field takes one (Least score) still replays.
+  fireEvent.change(screen.getByLabelText('Frames a second, at most'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Least score'), { target: { value: '0.55' } });
+  fireEvent.click(screen.getByTestId('replay-again'));
+  await waitFor(() => {
+    expect(requests.filter((one) => one.method === 'POST')).toHaveLength(2);
+  });
+  expect(requests.filter((one) => one.method === 'POST')[1]?.body).toMatchObject({
+    values: { rateFps: 3, minScore: 0.55 },
+  });
+});
+
+test('closing the panel cancels the replay', async () => {
+  const { requests, onClose } = await running();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledOnce();
+  await waitFor(() => {
+    expect(requests.some((one) => one.method === 'DELETE')).toBe(true);
+  });
+  expect(requests.find((one) => one.method === 'DELETE')?.url).toBe(
+    '/api/v1/devices/gate/replay/r1',
+  );
+});
+
+test('Escape in the panel closes it', async () => {
+  const { onClose } = await running();
+  fireEvent.keyDown(screen.getByRole('heading', { name: 'Analysis replay' }), { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test('the busy refusal names who is replaying', async () => {
+  const api = createApiClient({
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          { type: PROBLEM_REPLAY_BUSY, title: 'Busy', status: 409, replayingUser: 'Dana' },
+          { status: 409 },
+        ),
+      ),
+  });
+  setUp({ api, requests: [] });
+  expect(await screen.findByTestId('replay-error')).toHaveTextContent('Dana is replaying now');
+});
+
+test('missing footage is said in words', async () => {
+  const { socket } = await running();
+  act(() => {
+    socket.text(end('gone'));
+  });
+  expect(await screen.findByTestId('replay-error')).toHaveTextContent(
+    'Only part of this span was read: The footage of this span is gone',
+  );
+});
+
+test('the known differences are listed', async () => {
+  await running();
+  fireEvent.click(screen.getByRole('button', { name: 'Known differences from live analysis' }));
+  const known = screen.getByTestId('replay-known');
+  expect(known).toHaveTextContent("The detector's own filtering is not shown.");
+  expect(known).toHaveTextContent('Live dropped frames are not kept per span.');
+  expect(known).toHaveTextContent('PTZ positions are not stored');
+  expect(known.querySelectorAll('li')).toHaveLength(11);
+});
+
+test('the panel shows the stream and the settings used, and the notes in words', async () => {
+  await running();
+  expect(await screen.findByTestId('replay-stream')).toHaveTextContent('Sub stream');
+  expect(screen.getByText('0.60')).toBeInTheDocument();
+  expect(screen.getByText('5 fps')).toBeInTheDocument();
+  // No progress words while it runs (README rule 24): the button waits instead.
+  expect(screen.queryByText(/analysing|loading/i)).toBeNull();
+});

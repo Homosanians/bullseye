@@ -410,7 +410,89 @@ export const english = {
         decoder: 'The footage could not be decoded',
         unavailable: 'The analysis service stopped answering',
         connection: 'The connection to the box was lost',
+        pipeline: 'Analysis stopped with an error',
         unknown: 'The replay stopped',
+      },
+      settings: {
+        title: 'Analysis replay',
+        maxSeconds: 'Longest replay',
+        preroll: 'Warm-up before the span',
+        liveImpact: 'Most it may slow live analysis',
+        seconds: 's',
+      },
+      entry: {
+        action: 'Analysis replay',
+        about: "Run this span through the camera's analysis again and see what each step did",
+      },
+      panel: {
+        title: 'Analysis replay',
+        span: '{from} to {to}',
+        summary: 'What happened',
+        along: 'Along the span',
+        layers: 'Over the picture',
+        replayAgain: 'Replay again',
+        streamUsed: 'Stream used',
+        mainFull: 'Main stream at full size',
+        mainFullInfo:
+          "A check of whether a bigger picture would have helped. Live analysis does not work this way: it looks at the sub stream at the detector's size.",
+        settingsUsed: 'Settings used',
+        tryOther: 'Try other values',
+        tryOtherAbout:
+          "Replay again with these values. Nothing is saved: the camera's settings stay as they are.",
+        useCamera: "Use the camera's values",
+        notes: 'Notes',
+        known: 'Known differences from live analysis',
+        on: 'On',
+        off: 'Off',
+        noLabels: 'None',
+        range: 'From {min} to {max}',
+        percent: '{value}%',
+        fps: '{value} fps',
+      },
+      summary: {
+        detectorFrames: '{frames, plural, one {# frame} other {# frames}} went to the detector.',
+        noDetectorFrames: 'No frame went to the detector.',
+        asleep: 'Nothing woke the detector on {frames, plural, one {# frame} other {# frames}}.',
+        nothingSeen: 'Nothing was seen on them.',
+        seenUnder: '{label}: seen on {seen} of them at {low} to {high}, under Least score {least}.',
+        seenSome:
+          '{label}: seen on {seen} of them at {low} to {high}; on {under} of them under Least score {least}.',
+        seen: '{label}: seen on {seen} of them at {low} to {high}.',
+        seenAt: '{label}: seen on {seen} of them at {score}.',
+        dropped:
+          '{count, plural, one {# detection was} other {# detections were}} dropped: {reason}.',
+        noTrack: 'No track was confirmed.',
+        tracks:
+          '{confirmed, plural, one {# track was} other {# tracks were}} confirmed and {reported, plural, =0 {none} one {# was} other {# were}} reported.',
+        neverReported:
+          '{count, plural, one {# confirmed track was} other {# confirmed tracks were}} never reported. Most often: {reason}.',
+        weakTracks:
+          '{count, plural, one {# weak track was} other {# weak tracks were}} confirmed under Least score.',
+        zones:
+          '{entered, plural, one {# zone entry} other {# zone entries}} and {left, plural, one {# exit} other {# exits}}.',
+        gaps: '{count, plural, one {# stretch} other {# stretches}} of the span had no footage ({seconds, plural, one {# second} other {# seconds}}).',
+        mainFull:
+          'This replay read the main stream at full size: live analysis does not work this way.',
+        notLookedFor: 'This camera does not look for {labels}: live would not have reported it.',
+      },
+      known: {
+        droppedFrames:
+          'Live may drop frames under load and the replay does not. Live dropped frames are not kept per span.',
+        settings:
+          'The replay uses the settings in force now, or the values tried here, not those of the time.',
+        model: 'The detector model may have changed since.',
+        preroll:
+          "The tracker warms up from a few seconds before the span, not from live's state at the time.",
+        stationary:
+          'The memory of parked objects starts empty; live remembers them for up to 24 hours.',
+        late: 'Live applies detections a frame or more late; the replay applies them at once.',
+        stays: 'Wakes from Stays rules are not stored, so they are not replayed.',
+        ptz: 'PTZ positions are not stored: a PTZ camera replays as if at home.',
+        detectorFiltering: "The detector's own filtering is not shown.",
+        wakeStart:
+          "A wake by a camera event starts at the event's stored start; live's started when the event arrived.",
+        storedEnd:
+          "A camera event's stored end may be the camera's own, earlier than when live heard it.",
       },
       state: {
         done: 'Done',

@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MOCK_REPLAY_ZONE, mockReplayMessages } from '../api/mockReplay';
-import type { ReplayValues } from '../api/types';
+import type { ReplayStarted, ReplayValues } from '../api/types';
+import { TimeCell } from '../screens/playback';
 import { ReplayLayerChips } from '../screens/replay/ReplayLayerChips';
 import { ReplayOverlay, type ReplayZone } from '../screens/replay/ReplayOverlay';
+import { ReplayPanel } from '../screens/replay/ReplayPanel';
 import { ReplayStrip } from '../screens/replay/ReplayStrip';
+import { summarize } from '../screens/replay/replaySummary';
+import type { Replay } from '../screens/replay/useReplay';
+import { ZoneClock } from '../screens/zoneClock';
 import { DEFAULT_REPLAY_LAYERS, type ReplayLayers } from '../screens/replay/replayLayers';
 import { ReplayTrace } from '../screens/replay/replayTrace';
 import overlay from '../screens/replay/replayOverlay.module.css';
@@ -191,6 +197,93 @@ export function ReplaySpecimen() {
             </div>
           ),
           why: 'progress words over the strip: no loading text, ever.',
+        }}
+      />
+    </>
+  );
+}
+
+const STARTED: ReplayStarted = {
+  replayId: 'replay-ds',
+  stream: 'sub',
+  offsetMs: null,
+  notes: ['values_tried'],
+  settings: VALUES,
+};
+const CLOCK = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
+
+/** A finished replay of the mock camera's 30 s, as `useReplay` holds it. */
+function doneReplay(trace: ReplayTrace): Replay {
+  return {
+    state: 'done',
+    busy: false,
+    started: STARTED,
+    info: { stream: 'sub', width: 640, height: 360, model: 'yolo-demo', modelVersion: '1' },
+    end: { state: 'done', reason: '', fragmentsSkipped: 0 },
+    error: null,
+    partlyRead: false,
+    trace,
+    version: trace.version,
+    start: () => undefined,
+    cancel: () => undefined,
+  };
+}
+
+/**
+ * The analysis replay's panel (`ReplayPanel`) on the mock camera's finished replay, docked in a
+ * box of its own; then the summary in sentences against a summary of codes.
+ */
+export function ReplayPanelSpecimen() {
+  const { t } = useTranslation('core');
+  const trace = useMemo(() => traceOf(), []);
+  const replay = useMemo(() => doneReplay(trace), [trace]);
+  const [time] = useState(() => {
+    const cell = new TimeCell();
+    cell.set(T0 + 5_000);
+    return cell;
+  });
+  const [layers, setLayers] = useState<ReplayLayers>(DEFAULT_REPLAY_LAYERS);
+  const sentences = summarize(trace, STARTED, t).slice(0, 4);
+  return (
+    <>
+      <div className={styles.panelBox}>
+        <ReplayPanel
+          span={SPAN}
+          clock={CLOCK}
+          replay={replay}
+          playerStream="sub"
+          spanStream="sub"
+          time={time}
+          onSeek={(ms) => {
+            time.set(ms);
+          }}
+          layers={layers}
+          onLayers={setLayers}
+          sheet={false}
+          onClose={() => undefined}
+        />
+      </div>
+      <DoDont
+        good={{
+          example: (
+            <ul className={styles.sentences}>
+              {sentences.map((sentence) => (
+                <li key={sentence}>{sentence}</li>
+              ))}
+            </ul>
+          ),
+          why: 'the summary first, in sentences: what went to the detector, what it saw against Least score, and whether a track was confirmed.',
+        }}
+        bad={{
+          example: (
+            <ul className={styles.codes}>
+              <li>detector 88</li>
+              <li>unmatched_low 35</li>
+              <li>too_small 35</li>
+              <li>confirmed 3, reported 2</li>
+            </ul>
+          ),
+          why: 'the box’s codes and counts: true, and no answer for the owner who asked why a person was missed.',
         }}
       />
     </>

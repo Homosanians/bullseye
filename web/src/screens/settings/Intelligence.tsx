@@ -658,6 +658,45 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
   );
 }
 
+/**
+ * Analysis replay (Task 6's settings, drawn here by 9b): the longest span a replay takes, the
+ * warm-up before it, and how much a replay may slow live analysis. Global only, an administrator's.
+ */
+export function ReplaySettingsCard({ scope }: { scope: SettingsScope }) {
+  const { t } = useTranslation('core');
+  return (
+    <SettingGroup title={t('analysisReplay.settings.title')}>
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="analysis.replay_max_seconds"
+        label={t('analysisReplay.settings.maxSeconds')}
+        unit={t('analysisReplay.settings.seconds')}
+        min={10}
+        max={600}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="analysis.replay_preroll_seconds"
+        label={t('analysisReplay.settings.preroll')}
+        unit={t('analysisReplay.settings.seconds')}
+        min={0}
+        max={30}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="analysis.replay_live_impact_percent"
+        label={t('analysisReplay.settings.liveImpact')}
+        unit="%"
+        min={1}
+        max={100}
+      />
+    </SettingGroup>
+  );
+}
+
 function LoadCard({ status }: { status: IntelligenceStatus | null }) {
   if (status === null) return null;
   const capacity = status.capacityEstimate;
@@ -894,6 +933,7 @@ export function IntelligenceSection({
       <SectionForm scope={scope} name="Intelligence">
         {(detecting || tier2) && <ModelLibrarySection scope={scope} detector={detecting} />}
         <DetectionCard scope={scope} />
+        {detecting && admin && <ReplaySettingsCard scope={scope} />}
         <ModuleSettings target="intelligence" scope={scope} />
         {tier2 && admin && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
       </SectionForm>

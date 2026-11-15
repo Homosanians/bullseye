@@ -1,9 +1,12 @@
+import type { TFunction } from 'i18next';
 import { TRACE_GATE_DUE, type ReplayValues } from '../../api/types';
+import { kindLabel } from '../../events/eventWords';
 import type { ReplayTrace } from './replayTrace';
+import { codeWords, holdWords } from './replayWords';
 
 /*
- * The facts the panel's summary says (Task 9b words them): what each stage did over the span,
- * counted from the trace's codes. Counts only; no words here.
+ * The facts the panel's summary says, counted from the trace's codes (`summaryFacts`), and the
+ * summary in words (`summarize`).
  */
 
 /** One label the detector saw: on how many of its frames, and its scores' span. */
@@ -145,4 +148,138 @@ export function summaryFacts(
   facts.gaps = gaps.length;
   facts.gapMs = gaps.reduce((sum, gap) => sum + (gap.toMs - gap.fromMs), 0);
   return facts;
+}
+
+/** What the summary is told beside the trace: the 201's values, its notes and the stream read. */
+export interface SummaryOf {
+  settings: Pick<ReplayValues, 'minScore' | 'labels'>;
+  notes: readonly string[];
+  stream: string;
+}
+
+/** A score as the panel and the overlay write it: two decimals. */
+const scoreWords = (value: number) => value.toFixed(2);
+
+/** The code met most often, or null. */
+function most(counts: Record<string, number>): string | null {
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [code, count] of Object.entries(counts)) {
+    if (count > bestCount) {
+      best = code;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/** A reason's words inside a sentence: its first letter in lower case. */
+const inSentence = (words: string) => words.charAt(0).toLocaleLowerCase() + words.slice(1);
+
+/** A label inside a sentence ("a person"). */
+const labelWords = (label: string) => kindLabel(label).toLocaleLowerCase();
+
+/**
+ * The summary in words, one sentence each (owner's answer: the summary is the main answer for a
+ * non-technical owner): how many frames went to the detector, what it saw on them at what scores
+ * against Least score, what was dropped and why, whether a track was confirmed and reported and
+ * what most often held the others back, zone entries, and the footage that was missing.
+ */
+export function summarize(trace: ReplayTrace, of: SummaryOf, t: TFunction): string[] {
+  const facts = summaryFacts(trace, of.settings);
+  const sentences: string[] = [];
+  const least = scoreWords(facts.leastScore);
+
+  if (of.stream === 'main_full' || of.notes.includes('main_full_not_live')) {
+    sentences.push(t('analysisReplay.summary.mainFull'));
+  }
+  if (facts.detectorFrames === 0) {
+    sentences.push(t('analysisReplay.summary.noDetectorFrames'));
+    const asleep = facts.gate.asleep ?? 0;
+    if (asleep > 0) sentences.push(t('analysisReplay.summary.asleep', { frames: asleep }));
+  } else {
+    sentences.push(t('analysisReplay.summary.detectorFrames', { frames: facts.detectorFrames }));
+    if (facts.sightings.length === 0) sentences.push(t('analysisReplay.summary.nothingSeen'));
+    for (const sighting of facts.sightings) {
+      const label = kindLabel(sighting.label);
+      const seen = sighting.frames;
+      if (sighting.low === sighting.high) {
+        sentences.push(
+          t('analysisReplay.summary.seenAt', { label, seen, score: scoreWords(sighting.low) }),
+        );
+        continue;
+      }
+      const values = {
+        label,
+        seen,
+        low: scoreWords(sighting.low),
+        high: scoreWords(sighting.high),
+        least,
+      };
+      if (sighting.underLeast === sighting.frames) {
+        sentences.push(t('analysisReplay.summary.seenUnder', values));
+      } else if (sighting.underLeast > 0) {
+        sentences.push(
+          t('analysisReplay.summary.seenSome', { ...values, under: sighting.underLeast }),
+        );
+      } else {
+        sentences.push(t('analysisReplay.summary.seen', values));
+      }
+    }
+  }
+
+  // A label seen that this camera does not look for (owner's answer 2: the replay still runs).
+  const lookedFor = new Set(of.settings.labels);
+  const notLooked = facts.sightings
+    .filter((sighting) => !lookedFor.has(sighting.label))
+    .map((sighting) => labelWords(sighting.label));
+  if (notLooked.length > 0) {
+    sentences.push(t('analysisReplay.summary.notLookedFor', { labels: notLooked.join(', ') }));
+  }
+
+  for (const [code, count] of Object.entries(facts.drops)) {
+    sentences.push(
+      t('analysisReplay.summary.dropped', {
+        count,
+        reason: inSentence(codeWords(t, 'filter', code)),
+      }),
+    );
+  }
+
+  if (facts.confirmed === 0) {
+    sentences.push(t('analysisReplay.summary.noTrack'));
+  } else {
+    sentences.push(
+      t('analysisReplay.summary.tracks', {
+        confirmed: facts.confirmed,
+        reported: facts.reported,
+      }),
+    );
+    const hold = most(facts.holds);
+    if (facts.neverReported.length > 0 && hold !== null) {
+      sentences.push(
+        t('analysisReplay.summary.neverReported', {
+          count: facts.neverReported.length,
+          reason: inSentence(holdWords(t, hold)),
+        }),
+      );
+    }
+  }
+  if (facts.weakConfirmed > 0) {
+    sentences.push(t('analysisReplay.summary.weakTracks', { count: facts.weakConfirmed }));
+  }
+  if (facts.zonesEntered + facts.zonesLeft > 0) {
+    sentences.push(
+      t('analysisReplay.summary.zones', { entered: facts.zonesEntered, left: facts.zonesLeft }),
+    );
+  }
+  if (facts.gaps > 0) {
+    sentences.push(
+      t('analysisReplay.summary.gaps', {
+        count: facts.gaps,
+        seconds: Math.max(1, Math.round(facts.gapMs / 1000)),
+      }),
+    );
+  }
+  return sentences;
 }

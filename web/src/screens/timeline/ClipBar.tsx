@@ -1,4 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { ScanSearch } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { PHONE_QUERY } from '../../breakpoints';
+import { Icon } from '../../components/Icon';
+import { useMediaQuery } from '../../components/useMediaQuery';
 import { CASES_FEATURE, useFeatureAccess } from '../../api/featureAccess';
 import { usePermissions } from '../../api/permissions';
 import type { StreamRole } from '../../api/types';
@@ -7,6 +12,7 @@ import { AddToCaseDialog } from '../cases/AddToCaseDialog';
 import { formatLength } from '../cases/caseText';
 import { downloadNote, MAX_CLIP_MS, useClipDownload } from '../search/clipDownload';
 import { aMenuIsOpen } from '../stageKeys';
+import { overCap, useReplayEntry } from '../replay/replayEntry';
 import { useNow } from '../useNow';
 import type { ZoneClock } from '../zoneClock';
 import type { ClipRange } from './rangeSelect';
@@ -15,6 +21,8 @@ import styles from './clipBar.module.css';
 
 /** Keys that a focused field keeps for itself. */
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** A panel docked beside the view: its Escape and Enter are its own. */
+const OWN_KEYS = '[data-own-keys]';
 /** What Enter presses by itself: a button, a link, an option or an item of a menu. */
 const PRESSED_BY_ENTER =
   'button, a[href], summary, [role="button"], [role="option"], [role="menuitem"], ' +
@@ -87,6 +95,10 @@ export function ClipBar({
   const { has } = usePermissions();
   // Adding to a case needs the cases feature (permissions layer 1).
   const cases = useFeatureAccess(CASES_FEATURE);
+  // Analysis replay: an administrator's, on this camera in Playback (`ReplayEntryContext`).
+  const replay = useReplayEntry(cameraId);
+  const { t } = useTranslation('core');
+  const phone = useMediaQuery(PHONE_QUERY);
   /** Now, by the minute: whether the clip is today is all it is read for. */
   const now = useNow(60_000);
   const latest = useRef({ session, playheadMs });
@@ -104,6 +116,8 @@ export function ClipBar({
       if (here.session.asking || document.querySelector('[aria-modal="true"]')) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(FIELDS)) return;
+      // A panel docked beside the view (the camera's settings, an analysis replay) keeps its keys.
+      if (target?.closest(OWN_KEYS)) return;
       const key = event.key;
       if (key === 'Escape') {
         // A menu or a panel open over the view closes first; the next Escape cancels the clip.
@@ -155,6 +169,8 @@ export function ClipBar({
       : 'Download the clip as MP4';
   const note = downloadNote(download.state) ?? session.note;
   const words = rangeWords(range, clock, now);
+  const span = { fromMs: range.startMs, toMs: range.endMs };
+  const replayTooLong = replay !== null && overCap(span, replay.maxSeconds);
   return (
     <>
       <div
@@ -206,6 +222,35 @@ export function ClipBar({
                 Export video
               </Button>
             </span>
+            {replay !== null && (
+              // A disabled button gets no hover: the cap's words sit on its wrapper.
+              <span
+                className={styles.exportTip}
+                title={
+                  replayTooLong
+                    ? t('analysisReplay.refusal.replayTooLong', { seconds: replay.maxSeconds })
+                    : t('analysisReplay.entry.about')
+                }
+              >
+                {/* On a phone the row has no room for its words: the icon, named by them. */}
+                <Button
+                  className={phone ? undefined : styles.action}
+                  icon={phone}
+                  aria-label={phone ? t('analysisReplay.entry.action') : undefined}
+                  disabled={replayTooLong}
+                  aria-description={
+                    replayTooLong
+                      ? t('analysisReplay.refusal.replayTooLong', { seconds: replay.maxSeconds })
+                      : undefined
+                  }
+                  onClick={() => {
+                    replay.open(span);
+                  }}
+                >
+                  {phone ? <Icon icon={ScanSearch} /> : t('analysisReplay.entry.action')}
+                </Button>
+              </span>
+            )}
             {cases.canView && (
               <Button className={styles.action} variant="primary" onClick={session.ask}>
                 Add to case

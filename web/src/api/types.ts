@@ -5183,6 +5183,8 @@ export const REPLAY_END_REASONS = [
   'decoder',
   'unavailable',
   'connection',
+  // The pipeline threw: the replay stopped with an error (Task 7).
+  'pipeline',
 ] as const;
 
 /** The last message. `reason` is empty when done with the whole span; `fragmentsSkipped` counts footage the reader could not use. */

@@ -73,8 +73,8 @@ export interface Replay {
   trace: ReplayTrace;
   /** Grows with every batch, so a screen redraws. */
   version: number;
-  start(request: ReplayRequest): void;
-  cancel(): void;
+  start: (request: ReplayRequest) => void;
+  cancel: () => void;
 }
 
 /** A refusal of `POST devices/{id}/replay` as its code. */

@@ -53,7 +53,7 @@ export function CameraSettingsButton({ open, onToggle }: { open: boolean; onTogg
  * the picture is full screen (only the full-screen element is drawn then). Made outside React, so
  * moving it between the two never mounts the panel anew: its unsaved edits stay.
  */
-function usePanelHost(home: RefObject<HTMLElement | null>): HTMLElement | null {
+export function usePanelHost(home: RefObject<HTMLElement | null>): HTMLElement | null {
   const [host] = useState(() => {
     if (typeof document === 'undefined') return null;
     const made = document.createElement('div');
@@ -131,8 +131,11 @@ export interface CameraSettings {
   button: ReactNode;
   /** The panel and its leave question, drawn by the view; null while shut. */
   panel: ReactNode;
-  /** Asks the open panel to close (Escape over the view): it asks first when it holds edits. */
-  requestClose: () => void;
+  /**
+   * Asks the open panel to close (Escape over the view): it asks first when it holds edits.
+   * `after` hears whether it closed: false when the person chose to keep editing.
+   */
+  requestClose: (after?: (closed: boolean) => void) => void;
   zoneStage: ZoneStage;
 }
 
@@ -190,9 +193,21 @@ export function useCameraSettings({
     pushed.current = to;
     navigate(to);
   };
-  const requestClose = () => {
-    if (dirty > 0) setLeaving(withSettings(window.location.hash, null));
-    else close();
+  /** Who asked to close, told of the answer to "Discard changes?". */
+  const closing = useRef<((closed: boolean) => void) | null>(null);
+  const requestClose = (after?: (closed: boolean) => void) => {
+    if (dirty > 0) {
+      closing.current = after ?? null;
+      setLeaving(withSettings(window.location.hash, null));
+    } else {
+      close();
+      after?.(true);
+    }
+  };
+  const answer = (closed: boolean) => {
+    const after = closing.current;
+    closing.current = null;
+    after?.(closed);
   };
 
   // Leaving the camera (another camera, the grid, another screen) with unsaved edits asks first.
@@ -256,6 +271,7 @@ export function useCameraSettings({
             destructive
             onCancel={() => {
               setLeaving(null);
+              answer(false);
             }}
             onConfirm={() => {
               const to = leaving;
@@ -264,6 +280,7 @@ export function useCameraSettings({
               guard.current = { dirty: 0, deviceId };
               if (to === withSettings(window.location.hash, null)) close();
               else navigate(to, { force: true });
+              answer(true);
             }}
           >
             {dirty === 1

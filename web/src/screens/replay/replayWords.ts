@@ -269,6 +269,8 @@ export function errorWords(
       return t('analysisReplay.end.unavailable');
     case 'connection':
       return t('analysisReplay.end.connection');
+    case 'pipeline':
+      return t('analysisReplay.end.pipeline');
     case 'unknown':
       return t('analysisReplay.refusal.unknown');
     default:
