@@ -18,7 +18,7 @@ import { SettingNote } from '../../components/SettingRow';
 import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
 import { formatDateTime } from '../../time/boxTime';
-import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { formatDay, formatLastEvent } from '../format';
 import { useNow } from '../useNow';
@@ -114,6 +114,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
   const api = useApi();
   const { isAdmin } = usePermissions();
   const phone = useMediaQuery(PHONE_QUERY);
+  const docks = usePanelDocks();
   const now = useNow(30_000);
   const cameras = useCameraNames(isAdmin);
   const [users, setUsers] = useState<UserSummary[] | null>(null);
@@ -225,7 +226,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
   if (!isAdmin) return null;
 
   return (
-    <div className={panelOpen && !phone ? settingsStyles.dockedRoom : undefined}>
+    <div className={panelOpen && docks ? settingsStyles.dockedRoom : undefined}>
       <div className={styles.stackGap}>
         <div className={styles.listHead}>
           <h3 className={styles.listTitle}>Users</h3>
@@ -337,7 +338,7 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
           key={person?.id ?? 'new'}
           user={person}
           cameras={cameras}
-          modal={phone}
+          modal={!docks}
           onClose={() => {
             setDirty(false);
             setOpen(null);
