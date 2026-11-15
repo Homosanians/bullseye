@@ -62,6 +62,7 @@ import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPan
 import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
+import { ReplayStageHost } from './replay/ReplayStage';
 import { useFollow } from './ptz/useFollow';
 import { usePtz } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
@@ -242,6 +243,8 @@ export interface TileStage {
   panelOpen?: boolean;
   /** The zone editor's second host: while its Zones tab is open, the zones are drawn on this picture. */
   zones?: ZoneStage;
+  /** An analysis replay's overlay (`ReplayPicture`), laid over the picture's drawn frame while its panel is open. */
+  replay?: ReactNode;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -1554,6 +1557,11 @@ export function LiveTile({
           onHost={zoneStage.setHost}
           className={styles.tilePicture}
         />
+      )}
+      {staged && stage.replay !== undefined && stage.replay !== null && (
+        <ReplayStageHost store={zoomStore} className={styles.tilePicture}>
+          {stage.replay}
+        </ReplayStageHost>
       )}
       {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
       {zoomable && !staged && (

@@ -52,6 +52,8 @@ import { SystemCards } from './SystemCards';
 import { DEFAULT_ZOOM } from './timeScale';
 import { mergeSpans, qualitiesOf } from './scrollerTrack';
 import { useRangeSelect } from './timeline/useRangeSelect';
+import { ReplayEntryContext } from './replay/replayEntry';
+import { useLiveReplay } from './replay/useLiveReplay';
 import { TimeScroller } from './TimeScroller';
 import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
@@ -609,6 +611,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     // `stagedRoles` is read again with `stagedId`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stagedId, gridClock]);
+  // An analysis replay of the camera shown large, in Playback (administrators): its panel takes
+  // the camera settings' place beside the picture, its overlay lies over the picture.
+  const replay = useLiveReplay({
+    device: openedDevice,
+    playing: addressAt !== null,
+    playback,
+    clock,
+    page,
+    settingsOpen: cameraSettings.tab !== null,
+    closeSettings: cameraSettings.requestClose,
+  });
   const clipRange = useRangeSelect({
     playback: stagedId !== null && addressAt !== null ? playback : null,
     deviceId: stagedId,
@@ -927,8 +940,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        // The camera's panel is the innermost layer: Escape closes it first.
+        // The camera's panel or the replay's is the innermost layer: Escape closes it first.
         if (cameraSettings.tab !== null) cameraSettings.requestClose();
+        else if (replay.open) replay.close();
         else close();
       }
     };
@@ -1383,7 +1397,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       data-idle={idle ? '' : undefined}
       data-fullscreen={wallOn ? '' : undefined}
       // The camera's settings are open beside the picture, which narrows for them.
-      data-panel={cameraSettings.tab !== null ? '' : undefined}
+      data-panel={cameraSettings.tab !== null || replay.open ? '' : undefined}
       // Other cameras on the bottom (View options, and always at 1300 px or less): the wide layout
       // only. Stacked, they are a strip under the picture anyway; a phone held sideways leaves them out.
       data-thumbs={
@@ -1577,299 +1591,304 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         )}
         {devices.length > 0 && (
           <StageMenuSlotContext value={menuSlot}>
-            <LiveGridContext value={shared}>
-              {/*
+            <ReplayEntryContext value={replay.entry}>
+              <LiveGridContext value={shared}>
+                {/*
               The same list in both layouts, never wrapped anew: its tiles, their sockets and
               their pictures stay as they are when the one-camera view opens and closes.
             */}
-              <ul
-                ref={grid}
-                className={stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid}
-                data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
-                // A number chosen under Columns, not Auto (View options).
-                data-columns={
-                  stagedMode || livePrefs.columns === 'auto' ? undefined : livePrefs.columns
-                }
-                aria-label="Cameras"
-                tabIndex={-1}
-                data-whole-rows={rows === null ? undefined : ''}
-                data-scrolls={rowsScroll ? '' : undefined}
-                // The room's height caps the tiles: columns of `--live-tile-width` from the left.
-                data-capped={rows?.capped === true && !stagedMode ? '' : undefined}
-                data-rows-per-screen={rows === null ? undefined : rows.rowsPerScreen}
-                style={
-                  rows === null || room === null
-                    ? ({
-                        '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
-                      } as CSSProperties)
-                    : ({
-                        '--live-columns': rows.columns,
-                        // Whole screens of rows: the last one's empty places keep their room, so
-                        // the grid can come to rest on it.
-                        '--live-row-height': `${String(rows.rowHeight)}px`,
-                        '--live-tile-width': `${String(rows.tileWidth)}px`,
-                        // Scrolling, whole screens of rows: the last one's empty places keep
-                        // their room, so the grid can come to rest on its top.
-                        ...(rows.scrolls
-                          ? { '--live-rows': rows.screens * rows.rowsPerScreen }
-                          : {}),
-                        '--live-room': `${String(room.height)}px`,
-                      } as CSSProperties)
-                }
-              >
-                {devices.map((device, index) => {
-                  const roles = device.streams.map((stream) => stream.role);
-                  // The live quality setting decides, and the viewer's own choice for the moment
-                  // wins (liveQuality.ts). A camera with one stream plays what there is. A
-                  // thumbnail beside the view plays the sub stream whatever the grid's choice
-                  // (which comes back on the way out): main streams at thumbnail size cost the
-                  // box and the browser for nothing.
-                  const setting = liveSettings.qualityOf(device.id);
-                  const gridRole = streamFor(
-                    setting,
-                    stagedMode ? 'thumbnail' : 'grid',
-                    roles,
-                    chosen[device.id] ?? (zoomMain[device.id] ? 'main' : undefined),
-                  );
-                  const staged = device.id === stagedId;
-                  const stageRole = streamFor(setting, 'stage', roles, quality[device.id]);
-                  const role = staged ? stageRole : gridRole;
-                  const playing = device.streams.find((stream) => stream.role === role);
-                  const codecs = Object.fromEntries(
-                    device.streams.map((stream) => [stream.role, stream.codec]),
-                  ) as Partial<Record<StreamRole, string | null>>;
-                  return (
-                    <li
-                      key={device.id}
-                      className={staged ? styles.stageSlot : undefined}
-                      // The first camera of each screen: where the grid comes to rest.
-                      data-screen-start={
-                        rowsScroll && perScreen > 0 && index % perScreen === 0 ? '' : undefined
-                      }
-                    >
-                      {staged && (
-                        // The thumbnail of the camera shown large: its picture is up there. It is
-                        // the list's one stop for the keyboard; the arrow keys move from it.
-                        <button
-                          type="button"
-                          className={styles.thumbCurrent}
-                          data-current={device.id}
-                          aria-current="true"
-                          aria-label={`${device.name}, shown large`}
-                          onClick={() => {
-                            grid.current
-                              ?.querySelector<HTMLElement>(`figure[data-device] h2`)
-                              ?.focus();
-                          }}
-                        >
-                          <span className={styles.thumbCurrentPill}>{device.name}</span>
-                          <span className={styles.thumbCurrentNote}>Shown large</span>
-                        </button>
-                      )}
-                      {canPlay && staged && (
-                        // Here, between the list's stop and the picture, so that the keyboard
-                        // goes as the screen reads: the thumbnails, the time, the picture.
-                        <TimeScroller
+                <ul
+                  ref={grid}
+                  className={
+                    stagedMode ? `${styles.liveGrid} ${styles.thumbList}` : styles.liveGrid
+                  }
+                  data-seamless={!stagedMode && liveSettings.seamless ? '' : undefined}
+                  // A number chosen under Columns, not Auto (View options).
+                  data-columns={
+                    stagedMode || livePrefs.columns === 'auto' ? undefined : livePrefs.columns
+                  }
+                  aria-label="Cameras"
+                  tabIndex={-1}
+                  data-whole-rows={rows === null ? undefined : ''}
+                  data-scrolls={rowsScroll ? '' : undefined}
+                  // The room's height caps the tiles: columns of `--live-tile-width` from the left.
+                  data-capped={rows?.capped === true && !stagedMode ? '' : undefined}
+                  data-rows-per-screen={rows === null ? undefined : rows.rowsPerScreen}
+                  style={
+                    rows === null || room === null
+                      ? ({
+                          '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
+                        } as CSSProperties)
+                      : ({
+                          '--live-columns': rows.columns,
+                          // Whole screens of rows: the last one's empty places keep their room, so
+                          // the grid can come to rest on it.
+                          '--live-row-height': `${String(rows.rowHeight)}px`,
+                          '--live-tile-width': `${String(rows.tileWidth)}px`,
+                          // Scrolling, whole screens of rows: the last one's empty places keep
+                          // their room, so the grid can come to rest on its top.
+                          ...(rows.scrolls
+                            ? { '--live-rows': rows.screens * rows.rowsPerScreen }
+                            : {}),
+                          '--live-room': `${String(room.height)}px`,
+                        } as CSSProperties)
+                  }
+                >
+                  {devices.map((device, index) => {
+                    const roles = device.streams.map((stream) => stream.role);
+                    // The live quality setting decides, and the viewer's own choice for the moment
+                    // wins (liveQuality.ts). A camera with one stream plays what there is. A
+                    // thumbnail beside the view plays the sub stream whatever the grid's choice
+                    // (which comes back on the way out): main streams at thumbnail size cost the
+                    // box and the browser for nothing.
+                    const setting = liveSettings.qualityOf(device.id);
+                    const gridRole = streamFor(
+                      setting,
+                      stagedMode ? 'thumbnail' : 'grid',
+                      roles,
+                      chosen[device.id] ?? (zoomMain[device.id] ? 'main' : undefined),
+                    );
+                    const staged = device.id === stagedId;
+                    const stageRole = streamFor(setting, 'stage', roles, quality[device.id]);
+                    const role = staged ? stageRole : gridRole;
+                    const playing = device.streams.find((stream) => stream.role === role);
+                    const codecs = Object.fromEntries(
+                      device.streams.map((stream) => [stream.role, stream.codec]),
+                    ) as Partial<Record<StreamRole, string | null>>;
+                    return (
+                      <li
+                        key={device.id}
+                        className={staged ? styles.stageSlot : undefined}
+                        // The first camera of each screen: where the grid comes to rest.
+                        data-screen-start={
+                          rowsScroll && perScreen > 0 && index % perScreen === 0 ? '' : undefined
+                        }
+                      >
+                        {staged && (
+                          // The thumbnail of the camera shown large: its picture is up there. It is
+                          // the list's one stop for the keyboard; the arrow keys move from it.
+                          <button
+                            type="button"
+                            className={styles.thumbCurrent}
+                            data-current={device.id}
+                            aria-current="true"
+                            aria-label={`${device.name}, shown large`}
+                            onClick={() => {
+                              grid.current
+                                ?.querySelector<HTMLElement>(`figure[data-device] h2`)
+                                ?.focus();
+                            }}
+                          >
+                            <span className={styles.thumbCurrentPill}>{device.name}</span>
+                            <span className={styles.thumbCurrentNote}>Shown large</span>
+                          </button>
+                        )}
+                        {canPlay && staged && (
+                          // Here, between the list's stop and the picture, so that the keyboard
+                          // goes as the screen reads: the thumbnails, the time, the picture.
+                          <TimeScroller
+                            deviceId={device.id}
+                            eventMarks
+                            cameraName={device.name}
+                            streams={roles}
+                            clock={clock}
+                            heldAt={pausedAt}
+                            playback={
+                              addressAt === null ? null : { time: playback.time, at: addressAt }
+                            }
+                            onPlayAt={(timeMs) => {
+                              dragFromLive.current = false;
+                              playback.seek(timeMs);
+                            }}
+                            // A preview of the picture while the handle is dragged.
+                            onPreview={previewAt}
+                            onPreviewCancel={cancelPreviewAt}
+                            onLive={() => {
+                              dragFromLive.current = false;
+                              goLive();
+                            }}
+                            neighbours={neighbours}
+                            onJump={playback.jump}
+                            onCoverage={setHeld}
+                            zoom={zoom}
+                            onZoom={setZoom}
+                            phone={layout.phoneScroller}
+                            range={
+                              clipRange.range === null
+                                ? null
+                                : { value: clipRange.range, onChange: clipRange.change }
+                            }
+                          />
+                        )}
+                        <LiveTile
                           deviceId={device.id}
-                          eventMarks
-                          cameraName={device.name}
+                          name={device.name}
+                          stream={role}
+                          codec={playing?.codec}
+                          codecs={codecs}
+                          frameRate={playing?.frameRate}
+                          offline={isUnreachable(device.status)}
+                          deviceStatus={device.status}
+                          order={index}
+                          prepareMain={preparesMain(setting)}
+                          // The first open waits for the live settings, 300 ms at most: no sub
+                          // stream opened for a camera set to high, then handed over to main.
+                          hold={!liveSettings.ready}
                           streams={roles}
-                          clock={clock}
-                          heldAt={pausedAt}
-                          playback={
-                            addressAt === null ? null : { time: playback.time, at: addressAt }
+                          // A thumbnail is one target, which shows its camera large; its name leads
+                          // nowhere else.
+                          // In the grid's Playback the name opens the camera at the grid's moment,
+                          // as the picture does: the Recordings address would open it an hour ago.
+                          href={
+                            stagedMode && !staged
+                              ? undefined
+                              : gridMode && gridAt !== null
+                                ? liveHref(device.id, gridAt)
+                                : canPlay
+                                  ? `#/timeline/${encodeURIComponent(device.id)}`
+                                  : liveHref(device.id)
                           }
-                          onPlayAt={(timeMs) => {
-                            dragFromLive.current = false;
-                            playback.seek(timeMs);
+                          onLinkClick={
+                            gridMode
+                              ? () => {
+                                  open(device);
+                                }
+                              : undefined
+                          }
+                          linkTitle={canPlay ? undefined : `Open ${device.name} large`}
+                          openTabIndex={stagedMode ? -1 : undefined}
+                          labels={liveSettings.labels}
+                          quiet={wallIdle}
+                          scrubStill={stagedMode ? null : (scrub.stills.get(device.id) ?? null)}
+                          scrubReleasedAt={scrub.releasedAt}
+                          dim={liveSettings.dim}
+                          fit={liveSettings.fitOf(device.id)}
+                          zoomable={!stagedMode}
+                          // A speaker on the grid's tiles and the camera shown large, none on the
+                          // thumbnails beside it.
+                          sound={!stagedMode || staged}
+                          // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
+                          // place to spare for it (the tile says so; the live view only picks the stream).
+                          zoomUpgrade={
+                            !stagedMode &&
+                            !gridMode &&
+                            setting === 'auto' &&
+                            roles.includes('main') &&
+                            roles.includes('sub') &&
+                            gridRole === 'sub'
+                              ? () => {
+                                  setZoomMain((previous) => ({ ...previous, [device.id]: true }));
+                                }
+                              : undefined
+                          }
+                          zoomRelease={() => {
+                            setZoomMain((previous) =>
+                              previous[device.id] ? { ...previous, [device.id]: false } : previous,
+                            );
                           }}
-                          // A preview of the picture while the handle is dragged.
-                          onPreview={previewAt}
-                          onPreviewCancel={cancelPreviewAt}
-                          onLive={() => {
-                            dragFromLive.current = false;
-                            goLive();
+                          onStreamChange={
+                            stagedMode
+                              ? undefined
+                              : (next: StreamRole | null) => {
+                                  // Null is Auto (L6's tile menu): the tile's own pick is cleared.
+                                  setChosen((previous) => {
+                                    if (next !== null) return { ...previous, [device.id]: next };
+                                    if (!(device.id in previous)) return previous;
+                                    const rest = { ...previous };
+                                    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+                                    delete rest[device.id];
+                                    return rest;
+                                  });
+                                }
+                          }
+                          onOpen={() => {
+                            if (stagedMode) pickThumbnail(device);
+                            else open(device);
                           }}
-                          neighbours={neighbours}
-                          onJump={playback.jump}
-                          onCoverage={setHeld}
-                          zoom={zoom}
-                          onZoom={setZoom}
-                          phone={layout.phoneScroller}
-                          range={
-                            clipRange.range === null
-                              ? null
-                              : { value: clipRange.range, onChange: clipRange.change }
+                          gridPlayback={{
+                            device,
+                            // In the grid's Playback every tile; beside the large view in Playback
+                            // the thumbnails, if the setting says so (Task 84).
+                            active: gridMode || followThumbs,
+                            at: gridMode ? gridAt : followThumbs ? addressAt : null,
+                            clock: gridClock,
+                            labelTime: gridLabel,
+                            footage: gridMode ? footageOfCamera : thumbFootage,
+                            // Low quality in the grid; the live quality setting and the tile's own
+                            // Sub/Main switch decide (Auto is sub in the grid).
+                            wanted: gridRole,
+                          }}
+                          stage={
+                            staged
+                              ? {
+                                  focusHeading: pickedId !== device.id,
+                                  recordedRef,
+                                  // The camera's PTZ settings opened this view to calibrate click to move (live only).
+                                  calibrate: calibrating && addressAt === null,
+                                  settings: cameraSettings.button,
+                                  panelOpen: cameraSettings.tab !== null || replay.open,
+                                  replay: replay.overlay,
+                                  zones: cameraSettings.zoneStage,
+                                  // Zoomed in past 1.5× on auto: the main stream, the point of
+                                  // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
+                                  onZoomedIn: () => {
+                                    if (
+                                      setting === 'auto' &&
+                                      roles.includes('main') &&
+                                      roles.includes('sub') &&
+                                      stageRole === 'sub'
+                                    ) {
+                                      setQuality((previous) => ({
+                                        ...previous,
+                                        [device.id]: 'main',
+                                      }));
+                                    }
+                                  },
+                                  playback: {
+                                    active: addressAt !== null,
+                                    at: addressAt,
+                                    view: playback,
+                                    coverage: held,
+                                    neighbours,
+                                    onLive: goLive,
+                                    range: clipRange,
+                                    onQuality: (next) => {
+                                      rememberRecordedChoice(device.id, next);
+                                      setRecordedQuality((previous) => ({
+                                        ...previous,
+                                        [device.id]: next,
+                                      }));
+                                      playback.changeRole(next);
+                                    },
+                                  },
+                                  pause: {
+                                    at: pausedAt,
+                                    onChange: (at) => {
+                                      setPaused(at === null ? null : { id: device.id, at });
+                                    },
+                                  },
+                                  quality:
+                                    roles.includes('main') && roles.includes('sub')
+                                      ? {
+                                          value: stageRole,
+                                          onChange: (next) => {
+                                            setQuality((previous) => ({
+                                              ...previous,
+                                              [device.id]: next,
+                                            }));
+                                          },
+                                        }
+                                      : undefined,
+                                }
+                              : undefined
                           }
                         />
-                      )}
-                      <LiveTile
-                        deviceId={device.id}
-                        name={device.name}
-                        stream={role}
-                        codec={playing?.codec}
-                        codecs={codecs}
-                        frameRate={playing?.frameRate}
-                        offline={isUnreachable(device.status)}
-                        deviceStatus={device.status}
-                        order={index}
-                        prepareMain={preparesMain(setting)}
-                        // The first open waits for the live settings, 300 ms at most: no sub
-                        // stream opened for a camera set to high, then handed over to main.
-                        hold={!liveSettings.ready}
-                        streams={roles}
-                        // A thumbnail is one target, which shows its camera large; its name leads
-                        // nowhere else.
-                        // In the grid's Playback the name opens the camera at the grid's moment,
-                        // as the picture does: the Recordings address would open it an hour ago.
-                        href={
-                          stagedMode && !staged
-                            ? undefined
-                            : gridMode && gridAt !== null
-                              ? liveHref(device.id, gridAt)
-                              : canPlay
-                                ? `#/timeline/${encodeURIComponent(device.id)}`
-                                : liveHref(device.id)
-                        }
-                        onLinkClick={
-                          gridMode
-                            ? () => {
-                                open(device);
-                              }
-                            : undefined
-                        }
-                        linkTitle={canPlay ? undefined : `Open ${device.name} large`}
-                        openTabIndex={stagedMode ? -1 : undefined}
-                        labels={liveSettings.labels}
-                        quiet={wallIdle}
-                        scrubStill={stagedMode ? null : (scrub.stills.get(device.id) ?? null)}
-                        scrubReleasedAt={scrub.releasedAt}
-                        dim={liveSettings.dim}
-                        fit={liveSettings.fitOf(device.id)}
-                        zoomable={!stagedMode}
-                        // A speaker on the grid's tiles and the camera shown large, none on the
-                        // thumbnails beside it.
-                        sound={!stagedMode || staged}
-                        // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
-                        // place to spare for it (the tile says so; the live view only picks the stream).
-                        zoomUpgrade={
-                          !stagedMode &&
-                          !gridMode &&
-                          setting === 'auto' &&
-                          roles.includes('main') &&
-                          roles.includes('sub') &&
-                          gridRole === 'sub'
-                            ? () => {
-                                setZoomMain((previous) => ({ ...previous, [device.id]: true }));
-                              }
-                            : undefined
-                        }
-                        zoomRelease={() => {
-                          setZoomMain((previous) =>
-                            previous[device.id] ? { ...previous, [device.id]: false } : previous,
-                          );
-                        }}
-                        onStreamChange={
-                          stagedMode
-                            ? undefined
-                            : (next: StreamRole | null) => {
-                                // Null is Auto (L6's tile menu): the tile's own pick is cleared.
-                                setChosen((previous) => {
-                                  if (next !== null) return { ...previous, [device.id]: next };
-                                  if (!(device.id in previous)) return previous;
-                                  const rest = { ...previous };
-                                  // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-                                  delete rest[device.id];
-                                  return rest;
-                                });
-                              }
-                        }
-                        onOpen={() => {
-                          if (stagedMode) pickThumbnail(device);
-                          else open(device);
-                        }}
-                        gridPlayback={{
-                          device,
-                          // In the grid's Playback every tile; beside the large view in Playback
-                          // the thumbnails, if the setting says so (Task 84).
-                          active: gridMode || followThumbs,
-                          at: gridMode ? gridAt : followThumbs ? addressAt : null,
-                          clock: gridClock,
-                          labelTime: gridLabel,
-                          footage: gridMode ? footageOfCamera : thumbFootage,
-                          // Low quality in the grid; the live quality setting and the tile's own
-                          // Sub/Main switch decide (Auto is sub in the grid).
-                          wanted: gridRole,
-                        }}
-                        stage={
-                          staged
-                            ? {
-                                focusHeading: pickedId !== device.id,
-                                recordedRef,
-                                // The camera's PTZ settings opened this view to calibrate click to move (live only).
-                                calibrate: calibrating && addressAt === null,
-                                settings: cameraSettings.button,
-                                panelOpen: cameraSettings.tab !== null,
-                                zones: cameraSettings.zoneStage,
-                                // Zoomed in past 1.5× on auto: the main stream, the point of
-                                // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
-                                onZoomedIn: () => {
-                                  if (
-                                    setting === 'auto' &&
-                                    roles.includes('main') &&
-                                    roles.includes('sub') &&
-                                    stageRole === 'sub'
-                                  ) {
-                                    setQuality((previous) => ({
-                                      ...previous,
-                                      [device.id]: 'main',
-                                    }));
-                                  }
-                                },
-                                playback: {
-                                  active: addressAt !== null,
-                                  at: addressAt,
-                                  view: playback,
-                                  coverage: held,
-                                  neighbours,
-                                  onLive: goLive,
-                                  range: clipRange,
-                                  onQuality: (next) => {
-                                    rememberRecordedChoice(device.id, next);
-                                    setRecordedQuality((previous) => ({
-                                      ...previous,
-                                      [device.id]: next,
-                                    }));
-                                    playback.changeRole(next);
-                                  },
-                                },
-                                pause: {
-                                  at: pausedAt,
-                                  onChange: (at) => {
-                                    setPaused(at === null ? null : { id: device.id, at });
-                                  },
-                                },
-                                quality:
-                                  roles.includes('main') && roles.includes('sub')
-                                    ? {
-                                        value: stageRole,
-                                        onChange: (next) => {
-                                          setQuality((previous) => ({
-                                            ...previous,
-                                            [device.id]: next,
-                                          }));
-                                        },
-                                      }
-                                    : undefined,
-                              }
-                            : undefined
-                        }
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            </LiveGridContext>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </LiveGridContext>
+            </ReplayEntryContext>
           </StageMenuSlotContext>
         )}
         {gridMode && devices.length > 0 && (
@@ -1891,6 +1910,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         )}
       </div>
       {cameraSettings.panel}
+      {replay.panel}
     </div>
   );
 }

@@ -118,7 +118,7 @@ import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PictureSwapSpecimen } from './PictureSwapSpecimen';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
-import { InfoTipAreaSpecimen, ReplaySpecimen } from './ReplaySpecimen';
+import { InfoTipAreaSpecimen, ReplayPanelSpecimen, ReplaySpecimen } from './ReplaySpecimen';
 import { CaseClipsSpecimen } from './CaseClipsSpecimen';
 import { UserFeaturesSpecimen } from './UserFeaturesSpecimen';
 import { InfoBesideSpecimen } from './InfoBesideSpecimen';
@@ -432,6 +432,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['analysis-replay', 'Analysis replay'],
+      ['analysis-replay-panel', 'Analysis replay panel'],
       ['stream-fallback', 'Stream fallback'],
       ['live-step-back', 'Step back from live'],
       ['live-grid-tiles', 'Live grid tiles'],
@@ -780,6 +781,7 @@ export function DesignSystemPage() {
         <NotificationsDeliveryPattern />
         <PlayerControlsPattern />
         <AnalysisReplayPattern />
+        <AnalysisReplayPanelPattern />
         <StreamFallbackPattern />
         <FollowPattern />
         <LiveStepPattern />
@@ -2724,9 +2726,21 @@ function AnalysisReplayPattern() {
     <Block
       id="analysis-replay"
       title="Analysis replay"
-      rule="A replay of one camera's span through its analysis. Over the picture (ReplayOverlay, the video's dark colours): motion as a light heat on its cells, each kept box in a solid line with its label and score, each dropped box dashed and muted with its reason in words on hover or a tap, weak detections dotted and off until their chip is on, track numbers with a confirmed tick and a reported dot, zones as outlines with their names. One chip per layer (ReplayLayerChips). Under the timeline (ReplayStrip): motion against the wake line, when the detector was woken and by what, a tick per detector frame, the best score against Least score, track bars with a confirm tick and a report dot, no footage in the offline gray; only the span asked for, never the pre-roll; it fills in as the batches come, with no progress words; a tap seeks the player."
+      rule="A replay of one camera's span through its analysis. Over the picture (ReplayOverlay, the video's dark colours): motion as a light heat on its cells, each kept box in a solid line with its label and score, each dropped box dashed and muted with its reason in words on hover or a tap, weak detections dotted and off until their chip is on, track numbers with a confirmed tick and a reported dot, zones as outlines with their names. One chip per layer (ReplayLayerChips). In the replay's panel (ReplayStrip; the timeline steps aside while a panel is docked): motion against the wake line, when the detector was woken and by what, a tick per detector frame, the best score against Least score, track bars with a confirm tick and a report dot, no footage in the offline gray; only the span asked for, never the pre-roll; it fills in as the batches come, with no progress words; a tap seeks the player."
     >
       <ReplaySpecimen />
+    </Block>
+  );
+}
+
+function AnalysisReplayPanelPattern() {
+  return (
+    <Block
+      id="analysis-replay-panel"
+      title="Analysis replay panel"
+      rule="An administrator's replay of a span (ReplayPanel, a SidePanel: docked, a sheet when stacked, in the camera settings' place). Opened from the clip bar's Analysis replay (disabled past the longest replay, the cap on its tooltip) or an event's in the events dialog. The summary first, in sentences; then the strip, the layer chips, the stream used with Main stream at full size, the settings used, Try other values (the camera Detection group's own rows, never saved), the notes and the known differences. Replay again waits while a replay runs: no progress words. Closing the panel cancels the replay."
+    >
+      <ReplayPanelSpecimen />
     </Block>
   );
 }

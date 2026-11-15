@@ -53,7 +53,7 @@ export function CameraSettingsButton({ open, onToggle }: { open: boolean; onTogg
  * the picture is full screen (only the full-screen element is drawn then). Made outside React, so
  * moving it between the two never mounts the panel anew: its unsaved edits stay.
  */
-function usePanelHost(home: RefObject<HTMLElement | null>): HTMLElement | null {
+export function usePanelHost(home: RefObject<HTMLElement | null>): HTMLElement | null {
   const [host] = useState(() => {
     if (typeof document === 'undefined') return null;
     const made = document.createElement('div');

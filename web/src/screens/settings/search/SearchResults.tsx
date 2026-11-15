@@ -10,7 +10,7 @@ import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
-import { DetectionCard, IntelligenceModelCard } from '../Intelligence';
+import { DetectionCard, IntelligenceModelCard, ReplaySettingsCard } from '../Intelligence';
 import { BudgetCard } from '../ModulesBudget';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
@@ -222,6 +222,8 @@ export function CardView({
     case 'intelligence.budget':
       // The settings alone: no backlog, so no time is said.
       return <BudgetCard scope={scope} backlog={null} readAt={0} />;
+    case 'intelligence.replay':
+      return <ReplaySettingsCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.email':

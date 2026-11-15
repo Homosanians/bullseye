@@ -1,0 +1,15 @@
+/*
+ * The box of a replay's overlay over the big picture (ReplayStageHost): it takes the picture
+ * region's place and clips what the zoom moves past it; only the overlay's reason buttons take the
+ * pointer.
+ */
+.stage {
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+}

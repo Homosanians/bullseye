@@ -39,3 +39,37 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
 }
+
+/*
+ * The replay's panel, docked in a box of its own: the transform makes the box the panel's
+ * containing block, so the docked panel sits in it instead of over the page.
+ */
+.panelBox {
+  --shell-top: 0;
+
+  position: relative;
+  overflow: hidden;
+  max-width: 100%;
+  height: calc(var(--size-side-panel) * 1.6);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  transform: translateZ(0);
+}
+
+/* The Do: the summary in sentences, one a line. */
+.sentences {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The Don't: the summary as the box's codes. */
+.codes {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-family-mono);
+  list-style: none;
+}

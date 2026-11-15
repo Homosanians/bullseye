@@ -12,6 +12,7 @@ import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
 import { TimeCell } from '../playback';
 import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
 import { PREROLL_MS } from '../search/searchWords';
+import { ReplayEntryContext, type ReplayEntry } from '../replay/replayEntry';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -67,10 +68,12 @@ interface Setup {
   props?: Partial<TimeScrollerProps>;
   /** How long the scale is along, with its room either end. */
   size?: number;
+  /** An analysis replay's entry over the scroller (the one-camera view, an administrator). */
+  entry?: ReplayEntry;
 }
 
 /** An hour on a vertical scale of 624: ten pixels a minute from the top (now), 12 px of room. */
-function scroller({ answer, hold, props = {}, size = 624 }: Setup = {}) {
+function scroller({ answer, hold, props = {}, size = 624, entry }: Setup = {}) {
   sized(size);
   const onPlayAt = vi.fn();
   const sockets = fakeSockets();
@@ -89,14 +92,16 @@ function scroller({ answer, hold, props = {}, size = 624 }: Setup = {}) {
   const view = render(
     <ApiContext value={createApiClient({ fetch })}>
       <LiveSocketContext value={sockets.create}>
-        <TimeScroller
-          deviceId="gate"
-          eventMarks
-          cameraName="Gate"
-          onPlayAt={onPlayAt}
-          onLive={vi.fn()}
-          {...props}
-        />
+        <ReplayEntryContext value={entry ?? null}>
+          <TimeScroller
+            deviceId="gate"
+            eventMarks
+            cameraName="Gate"
+            onPlayAt={onPlayAt}
+            onLive={vi.fn()}
+            {...props}
+          />
+        </ReplayEntryContext>
       </LiveSocketContext>
     </ApiContext>,
   );
@@ -355,6 +360,39 @@ test('Each_event_in_the_popover_shows_its_picture_named_for_it_and_a_press_on_th
   if (!again) throw new Error('no row');
   await userEvent.click(within(again).getByRole('button', { name: 'Play from here' }));
   expect(onPlayAt.mock.lastCall).toEqual(fromPicture);
+});
+
+test('An_events_Analysis_replay_plays_it_and_opens_the_replay_of_its_window_for_an_administrator', async () => {
+  const open = vi.fn();
+  const { onPlayAt } = scroller({
+    props: { zoom: 7 },
+    entry: { cameraId: 'gate', maxSeconds: 120, open },
+  });
+  const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
+  await userEvent.click(fold as HTMLElement);
+  const rows = within(screen.getByRole('dialog', { name: '5 camera events' })).getAllByRole(
+    'listitem',
+  );
+  for (const row of rows) {
+    expect(within(row).getAllByRole('button', { name: 'Analysis replay' })).toHaveLength(1);
+  }
+  const first = rows[0];
+  if (!first) throw new Error('no row');
+  await userEvent.click(within(first).getByRole('button', { name: 'Analysis replay' }));
+  expect(onPlayAt).toHaveBeenCalled();
+  expect(open).toHaveBeenCalledOnce();
+  const span = open.mock.lastCall?.[0] as { fromMs: number; toMs: number };
+  // The event's window, never past now nor longer than a replay takes.
+  expect(span.toMs).toBeGreaterThan(span.fromMs);
+  expect(span.toMs - span.fromMs).toBeLessThanOrEqual(120_000);
+  expect(span.toMs).toBeLessThanOrEqual(NOW);
+});
+
+test('Without_the_entry_an_event_has_no_Analysis_replay', async () => {
+  scroller({ props: { zoom: 7 } });
+  const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
+  await userEvent.click(fold as HTMLElement);
+  expect(screen.queryByRole('button', { name: 'Analysis replay' })).toBeNull();
 });
 
 test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {

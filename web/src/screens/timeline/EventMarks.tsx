@@ -1,6 +1,7 @@
 import { ListFilter } from 'lucide-react';
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -14,6 +15,7 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Skeleton } from '../../components/Skeleton';
 import { Truncate } from '../../components/Truncate';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
 import { DETECTOR_SOURCE, MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
@@ -31,6 +33,7 @@ import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { EventPreview } from './EventPreview';
 import { PREVIEW_ID, usePreview } from './usePreview';
+import { ReplayEntryContext, eventSpan } from '../replay/replayEntry';
 import { type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
@@ -135,6 +138,9 @@ export function EventMarks({
   scale,
 }: EventMarksProps) {
   const preview = usePreview(closeKey);
+  // "Analysis replay" beside "Play from here": an administrator's, for the camera shown large.
+  const replayEntry = useContext(ReplayEntryContext);
+  const { t } = useTranslation('core');
   const marks = useMemo(
     () => foldMarks(events, view, height, now),
     // `view` is made of its top and zoom.
@@ -359,7 +365,28 @@ export function EventMarks({
                         )}
                       </dd>
                     </dl>
-                    <Button onClick={play}>Play from here</Button>
+                    <span className={styles.eventActions}>
+                      <Button onClick={play}>Play from here</Button>
+                      {replayEntry !== null && replayEntry.cameraId === event.cameraId && (
+                        <Button
+                          onClick={() => {
+                            play();
+                            // The event's window: its start to its end (its first seconds
+                            // when it is longer than a replay takes).
+                            replayEntry.open(
+                              eventSpan(
+                                startMs,
+                                event.end === null ? null : Date.parse(event.end),
+                                replayEntry.maxSeconds,
+                                now,
+                              ),
+                            );
+                          }}
+                        >
+                          {t('analysisReplay.entry.action')}
+                        </Button>
+                      )}
+                    </span>
                   </div>
                 </li>
               );
