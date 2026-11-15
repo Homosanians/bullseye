@@ -1,0 +1,259 @@
+using System.Text.Json;
+using Bullseye.Control.Domain.SmartSearch;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.SmartSearch;
+
+/// <summary>
+/// The image vectors of one module (its objects' crops and its scenes, <c>embeddings</c> kind <c>image</c>) searched by vector (1g D12):
+/// a <see cref="QuantizedVectorIndex"/> of the newest rows, and the older hours read from the database.
+/// <list type="bullet">
+/// <item><b>Off costs nothing.</b> The index is built on the first query while the module is on, never before; while it is off a query
+/// answers nothing, and the index is dropped at the first call that finds it off.</item>
+/// <item><b>Built newest first</b> until the resident cap is reached; every older row is then read from the database by the queries
+/// whose time reaches before <see cref="QuantizedVectorIndex.ResidentFrom"/> (and, for scenes, whose span reaches into theirs).</item>
+/// <item><b>Kept current</b> by its writers: <see cref="Refresh"/> after an owner's vectors were written or changed (an ingest, a
+/// re-index, a scene extended), <see cref="Remove"/> after its owners were deleted (the events purge), <see cref="Swept"/> after the
+/// scene sweep. A call made while the index is not built does nothing: the build reads the database as it is then.</item>
+/// <item>An owner whose rows are partly held and partly older scores once, by its best row of either.</item>
+/// </list>
+/// Safe for use from several threads at once; a build and the writers' calls are serialised, so no interleaving leaves a row behind.
+/// </summary>
+/// <param name="module">The module whose vectors these are, by its manifest id (core code never names one).</param>
+/// <param name="moduleOn">Whether the module is on now: on for a camera or globally, licensed, its models present.</param>
+public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> moduleOn, long residentBytes = QuantizedVectorIndex.DefaultResidentBytes)
+{
+    private const string Kind = SceneStore.VectorKind;
+
+    /// <summary>A row with its owner's camera and span: an object's camera through <c>objects</c>, a scene's through <c>smart_search_scenes</c>.</summary>
+    private const string RowSelect = """
+        SELECT e.owner_kind, e.owner_id, coalesce(o.camera_id, s.camera_id), e.model, e.model_version, e.created_ms,
+               coalesce(s.from_ms, e.created_ms), coalesce(s.to_ms, e.created_ms), e.vector
+        FROM embeddings e
+        LEFT JOIN objects o ON e.owner_kind = 'object' AND o.id = e.owner_id
+        LEFT JOIN smart_search_scenes s ON e.owner_kind = 'scene' AND s.id = e.owner_id
+        """;
+
+    private readonly string _module = string.IsNullOrEmpty(module) ? throw new ArgumentException("A module id is needed.", nameof(module)) : module;
+    private readonly Lock _gate = new();
+    private QuantizedVectorIndex? _index;
+    private int _builds;
+    private int _coldRowsRead;
+
+    /// <summary>Whether the index is in memory.</summary>
+    public bool IsBuilt => Volatile.Read(ref _index) is not null;
+
+    /// <summary>How many times the index was built.</summary>
+    public int Builds => Volatile.Read(ref _builds);
+
+    /// <summary>The rows in memory.</summary>
+    public int ResidentRows => Volatile.Read(ref _index)?.Rows ?? 0;
+
+    /// <summary>How many rows the last query read from the database: those older than the index holds.</summary>
+    public int ColdRowsRead => Volatile.Read(ref _coldRowsRead);
+
+    /// <summary>The query's best owners, best first, from the index and the older hours; none while the module is off.</summary>
+    /// <exception cref="ArgumentException">The query vector is empty, not finite, or of another length than its model's rows.</exception>
+    public IReadOnlyList<RankedOwner> Query(VectorQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        QuantizedVectorIndex index;
+        lock (_gate)
+        {
+            if (!moduleOn())
+            {
+                Drop();
+                return [];
+            }
+
+            index = _index ??= Build();
+        }
+
+        var ranking = new VectorRanking();
+        DateTimeOffset? residentFrom = index.Scan(query, ranking);
+        Volatile.Write(ref _coldRowsRead, residentFrom is { } line ? ReadOlder(query, line, ranking) : 0);
+        return ranking.Top(query.K, query.Owners);
+    }
+
+    /// <summary>Reads these owners' rows again from the database, after they were written or changed; nothing while the index is not built.</summary>
+    public void Refresh(string ownerKind, IReadOnlyCollection<string> ownerIds)
+    {
+        ArgumentNullException.ThrowIfNull(ownerKind);
+        ArgumentNullException.ThrowIfNull(ownerIds);
+        lock (_gate)
+        {
+            if (Current() is not { } index || ownerIds.Count == 0)
+            {
+                return;
+            }
+
+            index.Remove(ownerKind, ownerIds);
+            using SqliteConnection connection = logs.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = $"""
+                {RowSelect}
+                WHERE e.owner_kind = $ownerKind AND e.owner_id IN (SELECT value FROM json_each($owners)) AND e.kind = $kind AND e.module = $module;
+                """;
+            command.Parameters.AddWithValue("$ownerKind", ownerKind);
+            command.Parameters.AddWithValue("$owners", JsonSerializer.Serialize(ownerIds));
+            command.Parameters.AddWithValue("$kind", Kind);
+            command.Parameters.AddWithValue("$module", _module);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (Row(reader) is { } row)
+                {
+                    index.Add(row);
+                }
+            }
+        }
+    }
+
+    /// <summary>Drops these owners' rows, after they were deleted.</summary>
+    public void Remove(string ownerKind, IReadOnlyCollection<string> ownerIds)
+    {
+        ArgumentNullException.ThrowIfNull(ownerKind);
+        ArgumentNullException.ThrowIfNull(ownerIds);
+        lock (_gate)
+        {
+            Current()?.Remove(ownerKind, ownerIds);
+        }
+    }
+
+    /// <summary>
+    /// After a scene sweep: its scenes are gone; its objects lost the vectors older than the cutoff but may keep newer ones, so theirs are read again.
+    /// </summary>
+    public void Swept(SceneSweepResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        Remove(QuantizedVectorIndex.SceneOwner, result.Scenes);
+        Refresh(QuantizedVectorIndex.ObjectOwner, result.ObjectOwners);
+    }
+
+    /// <summary>The index when it is built and the module still on; dropped and null when the module has gone off.</summary>
+    private QuantizedVectorIndex? Current()
+    {
+        if (_index is null)
+        {
+            return null;
+        }
+
+        if (!moduleOn())
+        {
+            Drop();
+            return null;
+        }
+
+        return _index;
+    }
+
+    private void Drop() => Volatile.Write(ref _index, null);
+
+    /// <summary>Reads the module's rows newest first until the cap is reached: every row not read is older than what the index holds.</summary>
+    private QuantizedVectorIndex Build()
+    {
+        var index = new QuantizedVectorIndex(residentBytes);
+        using SqliteConnection connection = logs.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            {RowSelect}
+            WHERE e.kind = $kind AND e.module = $module
+            ORDER BY e.created_ms DESC;
+            """;
+        command.Parameters.AddWithValue("$kind", Kind);
+        command.Parameters.AddWithValue("$module", _module);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (Row(reader) is { } row)
+            {
+                index.Add(row);
+                if (index.ResidentFrom is not null)
+                {
+                    break;
+                }
+            }
+        }
+
+        Interlocked.Increment(ref _builds);
+        return index;
+    }
+
+    /// <summary>
+    /// Scores the rows before <paramref name="line"/> from the database: objects whose moment is in the query's time, and scenes whose span
+    /// meets it. Returns how many rows it read.
+    /// </summary>
+    private int ReadOlder(VectorQuery query, DateTimeOffset line, VectorRanking ranking)
+    {
+        float[] q = QuantizedVectorIndex.Unit(query.Vector, nameof(query));
+        long from = query.From.ToUnixTimeMilliseconds(), to = query.To.ToUnixTimeMilliseconds(), before = line.ToUnixTimeMilliseconds();
+        string cameras = query.Cameras is null ? string.Empty : " AND camera IN (SELECT value FROM json_each($cameras))";
+        using SqliteConnection connection = logs.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        // Objects through embeddings_by_module_time by their moment (only when the time reaches before the line); scenes by their span.
+        string objects = from < before
+            ? $"""
+                SELECT * FROM (
+                    SELECT 'object' AS owner_kind, e.owner_id, o.camera_id AS camera, e.created_ms AS at_ms, e.vector, e.dim
+                    FROM embeddings e INDEXED BY embeddings_by_module_time JOIN objects o ON o.id = e.owner_id
+                    WHERE e.module = $module AND e.owner_kind = 'object' AND e.kind = $kind AND e.created_ms >= $from AND e.created_ms <= $to
+                        AND e.created_ms < $before AND e.model = $model AND e.model_version = $version)
+                WHERE 1 = 1{cameras}
+                UNION ALL
+                """
+            : string.Empty;
+        command.CommandText = $"""
+            {objects}
+            SELECT * FROM (
+                SELECT 'scene' AS owner_kind, e.owner_id, s.camera_id AS camera, s.from_ms AS at_ms, e.vector, e.dim
+                FROM embeddings e INDEXED BY embeddings_by_module_time JOIN smart_search_scenes s ON s.id = e.owner_id
+                WHERE e.module = $module AND e.owner_kind = 'scene' AND e.kind = $kind AND e.created_ms < $before
+                    AND e.model = $model AND e.model_version = $version AND s.from_ms <= $to AND s.to_ms >= $from)
+            WHERE 1 = 1{cameras};
+            """;
+        command.Parameters.AddWithValue("$module", _module);
+        command.Parameters.AddWithValue("$kind", Kind);
+        command.Parameters.AddWithValue("$from", from);
+        command.Parameters.AddWithValue("$to", to);
+        command.Parameters.AddWithValue("$before", before);
+        command.Parameters.AddWithValue("$model", query.Model);
+        command.Parameters.AddWithValue("$version", query.ModelVersion);
+        command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(query.Cameras ?? []));
+        int read = 0;
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetInt32(5) != q.Length)
+            {
+                continue;
+            }
+
+            read++;
+            float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode((byte[])reader.GetValue(4)), "row");
+            float score = 0;
+            for (int n = 0; n < q.Length; n++)
+            {
+                score += q[n] * row[n];
+            }
+
+            ranking.Offer(reader.GetString(0), reader.GetString(1), reader.GetString(2), score, reader.GetInt64(3));
+        }
+
+        return read;
+    }
+
+    /// <summary>A row of <see cref="RowSelect"/>; null when its owner is gone (a vector the purge is about to take).</summary>
+    private static VectorRow? Row(SqliteDataReader reader) => reader.IsDBNull(2)
+        ? null
+        : new VectorRow(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+            DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)),
+            EmbeddingVectors.Decode((byte[])reader.GetValue(8)));
+}

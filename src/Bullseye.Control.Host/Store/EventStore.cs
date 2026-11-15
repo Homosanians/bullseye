@@ -40,6 +40,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
     private const string Columns = "id, source, kind, camera_id, severity, start_ms, end_ms, message, data";
 
+    /// <summary>
+    /// The ids of objects deleted, with what hangs from them (their vectors among it), raised once the deleting transaction has committed:
+    /// by the events purge and a source's deletion. An index of their vectors drops them (1g D12).
+    /// </summary>
+    public event Action<IReadOnlyList<string>>? ObjectsGone;
+
     public void Insert(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -318,6 +324,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         kept ??= [];
         var frames = new List<string>();
         var cropRefs = new List<string>();
+        var objects = new List<string>();
         int purged = database.Write((connection, transaction) =>
         {
             var removed = new List<string>();
@@ -355,9 +362,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             ReadIds(byCount, removed);
             frames.Clear();
             cropRefs.Clear();
-            PurgeObjects(connection, transaction, removed, frames, cropRefs);
+            objects.Clear();
+            PurgeObjects(connection, transaction, removed, objects, frames, cropRefs);
             return removed.Count;
         });
+
+        if (objects.Count > 0)
+        {
+            ObjectsGone?.Invoke(objects);
+        }
 
         if (frames.Count > 0)
         {
@@ -441,6 +454,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         ArgumentException.ThrowIfNullOrEmpty(source);
         var frames = new List<string>();
         var cropRefs = new List<string>();
+        var objects = new List<string>();
         SourceDeletion deleted = database.Write((connection, transaction) =>
         {
             IReadOnlyList<SourceDependent> dependents = DependentsOf(connection, transaction, source, moduleKinds);
@@ -460,7 +474,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             }
 
             var items = new List<string>();
-            var objects = new List<string>();
+            objects.Clear();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             DeleteEventRows(connection, transaction, removed, items, seen, objects, frames);
             using (SqliteCommand rest = connection.CreateCommand())
@@ -475,6 +489,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             IReadOnlyDictionary<string, int> extra = also?.Invoke(connection, transaction) ?? new Dictionary<string, int>();
             return new SourceDeletion(removed.Count - moduleEvents, objects.Count, links, dependents, extra);
         });
+
+        if (!deleted.Refused && objects.Count > 0)
+        {
+            ObjectsGone?.Invoke(objects);
+        }
 
         if (frames.Count > 0)
         {
@@ -496,11 +515,10 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// Removes the objects of the events <paramref name="eventIds"/>, in batches through <c>objects_by_event</c>, then those of the
     /// review items they belonged to that are closed and hold no object any more. Runs in the purge's own transaction.
     /// </summary>
-    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> frames,
-        List<string> cropRefs)
+    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> objects,
+        List<string> frames, List<string> cropRefs)
     {
         var items = new List<string>();
-        var objects = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         DeleteEventRows(connection, transaction, eventIds, items, seen, objects, frames);
         PurgeObjectRows(connection, transaction, objects, items, cropRefs);
