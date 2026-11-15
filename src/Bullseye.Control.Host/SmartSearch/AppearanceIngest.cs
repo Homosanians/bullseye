@@ -58,6 +58,12 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// at the bar: no event, so no card that says nothing; one made already is emptied (a re-index that found nothing), so it never names a
 /// row that is gone. Its kind is a decision-67 switch like every kind.
 /// </para>
+/// <para>
+/// <b>A scene job</b> (no object; 1g Task 7, D7, D8), queued by the <see cref="SceneScheduler"/>: its one <see cref="SceneKind"/>
+/// enrichment's vector makes a scene row in <see cref="Scenes"/>, or extends the camera's latest scene of the same model and version
+/// when the two are the same still picture by the model's <see cref="SceneExtendOf"/>. <see cref="SceneChanged"/> is told each scene
+/// added or extended.
+/// </para>
 /// </summary>
 public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackListener
 {
@@ -83,7 +89,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     public const string ObjectData = EnrichmentIngest.ObjectData, LabelData = "label", AttributesData = "attributes", EnrichmentsData = "enrichmentIds",
         ConfidenceData = EnrichmentIngest.ConfidenceData;
 
+    /// <summary>The kind of a scene job's one enrichment: the whole frame's vector, value <c>{}</c>.</summary>
+    public const string SceneKind = "scene";
+
     private const string OwnerKind = "object";
+
+    private const string SceneOwnerKind = "scene";
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -122,6 +133,30 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The vector index the crops' vectors are read into once stored (D12); none when null.</summary>
     public VectorSearch? Index { get; init; }
 
+    /// <summary>Where the module's scenes are stored (D7, D9). Without it, a scene job's answer is let go.</summary>
+    public SceneStore? Scenes { get; init; }
+
+    /// <summary>Where the camera's last scene's vector is read, for D8's extend-or-new. Without it, a scene never extends.</summary>
+    public EmbeddingStore? Embeddings { get; init; }
+
+    /// <summary>What made each scene job (the scene scheduler's word); a job it does not know is stored as an interval scene.</summary>
+    public SceneJobOrigins? SceneOrigins { get; init; }
+
+    /// <summary>
+    /// The cosine at or above which a new scene extends the camera's last one, by image model and version: the model catalogue's
+    /// <c>sceneExtend</c> (D8, amended). Null for a model it gives none: such scenes never extend.
+    /// </summary>
+    public Func<string, string, double?>? SceneExtendOf { get; init; }
+
+    /// <summary>The camera's privacy masks' revision, by camera: what the scene's frame was masked with. Without it, empty.</summary>
+    public Func<string, string>? MaskRevision { get; init; }
+
+    /// <summary>
+    /// Told the id of every scene added or extended, after it is written (so the vector index can take it in, Task 8). Must be quick and
+    /// must not throw.
+    /// </summary>
+    public Action<string>? SceneChanged { get; init; }
+
     /// <summary>The event's message: what it names is in its data.</summary>
     public string Message => $"{_module.Name}: seen";
 
@@ -132,6 +167,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(reply);
+        if (job.ObjectId is null)
+        {
+            Scene(job, reply);
+            return;
+        }
+
         if (job.ObjectId is not { } objectId || _objects.Find(objectId) is not { } row)
         {
             // Purged while the job ran: nothing of it is kept.
@@ -208,6 +249,48 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         Event(row, reindex);
+    }
+
+    /// <summary>
+    /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. When the camera's latest scene
+    /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
+    /// moves to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the
+    /// job's wall time and the masks' revision. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
+    /// </summary>
+    private void Scene(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        if (Scenes is not { } scenes
+            || reply.Enrichments.FirstOrDefault(read => read.Kind == SceneKind && read.Vector.Count > 0 && read.VectorModel.Length > 0) is not { } read)
+        {
+            return;
+        }
+
+        DateTimeOffset at = read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : job.Moments.Count > 0 ? job.Moments[0] : job.From;
+        float[] vector = [.. read.Vector];
+        string model = read.VectorModel, version = read.VectorModelVersion;
+        if (scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From
+            && SceneExtendOf?.Invoke(model, version) is { } least
+            && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
+            && SceneExtend.Extends(previous.Vector, vector, least))
+        {
+            if (scenes.Extend(latest.Id, at))
+            {
+                SceneOrigins?.Forget(job.Id);
+                SceneChanged?.Invoke(latest.Id);
+            }
+
+            return;
+        }
+
+        SceneOrigin origin = SceneOrigins?.Find(job.Id) ?? new SceneOrigin(SceneTriggers.Interval, null);
+        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, MaskRevision?.Invoke(job.CameraId) ?? string.Empty,
+            (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
+        if (scenes.Add(scene, vector))
+        {
+            SceneChanged?.Invoke(scene.Id);
+        }
+
+        SceneOrigins?.Forget(job.Id);
     }
 
     /// <summary>Takes an ended track for its direction; never blocks and never throws (called under the results ingest's lock).</summary>

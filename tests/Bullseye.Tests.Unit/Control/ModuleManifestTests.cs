@@ -428,7 +428,7 @@ public class ModuleManifestTests
     {
         Assert.Equal(TimeSpan.FromSeconds(300), BuiltInDefaults.Settings.SmartSearchSceneInterval);
         Assert.Equal(TimeSpan.FromSeconds(30), BuiltInDefaults.Settings.SmartSearchSceneEventGap);
-        Assert.Equal(12, BuiltInDefaults.Settings.SmartSearchSceneChange);
+        Assert.Equal(8, BuiltInDefaults.Settings.SmartSearchSceneChange);
         Assert.Equal(0.5, BuiltInDefaults.Settings.SmartSearchMinConfidence);
         Assert.Equal(0, BuiltInDefaults.Settings.SmartSearchVectorDays);
         foreach (string path in SmartSearchManifest().Settings)

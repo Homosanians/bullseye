@@ -649,7 +649,9 @@ public static class ControlApp
             services.GetRequiredService<AlertMatchStore>())
         {
             // 1f Task 12: a vehicle's plate jobs are queued as its track is stored. 1g Task 6: an ended track's direction is written.
-            Tracks = new TrackListeners([services.GetRequiredService<Tier2.Tier2Enqueuer>(), .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()]),
+            // 1g Task 7: a newly confirmed track is a scene trigger.
+            Tracks = new TrackListeners([
+                services.GetRequiredService<Tier2.Tier2Enqueuer>(), .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(), services.GetRequiredService<Tier2.SceneScheduler>()]),
         });
         // 1d Task 15c: the stays rules' clock, each second.
         builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
@@ -920,6 +922,12 @@ public static class ControlApp
                 {
                     ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
                     Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
+                    // 1g Task 7: scene jobs' answers make or extend the module's scenes.
+                    Scenes = services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(scenes => scenes.Module == smartSearch.Id),
+                    Embeddings = services.GetRequiredService<EmbeddingStore>(),
+                    SceneOrigins = services.GetRequiredService<Tier2.SceneJobOrigins>(),
+                    SceneExtendOf = services.GetRequiredService<Library.ModelLibrary>().Catalogue.SceneExtendOf,
+                    MaskRevision = camera => services.GetRequiredService<PrivacyMasks>().Set(camera).Revision,
                 }]
                 : []);
         builder.Services.AddSingleton<IHostedService>(services =>
@@ -955,6 +963,29 @@ public static class ControlApp
             ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
+        // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a
+        // confirmed track, a server-motion episode's end, a changed picture at a tick, and the interval floor.
+        builder.Services.AddSingleton(_ => new Tier2.SceneJobOrigins());
+        builder.Services.AddSingleton(services =>
+        {
+            var scheduler = new Tier2.SceneScheduler(
+                services.GetRequiredService<ModuleRegistry>().All,
+                services.GetRequiredService<Tier2.Tier2JobStore>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<Tier2.SceneJobOrigins>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>())
+            {
+                ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+                ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
+                Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
+                Picture = (camera, cancellation) => services.GetRequiredService<IAiHost>().PictureAsync(camera, cancellation),
+                Bus = services.GetRequiredService<IEventBus>(),
+            };
+            services.GetRequiredService<ObjectStore>().ItemStarted = scheduler.ItemStarted;
+            return scheduler;
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.SceneScheduler>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
         // 1f Task 15: the re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
         builder.Services.AddSingleton(services => new Tier2.ReindexJobs(

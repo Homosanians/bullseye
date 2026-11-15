@@ -1190,7 +1190,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['smart_search.scene_change'] ?? null,
     unit: 'difference',
     description:
-      'How much the picture must change, with no detection, to be described again: 1 to 255 of mean grey difference on a small copy of it; 0 is off. A starting value until it is measured.',
+      'How much the picture must change, with no detection, to be described again at a timer tick: 1 to 255 of mean grey difference on a small copy of it, after both copies are brought to one brightness and contrast, so a change of light alone does not count; 0 is off.',
     check: between(0, 255, true),
   },
   {

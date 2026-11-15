@@ -526,7 +526,7 @@ public static class SettingCatalog
         SettingPaths.SmartSearchSceneEventGap, GlobalAndCamera, "seconds", "The least time between two pictures described for a detection, motion or a change of the picture, 0 to 600 seconds.");
 
     public static SettingInfo SmartSearchSceneChange { get; } = new(
-        SettingPaths.SmartSearchSceneChange, GlobalAndCamera, "difference", "How much the picture must change, with no detection, to be described again: 1 to 255 of mean grey difference on a small copy of it; 0 is off. A starting value until it is measured.");
+        SettingPaths.SmartSearchSceneChange, GlobalAndCamera, "difference", "How much the picture must change, with no detection, to be described again at a timer tick: 1 to 255 of mean grey difference on a small copy of it, after both copies are brought to one brightness and contrast, so a change of light alone does not count; 0 is off.");
 
     public static SettingInfo SmartSearchMinConfidence { get; } = new(
         SettingPaths.SmartSearchMinConfidence, GlobalAndCamera, "score", "How sure a description must be to pass a filter, 0.2 to 0.99. A weaker one is kept but finds nothing. A starting value until it is measured.");
