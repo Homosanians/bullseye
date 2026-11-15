@@ -130,8 +130,8 @@ public sealed partial class PtzService
             PtzAxes axes = AxesOf(cameraId);
             bool? positive = direction is { } way ? axes.CameraWay(pan, way == PtzCalibrationDirection.Positive) : null;
             PtzCalibrationStep step = pan
-                ? PtzGeometry.CalibrationStepOf(startPan, session.Pan, panShare, scale, session.ZoomLevel, positive)
-                : PtzGeometry.CalibrationStepOf(startTilt, session.Tilt, tiltShare, scale, session.ZoomLevel, positive);
+                ? PtzGeometry.CalibrationStepOf(startPan, session.Pan, panShare, scale, session.ZoomLevel, positive, ZoomCurve(cameraId))
+                : PtzGeometry.CalibrationStepOf(startTilt, session.Tilt, tiltShare, scale, session.ZoomLevel, positive, ZoomCurve(cameraId));
             if (direction is not null && PtzGeometry.LacksRoom(step))
             {
                 throw new PtzProblemException(
@@ -201,7 +201,7 @@ public sealed partial class PtzService
         PtzAxes axes = AxesOf(cameraId);
         (double right, double up) = axes.Apply(x - 0.5, 0.5 - y);
         bool pan = axis == PtzCalibrationAxis.Pan;
-        PtzCalibrationReading reading = PtzGeometry.CalibratedShare(session.Sent, pan ? session.Pan.Width : session.Tilt.Width, pan ? right : up, session.ZoomLevel);
+        PtzCalibrationReading reading = PtzGeometry.CalibratedShare(session.Sent, pan ? session.Pan.Width : session.Tilt.Width, pan ? right : up, session.ZoomLevel, ZoomCurve(cameraId));
         switch (reading.Fault)
         {
             case PtzCalibrationFault.Inverted:
@@ -399,6 +399,9 @@ public sealed partial class PtzService
         EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
         return (resolved?.PtzViewPanShare ?? PtzGeometry.WidePanShare, resolved?.PtzViewTiltShare ?? PtzGeometry.WideTiltShare);
     }
+
+    /// <summary>The camera's zoom curve: measured by its response measurement, else the guess.</summary>
+    private NarrowingCurve ZoomCurve(string cameraId) => NarrowingCurve.For(store.Capabilities(cameraId)?.Response);
 
     /// <summary>The zoom as a share of the camera's absolute zoom range, from a position it reported; null when it gives no zoom or range.</summary>
     private static double? AbsoluteZoomLevel(PtzNode node, PtzPosition position) =>

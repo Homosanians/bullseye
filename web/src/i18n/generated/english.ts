@@ -909,12 +909,12 @@ export const english = {
       fixResponse: 'Measure the response',
       response: 'Response',
       responseInfo:
-        'Times how the camera answers: how long before it starts to move, how long a step takes, and how fast the picture moves at each speed. It asks before the camera moves; pressing any of its controls ends it. Without it, autotrack moves the camera in steps with standard timings.',
+        'Times how the camera answers: how long before it starts to move, how long a step takes, how fast the picture moves at each speed, and how much its zoom narrows the picture (this needs detection on for the camera). It asks before the camera moves; pressing any of its controls ends it. Without it, autotrack moves the camera in steps with standard timings.',
       measure: 'Measure response',
       measureAgain: 'Measure again',
       measureConfirmTitle: 'Measure response',
       measureConfirm:
-        'The camera moves for about twenty seconds. Everyone watching it sees it move, and its recording follows it.',
+        'The camera moves and zooms for about a minute. Everyone watching it sees it move, and its recording follows it.',
       measureStart: 'Start',
       measureCancel: 'Cancel',
       unreachable: 'The camera could not be reached. Try again.',
@@ -924,6 +924,8 @@ export const english = {
       continuousDelay: 'Delay before turning',
       panSpeeds: 'Left and right',
       tiltSpeeds: 'Up and down',
+      zoomNarrowing: 'Zoom',
+      zoomNarrows: 'Narrows the picture up to {times, number} times',
       notMeasured: 'Not measured',
       seconds: '{seconds, number} s',
       oneSpeed: '{speed, number} pictures a second',

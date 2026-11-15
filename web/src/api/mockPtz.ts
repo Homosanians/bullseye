@@ -423,6 +423,8 @@ export function createMockPtz(
       // Continuous only with a table of speeds to drive it by, as the box says: an uncalibrated axis has none yet.
       panContinuous: state.shares.pan !== null,
       tiltContinuous: state.shares.tilt !== null,
+      // The mock camera's zoom curve: its picture fully zoomed in is 8.2 times narrower than at its widest.
+      zoomNarrowsUpTo: 8.2,
       missing: uncalibrated
         ? {
             calibration: `Calibrate the view in this camera's PTZ settings (${uncalibrated}). The speeds of continuous moves are worked out from it; no new measurement is needed.`,

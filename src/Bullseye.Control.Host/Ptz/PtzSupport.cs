@@ -176,8 +176,25 @@ public sealed class PtzOptions
     /// </summary>
     public TimeSpan ResponseSample { get; init; } = TimeSpan.FromSeconds(1);
 
-    /// <summary>The most the response measurement takes: a step, then five speed runs on each axis, each with its settle.</summary>
-    public TimeSpan ResponseBudget { get; init; } = TimeSpan.FromSeconds(90);
+    /// <summary>
+    /// The most the response measurement takes: a step, then five speed runs on each axis, each with its settle, the zoom run, and the zoom curve (at most
+    /// <see cref="ResponseZoomCurveBudget"/>).
+    /// </summary>
+    public TimeSpan ResponseBudget { get; init; } = TimeSpan.FromSeconds(150);
+
+    /// <summary>
+    /// The most the zoom curve of the response measurement takes (a zoom and a small turn at each of five levels). Past it the levels measured are kept and the
+    /// rest are said to be missing; the measurement goes on to put the camera back.
+    /// </summary>
+    public TimeSpan ResponseZoomCurveBudget { get; init; } = TimeSpan.FromSeconds(50);
+
+    /// <summary>After a zoom of the zoom curve settles, how long the camera is given to focus before its picture is taken. Wall-clock.</summary>
+    public TimeSpan ResponseFocusWait { get; init; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// After a turn of the zoom curve settles, how long before a frame counts as one taken after it: the live picture comes a decode late. Wall-clock.
+    /// </summary>
+    public TimeSpan ResponsePictureLag { get; init; } = TimeSpan.FromMilliseconds(400);
 
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);

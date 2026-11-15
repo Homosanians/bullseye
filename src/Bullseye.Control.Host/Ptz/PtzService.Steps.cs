@@ -320,7 +320,7 @@ public sealed partial class PtzService
         PtzNode node = ptz.Node;
         double? zoomLevel = await ZoomLevelAsync(cameraId, ptz, caps, cancellationToken).ConfigureAwait(false);
         PtzRelativeSpaces spaces = kind == PtzStepKind.Fov ? Spaces(node) : Spaces(node) with { FovPan = null, FovTilt = null, FovZoom = null };
-        PtzCenterPlan plan = PtzGeometry.Center(x, y, zoomStep, spaces, zoomLevel)
+        PtzCenterPlan plan = PtzGeometry.Center(x, y, zoomStep, spaces, zoomLevel, ZoomCurve(cameraId))
             ?? throw PtzProblemException.Unsupported("This camera can't center on a point", "It has no relative move for pan and tilt.");
         (double centerPan, double centerTilt) = AxesOf(cameraId).Apply(plan.Pan, plan.Tilt);
         ControlLog.PtzStepSent(_logger, cameraId, "relative", centerPan, centerTilt, plan.Zoom, plan.Fov ? PtzMessages.PanTiltFovSpace : node.RelativePanTiltSpace ?? PtzMessages.PanTiltTranslationGeneric);

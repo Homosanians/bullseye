@@ -52,8 +52,15 @@ public sealed record PtzResponse
     public double? ZoomRate { get; init; }
 
     /// <summary>
+    /// The camera's zoom curve: how many times narrower its picture is at a few zoom levels (shares of its absolute zoom range) than at
+    /// its widest, measured by the shift a small known turn makes in its live picture at each level. Empty where it was not measured (older measurements, a
+    /// camera without an absolute zoom, no live picture, a failed run); <see cref="Ptz.NarrowingCurve.For"/> then gives the guess.
+    /// </summary>
+    public IReadOnlyList<Ptz.NarrowingPoint> ZoomNarrowing { get; init; } = [];
+
+    /// <summary>
     /// For each part the measurement could not do, why, in plain words (keys <see cref="PtzResponseGaps.Continuous"/>, <see cref="PtzResponseGaps.Steps"/>,
-    /// <see cref="PtzResponseGaps.PutBack"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
+    /// <see cref="PtzResponseGaps.PutBack"/>, <see cref="PtzResponseGaps.ZoomCurve"/>). A missing calibration is not kept here: it is said when the speeds are read (<see cref="Speeds"/>).
     /// </summary>
     public IReadOnlyDictionary<string, string> Missing { get; init; } = new Dictionary<string, string>();
 
@@ -107,6 +114,9 @@ public static class PtzResponseGaps
 
     /// <summary>The camera could not be put back where the measurement began.</summary>
     public const string PutBack = "putBack";
+
+    /// <summary>The zoom curve was not measured, or some of its levels were left out.</summary>
+    public const string ZoomCurve = "zoomCurve";
 }
 
 /// <summary>One read of a camera's position on one axis during a measurement: when, from the command sent, and where.</summary>

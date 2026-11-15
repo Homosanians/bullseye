@@ -182,7 +182,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     await user.click(measure);
     const confirm = await screen.findByRole('dialog', { name: 'Measure response' });
     expect(confirm).toHaveTextContent(
-      'The camera moves for about twenty seconds. Everyone watching it sees it move, and its recording follows it.',
+      'The camera moves and zooms for about a minute. Everyone watching it sees it move, and its recording follows it.',
     );
     // Cancel is first and takes the focus, so Enter right after opening does not move the camera.
     expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus();
@@ -577,6 +577,42 @@ test('speeds measured before the calibration say so, with what is missing, and t
   expect(
     within(group).getByRole('button', { name: 'Calibrate click to move' }),
   ).toBeInTheDocument();
+});
+
+test('the zoom curve is one line: how far the zoom narrows the picture, or not measured with the reason', async () => {
+  viewport(1440);
+  const { form } = await openCamera('yard', 'Yard', async (client) => {
+    await autotrackOn(client);
+    await client.measurePtzResponse('yard');
+  });
+  const group = await within(form).findByRole('region', { name: 'Autotrack' });
+  await within(group).findByText('Step time');
+  expect(within(group).getByText('Zoom').closest('div')).toHaveTextContent(
+    'Narrows the picture up to 8.2 times',
+  );
+  cleanup();
+
+  const reason =
+    "The camera's live picture was not available (detection is not running on it), so how much its zoom narrows the picture was not measured.";
+  const { form: unmeasured } = await openCamera('yard', 'Yard', async (client) => {
+    await autotrackOn(client);
+    await client.measurePtzResponse('yard');
+    const real = client.getPtzCapabilities.bind(client);
+    vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
+      const caps = await real(id);
+      return caps.response
+        ? {
+            ...caps,
+            response: { ...caps.response, zoomNarrowsUpTo: null, missing: { zoomCurve: reason } },
+          }
+        : caps;
+    });
+  });
+  const again = await within(unmeasured).findByRole('region', { name: 'Autotrack' });
+  await within(again).findByText('Step time');
+  expect(within(again).getByText('Zoom').closest('div')).toHaveTextContent('Not measured');
+  expect(within(again).getByText(reason)).toBeVisible();
+  expect(again).not.toHaveTextContent('·');
 });
 
 test('a saved return preset shows its key while the presets are not known, and gone only once the list lacks it', async () => {
