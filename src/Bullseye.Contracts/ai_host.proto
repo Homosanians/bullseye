@@ -39,6 +39,11 @@ service AiHostControl {
   // Click to move's check (2026-11-15): a small grey copy of the camera's last decoded frame, so the box can see whether a command turned it when
   // its reported position does not change. has is false while the camera's analysis is not running or no frame came yet.
   rpc GetPicture(PictureRequest) returns (PictureReply);
+  // 1g D11: a search sentence as a vector of the asked text model, on the worker. The model loads through the tier-2 pool on the first
+  // call and unloads after the same idle time as a module's; the work is not a tier-2 job and is not counted against the hourly cap.
+  // Refused: module_off (the model's module is on for no camera), no_model (no text model of that name here, or it would not load),
+  // unavailable (this AI host runs no tier-2 work, or the model failed), invalid (no text or no model asked).
+  rpc EmbedText(TextEmbedRequest) returns (TextEmbedReply);
 }
 
 message AnalysisConfiguration {
@@ -247,7 +252,14 @@ message Tier2Job {
   // 1f Task 11: the module's own settings (its manifest's "settings") resolved for the camera, by path, in invariant text: what its
   // family needs of them (the plates' least height). The core reads none of them. Empty from a control host before it.
   map<string, string> settings = 16;
+  // 1g D17: the camera's privacy masks, each a polygon in fractions of the whole picture. Every decoded frame has them filled black
+  // before any family sees it, so nothing under a mask reaches a model, a picture or a vector. A job whose track is half or more under
+  // the masks at every moment is answered done with the reason skipped_masked, unread. None from a control host before 1g.
+  repeated MaskPolygon privacy_masks = 17;
+  string mask_revision = 18;          // a short name of the masks sent: equal names, equal masks. Empty for none
 }
+// A privacy mask: x0, y0, x1, y1, ... in fractions of the picture; fewer than three points is none.
+message MaskPolygon { repeated float xy = 1; }
 message Tier2Reply {
   string job_id = 1;
   string state = 2;                  // done | no_footage | failed | refused
@@ -257,7 +269,8 @@ message Tier2Reply {
   // Why, when not done. refused: busy | read_busy (worth asking again), module_off | module_failed | unknown_module | invalid |
   // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
   // module_failed (anything else that went wrong in the job; it counts against the module). done without a reading on an offset
-  // job: no_change (nothing moved in the window to align the streams on; the stored offset stands).
+  // job: no_change (nothing moved in the window to align the streams on; the stored offset stands). done with nothing read:
+  // skipped_masked (1g D17: the track was half or more under the privacy masks at every moment).
   string reason = 6;
   // An offset job's answer (1f Task 8); unset on every other job and when no_change.
   StreamOffsetReading stream_offset = 7;
@@ -289,7 +302,15 @@ message Enrichment {
   // older AI host): the control host lays a camera's privacy masks over them for that part of the picture.
   repeated float crop_window = 9;
   repeated float context_window = 10;
+  // 1g D3: the finding's picture as a vector of the module's image model, unit length; empty for none.
+  repeated float vector = 11;
+  string vector_model = 12;
+  string vector_model_version = 13;
 }
+// 1g D11: a search sentence to encode with the named text model.
+message TextEmbedRequest { string text = 1; string model = 2; }
+// The sentence's vector, unit length, with the model and version that made it; refused says why there is none (see EmbedText).
+message TextEmbedReply { repeated float vector = 1; string model = 2; string model_version = 3; string refused = 4; }
 
 // h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
 message CodecSupport { string codec = 1; bool hardware = 2; }

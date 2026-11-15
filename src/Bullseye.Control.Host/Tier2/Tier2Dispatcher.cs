@@ -58,6 +58,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     public Func<string, string, IReadOnlyDictionary<string, string>>? ModuleSettings { get; init; }
 
     /// <summary>
+    /// A camera's privacy masks and their revision (1g D17), sent with every module's job (the plates' too) so the AI host blacks them
+    /// out before any model runs. None: jobs go without masks, as from a control host before 1g. Never on the core's offset job.
+    /// </summary>
+    public Func<string, Stills.PrivacyMaskSet>? Masks { get; init; }
+
+    /// <summary>
     /// The stored object of a job, by id: its whole box path and its start go with the job, so the AI host looks for the module's
     /// detail (a plate) around the track's own box at each moment. None, or an object gone: the job goes without a path and the AI
     /// host searches the whole frame.
@@ -320,6 +326,24 @@ public sealed class Tier2Dispatcher : BackgroundService
             {
                 wire.Settings[path] = value;
             }
+        }
+
+        if (Masks is { } masks && job.Klass != Tier2Classes.Offset)
+        {
+            Stills.PrivacyMaskSet set = masks(job.CameraId);
+            foreach (IReadOnlyList<Bullseye.Control.Domain.Analysis.ZonePoint> mask in set.Masks)
+            {
+                var polygon = new Wire.MaskPolygon();
+                foreach (Bullseye.Control.Domain.Analysis.ZonePoint point in mask)
+                {
+                    polygon.Xy.Add((float)point.X);
+                    polygon.Xy.Add((float)point.Y);
+                }
+
+                wire.PrivacyMasks.Add(polygon);
+            }
+
+            wire.MaskRevision = set.Revision;
         }
 
         if (_offsets is not null && job.Klass != Tier2Classes.Offset)

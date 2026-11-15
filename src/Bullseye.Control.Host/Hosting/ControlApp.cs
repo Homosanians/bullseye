@@ -899,6 +899,7 @@ public static class ControlApp
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
             Figures = (module, figures) => services.GetRequiredService<AiLoad.ModuleFigureIntake>().Take(module, figures),
             Objects = id => services.GetRequiredService<ObjectStore>().Find(id),
+            Masks = camera => services.GetRequiredService<PrivacyMasks>().Set(camera),
             SubSize = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
                 .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
                     ? (sub.Width, sub.Height)

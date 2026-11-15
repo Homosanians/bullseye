@@ -11,8 +11,9 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 }
 
 /// <summary>
-/// Where a model looks in a main-stream frame: <see cref="Source"/> is a square of the frame's own pixels, and
-/// <see cref="Scale"/> what it is scaled by to the model's input, never above 1. The rest of the input is letterboxed.
+/// Where a model looks in a main-stream frame: <see cref="Source"/> is a square of the frame's own pixels (the whole
+/// frame for a scene job, 1g D7), and <see cref="Scale"/> what it is scaled by to the model's input, never above 1. The rest of the
+/// input is letterboxed.
 /// </summary>
 public readonly record struct CutOutArea(PixelRect Source, float Scale);
 
@@ -22,7 +23,7 @@ public readonly record struct CutOutArea(PixelRect Source, float Scale);
 public static class CutOut
 {
     /// <summary>Aspect ratios closer than this are the same picture.</summary>
-    private const float SameAspect = 0.02f;
+    internal const float SameAspect = 0.02f;
 
     /// <summary>
     /// A sub-stream box (fractions of the sub picture) as a search area on the main picture (fractions). Where the two aspects agree the

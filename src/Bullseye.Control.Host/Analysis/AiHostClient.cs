@@ -161,6 +161,24 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// One sentence as a vector (1g D11) within <see cref="ModelTestTimeout"/>: the first one loads the text model, like a model's test.
+    /// An older AI host that has no such call answers unimplemented, which reads as refused <c>unavailable</c>.
+    /// </summary>
+    public async Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireWanted();
+        try
+        {
+            return await CallAsync((client, options) => client.EmbedTextAsync(request, options), ModelTestTimeout, cancellation).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException error) when (error.InnerException is RpcException { StatusCode: StatusCode.Unimplemented })
+        {
+            return new TextEmbedReply { Refused = "unavailable" };
+        }
+    }
+
     /// <summary>How long sending one model may take: a file of <see cref="ModelLimits.MaxFileBytes"/> over a slow link to a remote AI host.</summary>
     public static readonly TimeSpan ModelSendTimeout = TimeSpan.FromMinutes(10);
 

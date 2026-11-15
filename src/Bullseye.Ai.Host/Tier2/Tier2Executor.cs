@@ -15,6 +15,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <item>A job for a module that is not on for the camera in the applied configuration is refused <c>module_off</c>.</item>
 /// <item>With moments, each is read from its GOP's keyframe up to it, and only that frame is run; without, the window is run every
 /// <see cref="Tier2Limits.ScanStep"/>.</item>
+/// <item>1g D17: the camera's privacy masks are filled black on every decoded frame before any family sees it; a track half or more
+/// under them at every moment is answered <c>skipped_masked</c> without a read. A scene job (no object, 1g D7) runs one frame, whole.</item>
 /// <item>Isolation (2026-11-08): every job has a time limit; a module whose models throw is reloaded and counted as
 /// restarted; enough failures in a row cut it off for a while. Media and decoder trouble is the job's, not the module's.</item>
 /// </list>
@@ -94,6 +96,15 @@ public sealed class Tier2Executor
             return Refuse(job, Tier2Reasons.Unavailable);
         }
 
+        IReadOnlyList<(float X, float Y)[]> masks = MaskFrame.Polygons(job.PrivacyMasks.Select(mask => (IReadOnlyList<float>)mask.Xy));
+        if (UnderMasks(job, masks))
+        {
+            // 1g D17: nothing of the track would reach the models, so nothing is read and no model loads.
+            _pool.SkippedMasked(job.Module);
+            _metrics?.Job(job.Module, Tier2States.Done, 0, 0);
+            return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
+        }
+
         (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module);
         if (lease is null)
         {
@@ -102,7 +113,7 @@ public sealed class Tier2Executor
 
         long started = _time.GetTimestamp();
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        var run = new Run(this, job, lease, configuration!.HwDecode);
+        var run = new Run(this, job, lease, configuration!.HwDecode, masks);
         var settled = new Settled();
         Task<Outcome> work = Task.Run(
             async () =>
@@ -169,6 +180,72 @@ public sealed class Tier2Executor
         reply.WallSeconds = wall.TotalSeconds;
         _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
         return reply;
+    }
+
+    /// <summary>
+    /// A sentence as a vector (1g D11): refused <c>invalid</c> without text or model, <c>no_model</c> when no text model of that name
+    /// runs here, and <c>module_off</c> while its module is on for no camera, before anything loads. Not a tier-2 job: no slot, no cap.
+    /// </summary>
+    public async Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.Text) || request.Model.Length == 0)
+        {
+            return new TextEmbedReply { Refused = Tier2Reasons.Invalid };
+        }
+
+        if (_pool.TextFamily(request.Model) is not { } family)
+        {
+            return new TextEmbedReply { Refused = Tier2Reasons.NoModel };
+        }
+
+        if (_configuration()?.Cameras.Any(camera => camera.Modules.Contains(family.ModuleId)) != true)
+        {
+            return new TextEmbedReply { Refused = Tier2Reasons.ModuleOff };
+        }
+
+        (TextVector? text, string reason) = await _pool.EmbedTextAsync(request.Model, request.Text, cancellation).ConfigureAwait(false);
+        if (text is null)
+        {
+            return new TextEmbedReply { Refused = reason };
+        }
+
+        double length = Math.Sqrt(text.Vector.Sum(value => (double)value * value));
+        if (!double.IsFinite(length) || length <= 0)
+        {
+            return new TextEmbedReply { Refused = Tier2Reasons.Unavailable };
+        }
+
+        var reply = new TextEmbedReply { Model = text.Model, ModelVersion = text.ModelVersion };
+        reply.Vector.AddRange(text.Vector.Select(value => (float)(value / length)));
+        return reply;
+    }
+
+    /// <summary>A scene job (1g D7): no object, so no track; one moment of the whole frame.</summary>
+    internal static bool IsScene(Tier2Job job) => job.ObjectId.Length == 0;
+
+    /// <summary>
+    /// 1g D17: whether the job's track is at least <see cref="MaskFrame.SkipShare"/> under the masks at every moment it would run (its
+    /// moments, or without them its path's records in the window). A job without masks or without a path is never skipped.
+    /// </summary>
+    private static bool UnderMasks(Tier2Job job, IReadOnlyList<(float X, float Y)[]> masks)
+    {
+        if (masks.Count == 0 || job.BoxPath.IsEmpty || IsScene(job))
+        {
+            return false;
+        }
+
+        IReadOnlyList<(int Ms, Box Box)> path = PathCodec.ReadBoxes(job.BoxPath.Span);
+        if (path.Count == 0)
+        {
+            return false;
+        }
+
+        DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(job.PathStartUnixMs);
+        IReadOnlyList<Box> boxes = job.MomentsUnixMs.Count > 0
+            ? [.. job.MomentsUnixMs.Select(moment => CutOut.At(path, start, DateTimeOffset.FromUnixTimeMilliseconds(moment))!.Value)]
+            : [.. path.Where(record => start.ToUnixTimeMilliseconds() + record.Ms is var at && at >= job.FromUnixMs && at <= job.ToUnixMs).Select(record => record.Box)];
+        return boxes.Count > 0 && boxes.All(box => MaskFrame.Covered(box, masks) >= MaskFrame.SkipShare);
     }
 
     /// <summary>
@@ -320,7 +397,7 @@ public sealed class Tier2Executor
     private sealed record Outcome(string State, string Reason, IReadOnlyList<Enrichment> Enrichments, TimeSpan InModels, bool ModuleFault = false, bool Restart = false);
 
     /// <summary>One job's work, on a pool thread.</summary>
-    private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode)
+    private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode, IReadOnlyList<(float X, float Y)[]> masks)
     {
         private readonly List<Tier2Finding> _found = [];
         private readonly List<Enrichment> _enrichments = [];
@@ -406,7 +483,8 @@ public sealed class Tier2Executor
                         DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(moment);
 
                         // An unmeasured camera (Task 8): the moment is a short window, since the main stream's frame for it is not known.
-                        await (widen > TimeSpan.Zero ? ScanAsync(at - widen, at + widen, cancellation) : MomentAsync(at, cancellation)).ConfigureAwait(false);
+                        // A scene (1g D7) is the whole picture at one moment, which the offset hardly moves: one frame, never a window.
+                        await (widen > TimeSpan.Zero && !IsScene(job) ? ScanAsync(at - widen, at + widen, cancellation) : MomentAsync(at, cancellation)).ConfigureAwait(false);
                         if (_readReason is "busy" or "not_allowed")
                         {
                             break;
@@ -619,12 +697,17 @@ public sealed class Tier2Executor
         private void RunModels(DecodedFrame frame, DateTimeOffset subMoment, CancellationToken cancellation)
         {
             _frames++;
+
+            // 1g D17: what is under a privacy mask is black before any family, picture or vector sees the frame.
+            MaskFrame.Apply(frame, masks, job.SubWidth, job.SubHeight);
             ITier2Family family = lease.Family;
             Box? tracked = CutOut.At(_path, _pathStart, subMoment);
             Box box = tracked ?? new Box(0f, 0f, 1f, 1f);
             Box mapped = CutOut.Map(box, job.SubWidth, job.SubHeight, frame.Width, frame.Height);
             PixelRect? target = tracked is null ? null : Pixels(mapped, frame.Width, frame.Height);
-            CutOutArea area = CutOut.Around(mapped, frame.Width, frame.Height, family.InputSize, family.MaxCutOutSide);
+            CutOutArea area = IsScene(job)
+                ? new CutOutArea(new PixelRect(0, 0, frame.Width, frame.Height), MathF.Min(1f, (float)family.InputSize / Math.Max(frame.Width, frame.Height)))
+                : CutOut.Around(mapped, frame.Width, frame.Height, family.InputSize, family.MaxCutOutSide);
             IReadOnlyList<Tier2Finding> findings;
             long started = owner._time.GetTimestamp();
             try
