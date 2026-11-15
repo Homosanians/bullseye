@@ -135,7 +135,7 @@ export interface CameraPanelProps {
   names: ReadonlyMap<string, string>;
   /** The global layer: what a camera inherits. */
   global: SettingsScope;
-  /** Over the page (phones); docked beside it otherwise. */
+  /** Over the page (below 1230 px, `usePanelDocks`); docked beside it otherwise. */
   modal: boolean;
   onClose: () => void;
   /** After a save of the camera's settings (the panel announces it itself). */
@@ -184,8 +184,8 @@ export function CameraPanel({
   // Its own rows and what the modules that are on contribute to its groups.
   const modules = useModules();
   const panelPaths = [...CAMERA_PANEL_PATHS, ...cameraContributedPaths(modules)];
-  // The panel says a save itself (on a phone the page behind it is inert, so the page toast would
-  // not be read out). The time makes each save's text new, so a second save is announced too.
+  // The panel says a save itself (over the page, the page behind it is inert, so the page toast
+  // would not be read out). The time makes each save's text new, so a second save is announced too.
   const [savedText, setSavedText] = useState<string | null>(null);
   const scope = useSettingsScope({
     layer: 'camera',

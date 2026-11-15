@@ -1,3 +1,4 @@
+import { PANEL_UNDOCKED_QUERY } from '../breakpoints';
 import { onPrivacyMasksChanged } from '../video/privacyMasks';
 import { KeyRound, LayoutGrid, List, ListFilter, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -76,9 +77,10 @@ const SORT_OPTIONS = [
 
 /**
  * Too narrow for the camera panel to dock beside the table, even with the filters folded: rail
- * 50 + folded filters 48 + content padding 32 + panel 400 + the docked columns 700 = 1230 px.
+ * 50 + folded filters 48 + content padding 32 + panel 400 + the docked columns 700 = 1230 px,
+ * every side panel's dock width (`PANEL_DOCK_MIN_PX`).
  */
-export const UNDOCKED_QUERY = '(max-width: 1229px)';
+export const UNDOCKED_QUERY = PANEL_UNDOCKED_QUERY;
 /**
  * Too narrow to dock with the filters open (rail 50 + filters 244 + 32 + 400 + 700 = 1426 px):
  * opening the panel here folds the filter column, and closing it unfolds the column again.

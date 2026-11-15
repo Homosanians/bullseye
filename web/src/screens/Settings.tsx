@@ -4,7 +4,7 @@ import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
 import { settingDefault } from '../api/settingDefaults';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
+import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../components/useMediaQuery';
 import { navigate, replaceAddress, setNavigationGuard, type NavigationGuard } from '../navigation';
 import type { Device, Health } from '../api/types';
 import { SearchField } from '../components/SearchField';
@@ -138,6 +138,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [tableDirty, setTableDirty] = useState(0);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
+  const docks = usePanelDocks();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -513,7 +514,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         <div
           data-scope="global"
           // With a camera's panel docked, the bar and its notice leave the panel's width free too.
-          className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
+          className={openCamera !== null && docks ? styles.dockedRoom : undefined}
         >
           {content()}
           {/* Intelligence and Modules draw their own bar: it saves their camera layers too. */}

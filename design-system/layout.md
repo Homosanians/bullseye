@@ -8,7 +8,7 @@ The numbers live in `web/src/breakpoints.ts`; a style sheet repeats them by hand
 |---|---|---|---|---|
 | Phone | < 600 (`PHONE_QUERY`) | One column | Bottom bar (`BottomNav`), `--shell-bottom` | Sheets instead of popovers and side panels; settings menu is its own page; tables become cards or keep dot, name, status; Live/Playback per [live-timeline](patterns/live-timeline.md#phone-layouts-of-live-and-playback) |
 | Tablet | 600–1023 | Desktop pages, narrower | Icon rail, names as tooltips | Side panels are modal; settings rows compact (control at the line's end); filter column folds |
-| Laptop | 1024–1439 | Desktop | Rail | Side panels dock from 1230 (Devices); content columns keep their max widths; to 1300 (`THUMBS_BOTTOM_MAX_PX`) one camera's other cameras lie under the picture ([live-timeline](patterns/live-timeline.md)) |
+| Laptop | 1024–1439 | Desktop | Rail | Side panels dock from 1230 (`PANEL_DOCK_MIN_PX`, `usePanelDocks`: Devices, Settings), modal below it; content columns keep their max widths; to 1300 (`THUMBS_BOTTOM_MAX_PX`) one camera's other cameras lie under the picture ([live-timeline](patterns/live-timeline.md)) |
 | Desktop | 1440–1919 | Desktop | Rail | The reference size; nothing grows past `--size-settings-content` in settings |
 | TV / wall | ≥ 1920 (`WIDE_MIN_PX`), 4K ≥ 2560 (`XWIDE_MIN_PX`) | Desktop | Rail | The Live grid's Auto columns: 1 / 2 / 3 / 4 / 5 by tier (`autoClassColumns`); chrome stays its size, the pictures take the room |
 
