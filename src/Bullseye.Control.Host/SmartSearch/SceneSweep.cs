@@ -31,9 +31,12 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
 
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.AiCategory);
 
+    /// <summary>The clock the sweeps are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by it.</summary>
+    public TimeProvider Pace { get; init; } = TimeProvider.System;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(Every, time);
+        using var timer = new PeriodicTimer(Every, Pace);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
