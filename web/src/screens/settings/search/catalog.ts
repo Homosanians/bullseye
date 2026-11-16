@@ -1000,6 +1000,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['ptz', 'autotrack', 'follow', 'zoom', 'size', 'closer', 'auto zoom'],
   },
   {
+    key: 'autotrack.prefer_people',
+    card: 'cameras.autotrack',
+    label: english.core.autotrackSettings.preferPeople,
+    help: english.core.autotrackSettings.preferPeopleInfo,
+    keywords: ['ptz', 'autotrack', 'follow', 'person', 'people', 'vehicle', 'car', 'priority', 'first'],
+  },
+  {
     key: 'autotrack.aim',
     card: 'cameras.autotrack',
     label: english.core.autotrackSettings.aim,

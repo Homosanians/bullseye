@@ -54,6 +54,7 @@ export const AUTOTRACK_GLOBAL_PATHS = [
   'autotrack.dead_zone',
   'autotrack.cooldown',
   'autotrack.zoom',
+  'autotrack.prefer_people',
   'autotrack.aim',
 ] as const;
 
@@ -165,6 +166,23 @@ function AutotrackZoom({ scope, layer }: { scope: SettingsScope; layer: Layer })
 }
 
 /**
+ * People first: a switch, on unless switched off, globally and on a camera alike. A filter's follow starts on a person before a
+ * vehicle, and a follow of a vehicle moves to a person who comes into view.
+ */
+function AutotrackPreferPeople({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const { t } = useTranslation('core');
+  return (
+    <OnOffSetting
+      scope={scope}
+      layer={layer}
+      path="autotrack.prefer_people"
+      label={t('autotrackSettings.preferPeople')}
+      info={t('autotrackSettings.preferPeopleInfo')}
+    />
+  );
+}
+
+/**
  * Which part of the followed target the camera aims at (`autotrack.aim`): stacked radios, globally and on a camera
  * alike, the chosen one's hint as the row's live line.
  */
@@ -202,6 +220,7 @@ export function AutotrackCard({ scope, open = false }: { scope: SettingsScope; o
       <AutotrackSwitch scope={scope} layer="global" />
       <AutotrackTimes scope={scope} layer="global" />
       <AutotrackAim scope={scope} layer="global" />
+      <AutotrackPreferPeople scope={scope} layer="global" />
       <AutotrackZoom scope={scope} layer="global" />
       <AutotrackAdvanced scope={scope} layer="global" open={open} />
     </SettingGroup>
@@ -660,6 +679,7 @@ export function AutotrackGroup({
       <ReturnPresetSetting scope={scope} presets={presets} />
       <AutotrackTimes scope={scope} layer="camera" />
       <AutotrackAim scope={scope} layer="camera" />
+      <AutotrackPreferPeople scope={scope} layer="camera" />
       {caps.offer.followZoom === true && !cannotTurn && (
         <AutotrackZoom scope={scope} layer="camera" />
       )}

@@ -169,6 +169,10 @@ public sealed class AutotrackService : BackgroundService
     /// <summary>The cameras followed now, or whose follow is still ending.</summary>
     public IReadOnlyCollection<string> Following => [.. _runners.Keys];
 
+    /// <summary>The detector label of the camera's follow when a filter started it and it is not ending, else null: what a person may take over.</summary>
+    public string? RuleFollowLabel(string cameraId) =>
+        _runners.TryGetValue(cameraId, out Runner? running) && running.Follow.Starter.FilterId is not null && !running.Finishing ? running.Follow.Label : null;
+
     /// <summary>
     /// Starts following the target at (<paramref name="x"/>, <paramref name="y"/>) of the camera's picture. <paramref name="released"/>, the starter's own hold of
     /// the camera (their tab), is let go first, so that it does not block autotrack, which holds the camera below a person. A follow still running on the camera
@@ -248,7 +252,9 @@ public sealed class AutotrackService : BackgroundService
     /// </summary>
     /// <param name="x">The track's last box centre from the left, sent with its id so an AI host that does not know <c>track_id</c> picks the same object.</param>
     /// <param name="y">The same from the top.</param>
-    public async Task<AutotrackRuleStart> StartRuleAsync(string cameraId, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken)
+    /// <param name="label">The track's detector label, for a person first (<c>autotrack.prefer_people</c>); null never moves a running follow.</param>
+    /// <param name="sightings">How many of the track's changes passed the filter; 0 never moves a running follow (<see cref="AutotrackTargets.MaySwitch"/>).</param>
+    public async Task<AutotrackRuleStart> StartRuleAsync(string cameraId, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken, string? label = null, int sightings = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentException.ThrowIfNullOrEmpty(trackId);
@@ -262,7 +268,16 @@ public sealed class AutotrackService : BackgroundService
         {
             if (_runners.TryGetValue(cameraId, out Runner? running))
             {
-                return new AutotrackRuleStart(AutotrackRuleOutcome.Running, running.Follow.TrackId);
+                AutotrackFollow follow = running.Follow;
+
+                // A person first: a filter's follow of a vehicle moves to a person who came into view. A person's click is never left.
+                if (follow.Starter.FilterId is null || running.Finishing || string.Equals(follow.TrackId, trackId, StringComparison.Ordinal)
+                    || !AutotrackTargets.MaySwitch(follow.Label, follow.Session.StartedAt, label, sightings, _time.GetUtcNow()))
+                {
+                    return new AutotrackRuleStart(AutotrackRuleOutcome.Running, follow.TrackId);
+                }
+
+                return await SwitchAsync(cameraId, running, trackId, x, y, starter, cancellationToken).ConfigureAwait(false);
             }
 
             if (_cameras.Find(cameraId) is not { } camera)
@@ -362,6 +377,84 @@ public sealed class AutotrackService : BackgroundService
 
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// A filter's follow moves to a person (<c>autotrack.prefer_people</c>), as a click replaces a target: the person's track picked by its id
+    /// first, and only then the old follow ended in its place, so it neither returns the camera, nor lets the lease go, nor starts a cooldown. A pick that fails
+    /// keeps the old follow as it was. The caller holds the camera's gate.
+    /// </summary>
+    private async Task<AutotrackRuleStart> SwitchAsync(string cameraId, Runner old, string trackId, double x, double y, AutotrackStarter starter, CancellationToken cancellationToken)
+    {
+        AutotrackFollow before = old.Follow;
+        var keep = new AutotrackRuleStart(AutotrackRuleOutcome.Running, before.TrackId);
+        if (_cameras.Find(cameraId) is not { } camera)
+        {
+            return keep;
+        }
+
+        EffectiveSettings settings = _settings.Resolve(cameraId).Settings;
+        PtzStepRoute route = await RouteAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        if (AutotrackApi.Off(camera, settings, _store.Capabilities(cameraId), route) is not null)
+        {
+            // The old follow ends by its own check of the settings.
+            return keep;
+        }
+
+        FollowReply? reply = null;
+        var request = new FollowRequest
+        {
+            CameraId = cameraId,
+            TrackId = trackId,
+            X = (float)Math.Clamp(x, 0, 1),
+            Y = (float)Math.Clamp(y, 0, 1),
+            AtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds(),
+            Labels = { AutotrackFollow.Labels },
+        };
+        AiOutcome outcome = await AiCallAsync(cameraId, PickLimit, async token => reply = await _ai.FollowAsync(request, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (outcome != AiOutcome.Answered || reply is null || reply.Refused.Length > 0 || reply.TrackId.Length == 0
+            || string.Equals(reply.TrackId, before.TrackId, StringComparison.Ordinal))
+        {
+            // A refusal leaves the AI host's follow as it was, and so does a pick of the track followed already.
+            return keep;
+        }
+
+        if (!string.Equals(reply.TrackId, trackId, StringComparison.Ordinal))
+        {
+            // An older AI host picked by the point, and another object: its follow of the old target is gone, so the old follow ends as a stop would.
+            old.RequestEnd(new Input.End(FollowEnd.Stopped, null, null));
+            return new AutotrackRuleStart(AutotrackRuleOutcome.NothingThere);
+        }
+
+        bool replaced = old.TryReplace();
+        old.RequestEnd(new Input.End(FollowEnd.Stopped, null, null));
+        await old.Ended.Task.ConfigureAwait(false);
+        if (!replaced)
+        {
+            // Its end was its own already (lost, or its longest): it let the camera go and stopped the AI host's follow. The next match starts afresh.
+            return new AutotrackRuleStart(AutotrackRuleOutcome.Cooldown);
+        }
+
+        try
+        {
+            await LaunchAsync(cameraId, reply, settings, route, starter, old.Holder, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PtzProblemException problem)
+        {
+            // The old follow left its place to this one, which did not start: the AI host follows nothing for us, and our lease goes (never a person's).
+            await AiCallAsync(cameraId, AiCallLimit, call => _ai.FollowAsync(new FollowRequest { CameraId = cameraId, Stop = true }, call), CancellationToken.None).ConfigureAwait(false);
+            if (problem.Type == Problems.PtzBusy)
+            {
+                return new AutotrackRuleStart(AutotrackRuleOutcome.Busy);
+            }
+
+            _leases.Release(cameraId, old.Holder);
+            return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
+        }
+
+        ControlLog.AutotrackSwitched(_logger, cameraId, before.TrackId, before.SubLabel ?? before.Label, reply.TrackId, reply.SubLabel.Length > 0 ? reply.SubLabel : reply.Label);
+        return new AutotrackRuleStart(AutotrackRuleOutcome.Started, reply.TrackId);
     }
 
     /// <summary>

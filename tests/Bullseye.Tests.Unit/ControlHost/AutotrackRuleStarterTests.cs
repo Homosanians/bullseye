@@ -6,6 +6,7 @@ using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
@@ -63,6 +64,11 @@ public class AutotrackRuleStarterTests
 
         public string TrackId(int n) => $"{Site}:{AnalysisResultsIngestTests.S1}:{n}";
 
+        /// <summary>Each track's label as fed, for an AI host that answers it.</summary>
+        public ConcurrentDictionary<string, string> Labels { get; } = new(StringComparer.Ordinal);
+
+        public string LabelOf(string trackId) => Labels.GetValueOrDefault(trackId, "person");
+
         public void Set(Dictionary<string, object> values)
         {
             SettingsSaveResult saved = Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", values.ToDictionary(pair => pair.Key, pair => JsonSerializer.SerializeToElement(pair.Value)));
@@ -73,6 +79,7 @@ public class AutotrackRuleStarterTests
         public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false)
         {
             DateTimeOffset now = Host.Time.GetUtcNow();
+            Labels[TrackId(n)] = label;
             var change = new TrackChange
             {
                 CameraId = camera,
@@ -126,6 +133,40 @@ public class AutotrackRuleStarterTests
             }
 
             Assert.True(done(), what);
+        }
+
+        /// <summary>
+        /// A change of track <paramref name="n"/> (its confirmation first, then a zone entry), sent again until it fires: a change while a start is under way
+        /// on the camera is dropped, not queued. Every change before it on the bus was then handled.
+        /// </summary>
+        public async Task FireAsync(int n, string label = "person")
+        {
+            int before = FiringsOf(n).Count;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                await Starter.SettledAsync();
+                if (!Labels.ContainsKey(TrackId(n)))
+                {
+                    Track("confirmed", n, label);
+                }
+                else
+                {
+                    Track("updated", n, label, attempt % 2 == 0 ? Lawn : Drive);
+                }
+
+                for (int i = 0; i < 50 && FiringsOf(n).Count == before; i++)
+                {
+                    await Starter.SettledAsync();
+                    await Task.Delay(10);
+                }
+
+                if (FiringsOf(n).Count > before)
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail($"track {n} fired");
         }
 
         /// <summary>Waits until track <paramref name="n"/> has fired: every change before it on the bus was handled.</summary>
@@ -665,6 +706,138 @@ public class AutotrackRuleStarterTests
 
         Assert.Equal(rig.Filter, read.FilterId);
         Assert.False(read.Covers);
+    }
+
+    /// <summary>
+    /// The owner's follow of anything (2026-11-16): a filter that takes every object at the gate, an AI host that answers each track's own label, and one that
+    /// has nothing at a point (so a lost follow does not retake another object meanwhile).
+    /// </summary>
+    private static async Task<Rig> AnythingRigAsync()
+    {
+        Rig rig = await RigAsync(withRule: false);
+        Filter anything = rig.Host.Services.GetRequiredService<FilterStore>().AddPublic("admin", "Anything at the gate", new FilterConditions([new CameraCondition(Pick.Only("gate"))])).Filter!;
+        using HttpResponseMessage made = await rig.AddRuleAsync(anything.Id);
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        rig.Set(new() { ["autotrack.lost_after"] = 60 });
+        rig.Ai.FollowReply = request => request.Stop ? new FollowReply()
+            : request.TrackId.Length == 0 ? new FollowReply { Refused = "nothing_there" }
+            : new FollowReply { TrackId = request.TrackId, Label = rig.LabelOf(request.TrackId), Box = new FrameBox { X1 = 0.6f, Y1 = 0.4f, X2 = 0.7f, Y2 = 0.8f } };
+        return rig;
+    }
+
+    [Fact]
+    public async Task A_followed_car_gives_way_to_a_person_seen_twice_after_the_least_time_on_it()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+
+        // Seen once: not yet. Seen twice, but the car was only just reached: not yet.
+        await rig.FireAsync(2);
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        await rig.FireAsync(2);
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        Assert.All(rig.FiringsOf(2), firing => Assert.Equal((AutotrackRuleOutcome.Running, rig.TrackId(1)), (firing.Outcome, firing.FollowedTrackId)));
+
+        // Past the least time on the car, the person's next change moves the follow to them.
+        rig.Host.Time.Advance(AutotrackTargets.MinOnTarget + TimeSpan.FromSeconds(1));
+        await rig.FireAsync(2);
+        await rig.UntilAsync(() => rig.Autotrack.State("gate").TrackId == rig.TrackId(2), "the follow moved to the person");
+
+        Assert.Equal(AutotrackRuleOutcome.Started, rig.FiringsOf(2)[^1].Outcome);
+        Assert.Equal((rig.TrackId(1), "stopped"), (rig.Last("ended")!.TrackId, rig.Last("ended")!.Reason));
+        Assert.Equal((rig.TrackId(2), "filter"), (rig.Last("started")!.TrackId, rig.Last("started")!.StartedBy));
+
+        // In the old follow's place: the camera kept at autotrack's priority, the AI host never told to stop, no cooldown left behind.
+        Assert.Equal(PtzLeases.AutotrackPriority, rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate")!.Priority);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.Stop);
+        Assert.False(rig.Autotrack.WaitingForReturn("gate"));
+        Assert.Contains(rig.Host.Logs.Lines, line => line.ToString().Contains($"moved from track {rig.TrackId(1)}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_followed_person_stays_followed_when_a_car_appears()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the person followed");
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(10));
+
+        // The car's changes ask for the person followed already: nothing to say. A later person's change closes the check.
+        rig.Track("confirmed", 2, "vehicle");
+        rig.Track("updated", 2, "vehicle", Drive);
+        await rig.FireAsync(3);
+
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
+        Assert.Single(rig.Changes, change => change.State == "started");
+    }
+
+    [Fact]
+    public async Task Two_people_do_not_take_the_follow_from_each_other()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the first person followed");
+
+        for (int round = 0; round < 3; round++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromSeconds(4));
+            await rig.FireAsync(2);
+            rig.Track("updated", 1, entered: round % 2 == 0 ? Lawn : Drive);
+        }
+
+        await rig.FireAsync(3);
+
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2) || request.TrackId == rig.TrackId(3));
+        Assert.Single(rig.Changes, change => change.State == "started");
+        Assert.All(rig.FiringsOf(2).Concat(rig.FiringsOf(3)), firing => Assert.Equal((AutotrackRuleOutcome.Running, rig.TrackId(1)), (firing.Outcome, firing.FollowedTrackId)));
+    }
+
+    [Fact]
+    public async Task With_a_car_and_a_person_both_in_view_the_follow_starts_on_the_person()
+    {
+        await using Rig rig = await AnythingRigAsync();
+
+        // A person holds the camera while both come into view: neither starts.
+        using (var move = new HttpRequestMessage(HttpMethod.Post, "api/v1/devices/gate/ptz/move") { Content = JsonContent.Create(new { pan = 0.5, tilt = 0, zoom = 0 }) })
+        {
+            move.Headers.Add("X-Bullseye-Ptz-Client", "tab-1");
+            using HttpResponseMessage moved = await rig.Client.SendAsync(move);
+            Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
+        }
+
+        await rig.FireAsync(1, "vehicle");
+        await rig.FireAsync(2);
+        Assert.Equal(AutotrackRuleOutcome.Busy, rig.FiringsOf(2)[^1].Outcome);
+        Assert.Null(rig.Last("started"));
+
+        // Their hold run out, the car's change comes first: the person is followed.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(16));
+        await rig.Starter.SettledAsync();
+        rig.Track("updated", 1, "vehicle", Drive);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "a follow started");
+
+        Assert.Equal(rig.TrackId(2), rig.Last("started")!.TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(1));
+    }
+
+    [Fact]
+    public async Task With_people_first_switched_off_a_followed_car_is_kept()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Set(new() { ["autotrack.prefer_people"] = false });
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(5));
+
+        await rig.FireAsync(2);
+        await rig.FireAsync(2);
+        await rig.FireAsync(2);
+
+        Assert.Equal(rig.TrackId(1), rig.Autotrack.State("gate").TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
     }
 
     private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters, bool Covers = true, bool WaitingForReturn = false);

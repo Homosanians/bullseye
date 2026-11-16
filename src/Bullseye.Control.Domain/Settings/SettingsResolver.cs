@@ -160,6 +160,7 @@ public static class SettingsResolver
             AutotrackMaxDuration = pass.Value(SettingCatalog.AutotrackMaxDuration, layer => layer.AutotrackMaxDuration, defaults.AutotrackMaxDuration),
             AutotrackReturnPreset = pass.Reference(SettingCatalog.AutotrackReturnPreset, layer => layer.AutotrackReturnPreset, defaults.AutotrackReturnPreset),
             AutotrackZoom = pass.Value(SettingCatalog.AutotrackZoom, layer => layer.AutotrackZoom, defaults.AutotrackZoom),
+            AutotrackPreferPeople = pass.Value(SettingCatalog.AutotrackPreferPeople, layer => layer.AutotrackPreferPeople, defaults.AutotrackPreferPeople),
             SmartSearch = pass.Value(SettingCatalog.SmartSearch, layer => layer.SmartSearch, defaults.SmartSearch),
             SmartSearchSceneInterval = pass.Value(SettingCatalog.SmartSearchSceneInterval, layer => layer.SmartSearchSceneInterval, defaults.SmartSearchSceneInterval),
             SmartSearchSceneEventGap = pass.Value(SettingCatalog.SmartSearchSceneEventGap, layer => layer.SmartSearchSceneEventGap, defaults.SmartSearchSceneEventGap),

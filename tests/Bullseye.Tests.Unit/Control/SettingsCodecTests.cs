@@ -123,6 +123,7 @@ public class SettingsCodecTests
         [SettingPaths.AutotrackMaxDuration] = "120",
         [SettingPaths.AutotrackReturnPreset] = "\"slot:2\"",
         [SettingPaths.AutotrackZoom] = "true",
+        [SettingPaths.AutotrackPreferPeople] = "false",
         [SettingPaths.SmartSearch] = "true",
         [SettingPaths.SmartSearchSceneInterval] = "600",
         [SettingPaths.SmartSearchSceneEventGap] = "60",

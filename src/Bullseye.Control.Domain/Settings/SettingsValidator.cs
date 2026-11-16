@@ -422,6 +422,7 @@ public static class SettingsValidator
         check.Level(SettingCatalog.AutotrackReturnPreset, layer.AutotrackReturnPreset is not null);
         check.PresetKey(SettingPaths.AutotrackReturnPreset, layer.AutotrackReturnPreset);
         check.Level(SettingCatalog.AutotrackZoom, layer.AutotrackZoom is not null);
+        check.Level(SettingCatalog.AutotrackPreferPeople, layer.AutotrackPreferPeople is not null);
         check.Level(SettingCatalog.SmartSearch, layer.SmartSearch is not null);
         check.Level(SettingCatalog.SmartSearchSceneInterval, layer.SmartSearchSceneInterval is not null);
         if (layer.SmartSearchSceneInterval != TimeSpan.Zero)

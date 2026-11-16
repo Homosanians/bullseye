@@ -948,6 +948,9 @@ export const english = {
       zoom: 'Zoom to keep the size',
       zoomInfo:
         "While following, the camera zooms in on a small person or vehicle and out of a large one, so it fills about a third of the picture's height. It zooms only while the target is in the middle, and all the way out when it loses the target, before it goes back. Only on cameras that zoom. Off unless switched on.",
+      preferPeople: 'People first',
+      preferPeopleInfo:
+        'When a filter starts follows and people and vehicles are in view together, the camera follows a person first. A follow of a vehicle moves to a person who stays in view for a moment; a follow of a person stays on that person. On unless switched off.',
       advanced: 'Advanced',
       deadZone: 'Dead zone',
       deadZoneInfo:
