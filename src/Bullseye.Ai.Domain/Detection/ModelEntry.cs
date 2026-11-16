@@ -46,6 +46,7 @@ namespace Bullseye.Ai.Domain.Detection;
 /// other models.
 /// </param>
 /// <param name="TextOrder">A CTC plate reader's output order: <c>ltr</c> (its frames read left to right) or <c>rtl</c>; null for other models.</param>
+/// <param name="GateCalibrated">Whether a CTC plate reader's <see cref="Gate"/> was calibrated on real plates; until it is, its reads never alert.</param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -62,7 +63,8 @@ public sealed record ModelEntry(
     string? Pad = null,
     string? EmbedModel = null,
     double Gate = 0,
-    string? TextOrder = null)
+    string? TextOrder = null,
+    bool GateCalibrated = false)
 {
     /// <summary>The task of the detector, and of an entry that names none.</summary>
     public const string DetectTask = "detect";

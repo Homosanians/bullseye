@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Plates;
 
@@ -23,7 +24,7 @@ public static class PlateModelFiles
     };
 
     /// <summary>Loads both models. Throws <see cref="DetectorLoadException"/> with the reason when one is missing, altered or does not load.</summary>
-    public static PlateStages Load(string directory, DetectorOptions options, CancellationToken cancellation)
+    public static PlateStages Load(string directory, DetectorOptions options, CancellationToken cancellation, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(options);
@@ -31,7 +32,7 @@ public static class PlateModelFiles
         (ModelEntry finderEntry, string finderPath) = Pick(entries, directory, PlateModule.DetectTask, PlateDetectorFamily.Name);
         (ModelEntry readerEntry, string readerPath) = Pick(entries, directory, PlateModule.ReadTask, PlateOcrFamily.Name);
         Calibrated(readerEntry);
-        IReadOnlyList<IPlateSequenceReader> sequences = SequenceReaders(entries, directory, options);
+        IReadOnlyList<IPlateSequenceReader> sequences = SequenceReaders(entries, directory, options, logger);
         IPlateFinder finder = PlateDetectorFamily.Create(finderEntry, finderPath, options, cancellation);
         try
         {
@@ -47,9 +48,10 @@ public static class PlateModelFiles
     /// <summary>
     /// The CTC readers of other scripts the control host sent (<see cref="PlateCtcFamily"/>), the last sent of each name, in the order
     /// sent; none when it sent none, and their formats are then passed over as before. Each file is checked by its hash now and opened at
-    /// its first plate. Throws <see cref="DetectorLoadException"/> when one's file is missing or altered, or its entry lacks what it needs.
+    /// its first plate. They are optional: one whose file is missing or altered, or whose entry lacks what it needs, is left out with a
+    /// warning, and the finder and the fixed-slot reader load as before.
     /// </summary>
-    internal static IReadOnlyList<IPlateSequenceReader> SequenceReaders(IReadOnlyList<ModelEntry> entries, string directory, DetectorOptions options)
+    internal static IReadOnlyList<IPlateSequenceReader> SequenceReaders(IReadOnlyList<ModelEntry> entries, string directory, DetectorOptions options, ILogger? logger = null)
     {
         ModelEntry[] sent = [.. entries
             .Select((entry, order) => (Entry: entry, Order: order))
@@ -58,7 +60,23 @@ public static class PlateModelFiles
             .Select(group => group.Last())
             .OrderBy(each => each.Order)
             .Select(each => each.Entry)];
-        return [.. sent.Select(entry => PlateCtcFamily.Lazy(entry, Checked(entry, directory, PlateModule.ReadTask), options))];
+        var readers = new List<IPlateSequenceReader>();
+        foreach (ModelEntry entry in sent)
+        {
+            try
+            {
+                readers.Add(PlateCtcFamily.Lazy(entry, Checked(entry, directory, PlateModule.ReadTask), options, logger));
+            }
+            catch (DetectorLoadException error)
+            {
+                if (logger is not null)
+                {
+                    InferenceLog.OptionalModelLeftOut(logger, entry.Name, error.Message);
+                }
+            }
+        }
+
+        return readers;
     }
 
     /// <summary>

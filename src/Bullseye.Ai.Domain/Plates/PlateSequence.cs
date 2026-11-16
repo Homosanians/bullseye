@@ -64,9 +64,18 @@ public interface IPlateSequenceReader : IDisposable
     /// <summary>The largest gap a format may have to be its read's: the reader's calibration, from its catalogue entry.</summary>
     double Gate { get; }
 
+    /// <summary>Whether <see cref="Gate"/> was calibrated on real plates (its entry's <c>gateCalibrated</c>); until it is, its reads never alert.</summary>
+    bool Calibrated { get; }
+
     /// <summary>Reads the plate at <paramref name="plate"/> (the frame's pixels): every frame's log-probabilities, for the formats to be decoded from.</summary>
     PlateSequence Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
 }
+
+/// <summary>
+/// The reader that decided a read when it is not the job's fixed-slot reader (a CTC reader of another script): its model and version, and
+/// whether its gate is calibrated on real plates. Recorded in the read's value, so the truth of who read it is kept.
+/// </summary>
+public sealed record PlateDecider(string Model, string ModelVersion, bool Calibrated);
 
 /// <summary>
 /// Which reader reads a format (the plate scripts spike's "per-script reader chosen by the camera's formats"), decided by

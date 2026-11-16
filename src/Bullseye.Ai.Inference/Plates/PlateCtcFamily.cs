@@ -2,6 +2,7 @@ using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Plates;
 using Bullseye.Ai.Domain.Tier2;
+using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
@@ -13,15 +14,18 @@ namespace Bullseye.Ai.Inference.Plates;
 /// <list type="bullet">
 /// <item>Input: the plate, a little wider than the detector's box (<see cref="PlateOcrFamily.Widen"/>), grey (OpenCV's weights), resized
 /// to the entry's <c>inputHeight</c> keeping its shape, its width at least half the height and at most the entry's <c>inputWidth</c>
-/// (<see cref="WidthFor"/>), bilinear; each value times <c>scale</c>, less <c>mean</c>, over <c>std</c> (one value each); <c>[1, 1, h, w]</c>
+/// (<see cref="WidthFor"/>), bilinear, then padded on the right with its last column up to a multiple of <see cref="WidthStep"/>
+/// (<see cref="PaddedWidth"/>, as EasyOCR pads), so a device that compiles per shape compiles a bounded set; each value times <c>scale</c>, less <c>mean</c>, over <c>std</c> (one value each); <c>[1, 1, h, w]</c>
 /// float. The spike resized with cubic interpolation; bilinear read its invented Cyrillic set the same (295 of 300 through the gate, none
 /// wrong, 2026-11-16).</item>
 /// <item>Output: <c>[1, frames, classes]</c> probabilities (softmax), the blank first and then the entry's <c>alphabet</c>, whose length is
 /// the classes less one; the entry's first <c>outputNames</c>, or the model's first output. Its frames read as the entry's
 /// <c>textOrder</c> says: <c>ltr</c>, or <c>rtl</c> for a reader of a mirrored line, whose frames are reversed.</item>
-/// <item>Its <c>gate</c> is its calibration: the largest gap a format may have to be its read's.</item>
+/// <item>Its <c>gate</c> is its calibration: the largest gap a format may have to be its read's; <c>gateCalibrated</c> says whether it was
+/// set on real plates (until then its reads never alert).</item>
 /// </list>
-/// The reader is opened at its first plate (<see cref="Lazy"/>), so a box with no format that needs it never holds its session.
+/// The reader is opened at its first plate (<see cref="Lazy"/>), so a box with no format that needs it never holds its session. A reader
+/// that cannot be opened is left out for good, logged once: it never fails a plate job, and is never tried again on the next plate.
 /// </summary>
 public static class PlateCtcFamily
 {
@@ -33,6 +37,9 @@ public static class PlateCtcFamily
     public const string LeftToRight = "ltr";
 
     public const string RightToLeft = "rtl";
+
+    /// <summary>The input's width is padded up to a multiple of this.</summary>
+    public const int WidthStep = 32;
 
     /// <summary>Throws <see cref="DetectorLoadException"/> when the entry lacks what the family needs.</summary>
     public static void Check(ModelEntry entry)
@@ -49,12 +56,12 @@ public static class PlateCtcFamily
     }
 
     /// <summary>The entry's reader, its file opened at its first read. Throws <see cref="DetectorLoadException"/> when the entry lacks what it needs.</summary>
-    public static IPlateSequenceReader Lazy(ModelEntry entry, string path, DetectorOptions options)
+    public static IPlateSequenceReader Lazy(ModelEntry entry, string path, DetectorOptions options, ILogger? logger = null)
     {
         Check(entry);
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(options);
-        return new LazyReader(entry, path, options);
+        return new LazyReader(entry, path, options, logger);
     }
 
     /// <summary>Loads the entry's file now. Throws <see cref="DetectorLoadException"/> when the entry lacks what it needs, or no device takes it.</summary>
@@ -75,12 +82,16 @@ public static class PlateCtcFamily
     public static int WidthFor(PixelRect part, int height, int widest) =>
         part.Height <= 0 ? height / 2 : Math.Clamp((int)Math.Ceiling(height * (double)part.Width / part.Height), height / 2, widest);
 
+    /// <summary>The input's width with its padding: <paramref name="width"/> up to a multiple of <see cref="WidthStep"/>, at most <paramref name="widest"/>.</summary>
+    public static int PaddedWidth(int width, int widest) => Math.Max(width, Math.Min(widest, (width + WidthStep - 1) / WidthStep * WidthStep));
+
     /// <summary>
-    /// A part of a packed BGR frame as <paramref name="width"/> × <paramref name="height"/> normalised grey values, rows of pixels: each
-    /// pixel grey as OpenCV makes it (rounded), resized bilinear with OpenCV's pixel centres (rounded), then times
-    /// <paramref name="scale"/>, less <paramref name="mean"/>, over <paramref name="std"/>.
+    /// A part of a packed BGR frame as <paramref name="width"/> × <paramref name="height"/> normalised grey values in rows of
+    /// <paramref name="padded"/>, the columns after <paramref name="width"/> its last column again: each pixel grey as OpenCV makes it
+    /// (rounded), resized bilinear with OpenCV's pixel centres (rounded), then times <paramref name="scale"/>, less <paramref name="mean"/>,
+    /// over <paramref name="std"/>.
     /// </summary>
-    public static void Fill(ReadOnlySpan<byte> bgr, int frameWidth, PixelRect part, Span<float> image, int width, int height, float scale, float mean, float std)
+    public static void Fill(ReadOnlySpan<byte> bgr, int frameWidth, PixelRect part, Span<float> image, int width, int padded, int height, float scale, float mean, float std)
     {
         int stride = frameWidth * 3;
         for (int y = 0; y < height; y++)
@@ -99,8 +110,10 @@ public static class PlateCtcFamily
                 float upper = GreyAt(bgr, top + (x0 * 3)) + ((GreyAt(bgr, top + (x1 * 3)) - GreyAt(bgr, top + (x0 * 3))) * tx);
                 float lower = GreyAt(bgr, bottom + (x0 * 3)) + ((GreyAt(bgr, bottom + (x1 * 3)) - GreyAt(bgr, bottom + (x0 * 3))) * tx);
                 int value = Math.Clamp((int)MathF.Round(upper + ((lower - upper) * ty)), 0, 255);
-                image[(y * width) + x] = ((value * scale) - mean) / std;
+                image[(y * padded) + x] = ((value * scale) - mean) / std;
             }
+
+            image.Slice((y * padded) + width, padded - width).Fill(image[(y * padded) + width - 1]);
         }
     }
 
@@ -136,9 +149,10 @@ public static class PlateCtcFamily
     private static int GreyAt(ReadOnlySpan<byte> bgr, int at) => ((bgr[at] * 1868) + (bgr[at + 1] * 9617) + (bgr[at + 2] * 4899) + 8192) >> 14;
 
     /// <summary>The entry's reader, its session opened at its first read and kept until it is disposed.</summary>
-    private sealed class LazyReader(ModelEntry entry, string path, DetectorOptions options) : IPlateSequenceReader
+    private sealed class LazyReader(ModelEntry entry, string path, DetectorOptions options, ILogger? logger) : IPlateSequenceReader
     {
         private IPlateSequenceReader? _loaded;
+        private bool _failed;
 
         public string Model => entry.Name;
 
@@ -148,9 +162,34 @@ public static class PlateCtcFamily
 
         public double Gate => entry.Gate;
 
+        public bool Calibrated => entry.GateCalibrated;
+
+        /// <summary>The plate's frames; none (no format fits) when the reader cannot be opened, which is tried once and logged once.</summary>
         public PlateSequence Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
         {
-            _loaded ??= Create(entry, path, options, cancellation);
+            if (_failed)
+            {
+                return new PlateSequence(Alphabet, 0, []);
+            }
+
+            if (_loaded is null)
+            {
+                try
+                {
+                    _loaded = Create(entry, path, options, cancellation);
+                }
+                catch (DetectorLoadException error)
+                {
+                    _failed = true;
+                    if (logger is not null)
+                    {
+                        InferenceLog.OptionalModelLeftOut(logger, entry.Name, error.Message);
+                    }
+
+                    return new PlateSequence(Alphabet, 0, []);
+                }
+            }
+
             return _loaded.Read(frame, plate, cancellation);
         }
 
@@ -198,6 +237,8 @@ public static class PlateCtcFamily
 
         public double Gate => _entry.Gate;
 
+        public bool Calibrated => _entry.GateCalibrated;
+
         public PlateSequence Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);
@@ -207,9 +248,9 @@ public static class PlateCtcFamily
                 return new PlateSequence(Alphabet, 0, []);
             }
 
-            int width = WidthFor(part, _entry.InputHeight, _entry.InputWidth);
-            Fill(frame.Bgr.Span, frame.Width, part, _image, width, _entry.InputHeight, _entry.Scale, _entry.Mean![0], _entry.Std![0]);
-            return Infer(_image, width, cancellation);
+            int width = WidthFor(part, _entry.InputHeight, _entry.InputWidth), padded = PaddedWidth(width, _entry.InputWidth);
+            Fill(frame.Bgr.Span, frame.Width, part, _image, width, padded, _entry.InputHeight, _entry.Scale, _entry.Mean![0], _entry.Std![0]);
+            return Infer(_image, padded, cancellation);
         }
 
         public PlateSequence Infer(float[] image, int width, CancellationToken cancellation)

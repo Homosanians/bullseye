@@ -89,9 +89,62 @@ public sealed class PlateModelFilesTests : IDisposable
             reader.Dispose();
         }
 
-        System.IO.File.WriteAllText(Path.Combine(_cache, other + ".onnx"), "changed on disk");
-        DetectorLoadException altered = Assert.Throws<DetectorLoadException>(() => PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions()));
-        Assert.Contains("SHA-256", altered.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_altered_optional_reader_is_left_out_with_a_warning_and_the_plates_still_load_their_own()
+    {
+        string cyrillic = File("cyrillic reader"), other = File("other reader");
+        List(Ctc("cyr", cyrillic), Ctc("cyr-2", other));
+        System.IO.File.WriteAllText(Path.Combine(_cache, cyrillic + ".onnx"), "changed on disk");
+        var log = new CountingLogger();
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.IPlateSequenceReader> readers = PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions(), log);
+
+        Assert.Equal(["cyr-2"], readers.Select(reader => reader.Model));
+        Assert.Equal(1, log.Warnings);
+        Assert.Contains("SHA-256", log.Last, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_reader_that_cannot_be_opened_is_tried_once_logged_once_and_reads_nothing()
+    {
+        // No device of the order takes it (a device this build does not know: the unit tests load no runtime), so opening it fails. The plate job goes on with no CTC read, and the next plate does not try again.
+        List(Ctc("cyr", File("not a model")));
+        var log = new CountingLogger();
+        Bullseye.Ai.Domain.Plates.IPlateSequenceReader reader = Assert.Single(
+            PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions { DeviceOrder = ["no-such-device"] }, log));
+        var frame = new Bullseye.Ai.Domain.Decode.DecodedFrame(DateTimeOffset.UnixEpoch, 64, 32, new byte[64 * 32 * 3], new Bullseye.Ai.Domain.Frames.GreyPlane(16, 16, new byte[256]));
+
+        for (int plate = 0; plate < 3; plate++)
+        {
+            Assert.Equal(0, reader.Read(frame, new Bullseye.Ai.Domain.Tier2.PixelRect(4, 4, 40, 10), default).Frames);
+        }
+
+        Assert.Equal(1, log.Warnings);
+        reader.Dispose();
+    }
+
+    /// <summary>Counts the warnings written to it.</summary>
+    private sealed class CountingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public int Warnings { get; private set; }
+
+        public string Last { get; private set; } = string.Empty;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings++;
+                Last = formatter(state, exception);
+            }
+        }
     }
 
     [Fact]

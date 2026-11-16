@@ -64,18 +64,20 @@ public static partial class PlateDecoder
         {
             if (format.Unreadable(characters).Length == 0 && SequenceFit(probabilities, frames, classes, characters, format) is { } fit)
             {
-                fits.Add((format, fit.Read, Math.Max(0, (free - fit.Score) / frames)));
+                // The raw gap ranks the formats: pooling can score a format above the reader's own best path, and that difference counts.
+                fits.Add((format, fit.Read, (free - fit.Score) / frames));
             }
         }
 
+        // Floored at 0 only for the gate and as the gap reported.
         double least = fits.Count == 0 ? double.PositiveInfinity : fits.Min(fit => fit.Gap);
-        if (!(least <= gate))
+        if (!(Math.Max(0, least) <= gate))
         {
-            return new PlateDecoded(own, null, least);
+            return new PlateDecoded(own, null, Math.Max(0, least));
         }
 
-        (PlateFormat won, PlateRead read, double gap) = fits.First(fit => fit.Gap <= Math.Min(gate, least + TieMargin));
-        return new PlateDecoded(read, won, gap);
+        (PlateFormat won, PlateRead read, double gap) = fits.First(fit => fit.Gap <= least + TieMargin && Math.Max(0, fit.Gap) <= gate);
+        return new PlateDecoded(read, won, Math.Max(0, gap));
     }
 
     /// <summary>The format's best template on these frames: its read and score; null when no template can be read from them.</summary>

@@ -88,7 +88,7 @@ public sealed class PlateCyrillicReaderTests(ITestOutputHelper output)
     }
 
     /// <summary>What the second test measured on the build PC (2026-11-16, CPU), and how far a run may stray from it.</summary>
-    private const int MeasuredExact = 93, MeasuredWrong = 4, Tolerance = 6;
+    private const int MeasuredExact = 92, MeasuredWrong = 6, Tolerance = 6;
 
     private static PlateTier2Family Family(bool sequence)
     {

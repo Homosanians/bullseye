@@ -15,6 +15,12 @@ public sealed class PlateCtcFamilyTests
         Assert.Equal(32, PlateCtcFamily.WidthFor(new PixelRect(0, 0, 10, 40), 64, 512));
         Assert.Equal(512, PlateCtcFamily.WidthFor(new PixelRect(0, 0, 1000, 20), 64, 512));
         Assert.Equal(98, PlateCtcFamily.WidthFor(new PixelRect(0, 0, 91, 60), 64, 512));
+
+        // Padded up to a multiple of 32, so a device that compiles per shape compiles at most 16 of them.
+        Assert.Equal(128, PlateCtcFamily.PaddedWidth(98, 512));
+        Assert.Equal(320, PlateCtcFamily.PaddedWidth(320, 512));
+        Assert.Equal(512, PlateCtcFamily.PaddedWidth(500, 512));
+        Assert.Equal(500, PlateCtcFamily.PaddedWidth(500, 490));
     }
 
     [Fact]
@@ -32,12 +38,16 @@ public sealed class PlateCtcFamilyTests
             }
         }
 
-        float[] image = new float[Width * Height];
-        PlateCtcFamily.Fill(bgr, Width, new PixelRect(0, 0, Width, Height), image, Width, Height, 1 / 255f, 0.5f, 0.5f);
+        // Rows of 6: the two columns after the plate repeat its last column.
+        const int Padded = 6;
+        float[] image = new float[Padded * Height];
+        PlateCtcFamily.Fill(bgr, Width, new PixelRect(0, 0, Width, Height), image, Width, Padded, Height, 1 / 255f, 0.5f, 0.5f);
 
         Assert.Equal(1f, image[0], 5);
         Assert.Equal(((76 / 255f) - 0.5f) / 0.5f, image[3], 5);
-        Assert.Equal(image[3], image[7], 5);
+        Assert.Equal(image[3], image[5], 5);
+        Assert.Equal(image[3], image[Padded + 3], 5);
+        Assert.Equal(1f, image[Padded], 5);
     }
 
     [Fact]

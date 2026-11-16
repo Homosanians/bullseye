@@ -145,12 +145,31 @@ public sealed class PlateReaderChoiceTests
             Assert.Equal("1234ӨБA", value.RootElement.GetProperty("text").GetString());
             Assert.Equal("mn-car", value.RootElement.GetProperty("format").GetString());
             Assert.Equal("cyrillic", value.RootElement.GetProperty("script").GetString());
+
+            // Who decided is recorded, and that its gate is uncalibrated: kept and searchable, held below any confidence setting, so it
+            // never makes a watch-list match or a notice.
+            Assert.Equal("easyocr-cyrillic-g2", value.RootElement.GetProperty("reader").GetString());
+            Assert.Equal("1", value.RootElement.GetProperty("readerVersion").GetString());
+            Assert.False(value.RootElement.GetProperty("calibrated").GetBoolean());
         }
 
+        Assert.Equal(PlateTier2Family.UnknownFormatConfidence, finding.Confidence);
+
         Assert.Equal(1, mongolian.Reads);
-        Assert.Equal(finding.ValueJson, Assert.Single(models.Conclude([finding, finding])).ValueJson);
+        Tier2Conclusion concluded = Assert.Single(models.Conclude([finding, finding]));
+        Assert.Equal(finding.ValueJson, concluded.ValueJson);
+        Assert.True(concluded.Confidence <= PlateTier2Family.UnknownFormatConfidence);
         // The job's model stays the finder's and the fixed-slot reader's, so installing the Cyrillic reader makes no Russian read stale.
         Assert.Equal("finder+fake-plate-ocr", models.Model);
+    }
+
+    [Fact]
+    public void A_fixed_slot_read_names_no_reader_and_a_calibrated_one_names_its_reader_only()
+    {
+        Assert.Equal("""{"text":"A12","format":"unknown"}""", PlateTier2Family.ValueJson("A12", null));
+        Assert.Equal(
+            """{"text":"A12","format":"unknown","reader":"r","readerVersion":"2"}""",
+            PlateTier2Family.ValueJson("A12", null, new PlateDecider("r", "2", Calibrated: true)));
     }
 
     [Fact]
@@ -235,6 +254,8 @@ public sealed class PlateReaderChoiceTests
         public string Alphabet => Cyrillic.Alphabet!;
 
         public double Gate => 0.1;
+
+        public bool Calibrated => false;
 
         public PlateSequence Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
         {

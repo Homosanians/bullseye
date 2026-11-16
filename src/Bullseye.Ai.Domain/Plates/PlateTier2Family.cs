@@ -148,12 +148,14 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
-    /// that fits no format has the format <c>unknown</c> and no country.
+    /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
+    /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
+    /// gate is uncalibrated, so the UI can say so.
     /// </summary>
-    public static string ValueJson(string text, PlateFormat? format)
+    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var value = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
+        var value = new Dictionary<string, object>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
         if (format is { Country.Length: > 0 })
         {
             value["country"] = format.Country;
@@ -165,12 +167,25 @@ public sealed class PlateTier2Family : ITier2Family
             value["script"] = format.Script;
         }
 
+        if (decider is not null)
+        {
+            value["reader"] = decider.Model;
+            value["readerVersion"] = decider.ModelVersion;
+            if (!decider.Calibrated)
+            {
+                value["calibrated"] = false;
+            }
+        }
+
         return JsonSerializer.Serialize(value);
     }
 
-    /// <summary>A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format.</summary>
-    private static double Stored(PlateDecoded decoded, double confidence) =>
-        decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
+    /// <summary>
+    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format or its reader's gate is
+    /// uncalibrated (kept and searchable, never a watch-list match or a notice).
+    /// </summary>
+    private static double Stored(PlateDecoded decoded, double confidence, PlateDecider? decider) =>
+        decoded.Format is null || decider is { Calibrated: false } ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
 
     private sealed class Models(PlateStages stages, IReadOnlyList<PlateFormat> formats) : ITier2Models
     {
@@ -200,9 +215,10 @@ public sealed class PlateTier2Family : ITier2Family
             IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
             PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
             PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
+            PlateDecider? decider = null;
             if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
             {
-                decoded = other;
+                (decoded, decider) = other;
             }
 
             string text = decoded.Read.Text;
@@ -211,8 +227,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format), Stored(decoded, decoded.Read.Confidence), plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format)));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence, decider), plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider));
             return [finding];
         }
 
@@ -262,7 +278,7 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            return [new Tier2Conclusion(index, ValueJson(text, format), Stored(chosen.Value, voted.Confidence))];
+            return [new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence, chosen.Decider))];
         }
 
         /// <summary>
@@ -270,7 +286,7 @@ public sealed class PlateTier2Family : ITier2Family
         /// (<see cref="PlateReaders"/>), in the readers' order: the first fit through its reader's gate, or null. A format the fixed-slot
         /// reader reads is never decoded here, so its reads stay exactly as they were (Russia's, read by cct-xs-v2).
         /// </summary>
-        private PlateDecoded? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet, CancellationToken cancellation)
+        private (PlateDecoded Decoded, PlateDecider Decider)? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet, CancellationToken cancellation)
         {
             IReadOnlyList<IPlateSequenceReader> readers = stages.SequenceReaders;
             string[] alphabets = [.. readers.Select(reader => reader.Alphabet)];
@@ -287,7 +303,7 @@ public sealed class PlateTier2Family : ITier2Family
                 PlateDecoded decoded = PlateDecoder.DecodeSequence(readers[i].Read(frame.Frame, plate, cancellation), formats, readers[i].Gate);
                 if (decoded.Format is not null)
                 {
-                    return decoded;
+                    return (decoded, new PlateDecider(readers[i].Model, readers[i].ModelVersion, readers[i].Calibrated));
                 }
             }
 
@@ -318,6 +334,6 @@ public sealed class PlateTier2Family : ITier2Family
         }
 
         /// <summary>A frame's decoded read and its format's place in the admin's order (unknown last).</summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank);
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider);
     }
 }
