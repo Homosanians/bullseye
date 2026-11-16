@@ -1910,7 +1910,7 @@ function CheckboxListsPattern() {
 /** A model of the specimens: what a row of the library shows. */
 interface DsModel {
   name: string;
-  /** The muted second line: its version and output format. */
+  /** Its version: the wide form's muted second line (with its output format), the narrow form's details. */
   line: string;
   use: 'in_use' | 'fallback' | 'when_needed' | null;
   state: string;
@@ -1935,24 +1935,44 @@ function dsUseBadge(use: DsModel['use']) {
   }
 }
 
+/**
+ * A Do/Don't half is narrower than the library's five columns (672 px), so the specimen is the
+ * library's narrow form, as the page beside the settings menu or a phone draws it: one column, each
+ * row stacked, never a table that scrolls sideways. The wide form puts the same facts in columns
+ * (Model with its version under it, Use, State, Size, the action).
+ */
 const DS_MODEL_COLUMNS: readonly TableColumn<DsModel>[] = [
   {
     key: 'name',
     header: 'Model',
-    minWidth: 120,
-    render: (model) => <CellStack value={model.name} detail={model.line} />,
-  },
-  { key: 'use', header: 'Use', width: 120, render: (model) => dsUseBadge(model.use) },
-  { key: 'state', header: 'State', width: 104, render: (model) => model.state },
-  { key: 'size', header: 'Size', width: 80, render: (model) => model.size },
-  {
-    key: 'action',
-    header: 'Action',
-    hideHeader: true,
-    width: 200,
     render: (model) => (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-        {model.action}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-1)',
+          paddingBlock: 'var(--space-2)',
+          whiteSpace: 'normal',
+        }}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span style={{ color: 'var(--color-text-primary)' }}>{model.name}</span>
+          {dsUseBadge(model.use)}
+        </span>
+        <span
+          style={{
+            fontSize: 'var(--font-size-sm)',
+            lineHeight: 'var(--line-height-sm)',
+            color: 'var(--color-text-tertiary-small)',
+          }}
+        >
+          {model.state}, {model.size}
+        </span>
+        {model.action !== null && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            {model.action}
+          </span>
+        )}
       </div>
     ),
   },
@@ -1961,7 +1981,7 @@ const DS_MODEL_COLUMNS: readonly TableColumn<DsModel>[] = [
 const DS_DETECTORS: readonly DsModel[] = [
   {
     name: 'yolo26n',
-    line: 'Version 2026-11-02-88690e11, YOLO, end to end',
+    line: '2026-11-02-88690e11',
     use: 'in_use',
     state: 'Built in',
     size: '9.94 MB',
@@ -1969,7 +1989,7 @@ const DS_DETECTORS: readonly DsModel[] = [
   },
   {
     name: 'dfine-n',
-    line: 'Version 2026-10-25-4a2d460e, DETR',
+    line: '2026-10-25-4a2d460e',
     use: null,
     state: 'Not installed',
     size: '15.5 MB',
@@ -1980,7 +2000,7 @@ const DS_DETECTORS: readonly DsModel[] = [
 const DS_PLATE_MODELS: readonly DsModel[] = [
   {
     name: 'oim-v9t-384',
-    line: 'Version 1',
+    line: '1',
     use: null,
     state: 'Installing',
     size: '7.77 MB',
@@ -1995,7 +2015,7 @@ const DS_PLATE_MODELS: readonly DsModel[] = [
   },
   {
     name: 'easyocr-cyrillic-g2',
-    line: 'Version 2026-11-16-ec6f003c',
+    line: '2026-11-16-ec6f003c',
     use: 'when_needed',
     state: 'Installed',
     size: '15.3 MB',
@@ -2019,6 +2039,7 @@ function ModelRows({ modules = true }: { modules?: boolean }) {
       <KeyValueList
         items={[
           { key: 'does', label: 'What it does', value: 'Finds people, vehicles and animals' },
+          { key: 'version', label: 'Version', value: model.line },
           {
             key: 'licence',
             label: 'Licence',
@@ -2118,7 +2139,7 @@ function ModelCards() {
 function ModuleModelRows({ said }: { said: boolean }) {
   const row = (name: string, use: 'in_use' | 'fallback', first = true): DsModel => ({
     name,
-    line: 'Version 2026-11-16-6233b0d8',
+    line: '2026-11-16-6233b0d8',
     use: said ? use : null,
     state: 'Installed',
     size: '45.7 MB',
@@ -2325,7 +2346,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ModelRows />,
-          why: "a compact list, like the Cameras page: a table row per model, grouped by what it is for under its module's own name; the name with its version on a muted line, its use as a Badge, its state, its size and its action as a Button at the end, a download's progress on its disabled button with Stop beside it; what it does, its licence and its speed behind the row's chevron.",
+          why: "a compact list, like the Cameras page: a table row per model, grouped by what it is for under its module's own name; the name and its use as a Badge, its state and size, and its action as a Button, a download's progress on its disabled button with Stop beside it; what it does, its version, its licence and its speed behind the row's chevron. Drawn here as narrow as a phone, each row stacked; with room the same facts are columns, the version and output format on the name's muted second line.",
         }}
         bad={{
           example: <ModelCards />,

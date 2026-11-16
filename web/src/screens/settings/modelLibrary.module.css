@@ -55,9 +55,11 @@
   min-width: 0;
 }
 
+/* Bold, as a camera's name in the Cameras page's phone list. */
 .stackedName {
   overflow: hidden;
   color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
