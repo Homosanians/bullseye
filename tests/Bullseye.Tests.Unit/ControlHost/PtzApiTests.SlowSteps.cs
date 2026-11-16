@@ -103,6 +103,42 @@ public partial class PtzApiTests
     }
 
     [Fact]
+    public async Task A_click_while_an_earlier_step_has_not_landed_waits_for_it_and_never_sends_a_second_step_on_top()
+    {
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(8)), picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(1.5)));
+        await ClickAsync(rig);
+
+        // The first step lands eight seconds after it was sent: the next click waits its budget for it, then says the camera is still moving.
+        JsonElement refused = await ClickAsync(rig, expected: System.Net.HttpStatusCode.Conflict);
+
+        Assert.Equal("The camera is still moving", refused.GetProperty("title").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+    }
+
+    [Fact]
+    public async Task A_click_after_an_earlier_step_landed_late_sends_its_own_once_that_one_landed()
+    {
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(1.5)), picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(1)));
+        await ClickAsync(rig);
+        Task<JsonElement> second = ClickAsync(rig);
+        int landedWhenSent = -1;
+        for (int i = 0; i < 300 && !second.IsCompleted; i++)
+        {
+            if (landedWhenSent < 0 && rig.Count("RelativeMove") == 2)
+            {
+                landedWhenSent = rig.Responder.LateMovesLanded;
+            }
+
+            await Task.Delay(10);
+        }
+
+        await second;
+
+        Assert.Equal(2, rig.Count("RelativeMove"));
+        Assert.True(landedWhenSent >= 1, "the second step went out before the first one landed");
+    }
+
+    [Fact]
     public async Task A_step_answered_late_that_nothing_can_check_is_no_miss()
     {
         // No picture and a position that never changes: nothing can tell whether it turned, however late it answered.

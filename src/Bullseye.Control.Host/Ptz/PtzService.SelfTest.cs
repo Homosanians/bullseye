@@ -38,7 +38,11 @@ public sealed partial class PtzService
             cancellationToken = script.Token;
             reads.Invalidate(cameraId);
             IPtz ptz = await OpenAsync(camera, PtzOperation.SelfTest, cancellationToken).ConfigureAwait(false);
-            return await RunSelfTestAsync(camera, ptz, cancellationToken).ConfigureAwait(false);
+            var report = await RunSelfTestAsync(camera, ptz, cancellationToken).ConfigureAwait(false);
+
+            // The test moved the camera and the camera answered: a stop still owed from before it is not sent after it.
+            script.Moved();
+            return report;
         }
         finally
         {

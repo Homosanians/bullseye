@@ -524,6 +524,7 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
+        long leased = System.Diagnostics.Stopwatch.GetTimestamp();
 
         // A click on a slow camera can outlast its lease (a manual one is 15 s, autotrack's 5 s): it is renewed while the click runs, so that the camera is not
         // let go of under it (2026-11-16 review).
@@ -531,7 +532,7 @@ public sealed partial class PtzService(
         Task renewal = RenewWhileAsync(cameraId, holder, priority, renewing.Token);
         try
         {
-            return await CenterLeasedAsync(camera, caps, x, y, zoomStep, cancellationToken).ConfigureAwait(false);
+            return await CenterLeasedAsync(camera, caps, x, y, zoomStep, leased, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -568,7 +569,7 @@ public sealed partial class PtzService(
         }
     }
 
-    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzCapabilities caps, double x, double y, double? zoomStep, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzCapabilities caps, double x, double y, double? zoomStep, long leased, CancellationToken cancellationToken)
     {
         string cameraId = camera.Id;
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
@@ -586,11 +587,11 @@ public sealed partial class PtzService(
         }
 
         // A script of the camera's loop: whatever was moving it has been stopped when this starts. The whole chain (a check, a retry, a pulse) runs in it.
-        // Its limit is a click's (2026-11-16): the chain's budget, counted from here, always ends it first, so a slow camera's click answers what it saw, never a 504.
+        // Its limit is a click's (2026-11-16): the chain's budget, counted from when the lease was taken (so the page's wait, its opening included, stays near
+        // the budget), always ends it first, so a slow camera's click answers what it saw, never a 504.
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, options.ClickScriptLimit, yieldsToMoves: true).ConfigureAwait(false);
-        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, script.Token).ConfigureAwait(false);
-        TimeSpan budget = options.ClickBudget - System.Diagnostics.Stopwatch.GetElapsedTime(began);
+        TimeSpan budget = options.ClickBudget - System.Diagnostics.Stopwatch.GetElapsedTime(leased);
         return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
     }
 

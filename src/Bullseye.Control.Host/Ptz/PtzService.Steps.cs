@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
@@ -185,6 +186,24 @@ public sealed partial class PtzService
         using var limit = new CancellationTokenSource(run.Left > TimeSpan.Zero ? run.Left : TimeSpan.Zero, TimeProvider.System);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         long begun = ResetsOf(camera.Id);
+        if (_landingSteps.TryGetValue(camera.Id, out Task? earlier) && !earlier.IsCompleted)
+        {
+            // An earlier click's step has not landed yet (2026-11-16 review): a step sent now would move the camera twice. It is waited for, within this
+            // click's budget; one still not landed by then is the camera still moving.
+            try
+            {
+                await earlier.WaitAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw new PtzProblemException(StatusCodes.Status409Conflict, Problems.PtzBusy, "The camera is still moving", "A step is still moving the camera. Wait for it to stop.");
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                // Its answer failed: whether it landed is unknown, and its call is over.
+            }
+        }
+
         try
         {
             return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, () => { run.Moved = true; moved(); }, mayStillLand, linked.Token).ConfigureAwait(false);
@@ -232,6 +251,25 @@ public sealed partial class PtzService
         }
     }
 
+    /// <summary>Each camera's step that a click gave up on and that has not landed yet: the next click waits for it rather than send another on top.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task> _landingSteps = new(StringComparer.Ordinal);
+
+    /// <summary>Keeps <paramref name="late"/> as the camera's step still to land, until it does.</summary>
+    private void StillLanding(string cameraId, Task? late)
+    {
+        if (late is null)
+        {
+            return;
+        }
+
+        _landingSteps[cameraId] = late;
+        _ = late.ContinueWith(
+            done => _landingSteps.TryRemove(new KeyValuePair<string, Task>(cameraId, done)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
     private const string PulseApproximate = "The camera turned for a moment toward the point: its steps do not turn it, so how far it goes is approximate.";
 
     private async Task<PtzActionResult> ClickChainCoreAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, double x, double y, double? zoomStep, bool always, ClickRun run, long begun, Action moved, Action<Task>? mayStillLand, CancellationToken cancellationToken)
@@ -267,6 +305,7 @@ public sealed partial class PtzService
             run.Pending = before is null ? null : "landing";
             long sendBegan = System.Diagnostics.Stopwatch.GetTimestamp();
             (PtzActionResult result, Task? late) = await RealStepAsync(camera, caps, ptz, kind, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+            StillLanding(id, late);
             run.Method = result.Method;
             if (before is null)
             {
@@ -319,6 +358,7 @@ public sealed partial class PtzService
                 try
                 {
                     (retried, lateAgain) = await RealStepAsync(camera, caps, ptz, other, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+                    StillLanding(id, lateAgain);
                     run.Method = retried.Method;
                 }
                 catch (PtzProblemException refused) when (refused.Status == StatusCodes.Status422UnprocessableEntity)
