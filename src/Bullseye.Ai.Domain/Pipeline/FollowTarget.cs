@@ -45,7 +45,9 @@ public readonly record struct TargetReport(string CameraId, long Number, Box Box
 
 /// <summary>
 /// 1k D2, the pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
-/// (of several, the one whose centre is nearest it), else the one whose box is nearest the point, within <see cref="NearWithin"/>.
+/// (of several, the one whose centre is nearest it), else the one whose box is nearest the point, within <see cref="NearWithin"/>. Of
+/// several boxes holding the point, or of several near it, the one whose label comes first in the asked labels wins (a person first,
+/// ); a box holding the point still beats one only near it.
 /// </summary>
 public static class FollowTarget
 {
@@ -79,11 +81,13 @@ public static class FollowTarget
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(labels);
         int inside = -1, near = -1;
+        int insideRank = int.MaxValue, nearRank = int.MaxValue;
         float insideCentre = float.MaxValue, nearDistance = float.MaxValue;
         for (int i = 0; i < candidates.Count; i++)
         {
             FollowCandidate candidate = candidates[i];
-            if (!Asked(candidate, labels))
+            int rank = Rank(candidate, labels);
+            if (rank < 0)
             {
                 continue;
             }
@@ -94,14 +98,16 @@ public static class FollowTarget
             {
                 float cx = ((box.X1 + box.X2) / 2f) - x, cy = ((box.Y1 + box.Y2) / 2f) - y;
                 float centre = (cx * cx) + (cy * cy);
-                if (centre < insideCentre)
+                if (rank < insideRank || (rank == insideRank && centre < insideCentre))
                 {
+                    insideRank = rank;
                     insideCentre = centre;
                     inside = i;
                 }
             }
-            else if (distance <= NearWithin && distance < nearDistance)
+            else if (distance <= NearWithin && (rank < nearRank || (rank == nearRank && distance < nearDistance)))
             {
+                nearRank = rank;
                 nearDistance = distance;
                 near = i;
             }
@@ -126,22 +132,31 @@ public static class FollowTarget
         return -1;
     }
 
-    private static bool Asked(FollowCandidate candidate, IReadOnlyCollection<string> labels)
+    private static bool Asked(FollowCandidate candidate, IReadOnlyCollection<string> labels) => Rank(candidate, labels) >= 0;
+
+    /// <summary>
+    /// Where the candidate comes in the asked labels' order (a person first): the index of the first asked label it has, 0 for every one
+    /// when none are asked, -1 when it has none of them. The order is the request's; the control host keeps it in one place.
+    /// </summary>
+    private static int Rank(FollowCandidate candidate, IReadOnlyCollection<string> labels)
     {
         if (labels.Count == 0)
         {
-            return true;
+            return 0;
         }
 
+        int index = 0;
         foreach (string label in labels)
         {
             if (string.Equals(label, candidate.Label, StringComparison.Ordinal) || string.Equals(label, candidate.SubLabel, StringComparison.Ordinal))
             {
-                return true;
+                return index;
             }
+
+            index++;
         }
 
-        return false;
+        return -1;
     }
 
     // From the point to the nearest point of the box; 0 inside it.

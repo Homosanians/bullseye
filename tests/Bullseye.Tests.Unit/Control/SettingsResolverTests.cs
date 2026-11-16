@@ -161,6 +161,7 @@ public class SettingsResolverTests
         new(SettingCatalog.AutotrackMaxDuration, (l, n) => l with { AutotrackMaxDuration = Seconds(100 + n) }, s => s.AutotrackMaxDuration, n => Seconds(100 + n)),
         new(SettingCatalog.AutotrackReturnPreset, (l, n) => l with { AutotrackReturnPreset = $"slot:{n}" }, s => s.AutotrackReturnPreset, n => $"slot:{n}"),
         new(SettingCatalog.AutotrackZoom, (l, n) => l with { AutotrackZoom = n != 2 }, s => s.AutotrackZoom, n => n != 2),
+        new(SettingCatalog.AutotrackPreferPeople, (l, n) => l with { AutotrackPreferPeople = n == 2 }, s => s.AutotrackPreferPeople, n => n == 2),
         new(SettingCatalog.SmartSearch, (l, n) => l with { SmartSearch = n != 2 }, s => s.SmartSearch, n => n != 2),
         new(SettingCatalog.SmartSearchSceneInterval, (l, n) => l with { SmartSearchSceneInterval = Seconds(100 + n) }, s => s.SmartSearchSceneInterval, n => Seconds(100 + n)),
         new(SettingCatalog.SmartSearchSceneEventGap, (l, n) => l with { SmartSearchSceneEventGap = Seconds(20 + n) }, s => s.SmartSearchSceneEventGap, n => Seconds(20 + n)),

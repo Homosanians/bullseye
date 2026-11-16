@@ -129,6 +129,7 @@ public static class SettingPaths
     public const string AutotrackMaxDuration = "autotrack.max_duration";
     public const string AutotrackReturnPreset = "autotrack.return_preset";
     public const string AutotrackZoom = "autotrack.zoom";
+    public const string AutotrackPreferPeople = "autotrack.prefer_people";
     public const string SmartSearch = "analysis.smart_search";
     public const string SmartSearchSceneInterval = "smart_search.scene_interval";
     public const string SmartSearchSceneEventGap = "smart_search.scene_event_gap";
@@ -515,6 +516,9 @@ public static class SettingCatalog
     public static SettingInfo AutotrackZoom { get; } = new(
         SettingPaths.AutotrackZoom, GlobalAndCamera, "on/off", "While following, zoom to keep the target's size in the picture. Off unless switched on.");
 
+    public static SettingInfo AutotrackPreferPeople { get; } = new(
+        SettingPaths.AutotrackPreferPeople, GlobalAndCamera, "on/off", "When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off. A click where boxes overlap picks the person either way.");
+
     // Smart search (1g): search by description, one module off by default. Its values wait for the 1g spike (Task 1).
     public static SettingInfo SmartSearch { get; } = new(
         SettingPaths.SmartSearch, GlobalAndCamera, "on/off", "Describe people, vehicles and scenes so they can be found by their colours or by a sentence; off unless switched on.");
@@ -653,6 +657,7 @@ public static class SettingCatalog
         AutotrackMaxDuration,
         AutotrackReturnPreset,
         AutotrackZoom,
+        AutotrackPreferPeople,
         SmartSearch,
         SmartSearchSceneInterval,
         SmartSearchSceneEventGap,

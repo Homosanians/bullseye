@@ -350,6 +350,9 @@ public sealed record SettingsLayer
     /// <summary><c>autotrack.zoom</c>: zoom to keep the target's size while following.</summary>
     public bool? AutotrackZoom { get; init; }
 
+    /// <summary><c>autotrack.prefer_people</c>: a filter's follow takes a person first.</summary>
+    public bool? AutotrackPreferPeople { get; init; }
+
     /// <summary><c>analysis.smart_search</c>: off unless switched on, per camera or globally (1g D1).</summary>
     public bool? SmartSearch { get; init; }
 
@@ -650,6 +653,9 @@ public sealed record EffectiveSettings
     /// <summary>Zoom to keep the target's size (<c>autotrack.zoom</c>).</summary>
     public required bool AutotrackZoom { get; init; }
 
+    /// <summary>A filter's follow takes a person first (<c>autotrack.prefer_people</c>).</summary>
+    public required bool AutotrackPreferPeople { get; init; }
+
     /// <summary>Whether smart search runs (<c>analysis.smart_search</c>).</summary>
     public required bool SmartSearch { get; init; }
 
@@ -827,6 +833,7 @@ public sealed record EffectiveSettings
         AutotrackMaxDuration = AutotrackMaxDuration,
         AutotrackReturnPreset = AutotrackReturnPreset,
         AutotrackZoom = AutotrackZoom,
+        AutotrackPreferPeople = AutotrackPreferPeople,
         SmartSearch = SmartSearch,
         SmartSearchSceneInterval = SmartSearchSceneInterval,
         SmartSearchSceneEventGap = SmartSearchSceneEventGap,
@@ -1000,6 +1007,7 @@ public static class BuiltInDefaults
         AutotrackMaxDuration = Autotrack.AutotrackFigures.MaxDuration,
         AutotrackReturnPreset = null,
         AutotrackZoom = false,
+        AutotrackPreferPeople = true,
 
         // Smart search (1g; Q8): off; a scene every 300 s when nothing else made one; at most one event, motion or change scene
         // per 30 s; picture change 12 (a guess until the spike's V6); the attribute confidence 0.5 (a placeholder until Task 1); vectors kept as long

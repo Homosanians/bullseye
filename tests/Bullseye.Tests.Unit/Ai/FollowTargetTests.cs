@@ -95,6 +95,38 @@ public class FollowTargetTests
     }
 
     [Fact]
+    public void Of_boxes_at_or_near_the_point_a_persons_is_picked_first_in_the_asked_labels_order()
+    {
+        // A person standing in front of a car: the point holds both boxes, the car's centred nearer.
+        FollowCandidate[] overlapping =
+        [
+            new(1, "vehicle", "car", new Box(0.3f, 0.4f, 0.7f, 0.8f)),
+            new(2, "person", null, new Box(0.38f, 0.3f, 0.48f, 0.9f)),
+        ];
+        Assert.Equal(1, FollowTarget.Pick(overlapping, 0.47f, 0.6f, ["person", "vehicle"]));
+
+        // The order is the request's: a list that names the vehicle first picks it; no labels keep the nearest centre.
+        Assert.Equal(0, FollowTarget.Pick(overlapping, 0.47f, 0.6f, ["vehicle", "person"]));
+        Assert.Equal(0, FollowTarget.Pick(overlapping, 0.47f, 0.6f, []));
+
+        // Near both, inside neither: the person's box, though the car's is nearer the point.
+        FollowCandidate[] beside =
+        [
+            new(1, "vehicle", null, new Box(0.5f, 0.4f, 0.7f, 0.8f)),
+            new(2, "person", null, new Box(0.3f, 0.3f, 0.38f, 0.9f)),
+        ];
+        Assert.Equal(1, FollowTarget.Pick(beside, 0.46f, 0.6f, ["person", "vehicle"]));
+
+        // A point squarely on a car still picks the car over a person only near it.
+        FollowCandidate[] onTheCar =
+        [
+            new(1, "vehicle", null, new Box(0.5f, 0.4f, 0.7f, 0.8f)),
+            new(2, "person", null, new Box(0.3f, 0.3f, 0.45f, 0.9f)),
+        ];
+        Assert.Equal(0, FollowTarget.Pick(onTheCar, 0.52f, 0.6f, ["person", "vehicle"]));
+    }
+
+    [Fact]
     public void A_followed_camera_runs_at_rate_fps_without_motion()
     {
         PipelineRig followed = Standing(0.3);

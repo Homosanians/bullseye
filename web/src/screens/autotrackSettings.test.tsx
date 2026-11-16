@@ -325,6 +325,27 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
     expect(within(plain).queryByRole('switch', { name: 'Zoom to keep the size' })).toBeNull();
   });
 
+  test('people first is a switch, on by default, that a camera can switch off for itself', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', autotrackOn);
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const people = within(group).getByRole('switch', { name: 'People first' });
+    expect(people).toBeChecked();
+
+    await user.click(people);
+    const save = screen
+      .getAllByRole('button', { name: 'Save' })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    expect(save).toBeDefined();
+    await user.click(save as HTMLElement);
+    await waitFor(async () => {
+      const own = (await client.getCameraSettings('yard')).values.find(
+        (value) => value.path === 'autotrack.prefer_people',
+      );
+      expect(own).toMatchObject({ source: 'camera', value: false });
+    });
+  });
+
   test('aim at offers head and body, box centre and box edges; a camera takes the global value until it sets its own', async () => {
     viewport(px);
     const { user, form, client } = await openCamera('yard', 'Yard', async (api) => {
