@@ -64,8 +64,8 @@ esac
 exit 0
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
-# ssh: BULLSEYE_DOCKER="ssh <user>@<host> docker": runs the rest of its command here.
-printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$work/bin/ssh"
+# ssh: BULLSEYE_DOCKER="ssh <user>@<host> docker": like sshd, joins the rest into one command line for a shell here.
+printf '#!/usr/bin/env bash\nshift\nexec sh -c "$*"\n' >"$work/bin/ssh"
 chmod +x "$work/bin/curl" "$work/bin/docker" "$work/bin/sleep" "$work/bin/ssh"
 
 # The module's row of the AI load, and a detector row whose camera names are addresses and an rtsp URL with credentials.

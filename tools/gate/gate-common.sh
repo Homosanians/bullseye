@@ -191,9 +191,22 @@ gate_finish() {
 }
 
 # in_box <command>...: a command run in the box's container; docker's and ssh's errors (which can name the box and its user) scrubbed.
+# sh_quote <text>: the text as one single-quoted word for a POSIX shell.
+sh_quote() {
+  local s="$1" q="'" r="'\''"
+  printf "'%s'" "${s//"$q"/"$r"}"
+}
+
 in_box() {
   local code=0 errors="$work/in_box.$BASHPID.err"
-  "${docker[@]}" exec "$container" "$@" 2>"$errors" || code=$?
+  if [ "$(basename "${docker[0]}")" = ssh ]; then
+    # ssh joins its arguments into one line for the remote shell, which splits them again: quote each for sh first.
+    local quoted="" arg
+    for arg in "$@"; do quoted+=" $(sh_quote "$arg")"; done
+    "${docker[@]:0:${#docker[@]}-1}" "${docker[-1]} exec $container$quoted" 2>"$errors" || code=$?
+  else
+    "${docker[@]}" exec "$container" "$@" 2>"$errors" || code=$?
+  fi
   scrub <"$errors" >&2
   rm -f "$errors"
   return "$code"

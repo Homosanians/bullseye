@@ -2,7 +2,8 @@
 # The Phase 1g gate's figures (1g Task 18), in measure-1f.sh's shape: what smart search costs per feature (object jobs, scene jobs,
 # text queries, the index) on a live box, and the manifest's budget from them. Three modes:
 #
-#   rows    timed rows around the module's switch on the cameras the owner names (--cameras), --runs times (3) of --seconds
+#   rows    timed rows around the module's switch on the cameras the owner names (--cameras a,b; or --cameras all: the global
+#           switch, every camera taking it from there), --runs times (3) of --seconds
 #           (600) each, after --settle seconds (180, longer than the AI host keeps idle tier-2 models, Tier2Limits.IdleUnload):
 #             off   analysis.smart_search off on those cameras
 #             on    analysis.smart_search on on those cameras
@@ -159,9 +160,17 @@ hz="$(clock_hz)"
 # ---------------------------------------------------------------------------------------------------------------------------------
 if [ "$mode" = rows ]; then
   [ -n "$cameras" ] || { echo "$me: rows needs --cameras, the cameras the module is switched on and off for" >&2; exit 2; }
-  IFS=, read -r -a named <<<"$cameras"
   devices="$(api GET devices)"
   hide_hosts_of "$devices"
+  # --cameras all: the switch is the global one, for every camera; each camera must take it from there.
+  every=0
+  if [ "$cameras" = all ]; then
+    every=1
+    mapfile -t named < <(grep -oE '\{"id":"[A-Za-z0-9_-]+","kind":"camera"' <<<"$devices" | sed -E 's/^\{"id":"([^"]+)".*/\1/')
+    [ "${#named[@]}" -gt 0 ] || { echo "$me: the box has no cameras" >&2; exit 2; }
+  else
+    IFS=, read -r -a named <<<"$cameras"
+  fi
   for camera in "${named[@]}"; do
     case "$camera" in "" | *[!A-Za-z0-9_-]*) echo "$me: --cameras takes camera ids, comma-separated" >&2; exit 2 ;; esac
     grep -q "{\"id\":\"$camera\",\"kind\":\"camera\"" <<<"$devices" || { echo "$me: the box has no camera $camera" >&2; exit 2; }
@@ -169,6 +178,9 @@ if [ "$mode" = rows ]; then
     # it back would write the wrong layer: refused before anything changes.
     parsed="$(setting "$(api GET "devices/$camera/settings")" analysis.smart_search)" || exit 1
     read -r _ source <<<"$parsed"
+    if [ "$every" = 1 ] && [ "$source" = camera ]; then
+      echo "$me: camera $camera sets the switch itself, so the global switch would not reach it: name the cameras instead of all" >&2; exit 2
+    fi
     case "$source" in
       default | global | camera) ;;
       *) echo "$me: on camera $camera the switch's value comes from a $source, which the camera's own setting does not override: end the $source first" >&2; exit 2 ;;
@@ -176,10 +188,14 @@ if [ "$mode" = rows ]; then
   done
   parsed="$(setting "$(api GET settings)" analysis.smart_search)" || exit 1
   read -r global_on _ <<<"$parsed"
-  [ "$global_on" != true ] || echo "$me: smart search is on globally: the off row is off on the named cameras only" >&2
+  [ "$every" = 1 ] || [ "$global_on" != true ] || echo "$me: smart search is on globally: the off row is off on the named cameras only" >&2
 
-  # switch <true|false>: the module's switch on the named cameras.
-  switch() { local camera; for camera in "${named[@]}"; do change "$camera" analysis.smart_search "$1"; done; }
+  # switch <true|false>: the module's switch on the named cameras, or the global one with --cameras all.
+  switch() {
+    local camera
+    if [ "$every" = 1 ]; then change global analysis.smart_search "$1"; return; fi
+    for camera in "${named[@]}"; do change "$camera" analysis.smart_search "$1"; done
+  }
 
   # run <row> <n>: one run; keeps its process row and its module rows (one per state the row was in) for rows.md.
   run() {
