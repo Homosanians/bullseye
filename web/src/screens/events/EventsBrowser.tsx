@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { LayoutGrid, List, ListFilter } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
@@ -43,10 +43,14 @@ import { SearchFilters } from '../search/SearchFilters';
 import {
   asksModules,
   searchesNothing,
+  moduleSearchOf,
+  withModuleFields,
+  withModuleSearch,
   withoutModules,
   type EventSearchState,
 } from '../search/searchAddress';
-import { useModuleSearchOn } from '../../modules/ModuleSearchFilters';
+import { useModuleRanking, useModuleSearchFields } from '../../modules/ModuleSearchFilters';
+import type { RankedHit, RankedResultsProps } from '../../modules/searchFilters';
 import {
   kindGroupWords,
   kindTag,
@@ -56,7 +60,7 @@ import {
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
 import { useBoxFormat } from '../../time/boxTime';
-import type { EventSearch } from '../search/useEventSearch';
+import { rankedQueryOf, type EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import {
   LIST_AS_IS,
@@ -142,6 +146,7 @@ function listWords(choice: FeedChoice, state: FeedState): string {
 /** Where the results come from (the seam E2's filters plug into). */
 type Source =
   | { kind: 'wait' }
+  | { kind: 'ranked' }
   | { kind: 'feed'; show: FeedShow; filter: FeedFilter; time: EventSearchState['range'] }
   | { kind: 'search'; state: EventSearchState };
 
@@ -228,11 +233,12 @@ export function EventsBrowser({
   const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
   // An older address may name what is not a detection: it goes, silently, as the server drops it.
   // A module's part (a plate, its lists) is asked only while a module that draws it is on.
-  const moduleSearchOn = useModuleSearchOn();
+  // Each field of it is asked only while the module that owns it is on.
+  const moduleFields = useModuleSearchFields();
   const conditions = useMemo<EventSearchState>(() => {
     const searched = withoutDiagnostics(asked, serverClasses);
-    return moduleSearchOn || !asksModules(searched) ? searched : withoutModules(searched);
-  }, [asked, serverClasses, moduleSearchOn]);
+    return asksModules(searched) ? withModuleFields(searched, moduleFields) : searched;
+  }, [asked, serverClasses, moduleFields]);
   const { note } = listed;
   const kinds = useMemo<readonly EventKind[]>(
     () =>
@@ -247,7 +253,9 @@ export function EventsBrowser({
   const asIs = isListAsIs(conditions);
 
   // The address says the list and its conditions; it is put in place, not added to the history.
-  const addressKey = eventsHref(list, conditions);
+  // A module's part stays in the address while no module that asks it is on (or before the modules
+  // are read): a link with a sentence or a plate keeps it.
+  const addressKey = eventsHref(list, withModuleSearch(conditions, moduleSearchOf(asked)));
   useEffect(() => {
     // After every change, and after the shell put an old address's redirect in place; never once
     // the address has left the page (a render that lands after a link to Live must not undo it).
@@ -276,6 +284,18 @@ export function EventsBrowser({
     [read, sheetCameras],
   );
 
+  // A module that ranks this search (a sentence, a saved filter's attributes) shows its own results,
+  // best first, one per object, in place of the newest-first ones (1g Task 13).
+  const rankingFilter =
+    feedState.saved ??
+    (savedId === null
+      ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
+      : null);
+  const moduleSearch = useMemo(() => moduleSearchOf(conditions), [conditions]);
+  const Ranked = useModuleRanking(moduleSearch, rankingFilter);
+  const [rankedHits, setRankedHits] = useState<readonly RankedHit[]>([]);
+  const rankedItems = useMemo(() => rankedHits.map((one) => one.hit), [rankedHits]);
+
   // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
   const listFilter = feedState.filter;
   const listFilterJson = JSON.stringify(listFilter);
@@ -286,11 +306,13 @@ export function EventsBrowser({
   const source: Source =
     (savedId !== null && !filters.loaded) || (cameraIds === null && show !== 'all')
       ? { kind: 'wait' }
-      : searchesNothing(conditions)
-        ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
-        : asIs
-          ? { kind: 'feed', show, filter: listFilter, time: 'any' }
-          : { kind: 'search', state: { ...conditions, show, ...withFilter } };
+      : Ranked !== null && !searchesNothing(conditions)
+        ? { kind: 'ranked' }
+        : searchesNothing(conditions)
+          ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
+          : asIs
+            ? { kind: 'feed', show, filter: listFilter, time: 'any' }
+            : { kind: 'search', state: { ...conditions, show, ...withFilter } };
   const sourceKey = `${source.kind}|${list}|${JSON.stringify(conditions)}|${listFilterJson}`;
   const feedResults = useFeedResults(
     source.kind === 'feed' ? source.show : show,
@@ -317,7 +339,19 @@ export function EventsBrowser({
     mayPlay,
   );
   const search =
-    source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
+    source.kind === 'feed'
+      ? feedResults
+      : source.kind === 'search'
+        ? searchResults
+        : source.kind === 'ranked'
+          ? { ...WAITING, status: 'ready' as const, items: rankedItems }
+          : WAITING;
+  // Asked again only when its words change (`RankedResults` keys its request by them).
+  const rankedQuery = rankedQueryOf(
+    savedId === null ? conditions : { ...conditions, filter: savedId },
+    now,
+    zone,
+  );
 
   const [sheet, setSheet] = useState(false);
   // A wide screen edits the selected filter in the middle column, in place of the results.
@@ -400,7 +434,8 @@ export function EventsBrowser({
     (conditions.none === true ? 1 : 0) +
     (conditions.noCameras === true ? 1 : 0) +
     ((conditions.text ?? '') === '' ? 0 : 1) +
-    ((conditions.lists ?? []).length === 0 ? 0 : 1);
+    ((conditions.lists ?? []).length === 0 ? 0 : 1) +
+    ((conditions.describe ?? '') === '' ? 0 : 1);
   const clearFilters = () => {
     setConditions({
       ...withoutModules(withoutTimeOfDay(conditions)),
@@ -551,6 +586,21 @@ export function EventsBrowser({
           ) : null
         }
         search={search}
+        ranked={
+          source.kind === 'ranked' && Ranked !== null
+            ? {
+                Results: Ranked,
+                search: moduleSearch,
+                onSearchChange: (next) => {
+                  setConditions(withModuleSearch(conditions, next));
+                },
+                query: rankedQuery,
+                mayPlay,
+                onShown: setRankedHits,
+                shown: rankedHits,
+              }
+            : null
+        }
         linked={linked}
         onLinkedDone={() => {
           setLink(null);
@@ -742,6 +792,11 @@ export function EventsBrowser({
   );
 }
 
+type RankedSlot = Pick<
+  RankedResultsProps,
+  'search' | 'onSearchChange' | 'query' | 'mayPlay' | 'onShown'
+> & { Results: ComponentType<RankedResultsProps>; shown: readonly RankedHit[] };
+
 interface ResultsColumnsProps {
   selectionKey: string;
   /** The filter being edited, in place of the results (a wide screen). */
@@ -749,6 +804,11 @@ interface ResultsColumnsProps {
   /** The saved filter shown, for each result's "Why is this here?" and its pause. */
   savedFilter: SavedFilter | null;
   search: EventSearch;
+  /**
+   * A module's ranked results, drawn in place of the newest-first ones: `search.items` are then its
+   * results as it shows them, best first, and the selection and the player follow that order.
+   */
+  ranked: RankedSlot | null;
   /** A notice's event (`?event=<id>`): it plays until another result is chosen. */
   linked: LinkedEvent | null;
   /** The link has been followed or put away: the results' own selection again. */
@@ -777,6 +837,7 @@ function ResultsColumns({
   editorPane,
   savedFilter,
   search,
+  ranked,
   linked,
   onLinkedDone,
   layout,
@@ -795,9 +856,13 @@ function ResultsColumns({
 }: ResultsColumnsProps) {
   const paned = layout !== 'narrow';
   // The results in the order they are shown: urgent alerts first, then each day, newest first.
+  // Ranked results keep their own order: best first, never regrouped by day.
   const shown = useMemo(
-    () => daysOf(search.items, now, zone).flatMap((day) => day.hits),
-    [search.items, now, zone],
+    () =>
+      ranked !== null
+        ? [...search.items]
+        : daysOf(search.items, now, zone).flatMap((day) => day.hits),
+    [ranked, search.items, now, zone],
   );
   const ids = useMemo(() => shown.map((hit) => hit.event.id), [shown]);
   // The results' column: Up and Down move the selection there. Nothing is selected while the
@@ -887,6 +952,14 @@ function ResultsColumns({
         ? (shown.find((hit) => hit.event.id === selectedId) ?? null)
         : opened;
   const neighbours = selected === null ? null : neighboursOf(shown, selected.event.id);
+  // A module's own result (a scene) says what it is in the module's words, not as a detector's event.
+  const words =
+    selected === null || ranked === null
+      ? undefined
+      : ranked.shown.find((one) => one.hit.event.id === selected.event.id);
+  const what = words?.what === undefined ? {} : { what: words.what };
+  const played = words?.play ?? selected;
+  const length = words?.length === undefined ? {} : { length: words.length };
   const go = (hit: EventHit) => {
     if (linked !== null) onLinkedDone();
     if (paned) select(hit.event.id);
@@ -910,19 +983,33 @@ function ResultsColumns({
                 <Callout>{GONE_WORDS}</Callout>
               </div>
             )}
-            <EventResults
-              search={search}
-              noTypes={noTypes}
-              noCameras={noCameras}
-              view={shownView}
-              zone={zone}
-              now={now}
-              cameraName={cameraName}
-              onOpen={go}
-              tagOf={(hit) => kindTag(hit.event.source)}
-              show={show}
-              selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
-            />
+            {ranked !== null ? (
+              <ranked.Results
+                search={ranked.search}
+                onSearchChange={ranked.onSearchChange}
+                query={ranked.query}
+                view={shownView}
+                cameraName={(id) => cameraName(id)}
+                mayPlay={ranked.mayPlay}
+                selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+                onOpen={go}
+                onShown={ranked.onShown}
+              />
+            ) : (
+              <EventResults
+                search={search}
+                noTypes={noTypes}
+                noCameras={noCameras}
+                view={shownView}
+                zone={zone}
+                now={now}
+                cameraName={cameraName}
+                onOpen={go}
+                tagOf={(hit) => kindTag(hit.event.source)}
+                show={show}
+                selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+              />
+            )}
           </>
         )}
       </div>
@@ -941,7 +1028,8 @@ function ResultsColumns({
           ) : (
             <QuickPlayer
               frame="pane"
-              hit={selected}
+              hit={played ?? selected}
+              {...what}
               cameraName={cameraName(selected.event.cameraId)}
               tag={kindTag(selected.event.source)}
               streams={streamsOf(selected)}
@@ -951,7 +1039,7 @@ function ResultsColumns({
               onClose={() => undefined}
               details={
                 <>
-                  <EventDetails hit={selected} clock={clock} full />
+                  <EventDetails hit={selected} clock={clock} full {...what} {...length} />
                   {savedFilter !== null && (
                     <ResultFilterActions
                       eventId={selected.feedRow?.eventId ?? selected.event.id}
@@ -967,7 +1055,7 @@ function ResultsColumns({
       )}
       {!paned && selected !== null && (
         <QuickPlayer
-          hit={selected}
+          hit={played ?? selected}
           cameraName={cameraName(selected.event.cameraId)}
           tag={kindTag(selected.event.source)}
           streams={streamsOf(selected)}
@@ -979,7 +1067,8 @@ function ResultsColumns({
             setOpened(null);
           }}
           // The sheet's title says the rest; a module's read (and its Add to list) is under the player.
-          details={<EventDetails hit={selected} clock={clock} full={false} />}
+          {...what}
+          details={<EventDetails hit={selected} clock={clock} full={false} {...what} {...length} />}
         />
       )}
     </div>

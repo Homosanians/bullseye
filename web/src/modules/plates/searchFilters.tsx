@@ -122,6 +122,6 @@ function PlateLists({ value, onChange }: SearchFilterProps) {
 }
 
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
-  plate_text: { Filter: PlateText },
-  plate_list: { Filter: PlateLists },
+  plate_text: { Filter: PlateText, fields: ['text'] },
+  plate_list: { Filter: PlateLists, fields: ['lists'] },
 };

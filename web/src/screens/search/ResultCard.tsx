@@ -25,6 +25,7 @@ export function ResultCard({
   tag,
   fresh = false,
   selected = false,
+  reason,
 }: ResultProps) {
   const { event, details } = hit;
   // A module's read event says its confidence in words, in its read: no percentage on the picture.
@@ -78,6 +79,7 @@ export function ResultCard({
       className={cx(styles.card, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={event.id}
       data-fresh={fresh || undefined}
+      data-reason={reason === undefined ? undefined : true}
       aria-current={selected || undefined}
     >
       {access === 'no-camera' ? (
@@ -100,6 +102,8 @@ export function ResultCard({
           <span className="sr-only">{words}</span>
         </button>
       )}
+      {/* Beside the press, not in it: its (i) is a button of its own. */}
+      {reason !== undefined && <div className={styles.reason}>{reason}</div>}
     </li>
   );
 }

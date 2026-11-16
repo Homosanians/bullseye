@@ -1244,6 +1244,7 @@ export function createMockControlPlane(
   const phase1f = createMockPhase1f({
     now,
     cameraIds: () => devices.map((device) => device.id),
+    cameraName: (cameraId) => devices.find((device) => device.id === cameraId)?.name,
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     isAdmin: () => phase1b.me().isAdmin,
     featureLevel: (feature) => phase1b.me().features?.[feature] ?? 'none',

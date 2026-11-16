@@ -984,3 +984,26 @@ button.cardBody:focus-visible {
  * `hoverGrowLayer`, delays both), so the picture is not cut while it shrinks. A menu that is open
  * keeps its result drawn in full.
  */
+
+/* A ranked result's reason (1g Task 13): one line under a card's picture or a row, beside the
+   result's press (its (i) is a button of its own), drawn by the module that ranked it. It takes the
+   result's width and wraps, never clips. */
+.reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-1);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.row[data-reason] {
+  flex-wrap: wrap;
+}
+
+.row > .reason {
+  flex-basis: 100%;
+  padding: 0 0 var(--space-2);
+}

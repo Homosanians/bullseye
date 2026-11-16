@@ -1,10 +1,12 @@
-import { useMemo } from 'react';
-import type { EventHit } from '../api/types';
+import { useMemo, type ComponentType } from 'react';
+import type { EventHit, SavedFilter } from '../api/types';
 import {
   objectOf,
+  rankedOn,
   readsOn,
   searchFiltersOn,
   type ModuleSearch,
+  type RankedResultsProps,
   type ReadPlace,
 } from './searchFilters';
 import { usePermissions } from '../api/permissions';
@@ -45,10 +47,29 @@ export function ModuleSearchFilters({
   );
 }
 
-/** Whether any module that is on draws a search filter: the modules' part of a search is asked only then. */
-export function useModuleSearchOn(): boolean {
+/**
+ * The ranked results of the first module that is on and ranks this search (a sentence, a saved
+ * filter's attributes), drawn in place of the newest-first results; null when none does.
+ */
+export function useModuleRanking(
+  search: ModuleSearch,
+  filter: SavedFilter | null,
+): ComponentType<RankedResultsProps> | null {
   const modules = useViewedModules();
-  return useMemo(() => searchFiltersOn(modules).length > 0, [modules]);
+  const placed = useMemo(() => rankedOn(modules), [modules]);
+  return placed.find(({ ranked }) => ranked.asks(search, filter))?.ranked.Results ?? null;
+}
+
+/**
+ * The fields of the modules' part of a search that a module that is on asks: each field is asked
+ * only while the module that owns it is on (a plate's text by plates, a sentence by Smart search).
+ */
+export function useModuleSearchFields(): ReadonlySet<keyof ModuleSearch> {
+  const modules = useViewedModules();
+  return useMemo(
+    () => new Set(searchFiltersOn(modules).flatMap(({ spec }) => spec.fields)),
+    [modules],
+  );
 }
 
 /**

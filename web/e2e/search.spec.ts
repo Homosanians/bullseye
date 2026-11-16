@@ -122,6 +122,33 @@ test.describe('on a desktop', () => {
     expect(new Set(asked).size).toBe(50);
   });
 
+  test('a sentence ranks one result per object, best first, each with its reason in words', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto('./?modules=smart_search#/events?show=all');
+    const field = page.getByRole('searchbox', { name: 'Describe what you are looking for' });
+    await field.fill('red jacket yesterday');
+    await field.press('Enter');
+
+    // Yesterday is a chip; removing it keeps the word in the sentence.
+    const chips = page.getByRole('list', { name: 'Taken from your description' });
+    await chips.getByRole('button', { name: 'Remove yesterday' }).click();
+    await expect(chips).toHaveCount(0);
+
+    await expect(page.getByText('Best matches first')).toBeVisible();
+    const ranked = page.locator('li[data-reason]');
+    await expect(ranked).toHaveCount(2);
+    await expect(ranked.first()).toContainText(
+      /(Top colour: red|Matches your words), strong \d\.\d\d/,
+    );
+    for (const line of await ranked.allTextContents()) {
+      expect(line).not.toContain('·');
+      expect(line).not.toMatch(/\d\s*%/);
+    }
+    await expectNoSidewaysScroll(page, 'the ranked results');
+  });
+
   test('the results are cards in a grid, and the list switch makes them rows', async ({ page }) => {
     const region = await open(page);
     const first = results(region).first();

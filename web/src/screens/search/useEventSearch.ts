@@ -12,6 +12,7 @@ import {
   type RulePick,
 } from '../../api/types';
 import { rowEvent, scopedFilter } from '../../feed/feedRows';
+import type { RankedQuery } from '../../modules/searchFilters';
 import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
 import { anchoredRange, overlapsTimeOfDay } from './timeOfDay';
@@ -111,6 +112,22 @@ function askedRange(state: EventSearchState, now: number, zone: string) {
   return {
     from: state.range === 'any' ? '' : new Date(from).toISOString(),
     to: new Date(to).toISOString(),
+  };
+}
+
+/**
+ * The search's other words as a module's ranked results ask them (1g Task 13): the range (no `from`
+ * for any time), the cameras, the kinds (a whole source as no kind: the ranked route takes kinds)
+ * and the saved filter.
+ */
+export function rankedQueryOf(state: EventSearchState, now: number, zone: string): RankedQuery {
+  const { from, to } = askedRange(state, now, zone);
+  return {
+    ...(from === '' ? {} : { from }),
+    to,
+    cameras: state.cameras,
+    types: state.types,
+    ...(state.filter === undefined ? {} : { filter: state.filter }),
   };
 }
 
