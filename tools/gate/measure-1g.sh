@@ -166,7 +166,7 @@ if [ "$mode" = rows ]; then
   every=0
   if [ "$cameras" = all ]; then
     every=1
-    mapfile -t named < <(grep -oE '\{"id":"[A-Za-z0-9_-]+","kind":"camera"' <<<"$devices" | sed -E 's/^\{"id":"([^"]+)".*//')
+    mapfile -t named < <(grep -oE '\{"id":"[A-Za-z0-9_-]+","kind":"camera"' <<<"$devices" | sed -E 's/^\{"id":"([^"]+)".*/\1/')
     [ "${#named[@]}" -gt 0 ] || { echo "$me: the box has no cameras" >&2; exit 2; }
   else
     IFS=, read -r -a named <<<"$cameras"
