@@ -251,7 +251,9 @@ export function EventsBrowser({
   const asIs = isListAsIs(conditions);
 
   // The address says the list and its conditions; it is put in place, not added to the history.
-  const addressKey = eventsHref(list, conditions);
+  // A module's part stays in the address while no module that asks it is on (or before the modules
+  // are read): a link with a sentence or a plate keeps it.
+  const addressKey = eventsHref(list, withModuleSearch(conditions, moduleSearchOf(asked)));
   useEffect(() => {
     // After every change, and after the shell put an old address's redirect in place; never once
     // the address has left the page (a render that lands after a link to Live must not undo it).
@@ -287,7 +289,8 @@ export function EventsBrowser({
     (savedId === null
       ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
       : null);
-  const Ranked = useModuleRanking(moduleSearchOf(conditions), rankingFilter);
+  const moduleSearch = useMemo(() => moduleSearchOf(conditions), [conditions]);
+  const Ranked = useModuleRanking(moduleSearch, rankingFilter);
   const [rankedHits, setRankedHits] = useState<readonly EventHit[]>([]);
 
   // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
@@ -302,11 +305,11 @@ export function EventsBrowser({
       ? { kind: 'wait' }
       : Ranked !== null && !searchesNothing(conditions)
         ? { kind: 'ranked' }
-      : searchesNothing(conditions)
-        ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
-        : asIs
-          ? { kind: 'feed', show, filter: listFilter, time: 'any' }
-          : { kind: 'search', state: { ...conditions, show, ...withFilter } };
+        : searchesNothing(conditions)
+          ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
+          : asIs
+            ? { kind: 'feed', show, filter: listFilter, time: 'any' }
+            : { kind: 'search', state: { ...conditions, show, ...withFilter } };
   const sourceKey = `${source.kind}|${list}|${JSON.stringify(conditions)}|${listFilterJson}`;
   const feedResults = useFeedResults(
     source.kind === 'feed' ? source.show : show,
@@ -340,11 +343,11 @@ export function EventsBrowser({
         : source.kind === 'ranked'
           ? { ...WAITING, status: 'ready' as const, items: rankedHits }
           : WAITING;
-  const rankedQuery = useMemo(
-    () => rankedQueryOf({ ...conditions, ...withFilter }, now, zone),
-    // `withFilter` is new each render; its id is what counts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conditions, savedId, now, zone],
+  // Asked again only when its words change (`RankedResults` keys its request by them).
+  const rankedQuery = rankedQueryOf(
+    savedId === null ? conditions : { ...conditions, filter: savedId },
+    now,
+    zone,
   );
 
   const [sheet, setSheet] = useState(false);
@@ -584,7 +587,7 @@ export function EventsBrowser({
           source.kind === 'ranked' && Ranked !== null
             ? {
                 Results: Ranked,
-                search: moduleSearchOf(conditions),
+                search: moduleSearch,
                 onSearchChange: (next) => {
                   setConditions(withModuleSearch(conditions, next));
                 },
@@ -852,7 +855,9 @@ function ResultsColumns({
   // Ranked results keep their own order: best first, never regrouped by day.
   const shown = useMemo(
     () =>
-      ranked !== null ? [...search.items] : daysOf(search.items, now, zone).flatMap((day) => day.hits),
+      ranked !== null
+        ? [...search.items]
+        : daysOf(search.items, now, zone).flatMap((day) => day.hits),
     [ranked, search.items, now, zone],
   );
   const ids = useMemo(() => shown.map((hit) => hit.event.id), [shown]);
@@ -979,19 +984,19 @@ function ResultsColumns({
                 onShown={ranked.onShown}
               />
             ) : (
-            <EventResults
-              search={search}
-              noTypes={noTypes}
-              noCameras={noCameras}
-              view={shownView}
-              zone={zone}
-              now={now}
-              cameraName={cameraName}
-              onOpen={go}
-              tagOf={(hit) => kindTag(hit.event.source)}
-              show={show}
-              selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
-            />
+              <EventResults
+                search={search}
+                noTypes={noTypes}
+                noCameras={noCameras}
+                view={shownView}
+                zone={zone}
+                now={now}
+                cameraName={cameraName}
+                onOpen={go}
+                tagOf={(hit) => kindTag(hit.event.source)}
+                show={show}
+                selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+              />
             )}
           </>
         )}

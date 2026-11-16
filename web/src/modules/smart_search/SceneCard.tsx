@@ -30,9 +30,7 @@ export function SceneCard({
   const reason = (
     <>
       <Badge tone="neutral">{t('search.scene')}</Badge>
-      <span>
-        {t('search.span', { from: formatClock(item.from), to: formatClock(item.to) })}
-      </span>
+      <span>{t('search.span', { from: formatClock(item.from), to: formatClock(item.to) })}</span>
       <ReasonLine item={item} />
     </>
   );

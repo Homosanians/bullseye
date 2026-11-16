@@ -178,6 +178,38 @@ function DescribesSpecimen() {
   );
 }
 
+function RankedSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <Cards
+            lines={[
+              'Best matches first',
+              'Gate 10:00:12. Top colour: red, strong 0.91 (i)',
+              'Yard 10:01:30. Matches your words, strong 0.30 (i)',
+              'Dune 07:01 to 09:30. Scene. Matches your words, good 0.25',
+            ]}
+          />
+        ),
+        why: 'one result per object, best first, its surest reason as a word and a score, the others behind the (i).',
+      }}
+      bad={{
+        example: (
+          <Cards
+            lines={[
+              'Gate 10:00:12. 91%',
+              'Yard 10:01:30. Exact match',
+              'Dune. upper_color: red',
+            ]}
+          />
+        ),
+        why: 'a percentage alone, "Exact match" (no score is exact), and a reason in its code.',
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'read-folds',
@@ -196,5 +228,11 @@ export const SPECIMENS: readonly Specimen[] = [
     title: 'Smart search: Described as',
     rule: "Filters (1g Task 14): a Described as condition is a sentence and how sure, Good or Strong. A sentence the box cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
     draw: () => <DescribesSpecimen />,
+  },
+  {
+    id: 'ranked-results',
+    title: 'Ranked results and their reasons',
+    rule: "Search (1g Task 13): while a sentence or a filter's attributes are asked, Smart search's results take the list's place: one result per object, best first (\"Best matches first\", no day headings), each with its surest reason as a word and a score beside its press and the others behind an (i). A scene is a result with a Scene badge and its span. Words lifted out of the sentence are removable chips; a sentence that could not be read is a warning Callout, and the other filters' results stay newest first, unranked, never a 0. The spans not searched are named under the list in words.",
+    draw: () => <RankedSpecimen />,
   },
 ];

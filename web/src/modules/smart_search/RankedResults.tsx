@@ -67,7 +67,6 @@ export function RankedResults({
   const [read, setRead] = useState<Read>({ key, state: 'loading' });
   useEffect(() => {
     let live = true;
-    setRead({ key, state: 'loading' });
     api.smartSearch(JSON.parse(key) as SmartSearchRequest).then(
       (answer) => {
         if (live) setRead({ key, state: 'ready', answer });
@@ -112,9 +111,7 @@ export function RankedResults({
     );
   }
   if (answer === null) {
-    return (
-<ResultsSkeleton view={view} />
-    );
+    return <ResultsSkeleton view={view} />;
   }
 
   const chips = answer.chips ?? [];
@@ -141,9 +138,7 @@ export function RankedResults({
       )}
       {answer.textNotRead !== null && (
         <div role="status">
-          <Callout tone="warning">
-            {t('search.notRead', { why: answer.textNotRead })}
-          </Callout>
+          <Callout tone="warning">{t('search.notRead', { why: answer.textNotRead })}</Callout>
         </div>
       )}
       <p className={searchStyles.count}>

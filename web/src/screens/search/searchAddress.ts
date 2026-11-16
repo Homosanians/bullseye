@@ -59,9 +59,7 @@ export interface EventSearchState {
 }
 
 /** The modules' part of a search: none asks nothing. */
-export const asksModules = (
-  state: Pick<EventSearchState, 'text' | 'lists' | 'describe'>,
-) =>
+export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists' | 'describe'>) =>
   (state.text ?? '') !== '' || (state.lists ?? []).length > 0 || (state.describe ?? '') !== '';
 
 /** A search without the modules' part. */

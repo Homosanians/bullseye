@@ -37,11 +37,7 @@ function Describe({ value, onChange }: SearchFilterProps) {
     if (next !== asked) onChange(withDescribe(value, next));
   };
   return (
-    <Collapsible
-      title={t('search.describeTitle')}
-      defaultOpen
-      className={searchStyles.filterGroup}
-    >
+    <Collapsible title={t('search.describeTitle')} defaultOpen className={searchStyles.filterGroup}>
       <form
         role="search"
         className={styles.describe}

@@ -5,7 +5,11 @@ import { parseSearch, rangeOf, withoutModules, type EventSearchState } from './s
 const DEFAULTS: EventSearchState = { range: '24h', cameras: [], sources: [], types: [] };
 
 test('a sentence and the phrases kept in it live in the address, and go with the modules part', () => {
-  const state: EventSearchState = { ...DEFAULTS, describe: 'red jacket yesterday', keep: ['yesterday'] };
+  const state: EventSearchState = {
+    ...DEFAULTS,
+    describe: 'red jacket yesterday',
+    keep: ['yesterday'],
+  };
   const href = eventsHref('all', state);
   const query = new URLSearchParams(href.split('?')[1]);
   expect(query.get('describe')).toBe('red jacket yesterday');

@@ -83,7 +83,10 @@ test('unread, the other words answer newest first, and their items carry no scor
   expect(answer.items.length).toBeGreaterThan(0);
   expect(answer.items.every((item) => item.score === undefined)).toBe(true);
   expect(answer.items.map((item) => item.from)).toEqual(
-    answer.items.map((item) => item.from).toSorted().reverse(),
+    answer.items
+      .map((item) => item.from)
+      .toSorted()
+      .reverse(),
   );
 });
 
