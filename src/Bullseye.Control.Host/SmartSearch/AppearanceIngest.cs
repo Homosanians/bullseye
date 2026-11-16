@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.SmartSearch;
@@ -53,7 +54,8 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// <para>
 /// <b>The appearance event</b> (D4): one per track, <see cref="EnrichmentIngest.EventIdOf"/>, made from all of the object's attribute rows:
 /// the best value of each attribute at or above the camera's value of the module's confidence setting (its tier-2 <c>minConfidence</c>). Its data: <see cref="ObjectData"/>,
-/// <see cref="LabelData"/>, <see cref="AttributesData"/> (a JSON object of attribute to value), <see cref="EnrichmentsData"/> (a JSON array of
+/// <see cref="LabelData"/>, <see cref="AttributesData"/> (a JSON object of attribute to value), <see cref="AttributeConfidencesData"/> (each
+/// value's probability, what a filter's least confidence reads in memory), <see cref="EnrichmentsData"/> (a JSON array of
 /// the rows named) and <see cref="ConfidenceData"/> (the surest model value's). It is rewritten whenever what it names changes. No value
 /// at the bar: no event, so no card that says nothing; one made already is emptied (a re-index that found nothing), so it never names a
 /// row that is gone. Its kind is a decision-67 switch like every kind.
@@ -85,9 +87,9 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The direction's maker: the box path, not a model.</summary>
     public const string DirectionModel = "box_path", DirectionModelVersion = "1";
 
-    /// <summary>The names of the appearance event's data.</summary>
-    public const string ObjectData = EnrichmentIngest.ObjectData, LabelData = "label", AttributesData = "attributes", EnrichmentsData = "enrichmentIds",
-        ConfidenceData = EnrichmentIngest.ConfidenceData;
+    /// <summary>The names of the appearance event's data: those the filters' <c>attribute</c> condition reads are its own (1g Task 9).</summary>
+    public const string ObjectData = EnrichmentIngest.ObjectData, LabelData = "label", AttributesData = AttributeCondition.DataKey,
+        AttributeConfidencesData = AttributeCondition.ConfidencesKey, EnrichmentsData = AttributeCondition.RowsKey, ConfidenceData = EnrichmentIngest.ConfidenceData;
 
     /// <summary>The kind of a scene job's one enrichment: the whole frame's vector, value <c>{}</c>.</summary>
     public const string SceneKind = "scene";
@@ -453,6 +455,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             [ObjectData] = row.Id,
             [LabelData] = row.Label,
             [AttributesData] = JsonSerializer.Serialize(chosen.ToDictionary(each => each.Key, each => each.Value.Value, StringComparer.Ordinal)),
+            [AttributeConfidencesData] = JsonSerializer.Serialize(chosen.ToDictionary(each => each.Key, each => each.Value.Row.Confidence ?? 0, StringComparer.Ordinal)),
             [EnrichmentsData] = JsonSerializer.Serialize(chosen.Values.Select(each => each.Row.Id)),
             [ConfidenceData] = confidence.ToString("0.000", CultureInfo.InvariantCulture),
         };

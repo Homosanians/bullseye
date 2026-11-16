@@ -13,6 +13,9 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// </summary>
 public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
 {
+    /// <summary>One kept vector of a text: the model and version that read it, and the vector as stored.</summary>
+    public sealed record KeptTextVector(string Model, string ModelVersion, byte[] Vector);
+
     /// <summary>The most rows kept (D11), a constant of the plan, not a setting.</summary>
     public const int Capacity = 1000;
 
@@ -46,6 +49,63 @@ public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
         });
     }
 
+    /// <summary>
+    /// Every kept vector of <paramref name="text"/>, one per model and version, as stored (what a filter's <c>describes</c> condition reads,
+    /// 1g D14); none when it was never read or is no longer kept. Marks them used at most once per <see cref="TouchEvery"/>: a live filter
+    /// reads its sentence on every read event, and keeps it kept by doing so without a write each time.
+    /// </summary>
+    public IReadOnlyList<KeptTextVector> Kept(string text)
+    {
+        string hash = HashOf(text);
+        DateTimeOffset now = time.GetUtcNow();
+        if (_kept.TryGetValue(hash, out var held) && now - held.Touched < TouchEvery)
+        {
+            return held.Rows;
+        }
+
+        long generation = Volatile.Read(ref _generation);
+        IReadOnlyList<KeptTextVector> rows = database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE smart_search_text_vectors SET last_used_ms = $now WHERE text_hash = $hash
+                RETURNING model, model_version, vector;
+                """;
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$hash", hash);
+            using SqliteDataReader reader = command.ExecuteReader();
+            var read = new List<KeptTextVector>();
+            while (reader.Read())
+            {
+                read.Add(new KeptTextVector(reader.GetString(0), reader.GetString(1), (byte[])reader.GetValue(2)));
+            }
+
+            return (IReadOnlyList<KeptTextVector>)[.. read.OrderBy(row => row.Model, StringComparer.Ordinal).ThenBy(row => row.ModelVersion, StringComparer.Ordinal)];
+        });
+
+        // A Put since the read began may have changed what is kept: then the answer is not held, and the next read asks again.
+        if (_kept.Count >= Capacity)
+        {
+            _kept.Clear();
+        }
+
+        if (Volatile.Read(ref _generation) == generation)
+        {
+            _kept[hash] = (rows, now);
+        }
+
+        return rows;
+    }
+
+    /// <summary>How often a kept vector read by <see cref="Kept"/> is marked used, at most.</summary>
+    public static readonly TimeSpan TouchEvery = TimeSpan.FromMinutes(1);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (IReadOnlyList<KeptTextVector> Rows, DateTimeOffset Touched)> _kept =
+        new(StringComparer.Ordinal);
+
+    private long _generation;
+
     /// <summary>Keeps the vector of <paramref name="text"/> by that model and version, replacing one kept before, then holds the cap.</summary>
     public void Put(string text, string model, string modelVersion, IReadOnlyList<float> vector)
     {
@@ -54,6 +114,8 @@ public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(vector);
         string hash = HashOf(text);
         byte[] bytes = EmbeddingVectors.Encode(vector);
+        Interlocked.Increment(ref _generation);
+        _kept.Clear();
         database.Write((connection, transaction) =>
         {
             using (SqliteCommand command = connection.CreateCommand())
@@ -83,6 +145,10 @@ public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
             trim.Parameters.AddWithValue("$capacity", Capacity);
             return trim.ExecuteNonQuery();
         });
+
+        // Before and after the write: no read that overlaps it holds what it saw.
+        Interlocked.Increment(ref _generation);
+        _kept.Clear();
     }
 
     /// <summary>How many vectors are kept.</summary>

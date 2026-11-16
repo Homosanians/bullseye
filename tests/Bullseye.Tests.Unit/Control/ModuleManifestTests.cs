@@ -352,8 +352,8 @@ public class ModuleManifestTests
         Assert.Equal(["image_embed", "text_embed"], smart.Models);
         Assert.Equal(["server_analytics.appearance"], smart.EventKinds);
         Assert.Equal(["attribute", "describes"], smart.SearchFilters);
-        // The two condition kinds are contributed when the core has them (Task 9): a kind it does not know turns the module off.
-        Assert.Empty(smart.Contributes.FilterConditions);
+        // The two condition kinds, contributed since the core has them (Task 9).
+        Assert.Equal(["attribute", "describes"], smart.Contributes.FilterConditions);
         ModuleTier2 tier2 = smart.Tier2!;
         Assert.Equal(("appearance", "server_analytics.appearance", SettingPaths.SmartSearchMinConfidence, false, 3, 0), (tier2.Kind, tier2.Event, tier2.MinConfidence, tier2.Text, tier2.Moments, tier2.CropCapMiB));
         Assert.Equal(["person", "vehicle"], tier2.Labels);

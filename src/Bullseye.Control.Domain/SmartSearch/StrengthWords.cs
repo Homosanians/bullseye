@@ -99,6 +99,24 @@ public static class StrengthWords
     public const string Strong = "strong";
     public const string Good = "good";
 
+    /// <summary>
+    /// The probability from which an attribute's value reads "strong" (D13, a constant of the plan); from the camera's least confidence it
+    /// reads "good", and below it the value passes nothing.
+    /// </summary>
+    public const double AttributeStrong = 0.8;
+
+    /// <summary>The cosine a strength word asks of a band: <see cref="ScoreBand.Good"/> or <see cref="ScoreBand.Strong"/>; null for any other word.</summary>
+    public static double? Least(string word, ScoreBand band)
+    {
+        ArgumentNullException.ThrowIfNull(band);
+        return word switch
+        {
+            Strong => band.Strong,
+            Good => band.Good,
+            _ => null,
+        };
+    }
+
     /// <summary>The word of <paramref name="score"/> in <paramref name="band"/>; null below good, which passes no condition.</summary>
     public static string? Of(double score, ScoreBand band)
     {

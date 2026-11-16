@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
@@ -44,12 +45,37 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
 
     internal static FilterContext FixtureContext => Context;
 
+    /// <summary>1g Task 9: the sentence the fixture's box has read, its model's bands (English), and the module whose vectors these are.</summary>
+    private const string Sentence = "a person in a red jacket", EmbedModel = "embed-fixture", EmbedVersion = "1", Module = "m";
+
+    private static readonly Bullseye.Control.Domain.SmartSearch.ScoreBands Bands =
+        Bullseye.Control.Domain.SmartSearch.ScoreBands.Parse(System.Text.Json.Nodes.JsonNode.Parse("""{ "en": { "good": 0.2, "strong": 0.5 } }"""))!;
+
+    /// <summary>
+    /// 1g Task 9: each object's crops (several per object, scored by the best, never the mean), of the fixture's model or another version.
+    /// The sentence's vector is (1, 0, 0, 0).
+    /// </summary>
+    private static readonly (string ObjectId, string Version, float[] Vector)[] Crops =
+    [
+        ("e00-o0", EmbedVersion, [0.9f, 0.1f, 0, 0]),       // strong
+        ("e05-o0", EmbedVersion, [0.3f, 0.95f, 0, 0]),      // good by its best crop; the mean of its two is below good
+        ("e05-o0", EmbedVersion, [0, 1, 0, 0]),
+        ("e10-o0", EmbedVersion, [0, 0, 1, 0]),             // nothing
+        ("e01-o0", EmbedVersion, [0.6f, 0.8f, 0, 0]),       // strong, a car
+        ("e06-o0", EmbedVersion, [0.25f, 0.97f, 0, 0]),     // good, a car
+        ("e30-o0", "2", [1, 0, 0, 0]),                       // another version: never compared
+    ];
+
     private readonly TempDirectory _directory = new();
     private readonly LogDatabase _database;
 
+    /// <summary>The fixture's context with the box's <c>describes</c> lookups over the database: the kept sentence and the vector search.</summary>
+    private readonly FilterContext _context;
+
     public FilterConditionEquivalenceTests()
     {
-        _database = LogDatabase.Open(Path.Combine(_directory.Path, "log.sqlite"), new ManualTimeProvider(Base), NullLogger.Instance);
+        var time = new ManualTimeProvider(Base);
+        _database = LogDatabase.Open(Path.Combine(_directory.Path, "log.sqlite"), time, NullLogger.Instance);
         _database.Write((connection, transaction) =>
         {
             foreach (FilterEvent e in Events)
@@ -57,8 +83,33 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
                 Insert(connection, transaction, e);
             }
 
+            for (int n = 0; n < Crops.Length; n++)
+            {
+                using SqliteCommand crop = connection.CreateCommand();
+                crop.Transaction = transaction;
+                crop.CommandText = """
+                    INSERT INTO embeddings (id, owner_kind, owner_id, module, kind, model, model_version, dim, vector, created_ms)
+                    VALUES ($id, 'object', $owner, $module, 'image', $model, $version, $dim, $vector, $at);
+                    """;
+                crop.Parameters.AddWithValue("$id", $"v{n}");
+                crop.Parameters.AddWithValue("$owner", Crops[n].ObjectId);
+                crop.Parameters.AddWithValue("$module", Module);
+                crop.Parameters.AddWithValue("$model", EmbedModel);
+                crop.Parameters.AddWithValue("$version", Crops[n].Version);
+                crop.Parameters.AddWithValue("$dim", Crops[n].Vector.Length);
+                crop.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(Crops[n].Vector));
+                crop.Parameters.AddWithValue("$at", Base.ToUnixTimeMilliseconds());
+                crop.ExecuteNonQuery();
+            }
+
             return 0;
         });
+
+        var texts = new Bullseye.Control.Host.SmartSearch.TextVectorCache(_database, time);
+        texts.Put(Sentence, EmbedModel, EmbedVersion, [1, 0, 0, 0]);
+        var search = new Bullseye.Control.Host.SmartSearch.VectorSearch(_database, Module, () => true);
+        _context = new Bullseye.Control.Host.SmartSearch.FilterVectors(Module, texts, search,
+            (model, version) => model == EmbedModel && version == EmbedVersion ? Bands : null).Over(Context);
     }
 
     public void Dispose()
@@ -128,6 +179,20 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["text match: one character any"] = (Of(new TextMatchCondition("qx7k?93")), false),
         ["text match: a run of any"] = (Of(new TextMatchCondition("WW*")), false),
         ["text match and a list"] = (Of(new TextMatchCondition("QX7KZ93"), new ListMatchCondition(["l-banned"])), false),
+        ["attribute: an upper colour"] = (Of(new AttributeCondition("upper_color", ["red"])), false),
+        ["attribute: raised to a least confidence"] = (Of(new AttributeCondition("upper_color", ["red"], 0.6)), false),
+        ["attribute: below the camera's bar is never named, whatever the least"] = (Of(new AttributeCondition("lower_color", ["green"], 0.1)), true),
+        ["attribute bound to its person in a zone"] = (Of(new AttributeCondition("upper_color", ["red", "blue"]), new LabelCondition(Pick.Only("person"), null),
+            new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))), false),
+        ["attribute in OR groups, one bound to a car"] = (Of(new AnyOfCondition(
+            [
+                [new AttributeCondition("color", ["white"])],
+                [new AttributeCondition("color", ["red"]), new LabelCondition(Pick.Only("car"), 0.4)],
+            ])), false),
+        ["describes: good"] = (Of(new DescribesCondition(Sentence, StrengthWords.Good)), false),
+        ["describes: strong, and a person"] = (Of(new DescribesCondition(Sentence, StrengthWords.Strong), new LabelCondition(Pick.Only("person"), null)), false),
+        ["describes: never read, nothing"] = (Of(new DescribesCondition("a sentence the worker never read", StrengthWords.Good)), true),
+        ["describes and an attribute"] = (Of(new DescribesCondition(Sentence, StrengthWords.Good), new AttributeCondition("upper_color", ["red"])), false),
         ["Stays as backfilled: label, zone and dwell"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch"))), new DwellCondition([ZonePick.ByName("Porch")], 30)), false),
         ["OR group of facts"] = (Of(new AnyOfCondition([[new FirstStepCondition()], [new CountedCondition()]])), false),
         ["F3: moving into a zone with the score at the entry"] = (Of(new MovingCondition([ZonePick.ByName("Street"), ZonePick.ByName("Porch")], MinScore: 0.5)), false),
@@ -194,8 +259,8 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
     {
         (FilterConditions conditions, bool vacuous) = Table[row];
 
-        IReadOnlyList<string> byQuery = Query(sql => conditions.Sql(sql, Context));
-        string[] byPredicate = [.. Events.Where(e => conditions.Passes(e, Context)).Select(e => e.Id).Order(StringComparer.Ordinal)];
+        IReadOnlyList<string> byQuery = Query(sql => conditions.Sql(sql, _context));
+        string[] byPredicate = [.. Events.Where(e => conditions.Passes(e, _context)).Select(e => e.Id).Order(StringComparer.Ordinal)];
 
         Assert.Equal(byPredicate, byQuery);
         if (!vacuous)
@@ -363,8 +428,46 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             [new("person", 0.25, ["z-porch"], Weak: true)], Weak(TrackFactsOf(5, late, ["z-porch"], away: false))));
         events.Add(new FilterEvent("w01", "yard", AnalysisSources.ServerAnalytics, "car", late.AddMinutes(47),
             [new("car", 0.15, [], Weak: true)], Weak(TrackFactsOf(6, late.AddMinutes(47), [], away: false))));
+
+        // 1g Task 9: a module's appearance events, one per track, each naming its object (whose event_id is its detection's, not this one's):
+        // the best value of each attribute at the camera's bar with its probability and row; one with no value at all; one unreadable.
+        FilterEvent Appearance(string id, string about, string? attributes, string? confidences, string? rows)
+        {
+            FilterEvent track = events.Single(e => e.Id == about.Split('-')[0]);
+            var data = new Dictionary<string, string>(StringComparer.Ordinal) { [FilterEvent.ObjectKey] = about, ["label"] = track.Objects[0].Label };
+            if (attributes is not null)
+            {
+                data[AttributeCondition.DataKey] = attributes;
+                data[AttributeCondition.ConfidencesKey] = confidences!;
+                data[AttributeCondition.RowsKey] = rows!;
+            }
+
+            return new FilterEvent(id, track.CameraId, AnalysisSources.ServerAnalytics, "appearance", track.Start.AddSeconds(5), [], data) { ReadObjects = [track.Objects[0]] };
+        }
+
+        events.Add(Appearance("a00", "e00-o0", """{"upper_color":"red","lower_color":"blue"}""", """{"upper_color":0.9,"lower_color":0.6}""", """["r-a00-u","r-a00-l"]"""));
+        events.Add(Appearance("a01", "e05-o0", """{"upper_color":"red"}""", """{"upper_color":0.55}""", """["r-a01-u"]"""));
+        events.Add(Appearance("a02", "e10-o0", """{"upper_color":"blue"}""", """{"upper_color":0.7}""", """["r-a02-u"]"""));
+        events.Add(Appearance("a03", "e01-o0", """{"color":"white"}""", """{"color":0.85}""", """["r-a03-c"]"""));
+        events.Add(Appearance("a04", "e06-o0", """{"color":"red"}""", """{"color":0.65}""", """["r-a04-c"]"""));
+        events.Add(Appearance("a05", "e20-o0", null, null, null));
+        events.Add(Appearance("a06", "e25-o0", "not json", "not json", "not json"));
+        events.Add(Appearance("a07", "e30-o0", """{"upper_color":"red","direction":"left"}""", """{"upper_color":0.95,"direction":1}""", """["r-a07-u","r-a07-d"]"""));
         return events;
     }
+
+    /// <summary>The attribute rows the appearance events name, by id: the search key and the probability, as their data says.</summary>
+    private static readonly Dictionary<string, (string Key, double Confidence)> AttributeRows = new(StringComparer.Ordinal)
+    {
+        ["r-a00-u"] = ("upper_color:red", 0.9),
+        ["r-a00-l"] = ("lower_color:blue", 0.6),
+        ["r-a01-u"] = ("upper_color:red", 0.55),
+        ["r-a02-u"] = ("upper_color:blue", 0.7),
+        ["r-a03-c"] = ("color:white", 0.85),
+        ["r-a04-c"] = ("color:red", 0.65),
+        ["r-a07-u"] = ("upper_color:red", 0.95),
+        ["r-a07-d"] = ("direction:left", 1),
+    };
 
     /// <summary>
     /// The facts of one of our tracks, varied with <paramref name="i"/>: a visit of each zone it entered, some long, some moving, some crowded;
@@ -482,6 +585,32 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         command.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data));
         command.ExecuteNonQuery();
+        if (e.Data.TryGetValue(FilterEvent.ObjectKey, out string? about))
+        {
+            // The rows the event names, and one below the camera's bar it does not name (a value a model was unsure of).
+            var rows = AttributeRows.Where(row => row.Key.StartsWith($"r-{e.Id}-", StringComparison.Ordinal)).ToList();
+            if (e.Id == "a01")
+            {
+                rows.Add(new("r-a01-unnamed", ("lower_color:green", 0.3)));
+            }
+
+            foreach ((string rowId, (string key, double confidence)) in rows)
+            {
+                using SqliteCommand attribute = connection.CreateCommand();
+                attribute.Transaction = transaction;
+                attribute.CommandText = """
+                    INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, confidence, search_key, at_ms, created_ms)
+                    VALUES ($id, $object, 'm', 'attribute', 'recorded', 'zero-shot', 'v1', '{}', $confidence, $key, $start, $start);
+                    """;
+                attribute.Parameters.AddWithValue("$id", rowId);
+                attribute.Parameters.AddWithValue("$object", about);
+                attribute.Parameters.AddWithValue("$confidence", confidence);
+                attribute.Parameters.AddWithValue("$key", key);
+                attribute.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
+                attribute.ExecuteNonQuery();
+            }
+        }
+
         if (e.Data.TryGetValue(TextMatchCondition.ReadKey, out string? readId) && e.Data.TryGetValue(TextMatchCondition.DataKey, out string? text))
         {
             using SqliteCommand read = connection.CreateCommand();

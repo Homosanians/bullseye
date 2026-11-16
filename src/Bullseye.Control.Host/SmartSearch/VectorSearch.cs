@@ -41,6 +41,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     private int _builds;
     private int _coldRowsRead;
 
+    /// <summary>The module whose vectors these are, by its manifest id.</summary>
+    public string Module => _module;
+
     /// <summary>Whether the index is in memory.</summary>
     public bool IsBuilt => Volatile.Read(ref _index) is not null;
 
@@ -143,8 +146,11 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         return ranking.Top();
     }
 
-    /// <summary>The cosine of a unit query and a stored vector, in float32.</summary>
-    private static float Cosine(float[] q, byte[] vector)
+    /// <summary>
+    /// The cosine of a unit query and a stored vector, in float32: the one computation of a score from a stored vector, which the filters'
+    /// <c>bullseye_cosine</c> (<see cref="FilterSqlFunctions"/>) calls as well, so a <c>describes</c> condition's two forms see the same number.
+    /// </summary>
+    internal static float Cosine(float[] q, byte[] vector)
     {
         float[] row = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(vector), "row");
         float score = 0;
@@ -154,6 +160,41 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         }
 
         return score;
+    }
+
+    /// <summary>
+    /// The cosine of two stored vectors (the <c>embeddings.vector</c> encoding), the query brought to unit length as <see cref="Query"/> brings
+    /// it; null when either cannot be read, either is all zeros, or their lengths differ.
+    /// </summary>
+    public static double? CosineOfStored(byte[]? vector, byte[]? query)
+    {
+        if (vector is null || query is null || vector.Length != query.Length)
+        {
+            return null;
+        }
+
+        try
+        {
+            float[] q = QuantizedVectorIndex.Unit(EmbeddingVectors.Decode(query), nameof(query));
+            return QuantizedVectorIndex.IsZero(q) ? null : Cosine(q, vector);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The best float32 score of one object's image vectors of the query's model and version (its best crop, never an average; 1g D3), as
+    /// <see cref="Rescore"/> scores a candidate; null when it has none. Read whether the module is on or not: a filter's in-memory form asks it
+    /// of a stored read, as its query form asks the database.
+    /// </summary>
+    public double? BestOf(string objectId, IReadOnlyList<float> query, string model, string modelVersion)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        var asked = new VectorQuery(query, model, modelVersion, null, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, 1);
+        IReadOnlyList<RankedOwner> scored = Rescore(asked, [new RankedOwner(QuantizedVectorIndex.ObjectOwner, objectId, string.Empty, 0, DateTimeOffset.MinValue)]);
+        return scored.Count > 0 ? scored[0].Score : null;
     }
 
     /// <summary>

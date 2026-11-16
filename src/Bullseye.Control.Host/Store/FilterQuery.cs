@@ -158,6 +158,11 @@ public static class FilterSqlFunctions
             (string days, long startMs, string zone) =>
                 Schedule(days) is { } schedule && Zone(zone) is { } wallClock && schedule.IsOn(DateTimeOffset.FromUnixTimeMilliseconds(startMs), wallClock) ? 1L : 0L,
             isDeterministic: true);
+        // 1g D14: the describes condition's cosine, the vector search's own computation (SmartSearch.VectorSearch.CosineOfStored).
+        connection.CreateFunction<byte[]?, byte[]?, double?>(
+            FilterSqlWriter.CosineFunction,
+            SmartSearch.VectorSearch.CosineOfStored,
+            isDeterministic: true);
     }
 
     private static TimeZoneInfo? Zone(string id) => Zones.GetOrAdd(id, name =>

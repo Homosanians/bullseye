@@ -76,6 +76,7 @@
         "order": 120,
         "rows": ["analysis.smart_search", "smart_search.scene_interval"]
       }
-    ]
+    ],
+    "filterConditions": ["attribute", "describes"]
   }
 }

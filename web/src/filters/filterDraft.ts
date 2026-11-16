@@ -56,6 +56,8 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   any_of: 'Any of these groups',
   list_match: 'On a list',
   text_match: 'Read text',
+  attribute: 'Looks',
+  describes: 'Looks like',
 };
 
 export const COUNTED_FROM_CREATION = 'Counted from when it was created.';

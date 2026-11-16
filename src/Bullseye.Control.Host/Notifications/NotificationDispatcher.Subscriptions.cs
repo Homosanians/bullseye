@@ -84,6 +84,9 @@ public sealed partial class NotificationDispatcher
     /// <summary>The modules: whose read a list match is, for the address of its crop; null: a list match's notice has no picture.</summary>
     public Bullseye.Control.Host.Modules.ModuleRegistry? Registry { get; init; }
 
+    /// <summary>What a <c>describes</c> condition reads (1g D14): a sentence's kept vectors and an object's best score; null: none passes.</summary>
+    public SmartSearch.FilterVectors? Vectors { get; init; }
+
     private readonly Lock _listGate = new();
 
     /// <summary>
@@ -486,7 +489,18 @@ public sealed partial class NotificationDispatcher
             return new Noticing(NotificationTriggers.ForAlertRule(rule.Id), WordedBy(e, match, verdict), match.Id);
         }
 
-        return change.Phase == EventPhase.Started && NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } row ? new Noticing(row, e, null) : null;
+        if (NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } row)
+        {
+            return change.Phase == EventPhase.Started ? new Noticing(row, e, null) : null;
+        }
+
+        // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
+        // detection would be, at the first change it passes; the notice log tells each subscription of one event once, so a later revision
+        // never tells it again, and the detection itself never passed (it has no read).
+        return filter.Conditions is { ReadsARead: true } && read.Value.Event.ReadObjects is [{ } about, ..]
+            && NotificationTriggers.ForCameraEvent(e.Source, about.Label) is { } label
+            ? new Noticing(label, e, null)
+            : null;
     }
 
     /// <summary>
@@ -599,14 +613,19 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
-    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings);
+    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors);
 }
 
 /// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions, F3; the rules' reader, F4).</summary>
 public static class FilterEvents
 {
-    /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
-    public static (FilterEvent Event, FilterContext Context) Read(BoxEvent e, ObjectStore? objectStore, ZoneStore? zoneStore, SettingsStore settingsStore)
+    /// <summary>
+    /// The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, a module's read's object (its data's
+    /// <see cref="FilterEvent.ObjectKey"/>, 1g D4), the zones and cameras of the moment, and, given <paramref name="vectors"/>, the
+    /// <c>describes</c> condition's lookups.
+    /// </summary>
+    public static (FilterEvent Event, FilterContext Context) Read(BoxEvent e, ObjectStore? objectStore, ZoneStore? zoneStore, SettingsStore settingsStore,
+        SmartSearch.FilterVectors? vectors = null)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -614,6 +633,12 @@ public static class FilterEvents
         if (objectStore?.FullByEvent(e.Id) is { } row)
         {
             objects.Add(new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak));
+        }
+
+        var read = new List<FilterObject>();
+        if (e.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) && objectStore?.Find(objectId) is { } about && about.EventId != e.Id)
+        {
+            read.Add(new FilterObject(about.Label, about.MaxScore, about.ZonesEntered ?? [], about.PtzAway, about.Weak));
         }
 
         var zones = new List<FilterZone>();
@@ -625,14 +650,15 @@ public static class FilterEvents
         }
 
         var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
-        return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data), context);
+        return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data) { ReadObjects = read }, vectors?.Over(context) ?? context);
     }
 
     /// <summary>
     /// The context of a filter's query form over the whole box (F5's feed, Search and preview): every camera's zones of the moment, the box's
-    /// clock, and every camera's detector switch and counted events, as <see cref="Read"/> gives them for one camera.
+    /// clock, and every camera's detector switch and counted events, as <see cref="Read"/> gives them for one camera; given
+    /// <paramref name="vectors"/>, the <c>describes</c> condition's sentence vectors.
     /// </summary>
-    public static FilterContext Box(CameraStore cameraStore, ZoneStore zoneStore, SettingsStore settingsStore)
+    public static FilterContext Box(CameraStore cameraStore, ZoneStore zoneStore, SettingsStore settingsStore, SmartSearch.FilterVectors? vectors = null)
     {
         ArgumentNullException.ThrowIfNull(cameraStore);
         ArgumentNullException.ThrowIfNull(zoneStore);
@@ -645,7 +671,8 @@ public static class FilterEvents
             cameras.Add(FilterCamera(camera, settingsStore));
         }
 
-        return new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
+        var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
+        return vectors?.Over(context) ?? context;
     }
 
     // The camera as the counted condition reads it: the retired events.counted as it stood (F8 item 7), so a filter that still holds it

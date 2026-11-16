@@ -81,6 +81,11 @@ export function conditionWords(
       return `${head} (${String(condition.lists.length)})`;
     case 'text_match':
       return `${head}: ${condition.text}`;
+    // 1g: the editor's own words for these are Task 14's; a read-only list stays whole meanwhile.
+    case 'attribute':
+      return `${head}: ${orWords(condition.values)}`;
+    case 'describes':
+      return `${head}: ${condition.text}`;
   }
 }
 
@@ -156,6 +161,10 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return ['on a list'];
       case 'text_match':
         return [`read as ${condition.text}`];
+      case 'attribute':
+        return [orWords(condition.values)];
+      case 'describes':
+        return [`looks like ${condition.text}`];
       case 'any_of':
         return [
           isPlacesGroup(condition)

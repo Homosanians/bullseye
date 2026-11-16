@@ -615,7 +615,10 @@ public static class ControlApp
             services.GetService<ZoneStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<IEventBus>(),
-            services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<TimeProvider>())
+        {
+            Vectors = FilterVectors.From(services),
+        });
         builder.Services.AddHostedService(services => services.GetRequiredService<EventRules>());
 
         // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
@@ -735,6 +738,14 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>().Changed += Recheck;
             return [search];
         });
+        // 1g Task 9 (D14): what a filter's describes condition reads, for the module that contributes the kind and whose image vectors the
+        // index searches: a sentence's kept vectors with its model's bands, and an object's best score. None when no module contributes it.
+        builder.Services.AddSingleton<IReadOnlyList<FilterVectors>>(services =>
+            services.GetRequiredService<ModuleRegistry>().All
+                    .FirstOrDefault(module => module.Contributes.FilterConditions.Contains(DescribesCondition.Name, StringComparer.Ordinal)) is { } describes
+                && services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == describes.Id) is { } index
+                ? [new FilterVectors(describes.Id, services.GetRequiredService<TextVectorCache>(), index, services.GetRequiredService<Library.ModelLibrary>().Catalogue.ScoreBands)]
+                : []);
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<AnalysisResultsIngest>(),
@@ -965,6 +976,9 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
             ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
+            // 1g Task 9: a track on a camera some live filter with the module's condition kinds covers is alert work (D2).
+            RulesOn = (camera, module) => RulesOnFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<FilterCache>().Current(), camera, module,
+                services.GetRequiredService<TimeProvider>().GetUtcNow()),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a
@@ -1169,6 +1183,7 @@ public static class ControlApp
             Lists = services.GetRequiredService<ListStore>(),
             Cooldowns = services.GetRequiredService<ListCooldowns>(),
             Registry = services.GetRequiredService<ModuleRegistry>(),
+            Vectors = FilterVectors.From(services),
         });
         builder.Services.AddHostedService<LogServices>();
 
@@ -1663,6 +1678,26 @@ public static class ControlApp
     }
 
     /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
+    /// <summary>
+    /// Whether a live filter could fire on a module's read on a camera (1f Q3, 1g D2): the filter of a subscription not paused, or of a rule
+    /// that acts now, holds a condition kind the module contributes (its manifest's <c>contributes.filterConditions</c>) and covers the
+    /// camera. Its tier-2 work there is then alert work, never held by the hourly cap. Core code names no module: the kinds are the manifest's.
+    /// </summary>
+    internal static bool RulesOnFor(ModuleRegistry registry, FilterSnapshot snapshot, string camera, string module, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (registry.Find(module) is not { Contributes.FilterConditions: { Count: > 0 } kinds })
+        {
+            return false;
+        }
+
+        IEnumerable<string> live = snapshot.Subscriptions.Where(subscription => !subscription.Paused(now)).Select(subscription => subscription.FilterId)
+            .Concat(snapshot.Rules.Where(rule => rule.Acts(now)).Select(rule => rule.FilterId));
+        return live.Distinct(StringComparer.Ordinal).Any(id => snapshot.Filters.TryGetValue(id, out Filter? filter) && filter.Conditions is { } conditions
+            && conditions.Covers(camera) && ModuleGate.KindsOf(conditions).Any(kind => kinds.Contains(kind, StringComparer.Ordinal)));
+    }
+
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
     {
         if (module == Domain.Modules.ModuleTableRules.Core)

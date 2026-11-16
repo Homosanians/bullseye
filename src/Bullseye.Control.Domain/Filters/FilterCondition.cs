@@ -262,8 +262,21 @@ internal static class FilterGroup
             }
         }
 
-        return onObject.Count == 0 || e.Objects.Any(o => onObject.All(condition => condition.Passes(o, context)));
+        return onObject.Count == 0 || ObjectsOf(group, e).Any(o => onObject.All(condition => condition.Passes(o, context)));
     }
+
+    /// <summary>
+    /// Whether the group reads a module's read (1g D4): it holds a condition on the read's own facts (its attributes, its likeness to a
+    /// sentence, its text or its lists). Such a group binds its object conditions to the object the read is about as well
+    /// (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the Gate zone" is the read and its person. No other group does, so a
+    /// filter without such a condition matches what it matched before.
+    /// </summary>
+    public static bool Binds(IReadOnlyList<FilterCondition> group) =>
+        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition);
+
+    /// <summary>The objects the group's object conditions are read against: the event's own, and its read's object when the group <see cref="Binds"/>.</summary>
+    public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) =>
+        e.ReadObjects.Count > 0 && Binds(group) ? e.Objects.Concat(e.ReadObjects) : e.Objects;
 
     public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e)
     {
@@ -290,7 +303,10 @@ internal static class FilterGroup
         if (onObject.Count > 0)
         {
             string o = sql.NextObjectAlias();
-            string where = And([$"{o}.event_id = {e}.id", .. onObject.Select(condition => condition.Sql(sql, context, o))]);
+            string of = Binds(group)
+                ? $"({o}.event_id = {e}.id OR {o}.id = json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))}))"
+                : $"{o}.event_id = {e}.id";
+            string where = And([of, .. onObject.Select(condition => condition.Sql(sql, context, o))]);
             parts.Add($"EXISTS (SELECT 1 FROM objects {o} WHERE {where})");
         }
 
