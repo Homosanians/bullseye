@@ -57,7 +57,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
 chmod +x "$work/bin/curl" "$work/bin/docker" "$work/bin/sleep"
 
 # The module's row of the AI load, and a detector row whose camera names are addresses and an rtsp URL with credentials.
-ai_load='{"nowUnixMs":1763290800000,"sources":[{"id":"detector","kind":"detector","name":"Detector","state":"active","cameras":[{"id":"gate","name":"192.168.1.20"},{"id":"door","name":"rtsp://u:p@10.1.2.3:554/x"}]},{"id":"smart_search","kind":"module","name":"Smart search","state":"loaded","stuckSinceUnixMs":null,"cpuSecondsPerMinute":6,"acceleratorSecondsPerMinute":0,"memoryBytes":524288000,"ratePerSecond":0.1,"rateUnit":"jobs","skippedPerMinute":0,"skippedBusyPerMinute":null,"skippedRatePerMinute":null,"errorsPerMinute":0,"queue":0,"jobMsP50":120,"jobMsP95":300,"restarts":0,"overUsual":false,"sparkStartUnixMs":0,"sparkStepMs":60000,"spark":[1,2],"figures":[{"id":"query_ms","label":"x","unit":"ms","kind":"gauge","value":40}],"cameras":[]}]}'
+ai_load='{"nowUnixMs":1763290800000,"sources":[{"id":"detector","kind":"detector","name":"Detector","state":"active","cameras":[{"id":"gate","name":"198.51.100.20"},{"id":"door","name":"rtsp://u:p@203.0.113.3:554/x"}]},{"id":"smart_search","kind":"module","name":"Smart search","state":"loaded","stuckSinceUnixMs":null,"cpuSecondsPerMinute":6,"acceleratorSecondsPerMinute":0,"memoryBytes":524288000,"ratePerSecond":0.1,"rateUnit":"jobs","skippedPerMinute":0,"skippedBusyPerMinute":null,"skippedRatePerMinute":null,"errorsPerMinute":0,"queue":0,"jobMsP50":120,"jobMsP95":300,"restarts":0,"overUsual":false,"sparkStartUnixMs":0,"sparkStepMs":60000,"spark":[1,2],"figures":[{"id":"query_ms","label":"x","unit":"ms","kind":"gauge","value":40}],"cameras":[]}]}'
 
 # box <name>: a fresh box: cameras gate and door, which set nothing of their own; the module off globally; an empty backlog.
 box() {
@@ -65,7 +65,7 @@ box() {
   rm -rf "$STUB"
   mkdir -p "$STUB/out"
   : >"$STUB/log"
-  echo '{"items":[{"id":"gate","kind":"camera","name":"192.168.1.20"},{"id":"door","kind":"camera","name":"rtsp://u:p@10.1.2.3:554/x"}]}' >"$STUB/devices.json"
+  echo '{"items":[{"id":"gate","kind":"camera","name":"198.51.100.20"},{"id":"door","kind":"camera","name":"rtsp://u:p@203.0.113.3:554/x"}]}' >"$STUB/devices.json"
   local off='{"values":[{"path":"analysis.smart_search","value":false,"source":"default","unit":"on/off","description":"x"}],"revision":1}'
   echo "$off" >"$STUB/settings.json"
   echo "$off" >"$STUB/devices_gate_settings.json"
@@ -132,13 +132,13 @@ box scrub
 echo 'GET system/ai-load/series?source=smart_search' >"$STUB/fail"
 measure day
 code=$?
-leaks="$(results | grep -E '192\.0\.2\.10|192\.168\.1\.20|10\.1\.2\.3|rtsp://|u:p@|gateadmin|not-a-real-one' || true)"
+leaks="$(results | grep -E '192\.0\.2\.10|198.51.100.20|203.0.113.3|rtsp://|u:p@|gateadmin|not-a-real-one' || true)"
 if [ "$code" != 0 ] && [ -z "$leaks" ] && grep -qE 'Failed to connect to <(ip|box)>' "$STUB/output"; then
   pass The_box_its_host_and_addresses_never_reach_the_output_or_the_results
 else fail The_box_its_host_and_addresses_never_reach_the_output_or_the_results "exit $code; $leaks; $(results)"; fi
 
 # The_scrub_replaces_urls_credentials_and_addresses
-scrubbed="$(printf 'rtsp://u:p@10.1.2.3:554/x http://cam:secret@cam.example/ 192.168.1.20 fe80::1:2 2001:db8:0:0:0:0:0:1 2026-11-11T08:00:00Z 3.5 box.example gateadmin\n' |
+scrubbed="$(printf 'rtsp://u:p@203.0.113.3:554/x http://cam:secret@cam.example/ 198.51.100.20 fe80::1:2 2001:db8:0:0:0:0:0:1 2026-11-11T08:00:00Z 3.5 box.example gateadmin\n' |
   (
     # shellcheck disable=SC2034 # read by gate-common.sh's scrub
     box_host=box.example user=gateadmin me=t
