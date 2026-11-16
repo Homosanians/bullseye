@@ -1992,7 +1992,16 @@ export function isModelCard(value: unknown): value is ModelCard {
     isBoolean(value.inUse) &&
     isNullable(isNumber)(value.done) &&
     isNullable(isNumber)(value.inferenceMs) &&
-    isBoolean(value.notTakenByAiHost)
+    isBoolean(value.notTakenByAiHost) &&
+    (value.usage === 'in_use' ||
+      value.usage === 'fallback' ||
+      value.usage === 'when_needed' ||
+      value.usage === 'not_used') &&
+    (value.choice === null ||
+      (isRecord(value.choice) &&
+        isString(value.choice.setting) &&
+        isString(value.choice.value) &&
+        isString(value.choice.label)))
   );
 }
 

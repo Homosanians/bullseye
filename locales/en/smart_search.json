@@ -9,7 +9,8 @@
   },
   "models": {
     "imageEmbed": "Describes people, vehicles and whole pictures for Smart search",
-    "textEmbed": "Reads the sentences Smart search is asked"
+    "textEmbed": "Reads the sentences Smart search is asked",
+    "chooseBody": "The image and text models switch together: a picture described by one model cannot be found with the other's words. Older hours are not found by a sentence until you re-index them from Intelligence with the new model; nothing re-indexes by itself."
   },
   "conditions": {
     "appearance": "Appearance",

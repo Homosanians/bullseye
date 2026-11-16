@@ -120,6 +120,6 @@ public sealed class PlateOwnFormatTests
         PlateFormat own = Assert.Single(PlateFormats.Own("""[{"id": "own-a", "name": "A", "script": "greek", "mask": "W99", "sets": [{"name": "W", "characters": "Α"}]}]"""));
 
         Assert.Equal("""{"text":"A12","format":"own-a","script":"greek"}""", PlateTier2Family.ValueJson("A12", own));
-        Assert.Equal("""{"text":"A12","format":"unknown"}""", PlateTier2Family.ValueJson("A12", null));
+        Assert.Equal("""{"text":"A12","format":"unknown","unfitted":true}""", PlateTier2Family.ValueJson("A12", null));
     }
 }

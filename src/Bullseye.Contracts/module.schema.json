@@ -149,7 +149,7 @@
       }
     },
     "tier2": {
-      "description": "Schema 2: what the module reads from recorded footage. kind: its enrichments' kind; labels: the track labels it reads (never weak tracks); event: the source.kind each track's best read is, one of eventKinds; minConfidence: its setting below which a read is kept as low; text: its reads carry a text that is folded into the search key and redacted in logs; moments: the best moments the second pass reads; cropCapMiB: its crops' cap on the disk, 0 for none; calibratedKey (optional): the key of its reads' value that is false for a read of a reader not yet calibrated, which is kept and searchable but alerts no one.",
+      "description": "Schema 2: what the module reads from recorded footage. kind: its enrichments' kind; labels: the track labels it reads (never weak tracks); event: the source.kind each track's best read is, one of eventKinds; minConfidence: its setting below which a read is kept as low; text: its reads carry a text that is folded into the search key and redacted in logs; moments: the best moments the second pass reads; cropCapMiB: its crops' cap on the disk, 0 for none; calibratedKey (optional): the key of its reads' value that is false for a read of a reader not yet calibrated, which is kept and searchable but alerts no one; consensusKey (optional): the key of its reads' value that holds how many frames a consensus read pooled, the read the track's event, lists and alerts follow (the others are kept as the raw record), and the only read that skips the second pass, which then reads its moments near each other in one job; unfittedKey (optional): the key of its reads' value that is true for a read that fitted none of its formats, which is kept low at its own confidence: searchable, never alerting, never skipping the second pass.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "labels", "event", "minConfidence", "text", "moments", "cropCapMiB"],
@@ -161,7 +161,9 @@
         "text": { "type": "boolean" },
         "moments": { "type": "integer", "minimum": 1, "maximum": 5 },
         "cropCapMiB": { "type": "integer", "minimum": 0, "maximum": 65536 },
-        "calibratedKey": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]{0,31}$" }
+        "calibratedKey": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]{0,31}$" },
+        "consensusKey": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]{0,31}$" },
+        "unfittedKey": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]{0,31}$" }
       }
     },
     "scenes": {
@@ -173,6 +175,16 @@
         "interval": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
         "eventGap": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
         "change": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" }
+      }
+    },
+    "modelChoice": {
+      "description": "Schema 2: the admin's choice among the module's models. setting: one of the module's own settings, naming the set in use (empty: the first complete set in the catalogue's order); by: the catalogue field whose value names a set, so the models of the module's tasks with the same value are used together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setting", "by"],
+      "properties": {
+        "setting": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+        "by": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,31}$" }
       }
     },
     "identities": {

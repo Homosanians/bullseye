@@ -127,6 +127,7 @@ public class SettingsComparisonTests
         [SettingPaths.SmartSearchSceneChange] = s => s with { SmartSearchSceneChange = 20 },
         [SettingPaths.SmartSearchMinConfidence] = s => s with { SmartSearchMinConfidence = 0.6 },
         [SettingPaths.SmartSearchVectorDays] = s => s with { SmartSearchVectorDays = 30 },
+        [SettingPaths.SmartSearchModel] = s => s with { SmartSearchModel = "mobileclip2-s0" },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

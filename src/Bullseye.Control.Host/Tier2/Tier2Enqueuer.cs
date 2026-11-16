@@ -20,7 +20,10 @@ namespace Bullseye.Control.Host.Tier2;
 /// <see cref="ModuleTier2.Moments"/> moments where the track's box was largest while wholly inside the picture (<see cref="Tier2Moments"/>:
 /// the vehicle nearest, its plate most legible). Without such a box, the best-frame times the track held over its life (each one a new
 /// peak of the best-frame score), newest first; its stored best frame when this process saw none. One job per moment, each reading only its own
-/// moment, so a car parked for hours never asks for (nor is granted) its whole stay.</item>
+/// moment, so a car parked for hours never asks for (nor is granted) its whole stay. A module that pools its frames
+/// (<see cref="ModuleTier2.ConsensusKey"/>; plates since 2026-11-16) counts only its consensus reads against the setting, and gets one job
+/// of the moments within <see cref="Tier2Tracks.PooledSpan"/> of the earliest, the moments farther off each a job of its own as before.
+/// A read that fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/>) never skips the second pass.</item>
 /// </list>
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
 /// order the changes came (<see cref="ProcessPending"/>, run by the service loop).
@@ -238,8 +241,10 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         ModuleTier2 tier2 = module.Tier2!;
         double least = LeastConfidence(tier2, settings);
         // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
-        // attributes); a value made from the track itself (its direction) is no job's answer.
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Source == Tier2Tracks.Source && read.Confidence >= least))
+        // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
+        // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
+        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Source == Tier2Tracks.Source && read.Confidence >= least
+            && !tier2.Unfitted(read.Value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(read.Value) > 0)))
         {
             return;
         }
@@ -258,7 +263,19 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         }
 
         string klass = Klass(stored, module);
-        foreach (DateTimeOffset moment in best)
+        List<DateTimeOffset> alone = [.. best];
+        if (tier2.ConsensusKey is not null)
+        {
+            // One job pools the moments within PooledSpan of the earliest, so its consensus is made of all of them; a moment farther off (a
+            // long stay) stays a job of its own. The first window is not read again: the job holds at most the module's moments, as many
+            // frames as the one-moment jobs it replaces, so it stays as far under the AI host's job bound as they did.
+            DateTimeOffset earliest = best.Min();
+            DateTimeOffset[] together = [.. best.Where(moment => moment - earliest <= Tier2Tracks.PooledSpan).Distinct().Order()];
+            alone = [.. best.Where(moment => !together.Contains(moment))];
+            _queue.Enqueue(stored.Id, stored.CameraId, module.Id, klass, together[0], together[^1] + TimeSpan.FromMilliseconds(1), together);
+        }
+
+        foreach (DateTimeOffset moment in alone)
         {
             _queue.Enqueue(stored.Id, stored.CameraId, module.Id, klass, moment, moment + TimeSpan.FromMilliseconds(1), [moment]);
         }

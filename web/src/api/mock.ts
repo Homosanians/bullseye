@@ -784,6 +784,7 @@ export function createMockControlPlane(
       const model = settingsStore.globalValue('detection.model');
       return typeof model === 'string' ? model : 'yolo26n';
     },
+    globalSetting: (path) => settingsStore.globalValue(path),
   });
 
   /** The filters routes (F5a): the built-ins, the 1d mock's rules and views as filters, and its own. */

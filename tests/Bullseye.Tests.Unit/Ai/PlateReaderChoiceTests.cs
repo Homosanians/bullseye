@@ -123,7 +123,7 @@ public sealed class PlateReaderChoiceTests
             Assert.Contains("\"format\":\"ru-car\"", before.ValueJson, StringComparison.Ordinal);
             Assert.Equal(before.ValueJson, after.ValueJson);
             Assert.Equal(before.Confidence, after.Confidence);
-            Assert.Equal(before.ValueJson, Assert.Single(installed.Conclude([after])).ValueJson);
+            Assert.Equal(before.ValueJson, PlateFamilyTests.Voted(installed.Conclude([after])).ValueJson);
         }
 
         // Every generated plate fitted; only the reads no format fitted are put to the Cyrillic reader, and only when a format needs it.
@@ -156,6 +156,7 @@ public sealed class PlateReaderChoiceTests
         Assert.Equal(0.9, finding.Confidence, 2);
 
         Assert.Equal(1, mongolian.Reads);
+        // A CTC reader's vote has no consensus: CTC pooling is not measured.
         Tier2Conclusion concluded = Assert.Single(models.Conclude([finding, finding]));
         Assert.Equal(finding.ValueJson, concluded.ValueJson);
         Assert.Equal(finding.Confidence, concluded.Confidence, 6);
@@ -166,9 +167,9 @@ public sealed class PlateReaderChoiceTests
     [Fact]
     public void A_fixed_slot_read_names_no_reader_and_a_calibrated_one_names_its_reader_only()
     {
-        Assert.Equal("""{"text":"A12","format":"unknown"}""", PlateTier2Family.ValueJson("A12", null));
+        Assert.Equal("""{"text":"A12","format":"unknown","unfitted":true}""", PlateTier2Family.ValueJson("A12", null));
         Assert.Equal(
-            """{"text":"A12","format":"unknown","reader":"r","readerVersion":"2"}""",
+            """{"text":"A12","format":"unknown","unfitted":true,"reader":"r","readerVersion":"2"}""",
             PlateTier2Family.ValueJson("A12", null, new PlateDecider("r", "2", Calibrated: true)));
     }
 

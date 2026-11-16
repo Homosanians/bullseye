@@ -168,6 +168,7 @@ public static class SettingsResolver
             SmartSearchSceneChange = pass.Value(SettingCatalog.SmartSearchSceneChange, layer => layer.SmartSearchSceneChange, defaults.SmartSearchSceneChange),
             SmartSearchMinConfidence = pass.Value(SettingCatalog.SmartSearchMinConfidence, layer => layer.SmartSearchMinConfidence, defaults.SmartSearchMinConfidence),
             SmartSearchVectorDays = pass.Value(SettingCatalog.SmartSearchVectorDays, layer => layer.SmartSearchVectorDays, defaults.SmartSearchVectorDays),
+            SmartSearchModel = pass.Reference(SettingCatalog.SmartSearchModel, layer => layer.SmartSearchModel, defaults.SmartSearchModel) ?? string.Empty,
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

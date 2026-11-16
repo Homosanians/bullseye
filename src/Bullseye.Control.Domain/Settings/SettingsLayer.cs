@@ -374,6 +374,9 @@ public sealed record SettingsLayer
     /// <summary><c>smart_search.vector_days</c>: 0 to 3650; 0 is with their objects or footage.</summary>
     public int? SmartSearchVectorDays { get; init; }
 
+    /// <summary><c>smart_search.model</c>: an embedding model's name, or empty for the first installed. Global only.</summary>
+    public string? SmartSearchModel { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -680,6 +683,9 @@ public sealed record EffectiveSettings
     /// <summary>Days smart search's vectors and scenes are kept; zero is with their objects or footage (<c>smart_search.vector_days</c>).</summary>
     public required int SmartSearchVectorDays { get; init; }
 
+    /// <summary>The embedding model smart search uses, by name; empty for the first installed in the library's order (<c>smart_search.model</c>).</summary>
+    public required string SmartSearchModel { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -847,6 +853,7 @@ public sealed record EffectiveSettings
         SmartSearchSceneChange = SmartSearchSceneChange,
         SmartSearchMinConfidence = SmartSearchMinConfidence,
         SmartSearchVectorDays = SmartSearchVectorDays,
+        SmartSearchModel = SmartSearchModel,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -1026,6 +1033,7 @@ public static class BuiltInDefaults
         SmartSearchSceneChange = 8,
         SmartSearchMinConfidence = 0.5,
         SmartSearchVectorDays = 0,
+        SmartSearchModel = string.Empty,
     };
 }
 

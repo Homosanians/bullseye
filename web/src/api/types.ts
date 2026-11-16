@@ -3322,6 +3322,25 @@ export interface ModelCard {
   inferenceMs: number | null;
   /** The AI host did not take it at its last send; it is sent again after a while. */
   notTakenByAiHost: boolean;
+  /** How it is used, a module's model too (2026-11-16). */
+  usage: ModelUsage;
+  /** What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. */
+  choice: ModelChoice | null;
+}
+
+/**
+ * `in_use`: the detector or a module uses it now; `fallback`: installed and complete, but another
+ * of its role is used; `when_needed`: an optional model, read beside the others when needed;
+ * `not_used`: not installed, or not used.
+ */
+export type ModelUsage = 'in_use' | 'fallback' | 'when_needed' | 'not_used';
+
+/** A module's model choice: the global setting its manifest names, and the set's name to write. */
+export interface ModelChoice {
+  setting: string;
+  value: string;
+  /** The set's name as people read it (its catalogue `title`), else `value`. */
+  label: string;
 }
 
 export interface ModelLibrary {

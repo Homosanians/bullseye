@@ -10,9 +10,13 @@ namespace Bullseye.Ai.Domain.Plates;
 /// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
-/// junk (<see cref="Plausible"/>), with a confidence below any <c>plates.min_confidence</c> (<see cref="UnknownFormatConfidence"/>), so it is
+/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
-/// within one format into the one read the job answers with, carrying the picture of the frame that read it best. A plate below the
+/// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
+/// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
+/// went into it (<see cref="PlateModule.ConsensusKey"/>), which the track's event, its lists and its alerts follow; it shares the vote's
+/// picture, so a job stores one crop. A vote of a CTC reader's format has no consensus (CTC pooling is not measured): it stays on the vote.
+/// A plate below the
 /// least height is not read at all. What loads the two models is given: ONNX Runtime on the model library's files in the product, fakes
 /// in tests and e2e.
 /// </summary>
@@ -59,12 +63,6 @@ public sealed class PlateTier2Family : ITier2Family
     /// digit over and over. 0.7, not lower: a prized plate of nine may hold one digit six times (two thirds).
     /// </summary>
     public const double MaxRepeatedShare = 0.7;
-
-    /// <summary>
-    /// The highest confidence an unknown-format read is given: below 0.5, the least <c>plates.min_confidence</c> there is, so the ingest
-    /// marks it low whatever the setting. It is stored, shown and searchable, never offered to an alert as a sure read.
-    /// </summary>
-    public const double UnknownFormatConfidence = 0.49;
 
     /// <summary>
     /// The formats <c>plates.formats</c> enables among <paramref name="formats"/> and the admin's own (<c>plates.own_formats</c>,
@@ -150,12 +148,18 @@ public sealed class PlateTier2Family : ITier2Family
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
     /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
     /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
-    /// gate is uncalibrated, so the UI can say so.
+    /// gate is uncalibrated, so the UI can say so. A consensus read says how many frames were pooled into it (<paramref name="consensus"/>,
+    /// <see cref="PlateModule.ConsensusKey"/>).
     /// </summary>
-    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null)
+    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null, int consensus = 0)
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = new Dictionary<string, object>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
+        if (format is null)
+        {
+            value[PlateModule.UnfittedKey] = true;
+        }
+
         if (format is { Country.Length: > 0 })
         {
             value["country"] = format.Country;
@@ -177,20 +181,19 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
+        if (consensus > 0)
+        {
+            value[PlateModule.ConsensusKey] = consensus;
+        }
+
         return JsonSerializer.Serialize(value);
     }
 
-    /// <summary>
-    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format. A read of an
-    /// uncalibrated reader keeps its own (the truth); its value's <c>"calibrated": false</c> keeps it from every list match and notice.
-    /// </summary>
-    private static double Stored(PlateDecoded decoded, double confidence) =>
-        decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
-
     private sealed class Models(PlateStages stages, IReadOnlyList<PlateFormat> formats) : ITier2Models
     {
-        // Each finding's decoded read and its format's place in the admin's order, for the vote: the finding is the key, so a job that
-        // fails before its end leaves nothing behind.
+        // Each finding's decoded read and its format's place in the admin's order, for the vote, and what its readers gave, for the
+        // consensus: the finding is the key, so a job that fails before its end leaves nothing behind. A frame holds its fixed-slot
+        // output (10 x 37 values), so a job's memory grows with its frames only.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
         // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale (D15), so a CTC
@@ -215,6 +218,7 @@ public sealed class PlateTier2Family : ITier2Family
             IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
             PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
             PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
+            var slot = new SlotRead(output, decoded.Gap, enabled);
             PlateDecider? decider = null;
             if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
             {
@@ -227,8 +231,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence), plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), decoded.Read.Confidence, plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot));
             return [finding];
         }
 
@@ -236,7 +240,7 @@ public sealed class PlateTier2Family : ITier2Family
         /// The job's answer. Its frames vote within one format: the format the most confidence went to (a tie to the admin's order), and
         /// unknown format only when no frame fitted one, so one frame that read the plate well outweighs blurred frames that fitted none.
         /// The vote is per character among that format's reads; should it make a text the format does not allow (reads of different
-        /// lengths), the surest of them is taken.
+        /// lengths), the surest of them is taken. That is the raw record; the consensus (<see cref="Consensus"/>) follows it when there is one.
         /// </summary>
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
         {
@@ -278,7 +282,34 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            return [new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence))];
+            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+
+            // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
+            // and the ingest falls back to its surest read.
+            return chosen.Decider is null && Consensus(reads, index) is { } consensus ? [raw, consensus] : [raw];
+        }
+
+        /// <summary>
+        /// The consensus read: every frame's fixed-slot read pooled and decoded once (<see cref="PlateConsensus"/>), each weighed by its
+        /// own fit. Never a CTC reader's: CTC reads stay on the vote until a CTC pooling is measured. It takes the vote's picture
+        /// (<paramref name="picture"/>), so the job's two rows share one crop. Null when it is junk.
+        /// </summary>
+        private static Tier2Conclusion? Consensus(List<(int Index, Decoded Read)> reads, int picture)
+        {
+            if (PlateConsensus.Pool([.. reads.Select(each => (each.Read.Slot.Output, each.Read.Slot.Gap))]) is not { } pooled)
+            {
+                return null;
+            }
+
+            // The formats of the job's settings, which every frame carries alike.
+            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, reads[^1].Read.Slot.Formats);
+            string text = decoded.Read.Text;
+            if (text.Length == 0 || (decoded.Format is null && !Plausible(text)))
+            {
+                return null;
+            }
+
+            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames), decoded.Read.Confidence);
         }
 
         /// <summary>
@@ -333,7 +364,10 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        /// <summary>A frame's decoded read and its format's place in the admin's order (unknown last).</summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider);
+        /// <summary>A frame's decoded read, its format's place in the admin's order (unknown last), and its fixed-slot read.</summary>
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot);
+
+        /// <summary>A frame's fixed-slot output, its gap to the formats, and the formats the job enables.</summary>
+        private sealed record SlotRead(PlateOutput Output, double Gap, IReadOnlyList<PlateFormat> Formats);
     }
 }

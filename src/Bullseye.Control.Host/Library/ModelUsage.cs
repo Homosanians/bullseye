@@ -1,0 +1,170 @@
+using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Modules;
+
+namespace Bullseye.Control.Host.Library;
+
+/// <summary>How one model of the library is used, and what choosing it writes (null when it cannot be chosen).</summary>
+/// <param name="Usage"><see cref="ModelUsage.InUse"/>, <see cref="ModelUsage.Fallback"/>, <see cref="ModelUsage.WhenNeeded"/> or <see cref="ModelUsage.NotUsed"/>.</param>
+public sealed record ModelRole(string Usage, ModelChoice? Choice);
+
+/// <summary>What "Use this model" writes: the module's choice setting and the set's name.</summary>
+/// <param name="Label">The set's name as people read it: its models' catalogue <c>title</c>, else <paramref name="Value"/>.</param>
+public sealed record ModelChoice(string Setting, string Value, string Label);
+
+/// <summary>
+/// Which model each module uses. One rule, read by the library's page and by what the AI host is sent, so the page says what the AI host loads:
+/// <list type="bullet">
+/// <item>the detector is the one <c>detection.model</c> names;</item>
+/// <item>a module's optional model (the catalogue's <c>optional</c>: a reader of another script beside the fixed-slot one) is used when
+/// needed, beside the others;</item>
+/// <item>a module with a model choice (its manifest's <c>modelChoice</c>) uses the set its setting names, when every model of it is installed
+/// at one version; else the first complete set in the catalogue's order. The other complete sets are fallbacks the admin may choose;</item>
+/// <item>any other module task uses its first installed model in the catalogue's order.</item>
+/// </list>
+/// The AI host takes the model of a task sent last, so the control host sends it only the models used (<see cref="NotUsedByModules"/>).
+/// Core code names no module: the tasks, the setting and the field that groups a set are the manifests'.
+/// </summary>
+public static class ModelUsage
+{
+    /// <summary>The module, or the detector, uses it now.</summary>
+    public const string InUse = "in_use";
+
+    /// <summary>Installed and complete, but another model of its role is used: the admin may choose it.</summary>
+    public const string Fallback = "fallback";
+
+    /// <summary>An optional model, used beside the others when what it reads comes.</summary>
+    public const string WhenNeeded = "when_needed";
+
+    /// <summary>Not installed, or installed but not used (another detector, or a set missing a model).</summary>
+    public const string NotUsed = "not_used";
+
+    /// <param name="entries">The library as it stands, in the catalogue's order.</param>
+    /// <param name="modules">The modules whose manifests name tasks.</param>
+    /// <param name="detectorInForce">The model <c>detection.model</c> names.</param>
+    /// <param name="setting">A setting's global value by its path, as text; null when it has none.</param>
+    public static IReadOnlyDictionary<string, ModelRole> Of(
+        IReadOnlyList<LibraryEntry> entries, IEnumerable<ModuleManifest> modules, string? detectorInForce, Func<string, string?> setting)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(modules);
+        ArgumentNullException.ThrowIfNull(setting);
+        var roles = new Dictionary<string, ModelRole>(StringComparer.Ordinal);
+        foreach (LibraryEntry entry in entries)
+        {
+            roles[entry.Model.Name] = new ModelRole(
+                entry.Model.Task == ModelCatalogue.DetectTask && entry.Model.Name == detectorInForce ? InUse : NotUsed,
+                null);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ModuleManifest module in modules)
+        {
+            string[] tasks = [.. module.Models.Where(task => task != ModelCatalogue.DetectTask && seen.Add(task))];
+            if (tasks.Length == 0)
+            {
+                continue;
+            }
+
+            LibraryEntry[] own = [.. entries.Where(entry => tasks.Contains(entry.Model.Task, StringComparer.Ordinal))];
+            foreach (LibraryEntry optional in own.Where(entry => entry.Present && entry.Model.Optional))
+            {
+                roles[optional.Model.Name] = new ModelRole(WhenNeeded, null);
+            }
+
+            LibraryEntry[] required = [.. own.Where(entry => !entry.Model.Optional)];
+            if (module.ModelChoice is { } choice)
+            {
+                Choose(roles, required, tasks, choice, setting(choice.Setting));
+            }
+            else
+            {
+                foreach (string task in tasks)
+                {
+                    if (required.FirstOrDefault(entry => entry.Present && entry.Model.Task == task) is { } first)
+                    {
+                        roles[first.Model.Name] = new ModelRole(InUse, null);
+                    }
+                }
+            }
+        }
+
+        return roles;
+    }
+
+    /// <summary>
+    /// The present models of a module task that no module uses now (<see cref="Fallback"/> or <see cref="NotUsed"/>): the AI host is not sent
+    /// them, and loses those it keeps, so the model of a task it takes is the one used. A task no manifest names is left as it was: sent.
+    /// </summary>
+    /// <param name="namedTasks">The tasks some module's manifest names, failed modules' too.</param>
+    public static IReadOnlySet<string> NotUsedByModules(IReadOnlyDictionary<string, ModelRole> roles, IReadOnlyList<LibraryEntry> entries, IEnumerable<string> namedTasks)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(namedTasks);
+        var named = namedTasks.ToHashSet(StringComparer.Ordinal);
+        return entries
+            .Where(entry => entry.Present && entry.Model.Task != ModelCatalogue.DetectTask && named.Contains(entry.Model.Task)
+                && roles.TryGetValue(entry.Model.Name, out ModelRole? role) && role.Usage is Fallback or NotUsed)
+            .Select(entry => entry.Model.Name)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether every task of the module has a model it uses now: what makes it ready (an optional model alone never does).</summary>
+    public static bool Ready(IReadOnlyDictionary<string, ModelRole> roles, IReadOnlyList<LibraryEntry> entries, ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(module);
+        return module.Models.All(task => entries.Any(entry => entry.Model.Task == task && entry.Present && !entry.Model.Optional
+            && (task == ModelCatalogue.DetectTask || (roles.TryGetValue(entry.Model.Name, out ModelRole? role) && role.Usage == InUse))));
+    }
+
+    /// <summary>
+    /// The sets of a module with a model choice: its models grouped by the manifest's field. A set is complete when it has a present model of
+    /// every task and they are of one version; the one named, if complete, else the first complete, is used.
+    /// </summary>
+    private static void Choose(Dictionary<string, ModelRole> roles, LibraryEntry[] required, string[] tasks, ModuleModelChoice choice, string? named)
+    {
+        var sets = new List<(string Name, LibraryEntry[] Members)>();
+        foreach (LibraryEntry entry in required)
+        {
+            if (Field(entry.Model.Entry, choice.By) is not { } name)
+            {
+                continue;
+            }
+
+            int at = sets.FindIndex(set => set.Name == name);
+            if (at < 0)
+            {
+                sets.Add((name, [entry]));
+            }
+            else
+            {
+                sets[at] = (name, [.. sets[at].Members, entry]);
+            }
+        }
+
+        string[] complete = [.. sets.Where(set => Complete(set.Members, tasks)).Select(set => set.Name)];
+        string LabelOf(LibraryEntry[] members, string name) => members.Select(member => Field(member.Model.Entry, "title")).FirstOrDefault(title => title is not null) ?? name;
+        string? used = complete.Contains(named, StringComparer.Ordinal) ? named : complete.FirstOrDefault();
+        foreach ((string name, LibraryEntry[] members) in sets.Where(set => complete.Contains(set.Name, StringComparer.Ordinal)))
+        {
+            foreach (LibraryEntry member in members.Where(member => member.Present))
+            {
+                roles[member.Model.Name] = name == used
+                    ? new ModelRole(InUse, null)
+                    : new ModelRole(Fallback, new ModelChoice(choice.Setting, name, LabelOf(members, name)));
+            }
+        }
+    }
+
+    private static bool Complete(LibraryEntry[] members, string[] tasks)
+    {
+        LibraryEntry[] present = [.. members.Where(member => member.Present)];
+        return tasks.All(task => present.Any(member => member.Model.Task == task))
+            && present.Select(member => member.Model.Version).Distinct(StringComparer.Ordinal).Count() == 1;
+    }
+
+    private static string? Field(JsonObject entry, string key) =>
+        entry[key] is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null;
+}

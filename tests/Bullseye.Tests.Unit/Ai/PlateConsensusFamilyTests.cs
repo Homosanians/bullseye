@@ -1,0 +1,190 @@
+using System.Text.Json;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Frames;
+using Bullseye.Ai.Domain.Plates;
+using Bullseye.Ai.Domain.Tier2;
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Tests.Unit.Ai;
+
+/// <summary>
+/// The plate family's consensus conclusion (the plate consensus spike's integration sketch, 2026-11-16): beside the voted read, kept as
+/// the raw record, a job answers with the read its frames make when pooled, marked with how many frames went into it. One reader's frames
+/// only. Invented formats and texts.
+/// </summary>
+public sealed class PlateConsensusFamilyTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 11, 16, 9, 0, 0, TimeSpan.Zero);
+
+    private static readonly IReadOnlyList<PlateFormat> Formats = [.. PlateConsensusTests.Region, PlateConsensusTests.Cyrillic];
+
+    [Fact]
+    public void A_track_whose_frames_drop_the_region_s_last_digit_comes_out_right_by_consensus_and_the_voted_read_is_kept()
+    {
+        using ITier2Models models = Family([PlateConsensusTests.Right(0.8), PlateConsensusTests.Dropped(), PlateConsensusTests.Dropped()]).Load(default);
+        List<Tier2Finding> found = Run(models, 3);
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
+
+        Assert.Equal(2, concluded.Count);
+        // The voted read, as today: the surer frames dropped the digit, so the vote does too. It drives nothing now.
+        Assert.Equal("""{"text":"Q12W34","format":"zz-car","country":"ZZ"}""", concluded[0].ValueJson);
+
+        // The consensus: the whole plate, from all three frames, at its own confidence, sharing the vote's picture (one crop a job).
+        Assert.Equal("""{"text":"Q12W345","format":"zz-car","country":"ZZ","consensus":3}""", concluded[1].ValueJson);
+        Assert.Equal(concluded[0].Finding, concluded[1].Finding);
+        Assert.InRange(concluded[1].Confidence, 0.5, 1);
+    }
+
+    [Fact]
+    public void One_frame_concludes_as_its_own_read_and_as_a_consensus_of_one()
+    {
+        using ITier2Models models = Family([PlateConsensusTests.Right(0.8)]).Load(default);
+        Tier2Finding finding = Assert.Single(Run(models, 1));
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude([finding]);
+
+        Assert.Equal(finding.ValueJson, concluded[0].ValueJson);
+        Assert.Equal(1, Consensus(concluded[1]));
+        Assert.Equal(finding.Confidence, concluded[1].Confidence, 4);
+    }
+
+    [Fact]
+    public void A_fixed_slot_consensus_pools_no_ctc_read()
+    {
+        // Two frames the fixed-slot reader fits, one only the CTC reader fits: the fixed-slot format wins the vote, and its consensus is
+        // the fixed-slot reader's frames' (the CTC frame's fixed-slot read counted for nearly nothing), never its CTC read.
+        var ctc = new SequenceReader([PlateConsensusTests.Spoken("ж12я", 0.95)]);
+        PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('5', 0.9), ('5', 0.9), ('1', 0.9)]);
+        using ITier2Models models = Family([PlateConsensusTests.Right(0.9), unfit, PlateConsensusTests.Right(0.9)], ctc).Load(default);
+        List<Tier2Finding> found = Run(models, 3);
+        Assert.Contains(found, finding => finding.ValueJson.Contains("zc-car", StringComparison.Ordinal));
+
+        Tier2Conclusion consensus = models.Conclude(found)[1];
+
+        Assert.Equal("""{"text":"Q12W345","format":"zz-car","country":"ZZ","consensus":3}""", consensus.ValueJson);
+    }
+
+    [Fact]
+    public void A_ctc_reader_s_vote_has_no_consensus_and_stays_on_the_vote()
+    {
+        // The CTC reader's format wins the vote: CTC pooling is not measured, so the job answers with the vote alone, named as its reader's.
+        var ctc = new SequenceReader([PlateConsensusTests.Spoken("ж12я", 0.95), PlateConsensusTests.Spoken("ж12я", 0.9)]);
+        PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('5', 0.9), ('5', 0.9), ('1', 0.9)]);
+        using ITier2Models models = Family([unfit, unfit, PlateConsensusTests.Right(0.6)], ctc).Load(default);
+        List<Tier2Finding> found = Run(models, 3);
+
+        Tier2Conclusion voted = Assert.Single(models.Conclude(found));
+
+        using JsonDocument value = JsonDocument.Parse(voted.ValueJson);
+        Assert.Equal("Ж12Я", value.RootElement.GetProperty("text").GetString());
+        Assert.Equal("invented-ctc", value.RootElement.GetProperty("reader").GetString());
+        Assert.False(value.RootElement.TryGetProperty(PlateModule.ConsensusKey, out _));
+    }
+
+    [Fact]
+    public void An_unknown_format_read_keeps_its_own_confidence()
+    {
+        // No clamp: the value's "format": "unknown" has the ingest mark it low, whatever its confidence.
+        PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('1', 0.9), ('2', 0.9), ('3', 0.9), ('4', 0.9)]);
+        using ITier2Models models = Family([unfit]).Load(default);
+        Tier2Finding finding = Assert.Single(Run(models, 1));
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude([finding]);
+
+        Assert.Contains("\"format\":\"unknown\"", finding.ValueJson, StringComparison.Ordinal);
+        Assert.Equal(0.9, finding.Confidence, 4);
+        Assert.All(concluded, conclusion => Assert.Equal(0.9, conclusion.Confidence, 2));
+    }
+
+    [Fact]
+    public void A_job_with_no_reads_concludes_nothing()
+    {
+        using ITier2Models models = Family([PlateConsensusTests.Right(0.8)]).Load(default);
+
+        Assert.Empty(models.Conclude([]));
+    }
+
+    private static int Consensus(Tier2Conclusion conclusion)
+    {
+        using JsonDocument value = JsonDocument.Parse(conclusion.ValueJson);
+        return value.RootElement.GetProperty(PlateModule.ConsensusKey).GetInt32();
+    }
+
+    private static List<Tier2Finding> Run(ITier2Models models, int frames)
+    {
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < frames; i++)
+        {
+            found.AddRange(models.Run(Frame(), default));
+        }
+
+        return found;
+    }
+
+    private static PlateTier2Family Family(IReadOnlyList<PlateOutput> reads, IPlateSequenceReader? sequence = null) =>
+        new(_ => new PlateStages(new Finder(), new Reader(reads)) { SequenceReaders = sequence is null ? [] : [sequence] }, Formats);
+
+    private static Tier2Frame Frame()
+    {
+        const int Width = 640, Height = 480;
+        var frame = new DecodedFrame(T0, Width, Height, new byte[Width * Height * 3], new GreyPlane(160, 120, new byte[160 * 120]));
+        var settings = new Dictionary<string, string> { [SettingPaths.PlateFormats] = """["zz-car", "zc-car"]""" };
+        return new Tier2Frame(frame, new CutOutArea(new PixelRect(0, 0, Width, Height), 0.6f), T0) { Settings = settings };
+    }
+
+    private sealed class Finder : IPlateFinder
+    {
+        public string Model => "finder";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public IReadOnlyList<PlateBox> Find(DecodedFrame frame, CutOutArea area, CancellationToken cancellation) => [new PlateBox(new PixelRect(200, 200, 160, 40), 0.9)];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>A fixed-slot reader giving its outputs in turn.</summary>
+    private sealed class Reader(IReadOnlyList<PlateOutput> reads) : IPlateReader
+    {
+        private int _next;
+
+        public string Model => "fake-plate-ocr";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => reads[_next++ % reads.Count];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>An invented, uncalibrated CTC reader giving its reads in turn.</summary>
+    private sealed class SequenceReader(IReadOnlyList<PlateSequence> reads) : IPlateSequenceReader
+    {
+        private int _next;
+
+        public string Model => "invented-ctc";
+
+        public string ModelVersion => "1";
+
+        public string Alphabet => PlateConsensusTests.SequenceAlphabet;
+
+        public double Gate => 0.1;
+
+        public bool Calibrated => false;
+
+        public PlateSequence Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => reads[_next++ % reads.Count];
+
+        public void Dispose()
+        {
+        }
+    }
+}

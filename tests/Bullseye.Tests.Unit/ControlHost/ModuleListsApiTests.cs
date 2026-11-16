@@ -339,6 +339,27 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task A_track_s_consensus_read_is_its_read_in_the_list_and_on_the_card_and_its_surer_raw_read_stays_reachable()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string raw = Read(host, "gate", "QX7KZ9", 0.97, 10);
+        var reads = host.Services.GetRequiredService<TextReadStore>();
+        TextRead voted = reads.Find("plates", "plate", raw)!;
+        var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
+        string pooled = enrichments.NewId();
+        Assert.True(enrichments.Add(new Enrichment(pooled, voted.ObjectId, "plates", "plate", "recorded", "ocr", "v1",
+            JsonSerializer.Serialize(new { text = "QX7KZ93", low = false, consensus = 3 }), 0.8, EnrichmentText.Fold("QX7KZ93"), voted.CropRef,
+            voted.At, voted.At, null)));
+
+        JsonElement item = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());
+
+        Assert.Equal(pooled, item.GetProperty("id").GetString());
+        Assert.Equal("QX7KZ93", item.GetProperty("text").GetString());
+        Assert.Equal("QX7KZ93", reads.Find("plates", "plate", pooled)!.Text);
+        Assert.Equal("QX7KZ9", reads.Find("plates", "plate", raw)!.Text);
+    }
+
+    [Fact]
     public async Task A_read_says_the_format_it_was_fitted_to_and_its_country()
     {
         await using ControlHostFixture host = await StartAsync();

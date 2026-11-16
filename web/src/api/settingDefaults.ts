@@ -137,6 +137,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'smart_search.scene_change': 8,
   'smart_search.min_confidence': 0.5,
   'smart_search.vector_days': 0,
+  // Empty: the first embedding model installed in the library's order (2026-11-16).
+  'smart_search.model': '',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

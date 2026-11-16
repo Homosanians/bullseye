@@ -22,6 +22,8 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="Done">The bytes downloaded so far, while it downloads.</param>
 /// <param name="InferenceMs">The time of one inference on this box, measured while the cameras use it; null otherwise.</param>
 /// <param name="NotTakenByAiHost">The AI host did not take the model at its last send; it is sent again after a backoff.</param>
+/// <param name="Usage">How it is used (<see cref="ModelUsage"/>): <c>in_use</c>, <c>fallback</c>, <c>when_needed</c> or <c>not_used</c>; a module's model too.</param>
+/// <param name="Choice">What "Use this model" writes for a module's fallback: its module's choice setting and the set's name. Null otherwise.</param>
 public sealed record ModelCardModel(
     string Name,
     string Version,
@@ -39,7 +41,9 @@ public sealed record ModelCardModel(
     bool InUse,
     long? Done,
     double? InferenceMs,
-    bool NotTakenByAiHost);
+    bool NotTakenByAiHost,
+    string Usage,
+    ModelChoice? Choice);
 
 /// <summary>The library: its models, and the detector families a custom model may be.</summary>
 public sealed record ModelLibraryModel(IReadOnlyList<ModelCardModel> Models, IReadOnlyList<string> CustomFamilies);
@@ -81,7 +85,7 @@ public static class ModelsApi
         api.MapGet("intelligence/models", async (ModelLibrary library, ModelDownloads downloads, SettingsStore settings, IAiHost ai, HttpContext context, CancellationToken cancellation) =>
         {
             AiStatusReply? status = await ai.StatusAsync(cancellation).ConfigureAwait(false);
-            return Results.Ok(Build(library, downloads.Progress(), InForce(settings), status, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context)));
+            return Results.Ok(Build(library, downloads.Progress(), InForce(settings), status, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context), SettingOf(settings)));
         })
         .WithName("GetModelLibrary").WithTags("Intelligence")
         .RequireAccess(AccessAction.ChangeSystemSettings)
@@ -201,7 +205,7 @@ public static class ModelsApi
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    internal static ModelLibraryModel Build(ModelLibrary library, IReadOnlyDictionary<string, DownloadProgress> downloads, string? inForce, AiStatusReply? status, ModuleRegistry? modules, IReadOnlySet<string>? notTaken = null)
+    internal static ModelLibraryModel Build(ModelLibrary library, IReadOnlyDictionary<string, DownloadProgress> downloads, string? inForce, AiStatusReply? status, ModuleRegistry? modules, IReadOnlySet<string>? notTaken = null, Func<string, string?>? setting = null)
     {
         // The module of a task is the one whose manifest lists it: the core names none.
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -220,8 +224,10 @@ public static class ModelsApi
             speed = measured.Length > 0 ? measured.Average() : null;
         }
 
+        IReadOnlyList<LibraryEntry> entries = library.List();
+        IReadOnlyDictionary<string, ModelRole> roles = ModelUsage.Of(entries, modules?.All ?? [], inForce, setting ?? (_ => null));
         var cards = new List<ModelCardModel>();
-        foreach (LibraryEntry entry in library.List())
+        foreach (LibraryEntry entry in entries)
         {
             CatalogueModel model = entry.Model;
             DownloadProgress? progress = downloads.GetValueOrDefault(model.Name);
@@ -247,7 +253,9 @@ public static class ModelsApi
                 model.Name == inForce,
                 progress?.Done,
                 model.Name == inForce ? speed : null,
-                notTaken?.Contains(model.Name) == true));
+                notTaken?.Contains(model.Name) == true,
+                roles.TryGetValue(model.Name, out ModelRole? role) ? role.Usage : ModelUsage.NotUsed,
+                role?.Choice));
         }
 
         return new ModelLibraryModel(cards, library.CustomFamilies());
@@ -325,7 +333,8 @@ public static class ModelsApi
         }
 
         Audit(context, $"{UserName(context)} {what}.", shown, done: true);
-        ModelLibraryModel built = Build(library, new Dictionary<string, DownloadProgress>(), InForce(context.RequestServices.GetRequiredService<SettingsStore>()), null, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context));
+        SettingsStore store = context.RequestServices.GetRequiredService<SettingsStore>();
+        ModelLibraryModel built = Build(library, new Dictionary<string, DownloadProgress>(), InForce(store), null, context.RequestServices.GetService<ModuleRegistry>(), NotTaken(context), SettingOf(store));
         return Results.Ok(built.Models.First(card => card.Name == name));
     }
 
@@ -424,6 +433,13 @@ public static class ModelsApi
 
     /// <summary>The model <c>detection.model</c> names now, as the settings resolve it.</summary>
     private static string? InForce(SettingsStore settings) => settings.Snapshot().ResolveGlobal().Settings.DetectionModel;
+
+    /// <summary>A setting's global value by its path, as text: a module's model choice is read through it, never by name.</summary>
+    internal static Func<string, string?> SettingOf(SettingsStore settings)
+    {
+        Domain.Settings.EffectiveSettings global = settings.Snapshot().ResolveGlobal().Settings;
+        return path => Domain.Settings.SettingsCodec.IsSetting(path) ? Domain.Settings.SettingsCodec.ValueOf(global, path) as string : null;
+    }
 
     private static IReadOnlySet<string>? NotTaken(HttpContext context) => context.RequestServices.GetService<ModelSender>()?.NotTaken;
 

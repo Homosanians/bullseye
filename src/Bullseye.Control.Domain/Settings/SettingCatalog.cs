@@ -137,6 +137,7 @@ public static class SettingPaths
     public const string SmartSearchSceneChange = "smart_search.scene_change";
     public const string SmartSearchMinConfidence = "smart_search.min_confidence";
     public const string SmartSearchVectorDays = "smart_search.vector_days";
+    public const string SmartSearchModel = "smart_search.model";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -544,6 +545,10 @@ public static class SettingCatalog
     public static SettingInfo SmartSearchVectorDays { get; } = new(
         SettingPaths.SmartSearchVectorDays, GlobalAndCamera, "days", "How long descriptions are kept, 0 to 3650 days: 0 keeps them as long as their objects or footage.");
 
+    // Global only: the AI host loads one image model for every camera, and a sentence is searched across them all with one model's text tower.
+    public static SettingInfo SmartSearchModel { get; } = new(
+        SettingPaths.SmartSearchModel, GlobalOnly, "model name", "The embedding model descriptions are made and searched with, by its name in the model library (its image and text models go together). Empty uses the first one installed in the library's order. Descriptions made with another model are found again only after a re-index.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -671,6 +676,7 @@ public static class SettingCatalog
         SmartSearchSceneChange,
         SmartSearchMinConfidence,
         SmartSearchVectorDays,
+        SmartSearchModel,
     ];
 }
 

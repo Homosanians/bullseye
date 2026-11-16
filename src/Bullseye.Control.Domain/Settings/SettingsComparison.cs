@@ -185,6 +185,7 @@ public static class SettingsComparison
         Live(SettingPaths.SmartSearchSceneChange, before.SmartSearchSceneChange == after.SmartSearchSceneChange);
         Live(SettingPaths.SmartSearchMinConfidence, before.SmartSearchMinConfidence == after.SmartSearchMinConfidence);
         Live(SettingPaths.SmartSearchVectorDays, before.SmartSearchVectorDays == after.SmartSearchVectorDays);
+        Live(SettingPaths.SmartSearchModel, string.Equals(before.SmartSearchModel, after.SmartSearchModel, StringComparison.Ordinal));
 
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))

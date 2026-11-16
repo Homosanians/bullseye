@@ -43,7 +43,9 @@ public sealed class AnalysisBenchTests : IDisposable
         {
             "resident memory before the load", "resident memory loaded", "the pool's own reading of the load", "resident memory after the unload",
             "first job, the models' load included", "job wall", "process CPU per job", "inside the models per job", "the executor's own share per job",
-            "GPU seconds per job", "jobs: done / no footage / failed / refused | 3 / 0 / 0 / 0", "reads by format (no text) | ru-car 3",
+            "GPU seconds per job", "jobs: done / no footage / failed / refused | 3 / 0 / 0 / 0",
+            // The vote, kept as the raw record, and apart from it the consensus.
+            "reads by format (no text) | ru-car 3", "consensus reads by format (no text) | ru-car 3",
         })
         {
             Assert.Contains(row, printed, StringComparison.Ordinal);

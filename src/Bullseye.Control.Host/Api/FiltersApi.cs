@@ -1199,10 +1199,17 @@ public static class FiltersApi
         string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
+        // The body read first: the gate is never held while a client is still sending.
+        JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
         await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
         try
         {
-            return await AddRuleUnderGateAsync(id, context, filters, rules, alertRules, views, paths, cameras, zones, settings, ptz, ptzService, loggers).ConfigureAwait(false);
+            return AddRuleUnderGate(body.Value!, id, context, filters, rules, alertRules, views, paths, cameras, zones, settings, ptz, ptzService, loggers);
         }
         finally
         {
@@ -1210,23 +1217,19 @@ public static class FiltersApi
         }
     }
 
-    private static async Task<IResult> AddRuleUnderGateAsync(
+    private static IResult AddRuleUnderGate(
+        FilterRuleRequest request,
         string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
-        JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
-        if (body.Problem is { } problem)
-        {
-            return problem;
-        }
 
         if (filters.Find(id) is not { } filter)
         {
             return Problems.Missing("The filter");
         }
 
-        string kind = body.Value!.Kind ?? string.Empty;
-        if (ParamsOf(kind, body.Value.Params) is not { } @params)
+        string kind = request.Kind ?? string.Empty;
+        if (ParamsOf(kind, request.Params) is not { } @params)
         {
             return Problems.Invalid(new FieldError(Written(kind) ? "params" : "kind",
                 "Give a rule of kind urgency (params level normal, important or critical), keep_footage, or ptz_autotrack (params camera_id, a PTZ camera the filter covers)."));
@@ -1276,10 +1279,17 @@ public static class FiltersApi
         string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras,
         SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
+        // The body read first: the gate is never held while a client is still sending.
+        JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
         await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
         try
         {
-            return await ChangeRuleUnderGateAsync(id, ruleId, context, filters, rules, alertRules, views, paths, cameras, settings, ptz, ptzService, loggers).ConfigureAwait(false);
+            return ChangeRuleUnderGate(body.Value!, id, ruleId, context, filters, rules, alertRules, views, paths, cameras, settings, ptz, ptzService, loggers);
         }
         finally
         {
@@ -1287,15 +1297,11 @@ public static class FiltersApi
         }
     }
 
-    private static async Task<IResult> ChangeRuleUnderGateAsync(
+    private static IResult ChangeRuleUnderGate(
+        FilterRuleChangeRequest request,
         string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras,
         SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
-        JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
-        if (body.Problem is { } problem)
-        {
-            return problem;
-        }
 
         if (filters.Find(id) is not { } filter || rules.Of(id).FirstOrDefault(rule => rule.Id == ruleId) is not { } stored)
         {
@@ -1307,7 +1313,7 @@ public static class FiltersApi
             return owned;
         }
 
-        FilterRuleChangeRequest sent = body.Value!;
+        FilterRuleChangeRequest sent = request;
         // An urgency's params are read by the reader of both names (normal, important, critical, and an older app's urgent).
         FilterRuleParams? @params = null;
         if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind == FilterRuleKinds.Urgency ? FilterRuleKinds.LegacyPriority : stored.Kind, sent.Params)) is null)

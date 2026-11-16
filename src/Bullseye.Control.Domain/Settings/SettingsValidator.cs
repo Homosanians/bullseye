@@ -439,6 +439,8 @@ public static class SettingsValidator
         check.Number(SettingPaths.SmartSearchMinConfidence, layer.SmartSearchMinConfidence, SettingLimits.MinSmartSearchConfidence, SettingLimits.MaxSmartSearchConfidence, string.Empty);
         check.Level(SettingCatalog.SmartSearchVectorDays, layer.SmartSearchVectorDays is not null);
         check.Whole(SettingPaths.SmartSearchVectorDays, layer.SmartSearchVectorDays, 0, SettingLimits.MaxSmartSearchVectorDays, " days");
+        check.Level(SettingCatalog.SmartSearchModel, layer.SmartSearchModel is not null);
+        check.ChosenModelName(SettingPaths.SmartSearchModel, layer.SmartSearchModel);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
@@ -1202,6 +1204,23 @@ public static class SettingsValidator
                 Add(SettingPaths.DetectionModel, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be the name of a model: 1 to {SettingLimits.MaxModelNameLength} letters, digits, dots, dashes or underscores."));
+            }
+        }
+
+        /// <summary>
+        /// A module's model choice (<c>smart_search.model</c>): empty for the first installed, or the shape of a model's name only. Which
+        /// names are installed is the model library's to say; one that is not leaves the first installed in use.
+        /// </summary>
+        public void ChosenModelName(string path, string? name)
+        {
+            if (name is { Length: > 0 }
+                && (name.Length > SettingLimits.MaxModelNameLength
+                    || !name.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')
+                    || name.Contains("..", StringComparison.Ordinal)))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be empty or the name of a model: 1 to {SettingLimits.MaxModelNameLength} letters, digits, dots, dashes or underscores."));
             }
         }
 

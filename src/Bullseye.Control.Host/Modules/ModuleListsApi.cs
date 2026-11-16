@@ -605,7 +605,7 @@ public static class ModuleListsApi
         int batch = PageSize * 4;
         while (items.Count <= PageSize)
         {
-            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch, objects);
+            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch, objects, tier2.ConsensusKey);
             foreach (TextRead row in rows)
             {
                 scan = new TextReadCursor(row.At.ToUnixTimeMilliseconds(), row.Id);

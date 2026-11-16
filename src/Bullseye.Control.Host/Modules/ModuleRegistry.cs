@@ -246,10 +246,15 @@ public sealed partial class ModuleRegistry
                         tier2.GetProperty("text").GetBoolean(), tier2.GetProperty("moments").GetInt32(), tier2.GetProperty("cropCapMiB").GetInt32())
                     {
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
+                        ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
+                        UnfittedKey = tier2.TryGetProperty("unfittedKey", out JsonElement unfitted) ? unfitted.GetString() : null,
                     }
                     : null,
                 Scenes = root.TryGetProperty("scenes", out JsonElement scenes)
                     ? new ModuleScenes(Text(scenes, "interval"), Text(scenes, "eventGap"), scenes.TryGetProperty("change", out JsonElement change) ? change.GetString() : null)
+                    : null,
+                ModelChoice = root.TryGetProperty("modelChoice", out JsonElement choice)
+                    ? new ModuleModelChoice(Text(choice, "setting"), Text(choice, "by"))
                     : null,
                 Identities = root.TryGetProperty("identities", out JsonElement identities)
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))

@@ -19,7 +19,9 @@ public sealed record TextReadCursor(long AtMs, string Id);
 
 /// <summary>
 /// The reads of a module with text, over <c>enrichments</c> and <c>objects</c> in <c>logs.sqlite</c> (1f Task 13): one per track, its best
-/// read among those asked for (the highest confidence, then the first written), newest first. The camera scope is applied here, in the query. A text filter is a
+/// read among those asked for, newest first. Best is, for a module that pools its frames (its manifest's <c>tier2.consensusKey</c>, given
+/// by the caller), a consensus read first, as the track's event takes it: one not low, then of the most frames, then the later; its raw
+/// rows stay reachable behind it (a search that only they match, <see cref="Find"/>). Else the highest confidence, then the first written. The camera scope is applied here, in the query. A text filter is a
 /// set of <c>GLOB</c> patterns over the folded search key (<c>?</c> one character, <c>*</c> any run; one without either is looked up as a key) and a length window, the caller
 /// confirming each row with the pure matcher. May be used from several threads at once.
 /// </summary>
@@ -29,10 +31,12 @@ public sealed class TextReadStore(LogDatabase database)
     /// Up to <paramref name="limit"/> best reads on <paramref name="cameras"/>, newest first, from <paramref name="from"/> (inclusive) to
     /// <paramref name="to"/> (exclusive), after <paramref name="after"/>. With <paramref name="keyPatterns"/>, only reads whose search key is
     /// one of them or matches it (none given is every read; an empty list is none); with <paramref name="keyLength"/>, only keys of that
-    /// length range; with <paramref name="objects"/>, only the reads of those tracks (an empty list is none).
+    /// length range; with <paramref name="objects"/>, only the reads of those tracks (an empty list is none). <paramref name="consensusKey"/>
+    /// is the module's <c>tier2.consensusKey</c>, null for a module that pools nothing.
     /// </summary>
     public IReadOnlyList<TextRead> Page(string module, string kind, IReadOnlyCollection<string> cameras, DateTimeOffset? from, DateTimeOffset? to,
-        TextReadCursor? after, IReadOnlyCollection<string>? keyPatterns, (int Least, int Most)? keyLength, int limit, IReadOnlyCollection<string>? objects = null)
+        TextReadCursor? after, IReadOnlyCollection<string>? keyPatterns, (int Least, int Most)? keyLength, int limit, IReadOnlyCollection<string>? objects = null,
+        string? consensusKey = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(kind);
@@ -52,7 +56,12 @@ public sealed class TextReadStore(LogDatabase database)
             FROM (SELECT n.id, n.object_id, o.camera_id, COALESCE(n.at_ms, o.start_ms) AS at_ms, json_extract(n.value, '$.text') AS text,
                          n.confidence, n.search_key, n.crop_ref, json_extract(n.value, '$.low') AS low,
                          json_extract(n.value, '$.format') AS format, json_extract(n.value, '$.country') AS country, json_extract(n.value, '$.script') AS script,
-                         ROW_NUMBER() OVER (PARTITION BY n.object_id ORDER BY n.confidence DESC, n.id) AS rank
+                         ROW_NUMBER() OVER (PARTITION BY n.object_id ORDER BY
+                             COALESCE(json_extract(n.value, $consensus), 0) > 0 DESC,
+                             CASE WHEN COALESCE(json_extract(n.value, $consensus), 0) > 0 THEN COALESCE(json_extract(n.value, '$.low'), 0) END,
+                             COALESCE(json_extract(n.value, $consensus), 0) DESC,
+                             CASE WHEN COALESCE(json_extract(n.value, $consensus), 0) > 0 THEN n.id END DESC,
+                             n.confidence DESC, n.id) AS rank
                   FROM enrichments n JOIN objects o ON o.id = n.object_id
                   WHERE n.module = $module AND n.kind = $kind
                   AND o.camera_id IN (SELECT value FROM json_each($cameras))
@@ -82,6 +91,8 @@ public sealed class TextReadStore(LogDatabase database)
         command.Parameters.AddWithValue("$least", (object?)keyLength?.Least ?? DBNull.Value);
         command.Parameters.AddWithValue("$most", (object?)keyLength?.Most ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", limit);
+        // The manifest's key is a plain name (its schema's pattern), so its JSON path is too.
+        command.Parameters.AddWithValue("$consensus", consensusKey is null ? DBNull.Value : "$." + consensusKey);
         return Read(command);
     }
 

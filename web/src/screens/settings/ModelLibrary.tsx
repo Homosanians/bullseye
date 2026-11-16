@@ -135,6 +135,24 @@ function formatWords(t: T, family: string): string {
 
 function stateBadge(t: T, model: ModelCard) {
   if (model.inUse) return <Badge tone="accent">{t('modelLibrary.inUse')}</Badge>;
+  // A module's model says how its module uses it (2026-11-16), as the detector's says In use.
+  if (model.task !== 'detect') {
+    switch (model.usage) {
+      case 'in_use':
+        return <Badge tone="accent">{t('modelLibrary.inUse')}</Badge>;
+      case 'fallback':
+        // Not the one in use: a quiet fact, neutral as Not installed is (the Badge rule).
+        return (
+          <Badge variant="subtle" tone="neutral">
+            {t('modelLibrary.usageFallback')}
+          </Badge>
+        );
+      case 'when_needed':
+        return <Badge variant="subtle">{t('modelLibrary.usageWhenNeeded')}</Badge>;
+      default:
+        break;
+    }
+  }
   switch (model.state) {
     case 'built_in':
       return (
@@ -159,6 +177,18 @@ function stateBadge(t: T, model: ModelCard) {
         </Badge>
       );
   }
+}
+
+/**
+ * A model choice waiting for its confirmation: the setting it writes (`detection.model`, or a
+ * module's choice setting), the value, its name as people read it, and the module whose choice it is
+ * (null for the detector).
+ */
+interface Choosing {
+  path: string;
+  value: string;
+  label: string;
+  module: string | null;
 }
 
 /** The names of the models present (installed or built in), as one key. */
@@ -248,11 +278,15 @@ function ModelTile({
   onChanged,
   onUse,
   onTest,
+  choosable = true,
 }: {
   model: ModelCard;
   onChanged: () => void;
-  onUse: (name: string) => void;
+  /** "Use this model": the detector's through `detection.model`, a module's fallback through its `choice`. */
+  onUse: (model: ModelCard) => void;
   onTest: (model: ModelCard) => void;
+  /** False on the other cards of a set whose first card already offers "Use this model": one button per set. */
+  choosable?: boolean;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
@@ -386,11 +420,12 @@ function ModelTile({
             {t('modelLibrary.testAndAdd')}
           </Button>
         )}
-        {model.offered && !model.inUse && detector && (
+        {((model.offered && !model.inUse && detector) ||
+          (!detector && model.choice !== null && choosable)) && (
           <Button
             type="button"
             onClick={() => {
-              onUse(model.name);
+              onUse(model);
             }}
           >
             {t('modelLibrary.use')}
@@ -737,20 +772,22 @@ export function ModelLibrarySection({
   const { t } = useTranslation('core');
   const { library, failure, refresh } = useModelLibrary();
   const switchFailures = useSaveFailures();
-  // The model being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
+  // The setting being saved after its confirmation: the dialog stays open, its button busy, until the box answers.
   const [switching, setSwitching] = useState<string | null>(null);
   const [seenPending, setSeenPending] = useState(false);
-  const [answer, setAnswer] = useState<{ saved: boolean; reason: string } | null>(null);
+  const [answer, setAnswer] = useState<{ saved: boolean; reason: string; path: string } | null>(
+    null,
+  );
   const modules = useModules();
   const on = modulesOn(modules);
-  const [asking, setAsking] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Choosing | null>(null);
   const [adding, setAdding] = useState<ModelCard | 'new' | null>(null);
   // Confirmed: the choice is written as soon as its edit is in the layer.
   const saveModel = useRef(false);
   useEffect(() => {
-    if (!saveModel.current || scope.draft[MODEL_PATH] === undefined) return;
+    if (!saveModel.current || switching === null || scope.draft[switching] === undefined) return;
     saveModel.current = false;
-    scope.save([MODEL_PATH]);
+    scope.save([switching]);
   });
   // The save's answer, seen as its pending ends: on success the dialog closes and the cards are read
   // again; on a refusal it stays, the reason on its button, and the choice is let go.
@@ -758,12 +795,13 @@ export function ModelLibrarySection({
   if (switching !== null && !scope.pending && seenPending) {
     setSeenPending(false);
     setSwitching(null);
-    const saved = scope.draft[MODEL_PATH] === undefined;
+    const saved = scope.draft[switching] === undefined;
     if (saved) setAsking(null);
     const notice = scope.notice?.kind === 'failure' ? scope.notice.text : null;
     setAnswer({
       saved,
-      reason: scope.errors[MODEL_PATH] ?? notice ?? t('modelLibrary.reasonNotRun'),
+      path: switching,
+      reason: scope.errors[switching] ?? notice ?? t('modelLibrary.reasonNotRun'),
     });
   }
   useEffect(() => {
@@ -772,8 +810,14 @@ export function ModelLibrarySection({
       switchFailures.succeed('switch');
       refresh();
     } else {
-      switchFailures.fail('switch', t('modelLibrary.switchConfirm'), answer.reason);
-      scope.discard([MODEL_PATH]);
+      switchFailures.fail(
+        'switch',
+        answer.path === MODEL_PATH
+          ? t('modelLibrary.switchConfirm')
+          : t('modelLibrary.chooseConfirm'),
+        answer.reason,
+      );
+      scope.discard([answer.path]);
     }
     // Once per answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -790,23 +834,51 @@ export function ModelLibrarySection({
       models: models.filter((model) => model.task !== 'detect' && model.module === module.id),
     }))
     .filter((group) => group.models.length > 0);
-  const tiles = (list: readonly ModelCard[]) => (
-    <div className={styles.grid}>
-      {list.map((model) => (
-        <ModelTile
-          key={model.name}
-          model={model}
-          onChanged={refresh}
-          onUse={setAsking}
-          onTest={(waiting) => {
-            setAdding(waiting);
-          }}
-        />
-      ))}
-    </div>
-  );
+  const own = useModuleWords(byModule.map((group) => group.module.id));
+  const ask = (model: ModelCard) => {
+    setAsking(
+      model.task !== 'detect' && model.choice !== null
+        ? {
+            path: model.choice.setting,
+            value: model.choice.value,
+            label: model.choice.label,
+            module: model.module,
+          }
+        : { path: MODEL_PATH, value: model.name, label: model.name, module: null },
+    );
+  };
+  const tiles = (list: readonly ModelCard[]) => {
+    // One "Use this model" per set: on its first card, as the models of a set switch together.
+    const offered = new Set<string>();
+    return (
+      <div className={styles.grid}>
+        {list.map((model) => {
+          const set =
+            model.choice === null ? null : `${model.choice.setting}=${model.choice.value}`;
+          const first = set !== null && !offered.has(set);
+          if (set !== null) offered.add(set);
+          return (
+            <ModelTile
+              key={model.name}
+              model={model}
+              onChanged={refresh}
+              onUse={ask}
+              choosable={set === null || first}
+              onTest={(waiting) => {
+                setAdding(waiting);
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  };
   const resetting = scope.draft[MODEL_PATH]?.inherit === true;
-  const target = asking ?? (resetting ? inForce : null);
+  const target: Choosing | null =
+    asking ??
+    (resetting ? { path: MODEL_PATH, value: inForce, label: inForce, module: null } : null);
+  const targetModule =
+    target?.module == null ? undefined : modules.find((module) => module.id === target.module);
   // The model in use when the library does not list it (a name saved before, or a box that cannot be read).
   const unlisted =
     inForce !== '' && library !== null && !models.some((model) => model.name === inForce);
@@ -890,8 +962,19 @@ export function ModelLibrarySection({
       ))}
       {target !== null && (
         <ConfirmDialog
-          title={t('modelLibrary.switchTitle', { model: target })}
-          confirmLabel={t('modelLibrary.switchConfirm')}
+          title={
+            target.path === MODEL_PATH
+              ? t('modelLibrary.switchTitle', { model: target.value })
+              : // The set by its name as people read it, the module by its name; never an id.
+                targetModule === undefined
+                ? t('modelLibrary.chooseTitleAlone', { model: target.label })
+                : t('modelLibrary.chooseTitle', { model: target.label, module: targetModule.name })
+          }
+          confirmLabel={
+            target.path === MODEL_PATH
+              ? t('modelLibrary.switchConfirm')
+              : t('modelLibrary.chooseConfirm')
+          }
           busy={switching !== null}
           saveFailure={switchFailures.of('switch')}
           onCancel={() => {
@@ -900,12 +983,18 @@ export function ModelLibrarySection({
             setAsking(null);
           }}
           onConfirm={() => {
-            if (asking !== null) scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
-            setSwitching(target);
+            if (asking !== null) {
+              scope.setDraft(asking.path, { wire: asking.value, complete: true });
+            }
+            setSwitching(target.path);
             saveModel.current = true;
           }}
         >
-          {t('modelLibrary.switchBody')}
+          {target.path === MODEL_PATH
+            ? t('modelLibrary.switchBody')
+            : // The module says what its stored data does at a switch in its own words; the core's otherwise.
+              ((target.module === null ? null : own(target.module, 'models.chooseBody')) ??
+              t('modelLibrary.chooseBody'))}
         </ConfirmDialog>
       )}
       {switchFailures.announcer}

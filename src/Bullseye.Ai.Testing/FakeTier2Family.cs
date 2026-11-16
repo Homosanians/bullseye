@@ -54,9 +54,13 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
     /// <summary>The frames' cut-outs, in the order run.</summary>
     public List<CutOutArea> Areas { get; } = [];
 
+    /// <summary>Called inside every load, before it answers: a test can hold a load here.</summary>
+    public Action? OnLoad { get; set; }
+
     public ITier2Models Load(CancellationToken cancellation)
     {
         Interlocked.Increment(ref _loads);
+        OnLoad?.Invoke();
         return new Models(this);
     }
 

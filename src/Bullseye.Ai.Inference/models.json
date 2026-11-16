@@ -270,7 +270,8 @@
     // yet): upload only. The text tower's tokenizer and the image tower's zero-shot colour prompts are in each file's metadata.
     // "scoreBands" (1g D13, amended): the cosines from which a match reads "good" and "strong", per query language, measured by the
     // spike on its public set at k = 3 (V3); the owner's own set (V9) replaces them. "sceneExtend" (1g D8, amended): the cosine at or
-    // above which a new scene extends the camera's last one (V6). "dim": the vectors' length.
+    // above which a new scene extends the camera's last one (V6). "dim": the vectors' length. "title": the model's name as people read it, the
+    // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
     //
     // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the spike's set; dynamic int8 was
     // refused, -8 and -11 points). Its text tower is shrunk (Task 4): the vocabulary table keeps the 117,202 of 256,000 pieces made only
@@ -284,6 +285,7 @@
       "task": "image_embed",
       "family": "embed-image",
       "embedModel": "siglip2-b16-224",
+      "title": "SigLIP 2 B/16",
       "file": "siglip2-b16-224-image.onnx",
       "sha256": "d11297b95a04d982912cde4feccd514363a558835eb5c3cd22878f66c94ee797",
       "size": 372034870,
@@ -311,6 +313,7 @@
       "task": "text_embed",
       "family": "embed-text",
       "embedModel": "siglip2-b16-224",
+      "title": "SigLIP 2 B/16",
       "file": "siglip2-b16-224-text.onnx",
       "sha256": "6233b0d817fbfaa02a3ed025bcb7e671227071adf14c7e4669068eaa4259cc5d",
       "size": 532403957,
@@ -338,6 +341,7 @@
       "task": "image_embed",
       "family": "embed-image",
       "embedModel": "mobileclip2-s0",
+      "title": "MobileCLIP2-S0",
       "file": "mobileclip2-s0-image.onnx",
       "sha256": "6ffed049b91a6c1e050ce7a81378d03b679615cf7e8f82730221126dced8bae1",
       "size": 45746720,
@@ -365,6 +369,7 @@
       "task": "text_embed",
       "family": "embed-text",
       "embedModel": "mobileclip2-s0",
+      "title": "MobileCLIP2-S0",
       "file": "mobileclip2-s0-text.onnx",
       "sha256": "a3a6810b528395734fdb3ceda22001a4e2ce2bb1eebb0aae2fa6b038896ec5af",
       "size": 255767085,
