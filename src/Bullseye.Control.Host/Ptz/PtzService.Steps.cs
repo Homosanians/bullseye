@@ -162,6 +162,12 @@ public sealed partial class PtzService
         public PtzStepsRecord Seen { get; set; } = new();
 
         public string? Method { get; set; }
+
+        /// <summary>Whether a move went to the camera: a chain cut after one says the camera took it.</summary>
+        public bool Moved { get; set; }
+
+        /// <summary>How long this click's last step took to send (<see cref="PtzOptions.SendTimeout"/> when it was not answered); null before one.</summary>
+        public TimeSpan? SendTook { get; set; }
     }
 
     /// <summary>
@@ -177,7 +183,7 @@ public sealed partial class PtzService
         long begun = ResetsOf(camera.Id);
         try
         {
-            return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, moved, linked.Token).ConfigureAwait(false);
+            return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, () => { run.Moved = true; moved(); }, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -208,7 +214,9 @@ public sealed partial class PtzService
                 return new PtzActionResult(true, false, PulseApproximate, Method: "pulse");
 
             default:
-                return new PtzActionResult(false, false, "The camera was too slow to answer, so the click did not move it. Try again.", Method: run.Method);
+                return run.Moved
+                    ? new PtzActionResult(true, false, "The camera took the move but was not seen to turn in time.", Method: run.Method)
+                    : new PtzActionResult(false, false, "The camera was too slow to answer, so the click did not move it. Try again.", Method: run.Method);
         }
     }
 
@@ -245,8 +253,10 @@ public sealed partial class PtzService
             double expected = Math.Max(Math.Abs(x - 0.5), Math.Abs(0.5 - y));
             MoveCheck? before = check ? await BeginCheckAsync(id, ptz, caps, cancellationToken).ConfigureAwait(false) : null;
             run.Pending = before is null ? null : "steps";
+            long sendBegan = System.Diagnostics.Stopwatch.GetTimestamp();
             (PtzActionResult result, bool answered) = await RealStepAsync(camera, caps, ptz, kind, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
             run.Method = result.Method;
+            run.SendTook = answered ? System.Diagnostics.Stopwatch.GetElapsedTime(sendBegan) : options.SendTimeout;
             if (before is null)
             {
                 return result;
@@ -277,7 +287,7 @@ public sealed partial class PtzService
             bool confirmed = seen.StepsMissed >= 1;
             foreach (PtzStepKind other in OtherSteps(spaces, kind).Take(1))
             {
-                if (!run.Fits(options.SendTimeout + StepWait(caps)))
+                if (!run.Fits((run.SendTook ?? options.SendTimeout) + StepWait(caps)))
                 {
                     // No time left in this click for the retry and its check: this click's miss counts once, and the next click goes on from it.
                     break;
@@ -288,8 +298,10 @@ public sealed partial class PtzService
                 bool answeredAgain;
                 try
                 {
+                    long againBegan = System.Diagnostics.Stopwatch.GetTimestamp();
                     (retried, answeredAgain) = await RealStepAsync(camera, caps, ptz, other, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
                     run.Method = retried.Method;
+                    run.SendTook = answeredAgain ? System.Diagnostics.Stopwatch.GetElapsedTime(againBegan) : options.SendTimeout;
                 }
                 catch (PtzProblemException refused) when (refused.Status == StatusCodes.Status422UnprocessableEntity)
                 {
@@ -334,9 +346,10 @@ public sealed partial class PtzService
             return new PtzActionResult(true, true, "The point is the middle of the picture already.", Method: "pulse");
         }
 
-        if (route == PtzStepRoute.Steps && !run.Fits(options.SendTimeout + plan.Length + options.StopSendTimeout))
+        if (route == PtzStepRoute.Steps && !run.Fits((run.SendTook ?? options.SendTimeout) + plan.Length))
         {
-            // The steps took this click's time (a slow camera): the pulse, its stop and its check are the next click's.
+            // The steps took this click's time (a slow camera): the pulse is the next click's. Its send is reckoned as long as this click's steps took, and its
+            // stop is not counted: a pulse the budget cuts is still stopped (the click's script leaves room for it), and its check is then no verdict.
             return new PtzActionResult(true, false, "The camera took the move but did not turn. The next click tries short turns instead.", Method: run.Method);
         }
 

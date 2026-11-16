@@ -67,6 +67,9 @@ public partial class PtzApiTests
         Assert.False(first.GetProperty("verified").GetBoolean());
         Assert.Equal(1, afterFirst?.StepsMissed);
         Assert.Equal(PtzStepVerdict.Ignored, afterSecond?.Steps);
+
+        // The second miss confirms it, and what is left of the click goes to a pulse (its send held too, and given up on).
+        Assert.Equal("pulse", second.GetProperty("method").GetString());
         Assert.False(second.GetProperty("verified").GetBoolean());
         Assert.Equal("pulse", third.GetProperty("method").GetString());
         Assert.Equal(0, rig.Count("RelativeMove"));
@@ -91,9 +94,9 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task Pictures_older_than_the_wait_are_not_taken_as_fresh_when_the_frame_clock_runs_ahead()
+    public async Task A_step_that_turns_a_camera_whose_frame_clock_runs_ahead_is_still_seen_to_turn()
     {
-        // Ahead by a minute: by the frame's own time every picture looks fresh, so the old check took the one from before the move as "not moved".
+        // A guard: ahead by a minute, the frames are still judged by their own order, and the step is seen to turn.
         await using StepRig rig = await StepRigAsync(new SimulatedPtz { FrozenPosition = true }, tested: PictureOnly);
         rig.Ai.Picture = _ => Scene(rig.Responder.PtzHead ?? default) with { At = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1) };
 
