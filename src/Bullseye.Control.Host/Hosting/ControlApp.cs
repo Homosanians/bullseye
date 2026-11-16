@@ -746,6 +746,18 @@ public static class ControlApp
                 && services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == describes.Id) is { } index
                 ? [new FilterVectors(describes.Id, services.GetRequiredService<TextVectorCache>(), index, services.GetRequiredService<Library.ModelLibrary>().Catalogue.ScoreBands)]
                 : []);
+        // 1g Task 10 (D11): the one reader of sentences, for the ranked search and for a filter's describes when it is saved, over the same
+        // module's vectors. The worker is the AI host's link, unless a runner of its own is registered (tests).
+        builder.Services.AddSingleton<IReadOnlyList<SentenceReader>>(services =>
+            services.GetRequiredService<IReadOnlyList<FilterVectors>>() is [{ } vectors]
+                && services.GetRequiredService<IReadOnlyList<VectorSearch>>().FirstOrDefault(search => search.Module == vectors.Module) is { } searched
+                ? [new SentenceReader(
+                    vectors.Module,
+                    services.GetRequiredService<TextVectorCache>(),
+                    searched,
+                    services.GetRequiredService<Library.ModelLibrary>().Catalogue.TextModels,
+                    () => services.GetService<ITier2Runner>() ?? services.GetRequiredService<IAiHost>() as ITier2Runner)]
+                : []);
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<AnalysisResultsIngest>(),
@@ -1497,6 +1509,7 @@ public static class ControlApp
         ModuleListsApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.Tier2Api.Map(api);
         Tier2.ReindexApi.Map(api);
+        SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);
 

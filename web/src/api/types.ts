@@ -5301,9 +5301,15 @@ export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes'] as const;
 export type SmartSearchReasonKind = (typeof SMART_SEARCH_REASON_KINDS)[number];
 /**
  * Why a camera's span was not searched: Smart search is off there, the worker that reads it is
- * away, or the span is not indexed yet (a re-index is running or footage was never read).
+ * away, the span is not indexed yet (a re-index is running or footage was never read), or more
+ * objects passed the other conditions than one search ranks (its older hours, `too_many`).
  */
-export const SMART_SEARCH_NOT_SEARCHED = ['module_off', 'worker_away', 'not_indexed'] as const;
+export const SMART_SEARCH_NOT_SEARCHED = [
+  'module_off',
+  'worker_away',
+  'not_indexed',
+  'too_many',
+] as const;
 export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[number];
 /**
  * Why the sentence could not be read (D11): the worker that encodes it is away and the box has
@@ -5328,6 +5334,25 @@ export interface SmartSearchRequest {
   types?: EventType[];
   /** At most `SMART_SEARCH_LIMIT_MAX`; 50 when absent. */
   limit?: number;
+  /** Phrases the user took back from the answer's chips (D16): they stay in the sentence. */
+  keep?: string[];
+}
+
+/** What a word lifted out of the sentence names (D16). */
+export const SMART_SEARCH_CHIP_KINDS = ['camera', 'zone', 'day'] as const;
+export type SmartSearchChipKind = (typeof SMART_SEARCH_CHIP_KINDS)[number];
+
+/**
+ * A camera or zone name, or a day word, lifted out of the sentence into a removable chip (D16):
+ * `id` for a camera or zone, `from` and `to` for a day. `phrase` is the words as written; sent
+ * back in `keep`, they stay in the sentence.
+ */
+export interface SmartSearchChip {
+  kind: SmartSearchChipKind;
+  phrase: string;
+  id: string | null;
+  from: string | null;
+  to: string | null;
 }
 
 /** Why an item ranks where it does: the attribute or the sentence, its score and its word ("strong, 0.31"). */
@@ -5346,7 +5371,11 @@ export interface SmartSearchItem {
   cameraId: string;
   from: string;
   to: string;
-  score: number;
+  /**
+   * Absent on an unranked item: the other conditions' answer alone (no sentence asked or read),
+   * which is newest first, not best first.
+   */
+  score?: number;
   reasons: SmartSearchReason[];
 }
 
@@ -5363,6 +5392,8 @@ export interface SmartSearchAnswer {
   notSearched: SmartSearchNotSearched[];
   /** Null when the sentence was read, or none was asked. */
   textNotRead: SmartSearchTextNotRead | null;
+  /** The words lifted out of the sentence, in its order (add-only, Task 10). */
+  chips?: SmartSearchChip[];
 }
 
 export interface SmartSearchAttribute {
