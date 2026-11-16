@@ -1,4 +1,4 @@
-import { Crosshair, Focus } from 'lucide-react';
+import { Crosshair, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import styles from '../screens.module.css';
@@ -7,10 +7,12 @@ import { CLICK_TO_MOVE_HINT } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /**
- * Click to move, Follow and Presets, in the stage's control row before the pause button (owner, PTZ round 3). Icons only: the row
- * has one line on a phone. The keyboard reaches them in this order: the time, Click to move, Follow, Presets, Pause, then the end
- * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Follow (1k D12) is there only for a camera
- * that may follow (autotrack and detection on), and it and Click to move exclude each other: each is a mode of a click on the picture.
+ * Click to move, Pick a target and Presets, in the stage's control row before the pause button (owner, PTZ round 3). Icons only: the row
+ * has one line on a phone. The keyboard reaches them in this order: the time, Click to move, Pick a target, Presets, Pause, then the end
+ * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Pick a target (1k D12; named so on 2026-11-16, as
+ * "Follow" read as an autotrack switch) is there only for a camera that may follow (autotrack and detection on), off whenever the page
+ * opens, and it and Click to move exclude each other: each is a mode of a click on the picture. Lucide `Target`: `Focus` is the
+ * Following badge's, a follow under way.
  * On a camera the box turns by short timed turns (`offer.centerApproximate`, 2026-11-15), Click to move says it is approximate in its
  * name and its hint: the same button, never a second one or a mark on the picture.
  */
@@ -48,7 +50,7 @@ export function PtzBarControls({ control }: { control: PtzControl }) {
             control.setFollowMode(!control.followMode);
           }}
         >
-          <Icon icon={Focus} />
+          <Icon icon={Target} />
         </button>
       )}
       {offer.presets && (

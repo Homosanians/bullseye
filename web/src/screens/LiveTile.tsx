@@ -1622,7 +1622,7 @@ export function LiveTile({
         (calibrating ? (
           <PtzCalibrationPanel calibration={calibration} />
         ) : (
-          <PtzLayer control={ptz} />
+          <PtzLayer control={ptz} follow={follow} />
         ))}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}

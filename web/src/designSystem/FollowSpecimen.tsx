@@ -1,6 +1,12 @@
+import { Focus, Target } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { CameraFollowRule } from '../api/types';
+import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
+import { Switch } from '../components/Switch';
 import { FollowBadge, FollowBracket } from '../screens/ptz/FollowLayer';
+import { FollowStatus } from '../screens/ptz/FollowStatus';
 import { noteAutotrack } from '../screens/ptz/followWords';
 import type { FollowControl } from '../screens/ptz/useFollow';
 import tile from '../screens/screens.module.css';
@@ -151,6 +157,89 @@ export function FollowSpecimen() {
       bad={{
         example: <Wrong />,
         why: 'boxes on every object, the follow’s state as lines under the picture, an end that waits to be dismissed, and a rule named by its id.',
+      }}
+    />
+  );
+}
+
+/*
+ * The pick mode and the auto-follow status ("Follow" looked like an autotrack switch, off at every open).
+ */
+
+const EVERYTHING: CameraFollowRule = {
+  filterId: null,
+  filterName: null,
+  ruleId: null,
+  on: false,
+  filters: [],
+  covers: true,
+  waitingForReturn: false,
+  everything: true,
+};
+
+const IDLE: FollowControl = { ...ENDED, ended: null };
+
+/** A follow Anna started from Live, as the events socket says it, for the status line's "started by". */
+const ANNA_TILE = 'ds-follow-anna';
+noteAutotrack({
+  cameraId: ANNA_TILE,
+  state: 'started',
+  trackId: 'track-4',
+  label: 'person',
+  startedBy: 'person',
+  by: 'Anna',
+  at: '2026-11-16T08:00:00.000Z',
+});
+
+/** The bar's pick button as `PtzBarControls` draws it, off as the page opens. */
+function PickButton() {
+  const { t } = useTranslation('core');
+  return (
+    <button
+      type="button"
+      className={tile.stageButton}
+      aria-pressed={false}
+      aria-label={t('liveFollow.toggle')}
+      title={t('liveFollow.toggleHint')}
+    >
+      <Icon icon={Target} />
+    </button>
+  );
+}
+
+function PickRight() {
+  return (
+    <div className={styles.stack}>
+      <PickButton />
+      <FollowStatus deviceId="ds-follow-idle" follow={IDLE} rule={EVERYTHING} />
+      <FollowStatus deviceId={ANNA_TILE} follow={following(false)} rule={EVERYTHING} />
+    </div>
+  );
+}
+
+/** The counter-example: an on/off switch named Follow, and a status line that says the badge again with a Stop of its own. */
+function PickWrong() {
+  return (
+    <div className={styles.stack}>
+      <Switch label="Follow" checked={false} onChange={noop} />
+      <p>
+        <Icon icon={Focus} /> Follow
+      </p>
+      <p>Auto-follow: everything, Following everything (Stop)</p>
+    </div>
+  );
+}
+
+export function FollowPickSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <PickRight />,
+        why: 'Pick a target with the Target icon, a mode of a click that is off whenever the page opens; one quiet line above the pad says what Follow automatically is set to, and, while a follow runs, what is followed and who started it, leaving Following everything and Stop to the badge.',
+      }}
+      bad={{
+        example: <PickWrong />,
+        why: 'a toggle named Follow that looks like an on/off switch for autotrack, always off although automatic following runs, and a status line that repeats the badge and carries a second Stop.',
       }}
     />
   );
