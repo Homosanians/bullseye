@@ -33,8 +33,6 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
     private const string MediaWsdl = "http://www.onvif.org/ver10/media/wsdl";
     private const string Media2Wsdl = "http://www.onvif.org/ver20/media/wsdl";
 
-    private static readonly TimeSpan LoginWindow = TimeSpan.FromSeconds(30);
-
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Encoder> _encoders = new(StringComparer.Ordinal);
 
     /// <summary>The camera this responder answers for.</summary>
@@ -42,6 +40,9 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
 
     /// <summary>How far this camera's clock is from the real one. A camera that never synced is hours off.</summary>
     public TimeSpan ClockOffset { get; init; }
+
+    /// <summary>How far a login's time may be from this camera's clock before the camera refuses it. A test that moves another clock by minutes widens it.</summary>
+    public TimeSpan LoginWindow { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>The RTSP port named in the stream addresses the camera hands out.</summary>
     public int RtspPort { get; init; } = 8554;

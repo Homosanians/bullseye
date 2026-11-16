@@ -110,7 +110,11 @@ public class PtzResponseMeasurementTests
 
     private static async Task<Rig> RigAsync(SimulatedCamera camera, bool calibrated)
     {
-        var responder = new OnvifResponder(camera, TimeProvider.System);
+        var responder = new OnvifResponder(camera, TimeProvider.System)
+        {
+            // The host runs on a fake clock the tests jump by minutes; the camera reads the real one, so it takes any login time.
+            LoginWindow = TimeSpan.FromDays(3650),
+        };
         var calls = new ConcurrentQueue<string>();
         var refused = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
