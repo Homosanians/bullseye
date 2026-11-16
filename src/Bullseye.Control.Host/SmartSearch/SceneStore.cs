@@ -119,9 +119,10 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     /// <summary>
     /// The camera's latest scene of one model and version, the one a new still scene would extend (D8); null when there is none. Through
-    /// <c>smart_search_scenes_by_camera</c>, newest first.
+    /// <c>smart_search_scenes_by_camera</c>, newest first. With <paramref name="at"/>, the latest that starts at or before it (a re-index
+    /// walks older hours, 1g D18).
     /// </summary>
-    public Scene? Latest(string cameraId, string model, string modelVersion)
+    public Scene? Latest(string cameraId, string model, string modelVersion, DateTimeOffset? at = null)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(model);
@@ -130,9 +131,11 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = $"""
             SELECT {Columns} FROM smart_search_scenes WHERE camera_id = $camera AND model = $model AND model_version = $version
+                AND ($at IS NULL OR from_ms <= $at)
             ORDER BY from_ms DESC, id DESC LIMIT 1;
             """;
         command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$at", at is { } moment ? moment.ToUnixTimeMilliseconds() : (object)DBNull.Value);
         command.Parameters.AddWithValue("$model", model);
         command.Parameters.AddWithValue("$version", modelVersion);
         using SqliteDataReader reader = command.ExecuteReader();
@@ -207,6 +210,45 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             return gone;
         });
         return ids;
+    }
+
+    /// <summary>
+    /// Deletes the camera's scenes that start in [<paramref name="from"/>, <paramref name="to"/>), with their vectors, in one transaction
+    /// (1g D18: a re-index walks them again); returns their ids, so the index can drop them.
+    /// </summary>
+    public IReadOnlyList<string> DeleteStartingIn(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand vectors = connection.CreateCommand())
+            {
+                vectors.Transaction = transaction;
+                vectors.CommandText = """
+                    DELETE FROM embeddings WHERE owner_kind = 'scene' AND owner_id IN (
+                        SELECT id FROM smart_search_scenes WHERE camera_id = $camera AND from_ms >= $from AND from_ms < $to);
+                    """;
+                vectors.Parameters.AddWithValue("$camera", cameraId);
+                vectors.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+                vectors.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+                vectors.ExecuteNonQuery();
+            }
+
+            using SqliteCommand scenes = connection.CreateCommand();
+            scenes.Transaction = transaction;
+            scenes.CommandText = "DELETE FROM smart_search_scenes WHERE camera_id = $camera AND from_ms >= $from AND from_ms < $to RETURNING id;";
+            scenes.Parameters.AddWithValue("$camera", cameraId);
+            scenes.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            scenes.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            var gone = new List<string>();
+            using SqliteDataReader reader = scenes.ExecuteReader();
+            while (reader.Read())
+            {
+                gone.Add(reader.GetString(0));
+            }
+
+            return (IReadOnlyList<string>)gone;
+        });
     }
 
     /// <summary>

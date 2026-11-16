@@ -16,7 +16,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// <paramref name="Gone"/> had no footage left and <paramref name="Unchanged"/> were read with nothing found (both keep their old rows), and
 /// <paramref name="Failed"/> failed, were dropped (module off, invalid) or went with their tracks in the events purge. <paramref name="ModelVersion"/>
 /// is the version its answers carried, or the newest the module had stored when it was asked for (empty when none).
-/// <paramref name="RequestedBy"/> is the admin's user id (<see cref="ReindexJobs.System"/> when none).
+/// <paramref name="RequestedBy"/> is the admin's user id (<see cref="ReindexJobs.System"/> when none). For a module with scenes, its
+/// <paramref name="Total"/> and counts include the scene moments walked again (1g D18), one job each.
 /// </summary>
 public sealed record ReindexRun(
     string Id,
@@ -56,6 +57,11 @@ public sealed record ReindexStaleModel(string Module, string? Model, string? Mod
 /// <item>A done job replaces the object's rows of the module's kind (<see cref="EnrichmentStore.Replace"/>, by the module's results);
 /// a job whose footage is gone leaves them and is counted (<see cref="Settled"/>).</item>
 /// <item>Cancelling removes the run's jobs, the one running too: what that one reads is let go, so only finished objects are replaced.</item>
+/// <item>A module that declares scenes (1g D18): the run's scenes that start in the range are deleted (<see cref="ClearScenes"/>) and its
+/// interval moments walked again (<see cref="Walk"/>), one <c>reindex</c> job each with no object, on the cameras where the walk gives
+/// any; a camera it gives none keeps its scenes. A moment whose footage is gone is counted gone like an object.</item>
+/// <item>A module's reads are the rows of its results' <see cref="ITier2Results.ReadKind"/> (its tier-2 kind when none) that a tier-2
+/// job wrote (<see cref="Tier2Tracks.Source"/>): what a track wrote itself, such as a direction, names no model of the module.</item>
 /// <item>A model change does not start a run by itself; <see cref="Stale"/> counts the hours holding an older version (owner).</item>
 /// </list>
 /// The run and its jobs live in two databases: a run is finished when none of its jobs is left. May be used from several threads.
@@ -103,6 +109,24 @@ public sealed class ReindexJobs
     /// <summary>A user's name by their id, for what is shown and audited; null for one that is gone. Without it, the id.</summary>
     public Func<string, string?>? UserName { get; init; }
 
+    /// <summary>
+    /// The enrichment kind a module's reads are stored as, by module id (its results' <see cref="ITier2Results.ReadKind"/>); null for its
+    /// tier-2 kind. Without it, the tier-2 kind.
+    /// </summary>
+    public Func<string, string?>? KindOf { get; init; }
+
+    /// <summary>
+    /// The scene moments a run walks again, by module id, camera (null for every camera) and range: <see cref="SceneScheduler.Walk"/>.
+    /// Without it, a run reads no scenes.
+    /// </summary>
+    public Func<string, string?, DateTimeOffset, DateTimeOffset, IReadOnlyList<SceneMoment>>? Walk { get; init; }
+
+    /// <summary>
+    /// Deletes a module's scenes of a camera that start in the range, with their vectors, before they are walked again: by module id,
+    /// camera, from and to. Without it, none are deleted.
+    /// </summary>
+    public Action<string, string, DateTimeOffset, DateTimeOffset>? ClearScenes { get; init; }
+
     /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
     public string RequesterName(ReindexRun run)
     {
@@ -135,10 +159,15 @@ public sealed class ReindexJobs
 
         DateTimeOffset now = _time.GetUtcNow();
         string id = GlobalIds.New(now, Random);
-        List<Tier2NewJob> jobs = [.. Targets(cameraId, module, tier2, from, to)
+        string kind = KindOf?.Invoke(module) ?? tier2.Kind;
+        List<Tier2NewJob> jobs = [.. Targets(cameraId, module, tier2, kind, from, to)
             .Where(target => ModuleOn?.Invoke(target.Camera, module) ?? true)
             .Select(target => new Tier2NewJob(target.Object, target.Camera, module, Tier2Classes.Reindex, target.Moments[^1], target.Moments[0].AddMilliseconds(1), target.Moments, id))];
-        (_, string? version) = Newest(module, tier2.Kind);
+        SceneMoment[] scenes = ModuleOf(module)!.Scenes is not null && Walk is { } walk
+            ? [.. walk(module, cameraId, from, to).Where(scene => ModuleOn?.Invoke(scene.Camera, module) ?? true)]
+            : [];
+        jobs.AddRange(scenes.Select(scene => new Tier2NewJob(null, scene.Camera, module, Tier2Classes.Reindex, scene.At, scene.At.AddMilliseconds(1), [scene.At], id)));
+        (_, string? version) = Newest(module, kind);
         var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0, 0, 0,
             requester.UserId ?? System, now);
 
@@ -146,6 +175,12 @@ public sealed class ReindexJobs
         // row is never there without its jobs, so nobody reading it in between finds it done with nothing left. A job settled before
         // the row is written counts on nothing; the run's total still says it was there.
         Issue(run, requester, reissue: false);
+        // The scenes walked again go before their jobs are queued, so none of the new ones is deleted.
+        foreach (string camera in scenes.Select(scene => scene.Camera).Distinct(StringComparer.Ordinal))
+        {
+            ClearScenes?.Invoke(module, camera, from, to);
+        }
+
         _queue.EnqueueAll(jobs);
         _control.Write((connection, transaction) =>
         {
@@ -273,7 +308,7 @@ public sealed class ReindexJobs
         var models = new List<ReindexStaleModel>(_modules.Count);
         foreach (ModuleManifest module in _modules)
         {
-            string kind = module.Tier2!.Kind;
+            string kind = KindOf?.Invoke(module.Id) ?? module.Tier2!.Kind;
             (string? model, string? version) = Newest(module.Id, kind);
             if (model is null || version is null)
             {
@@ -286,13 +321,14 @@ public sealed class ReindexJobs
             command.CommandText = """
                 SELECT o.camera_id, count(DISTINCT o.start_ms / 3600000), count(DISTINCT o.id)
                 FROM enrichments e JOIN objects o ON o.id = e.object_id
-                WHERE e.module = $module AND e.kind = $kind AND (e.model <> $model OR e.model_version <> $version)
+                WHERE e.module = $module AND e.kind = $kind AND e.source = $source AND (e.model <> $model OR e.model_version <> $version)
                 GROUP BY o.camera_id ORDER BY o.camera_id;
                 """;
             command.Parameters.AddWithValue("$module", module.Id);
             command.Parameters.AddWithValue("$kind", kind);
             command.Parameters.AddWithValue("$model", model);
             command.Parameters.AddWithValue("$version", version);
+            command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
             using SqliteDataReader reader = command.ExecuteReader();
             var cameras = new List<ReindexStaleCamera>();
             while (reader.Read())
@@ -375,14 +411,18 @@ public sealed class ReindexJobs
         return changed > 0;
     }
 
-    /// <summary>The module's newest model and version: those of its latest read of the kind.</summary>
+    /// <summary>The module's newest model and version: those of its latest read of the kind that a tier-2 job wrote.</summary>
     private (string? Model, string? Version) Newest(string module, string kind)
     {
         using SqliteConnection connection = _logs.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT model, model_version FROM enrichments WHERE module = $module AND kind = $kind ORDER BY created_ms DESC, id DESC LIMIT 1;";
+        command.CommandText = """
+            SELECT model, model_version FROM enrichments WHERE module = $module AND kind = $kind AND source = $source
+            ORDER BY created_ms DESC, id DESC LIMIT 1;
+            """;
         command.Parameters.AddWithValue("$module", module);
         command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
         using SqliteDataReader reader = command.ExecuteReader();
         return reader.Read() ? (reader.GetString(0), reader.GetString(1)) : (null, null);
     }
@@ -392,7 +432,7 @@ public sealed class ReindexJobs
     /// fall in the range, at most the module's <see cref="ModuleTier2.Moments"/>; its start when none does.
     /// </summary>
     private List<(string Object, string Camera, IReadOnlyList<DateTimeOffset> Moments)> Targets(string? cameraId, string module, ModuleTier2 tier2,
-        DateTimeOffset from, DateTimeOffset to)
+        string kind, DateTimeOffset from, DateTimeOffset to)
     {
         long fromMs = from.ToUnixTimeMilliseconds();
         long toMs = to.ToUnixTimeMilliseconds();
@@ -424,10 +464,13 @@ public sealed class ReindexJobs
 
         using (SqliteCommand reads = connection.CreateCommand())
         {
-            reads.CommandText = "SELECT at_ms FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind AND at_ms IS NOT NULL;";
+            reads.CommandText = """
+                SELECT at_ms FROM enrichments WHERE object_id = $object AND module = $module AND kind = $kind AND source = $source AND at_ms IS NOT NULL;
+                """;
             SqliteParameter objectId = reads.Parameters.Add("$object", SqliteType.Text);
             reads.Parameters.AddWithValue("$module", module);
-            reads.Parameters.AddWithValue("$kind", tier2.Kind);
+            reads.Parameters.AddWithValue("$kind", kind);
+            reads.Parameters.AddWithValue("$source", Tier2Tracks.Source);
             foreach ((string id, _, _, List<long> moments) in found)
             {
                 objectId.Value = id;

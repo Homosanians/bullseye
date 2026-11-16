@@ -127,6 +127,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     public string ModuleId => _module.Id;
 
+    /// <summary>The module's reads are its attribute rows (D3), not rows of its tier-2 kind.</summary>
+    public string? ReadKind => AttributeKind;
+
+    /// <summary>A re-index that found nothing clears the object's attributes and vectors (D18: re-index replaces).</summary>
+    public bool EmptyReindexClears => true;
+
     /// <summary>Whether the module is on for a camera, by camera and module id (the enqueuer's word). Without it, the module's switch alone.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
@@ -366,6 +372,38 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
+    /// Deletes the camera's scenes that start in [<paramref name="from"/>, <paramref name="to"/>) with their vectors, and the index drops
+    /// them (D18: a re-index walks them again, <see cref="ReindexJobs.ClearScenes"/>); returns how many. None without <see cref="Scenes"/>.
+    /// </summary>
+    public int ClearScenes(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        if (Scenes is not { } scenes)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<string> gone = scenes.DeleteStartingIn(cameraId, from, to);
+        if (gone.Count == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            Index?.Remove(SceneOwnerKind, gone);
+        }
+#pragma warning disable CA1031 // The scenes are gone: the index's failure is logged and the index catches up when it is next built.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
+
+        return gone.Count;
+    }
+
+    /// <summary>
     /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
     /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene
     /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
@@ -387,7 +425,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
-        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From && latest.MaskRevision == reply.MaskRevision
+        // The latest scene at or before the moment: a re-index walks older hours (D18), whose scenes extend each other as the live ones do.
+        if (mayExtend && scenes.Latest(job.CameraId, model, version, at) is { } latest && latest.MaskRevision == reply.MaskRevision
             && SceneExtendOf?.Invoke(model, version) is { } least
             && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
             && SceneExtend.Extends(previous.Vector, vector, least))

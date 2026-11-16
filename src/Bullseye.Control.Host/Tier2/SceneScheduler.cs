@@ -13,6 +13,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Tier2;
 
+/// <summary>A scene moment a re-index reads again: the camera and the moment (1g D18).</summary>
+public sealed record SceneMoment(string Camera, DateTimeOffset At);
+
 /// <summary>
 /// Queues the scene jobs (1g D7) of every module whose manifest declares <c>scenes</c>, on every camera where that module is on and its
 /// models are present, so the core names no module. A scene job is a tier-2 job with no object, class <c>detection</c>, one moment and
@@ -126,6 +129,38 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         {
             _triggers.Writer.TryWrite(new Trigger(camera, SceneTriggers.Motion, e.EndUtc ?? _time.GetUtcNow(), e.Id, e.StartUtc));
         }
+    }
+
+    /// <summary>
+    /// The interval moments a re-index walks again (1g D18): for the module, on <paramref name="cameraId"/> (every camera of
+    /// <see cref="Cameras"/> when null) where its switch is on, one moment every interval setting from <paramref name="from"/> while
+    /// before <paramref name="to"/> and not after now; none on a camera whose interval is 0. Queues nothing and keeps nothing: the
+    /// caller queues them. May be called from any thread.
+    /// </summary>
+    public IReadOnlyList<SceneMoment> Walk(string module, string? cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        if (_modules.FirstOrDefault(each => string.Equals(each.Id, module, StringComparison.Ordinal)) is not { } manifest)
+        {
+            return [];
+        }
+
+        DateTimeOffset end = _time.GetUtcNow() is var now && now < to ? now.AddTicks(1) : to;
+        var moments = new List<SceneMoment>();
+        foreach (string camera in cameraId is not null ? [cameraId] : Cameras?.Invoke() ?? [])
+        {
+            if (Settings(camera, manifest) is not { Interval: var interval } || interval <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            for (DateTimeOffset at = from; at < end; at += interval)
+            {
+                moments.Add(new SceneMoment(camera, at));
+            }
+        }
+
+        return moments;
     }
 
     /// <summary>Queues the scenes of every trigger taken so far, in order, then of every camera's tick that is due.</summary>

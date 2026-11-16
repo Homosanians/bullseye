@@ -512,7 +512,9 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 _queue.Complete(job.Id);
-                Reindex?.Settled(job, reply.Enrichments.Count == 0 ? ReindexJobs.Unchanged : ReindexJobs.Done,
+                // An empty answer leaves the object's rows unchanged, unless its module clears them on one (a re-index replaces).
+                bool unchanged = reply.Enrichments.Count == 0 && !(ResultsOf(job)?.EmptyReindexClears ?? false);
+                Reindex?.Settled(job, unchanged ? ReindexJobs.Unchanged : ReindexJobs.Done,
                     reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
                 break;
             case ("no_footage", "empty"):
@@ -573,10 +575,14 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
+    /// <summary>The results of the job's module; null for a module with none.</summary>
+    private ITier2Results? ResultsOf(Tier2QueuedJob job) =>
+        Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
+
     /// <summary>Hands a done job's answer to its module's results; false when they could not be stored, so the job is tried again.</summary>
     private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
-        ITier2Results? results = Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
+        ITier2Results? results = ResultsOf(job);
         // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
         if (results is null || (reply.Enrichments.Count == 0 && job.Klass != Tier2Classes.Reindex))
         {
