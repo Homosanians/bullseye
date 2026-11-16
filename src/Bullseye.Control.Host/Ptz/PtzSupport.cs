@@ -104,8 +104,11 @@ public sealed class PtzOptions
     /// </summary>
     public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>How long one call to a camera may take.</summary>
-    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
+    /// <summary>
+    /// How long one call to a camera may take. Under <see cref="ScriptLimit"/> (2026-11-16: at 15 s a call inside a script outlived the script, and a slow camera's
+    /// click ended as "unreachable"), with a second to spare for a slow go-home answer.
+    /// </summary>
+    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(9);
 
     /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
     public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
@@ -124,6 +127,26 @@ public sealed class PtzOptions
 
     /// <summary>The longest a script (a centering, a preset, home) holds the camera's loop. A script that is still there after that is cancelled and the loop goes on without it.</summary>
     public TimeSpan ScriptLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The longest click to move's chain (a step, its check, a retry, a pulse and its check) is given, in real time like its checks, from the start of its script
+    /// (2026-11-16: a camera that holds a step's answer for seconds used up the whole <see cref="ScriptLimit"/> and the click ended in a 504). A chain cut by it
+    /// answers what it saw, and a step not yet judged counts as missed once; a later stage that would not fit is left to the next click.
+    /// </summary>
+    public TimeSpan ClickBudget { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The script limit of a click to move: its <see cref="ClickBudget"/>, a pulse's last stop (<see cref="StopSendTimeout"/>) and a margin, so that the budget
+    /// always ends the chain first; under a manual lease (<see cref="PtzLeases.ManualTimeToLive"/>, 15 s). The scripts of the joystick's way stay at
+    /// <see cref="ScriptLimit"/>.
+    /// </summary>
+    public TimeSpan ClickScriptLimit { get; init; } = TimeSpan.FromSeconds(14);
+
+    /// <summary>
+    /// The longest the picture check waits, after its wait, for a picture newer than the one there when the wait ended (real time): a camera the AI host decodes
+    /// at under one frame a second still gives one, and a slow AI host (a picture call may take a second) cannot hold the click.
+    /// </summary>
+    public TimeSpan PictureLimit { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// How long a PTZ view calibration holds the camera without a command (its start, step and click take the lease for this long): long enough for a person to

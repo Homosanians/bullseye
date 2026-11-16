@@ -51,7 +51,7 @@ public partial class PtzApiTests
     }
 
     /// <summary>A rig whose camera's live picture is drawn from where its head really points, as the AI host's would be (<paramref name="picture"/> false: none).</summary>
-    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null)
+    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null, PtzOptions? options = null)
     {
         var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
@@ -60,7 +60,7 @@ public partial class PtzApiTests
             services.RemoveAll<OnvifConnector>();
             services.AddSingleton<OnvifConnector>(_ => _ => new CallTape(calls, new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
-            services.AddSingleton(FastOptions);
+            services.AddSingleton(options ?? FastOptions);
         });
         await host.SignInAsync();
         CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
