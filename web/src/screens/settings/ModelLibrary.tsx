@@ -141,7 +141,12 @@ function stateBadge(t: T, model: ModelCard) {
       case 'in_use':
         return <Badge tone="accent">{t('modelLibrary.inUse')}</Badge>;
       case 'fallback':
-        return <Badge variant="subtle">{t('modelLibrary.usageFallback')}</Badge>;
+        // Not the one in use: a quiet fact, neutral as Not installed is (the Badge rule).
+        return (
+          <Badge variant="subtle" tone="neutral">
+            {t('modelLibrary.usageFallback')}
+          </Badge>
+        );
       case 'when_needed':
         return <Badge variant="subtle">{t('modelLibrary.usageWhenNeeded')}</Badge>;
       default:
@@ -176,11 +181,13 @@ function stateBadge(t: T, model: ModelCard) {
 
 /**
  * A model choice waiting for its confirmation: the setting it writes (`detection.model`, or a
- * module's choice setting), the value, and the module whose choice it is (null for the detector).
+ * module's choice setting), the value, its name as people read it, and the module whose choice it is
+ * (null for the detector).
  */
 interface Choosing {
   path: string;
   value: string;
+  label: string;
   module: string | null;
 }
 
@@ -271,12 +278,15 @@ function ModelTile({
   onChanged,
   onUse,
   onTest,
+  choosable = true,
 }: {
   model: ModelCard;
   onChanged: () => void;
   /** "Use this model": the detector's through `detection.model`, a module's fallback through its `choice`. */
   onUse: (model: ModelCard) => void;
   onTest: (model: ModelCard) => void;
+  /** False on the other cards of a set whose first card already offers "Use this model": one button per set. */
+  choosable?: boolean;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
@@ -410,7 +420,8 @@ function ModelTile({
             {t('modelLibrary.testAndAdd')}
           </Button>
         )}
-        {((model.offered && !model.inUse && detector) || (!detector && model.choice !== null)) && (
+        {((model.offered && !model.inUse && detector) ||
+          (!detector && model.choice !== null && choosable)) && (
           <Button
             type="button"
             onClick={() => {
@@ -827,28 +838,45 @@ export function ModelLibrarySection({
   const ask = (model: ModelCard) => {
     setAsking(
       model.task !== 'detect' && model.choice !== null
-        ? { path: model.choice.setting, value: model.choice.value, module: model.module }
-        : { path: MODEL_PATH, value: model.name, module: null },
+        ? {
+            path: model.choice.setting,
+            value: model.choice.value,
+            label: model.choice.label,
+            module: model.module,
+          }
+        : { path: MODEL_PATH, value: model.name, label: model.name, module: null },
     );
   };
-  const tiles = (list: readonly ModelCard[]) => (
-    <div className={styles.grid}>
-      {list.map((model) => (
-        <ModelTile
-          key={model.name}
-          model={model}
-          onChanged={refresh}
-          onUse={ask}
-          onTest={(waiting) => {
-            setAdding(waiting);
-          }}
-        />
-      ))}
-    </div>
-  );
+  const tiles = (list: readonly ModelCard[]) => {
+    // One "Use this model" per set: on its first card, as the models of a set switch together.
+    const offered = new Set<string>();
+    return (
+      <div className={styles.grid}>
+        {list.map((model) => {
+          const set =
+            model.choice === null ? null : `${model.choice.setting}=${model.choice.value}`;
+          const first = set !== null && !offered.has(set);
+          if (set !== null) offered.add(set);
+          return (
+            <ModelTile
+              key={model.name}
+              model={model}
+              onChanged={refresh}
+              onUse={ask}
+              choosable={set === null || first}
+              onTest={(waiting) => {
+                setAdding(waiting);
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  };
   const resetting = scope.draft[MODEL_PATH]?.inherit === true;
   const target: Choosing | null =
-    asking ?? (resetting ? { path: MODEL_PATH, value: inForce, module: null } : null);
+    asking ??
+    (resetting ? { path: MODEL_PATH, value: inForce, label: inForce, module: null } : null);
   const targetModule =
     target?.module == null ? undefined : modules.find((module) => module.id === target.module);
   // The model in use when the library does not list it (a name saved before, or a box that cannot be read).
@@ -937,10 +965,10 @@ export function ModelLibrarySection({
           title={
             target.path === MODEL_PATH
               ? t('modelLibrary.switchTitle', { model: target.value })
-              : t('modelLibrary.chooseTitle', {
-                  model: target.value,
-                  module: targetModule?.name ?? target.module ?? '',
-                })
+              : // The set by its name as people read it, the module by its name; never an id.
+                targetModule === undefined
+                ? t('modelLibrary.chooseTitleAlone', { model: target.label })
+                : t('modelLibrary.chooseTitle', { model: target.label, module: targetModule.name })
           }
           confirmLabel={
             target.path === MODEL_PATH

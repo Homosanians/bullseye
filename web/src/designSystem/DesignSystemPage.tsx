@@ -1928,7 +1928,7 @@ function ModelCards() {
 
 /**
  * A module's models: each says how its module uses it, with the detector's Badge: "In use"
- * in the accent, "Fallback" (installed, another of its role used) with "Use this model", "Used when
+ * in the accent, "Not in use" (neutral: installed, another of its role used) with "Use this model" once per set, "Used when
  * needed" for an optional one with nothing to choose. The Don't is what the owner saw: every one
  * "Installed", and no way to tell or choose which one works.
  */
@@ -1943,7 +1943,9 @@ function ModuleModelCards({ said }: { said: boolean }) {
         ) : usage === 'in_use' ? (
           <Badge tone="accent">In use</Badge>
         ) : usage === 'fallback' ? (
-          <Badge variant="subtle">Fallback</Badge>
+          <Badge variant="subtle" tone="neutral">
+            Not in use
+          </Badge>
         ) : (
           <Badge variant="subtle">Used when needed</Badge>
         )
@@ -2164,7 +2166,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ModuleModelCards said />,
-          why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Fallback with Use this model where the module has a choice (the models of one set switch together, after one confirmation that says what a re-index must redo), Used when needed for an optional one.",
+          why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Not in use neutral with Use this model once per set where the module has a choice (the models of one set switch together, after one confirmation that names the set as people read it and says the older hours wait for a re-index), Used when needed for an optional one.",
         }}
         bad={{
           example: <ModuleModelCards said={false} />,

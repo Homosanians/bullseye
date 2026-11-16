@@ -233,7 +233,7 @@ export const english = {
       stateDownloading: 'Installing',
       stateUnconfirmed: 'Not tested yet',
       inUse: 'In use',
-      usageFallback: 'Fallback',
+      usageFallback: 'Not in use',
       usageWhenNeeded: 'Used when needed',
       custom: 'Custom',
       size: 'Size',
@@ -257,9 +257,10 @@ export const english = {
       switchBody:
         'Live tracks end and the new model loads; objects already stored keep their model.',
       chooseTitle: 'Use {model} for {module}?',
+      chooseTitleAlone: 'Use {model}?',
       chooseConfirm: 'Use this model',
       chooseBody:
-        'The models of one set switch together. What the module stored with the model in use now is found again only after its re-index.',
+        'The models of one set switch together. What the module stored with the model in use now is not found by the new one until you re-index those hours from Intelligence.',
       add: 'Add a custom model',
       name: 'Name',
       nameHint: 'Letters, digits, dots, dashes or underscores',
@@ -1153,7 +1154,7 @@ export const english = {
       imageEmbed: 'Describes people, vehicles and whole pictures for Smart search',
       textEmbed: 'Reads the sentences Smart search is asked',
       chooseBody:
-        "The image and text models switch together: a picture described by one model cannot be found with the other's words. Descriptions made so far are found again only after Smart search re-indexes them.",
+        "The image and text models switch together: a picture described by one model cannot be found with the other's words. Older hours are not found by a sentence until you re-index them from Intelligence with the new model; nothing re-indexes by itself.",
     },
     conditions: {
       appearance: 'Appearance',

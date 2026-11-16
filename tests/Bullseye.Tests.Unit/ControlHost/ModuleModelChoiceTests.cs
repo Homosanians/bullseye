@@ -45,7 +45,7 @@ public sealed class ModuleModelChoiceTests : IDisposable
           { "name": "cyrillic", "version": "1", "task": "plate_ocr", "family": "plate-ocr-ctc", "file": "cyrillic.onnx", "sha256": "{{Sha(CyrillicBytes)}}", "size": 3, "optional": true },
           { "name": "big-image", "version": "1", "task": "image_embed", "family": "embed-image", "embedModel": "big", "file": "big-image.onnx", "sha256": "{{Sha(BigImageBytes)}}", "size": 3 },
           { "name": "big-text", "version": "1", "task": "text_embed", "family": "embed-text", "embedModel": "big", "file": "big-text.onnx", "sha256": "{{Sha(BigTextBytes)}}", "size": 3 },
-          { "name": "small-image", "version": "2", "task": "image_embed", "family": "embed-image", "embedModel": "small", "file": "small-image.onnx", "sha256": "{{Sha(SmallImageBytes)}}", "size": 3 },
+          { "name": "small-image", "version": "2", "task": "image_embed", "family": "embed-image", "embedModel": "small", "title": "Small", "file": "small-image.onnx", "sha256": "{{Sha(SmallImageBytes)}}", "size": 3 },
           { "name": "small-text", "version": "{{smallTextVersion}}", "task": "text_embed", "family": "embed-text", "embedModel": "small", "file": "small-text.onnx", "sha256": "{{Sha(SmallTextBytes)}}", "size": 3 }
         ] }
         """;
@@ -143,8 +143,8 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Assert.Null(usage["big-image"].Choice);
         Assert.Equal(ModelUsage.Fallback, usage["small-image"].Usage);
         Assert.Equal(ModelUsage.Fallback, usage["small-text"].Usage);
-        Assert.Equal(new ModelChoice(Choice, "small"), usage["small-image"].Choice);
-        Assert.Equal(new ModelChoice(Choice, "small"), usage["small-text"].Choice);
+        Assert.Equal(new ModelChoice(Choice, "small", "Small"), usage["small-image"].Choice);
+        Assert.Equal(new ModelChoice(Choice, "small", "Small"), usage["small-text"].Choice);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Assert.Equal(ModelUsage.InUse, usage["small-image"].Usage);
         Assert.Equal(ModelUsage.InUse, usage["small-text"].Usage);
         Assert.Equal(ModelUsage.Fallback, usage["big-image"].Usage);
-        Assert.Equal(new ModelChoice(Choice, "big"), usage["big-text"].Choice);
+        Assert.Equal(new ModelChoice(Choice, "big", "big"), usage["big-text"].Choice);
     }
 
     [Fact]
@@ -228,8 +228,28 @@ public sealed class ModuleModelChoiceTests : IDisposable
         Assert.Equal(ModelUsage.InUse, cards["small-image"].Usage);
         Assert.False(cards["small-image"].InUse);
         Assert.Equal(ModelUsage.Fallback, cards["big-image"].Usage);
-        Assert.Equal(new ModelChoice(Choice, "big"), cards["big-image"].Choice);
+        Assert.Equal(new ModelChoice(Choice, "big", "big"), cards["big-image"].Choice);
         Assert.Equal(ModelUsage.WhenNeeded, cards["cyrillic"].Usage);
+    }
+
+    // ---- Which text model reads a sentence ----
+
+    [Fact]
+    public void A_sentence_is_read_only_by_the_text_model_in_use_so_the_other_set_s_hours_read_not_indexed()
+    {
+        Install("big-image", "big-text", "small-image", "small-text");
+        using ModelLibrary library = Library();
+
+        Assert.Equal([("big", "1")], ControlApp.TextModelsInUse(library, ModuleRegistry.Builtin().All, _ => null));
+        Assert.Equal([("small", "2")], ControlApp.TextModelsInUse(library, ModuleRegistry.Builtin().All, path => path == Choice ? "small" : null));
+    }
+
+    [Fact]
+    public void With_no_text_model_of_the_catalogue_in_use_every_one_is_asked_as_before()
+    {
+        using ModelLibrary library = Library();
+
+        Assert.Equal([("big", "1"), ("small", "2")], ControlApp.TextModelsInUse(library, ModuleRegistry.Builtin().All, _ => null));
     }
 
     // ---- What the AI host is sent ----

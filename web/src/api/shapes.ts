@@ -1996,7 +1996,10 @@ export function isModelCard(value: unknown): value is ModelCard {
       value.usage === 'when_needed' ||
       value.usage === 'not_used') &&
     (value.choice === null ||
-      (isRecord(value.choice) && isString(value.choice.setting) && isString(value.choice.value)))
+      (isRecord(value.choice) &&
+        isString(value.choice.setting) &&
+        isString(value.choice.value) &&
+        isString(value.choice.label)))
   );
 }
 

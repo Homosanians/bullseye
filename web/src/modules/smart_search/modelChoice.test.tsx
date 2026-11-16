@@ -52,7 +52,7 @@ beforeEach(() => {
   window.location.hash = '#/settings/intelligence';
 });
 
-test('with both models installed, smart search uses the first and offers the other as a fallback', async () => {
+test('with both models installed, smart search uses the first and offers the other once, on its first card', async () => {
   await renderWith(['analysis.smart_search'], SMART_SEARCH);
 
   for (const name of ['siglip2-b16-224-image', 'siglip2-b16-224-text']) {
@@ -61,10 +61,15 @@ test('with both models installed, smart search uses the first and offers the oth
     expect(within(used).queryByRole('button', { name: 'Use this model' })).toBeNull();
   }
   for (const name of ['mobileclip2-s0-image', 'mobileclip2-s0-text']) {
-    const fallback = await card(name);
-    expect(fallback).toHaveTextContent('Fallback');
-    expect(within(fallback).getByRole('button', { name: 'Use this model' })).toBeEnabled();
+    expect(await card(name)).toHaveTextContent('Not in use');
   }
+  // The models of a set switch together: one button, on its first card.
+  expect(
+    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
+  ).toBeEnabled();
+  expect(
+    within(await card('mobileclip2-s0-text')).queryByRole('button', { name: 'Use this model' }),
+  ).toBeNull();
   expect(await screen.findByRole('region', { name: 'Models' })).not.toHaveTextContent('·');
 });
 
@@ -73,15 +78,15 @@ test('choosing the fallback writes the module setting once confirmed, and both i
   const { writes } = await renderWith(['analysis.smart_search'], SMART_SEARCH);
 
   await user.click(
-    within(await card('mobileclip2-s0-text')).getByRole('button', { name: 'Use this model' }),
+    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
   );
   const dialog = await screen.findByRole('dialog', {
-    name: 'Use mobileclip2-s0 for Smart search?',
+    name: 'Use MobileCLIP2-S0 for Smart search?',
   });
   await waitFor(() => {
     expect(dialog).toHaveTextContent('The image and text models switch together');
   });
-  expect(dialog).toHaveTextContent('re-indexes');
+  expect(dialog).toHaveTextContent('re-index them from Intelligence');
   expect(writes.some((write) => write.includes('smart_search.model'))).toBe(false);
 
   await user.click(within(dialog).getByRole('button', { name: 'Use this model' }));
@@ -101,7 +106,7 @@ test('choosing the fallback writes the module setting once confirmed, and both i
     expect(await card('mobileclip2-s0-image')).toHaveTextContent('In use');
   });
   expect(await card('mobileclip2-s0-text')).toHaveTextContent('In use');
-  expect(await card('siglip2-b16-224-image')).toHaveTextContent('Fallback');
+  expect(await card('siglip2-b16-224-image')).toHaveTextContent('Not in use');
 });
 
 test("the plates' Cyrillic reader is used when needed, with nothing to choose", async () => {

@@ -28,10 +28,10 @@ const MANIFESTS = Object.values(
 const ENTRY_FIELDS: Readonly<Record<string, { fields?: Record<string, string>; optional?: true }>> =
   {
     'easyocr-cyrillic-g2': { optional: true },
-    'siglip2-b16-224-image': { fields: { embedModel: 'siglip2-b16-224' } },
-    'siglip2-b16-224-text': { fields: { embedModel: 'siglip2-b16-224' } },
-    'mobileclip2-s0-image': { fields: { embedModel: 'mobileclip2-s0' } },
-    'mobileclip2-s0-text': { fields: { embedModel: 'mobileclip2-s0' } },
+    'siglip2-b16-224-image': { fields: { embedModel: 'siglip2-b16-224', title: 'SigLIP 2 B/16' } },
+    'siglip2-b16-224-text': { fields: { embedModel: 'siglip2-b16-224', title: 'SigLIP 2 B/16' } },
+    'mobileclip2-s0-image': { fields: { embedModel: 'mobileclip2-s0', title: 'MobileCLIP2-S0' } },
+    'mobileclip2-s0-text': { fields: { embedModel: 'mobileclip2-s0', title: 'MobileCLIP2-S0' } },
   };
 
 const isPresent = (model: ModelCard) => model.state === 'installed' || model.state === 'built_in';
@@ -95,7 +95,14 @@ export function modelUsage(
           model.name,
           name === used
             ? { usage: 'in_use', choice: null }
-            : { usage: 'fallback', choice: { setting: choice.setting, value: name } },
+            : {
+                usage: 'fallback',
+                choice: {
+                  setting: choice.setting,
+                  value: name,
+                  label: ENTRY_FIELDS[model.name]?.fields?.title ?? name,
+                },
+              },
         );
       }
     }

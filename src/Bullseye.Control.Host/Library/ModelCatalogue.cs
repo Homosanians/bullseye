@@ -102,9 +102,15 @@ public sealed class ModelCatalogue
     /// The embedding models a sentence can be read with (1g D11): each entry of the text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
     /// by its <c>embedModel</c> (the name the worker is asked for, and the vectors' own) and its version, in the catalogue's order.
     /// </summary>
-    public IReadOnlyList<(string Model, string ModelVersion)> TextModels() =>
-        [.. Models.Where(model => model.Task == Domain.Modules.ModuleContributions.TextModelTask && Text(model.Entry, "embedModel") is { Length: > 0 })
+    public IReadOnlyList<(string Model, string ModelVersion)> TextModels() => TextModels(_ => true);
+
+    /// <summary>The same, of the catalogue entries <paramref name="taken"/> takes by name: those its module uses now (2026-11-16).</summary>
+    public IReadOnlyList<(string Model, string ModelVersion)> TextModels(Func<string, bool> taken)
+    {
+        ArgumentNullException.ThrowIfNull(taken);
+        return [.. Models.Where(model => model.Task == Domain.Modules.ModuleContributions.TextModelTask && Text(model.Entry, "embedModel") is { Length: > 0 } && taken(model.Name))
             .Select(model => (Text(model.Entry, "embedModel")!, model.Version)).Distinct()];
+    }
 
     /// <summary>
     /// The cosine at or above which a new scene of an image model extends the camera's last one (1g D8, amended): the <c>sceneExtend</c>

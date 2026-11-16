@@ -8,7 +8,8 @@ namespace Bullseye.Control.Host.Library;
 public sealed record ModelRole(string Usage, ModelChoice? Choice);
 
 /// <summary>What "Use this model" writes: the module's choice setting and the set's name.</summary>
-public sealed record ModelChoice(string Setting, string Value);
+/// <param name="Label">The set's name as people read it: its models' catalogue <c>title</c>, else <paramref name="Value"/>.</param>
+public sealed record ModelChoice(string Setting, string Value, string Label);
 
 /// <summary>
 /// Which model each module uses. One rule, read by the library's page and by what the AI host is sent, so the page says what the AI host loads:
@@ -144,6 +145,7 @@ public static class ModelUsage
         }
 
         string[] complete = [.. sets.Where(set => Complete(set.Members, tasks)).Select(set => set.Name)];
+        string LabelOf(LibraryEntry[] members, string name) => members.Select(member => Field(member.Model.Entry, "title")).FirstOrDefault(title => title is not null) ?? name;
         string? used = complete.Contains(named, StringComparer.Ordinal) ? named : complete.FirstOrDefault();
         foreach ((string name, LibraryEntry[] members) in sets.Where(set => complete.Contains(set.Name, StringComparer.Ordinal)))
         {
@@ -151,7 +153,7 @@ public static class ModelUsage
             {
                 roles[member.Model.Name] = name == used
                     ? new ModelRole(InUse, null)
-                    : new ModelRole(Fallback, new ModelChoice(choice.Setting, name));
+                    : new ModelRole(Fallback, new ModelChoice(choice.Setting, name, LabelOf(members, name)));
             }
         }
     }

@@ -3329,6 +3329,8 @@ export type ModelUsage = 'in_use' | 'fallback' | 'when_needed' | 'not_used';
 export interface ModelChoice {
   setting: string;
   value: string;
+  /** The set's name as people read it (its catalogue `title`), else `value`. */
+  label: string;
 }
 
 export interface ModelLibrary {

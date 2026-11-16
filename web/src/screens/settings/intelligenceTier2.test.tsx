@@ -307,7 +307,8 @@ test('a model installed on Intelligence reads the modules again, so Needs models
   await waitFor(
     () => {
       for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2']) {
-        expect(within(screen.getByRole('region', { name })).getByText('Installed')).toBeTruthy();
+        // A module's installed model says how it is used (2026-11-16).
+        expect(within(screen.getByRole('region', { name })).getByText('In use')).toBeTruthy();
       }
     },
     { timeout: 15_000 },

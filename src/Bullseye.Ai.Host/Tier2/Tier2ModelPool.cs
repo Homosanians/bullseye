@@ -95,8 +95,11 @@ public sealed class Tier2ModelPool : IDisposable
 
         await slot.Gate.WaitAsync(cancellation).ConfigureAwait(false);
         ITextEmbedModel? failed = null;
+        ITextEmbedModel? stale = null;
         try
         {
+            // The sent models changed since this model loaded: it goes, and the cache's own loads below.
+            UnloadText(slot, TakeStale(slot), "models_changed");
             slot.IdleTimer?.Dispose();
             slot.IdleTimer = null;
             if (slot.Models is null)
@@ -145,8 +148,10 @@ public sealed class Tier2ModelPool : IDisposable
         finally
         {
             slot.LastUsedAt = _time.GetUtcNow();
+            stale = TakeStale(slot);
             slot.IdleTimer = slot.Models is null ? null : _time.CreateTimer(_ => TextIdleCheck(slot), null, _limits.IdleUnload, Timeout.InfiniteTimeSpan);
             slot.Gate.Release();
+            UnloadText(slot, stale, "models_changed");
             if (failed is not null)
             {
                 failed.Dispose();
@@ -177,6 +182,35 @@ public sealed class Tier2ModelPool : IDisposable
                 slot.CpuSeconds += spent.TotalSeconds;
             }
         }
+    }
+
+    /// <summary>Under the slot's gate: takes its model off when the sent models changed since it loaded. Null when it is current.</summary>
+    private static ITextEmbedModel? TakeStale(TextSlot slot)
+    {
+        if (!slot.Stale)
+        {
+            return null;
+        }
+
+        slot.Stale = false;
+        ITextEmbedModel? models = slot.Models;
+        slot.Models = null;
+        slot.IdleTimer?.Dispose();
+        slot.IdleTimer = null;
+        return models;
+    }
+
+    private void UnloadText(TextSlot slot, ITextEmbedModel? models, string why)
+    {
+        if (models is null)
+        {
+            return;
+        }
+
+        models.Dispose();
+        TrimHeap();
+        _metrics?.Unloaded(slot.Family.ModuleId);
+        AiLog.Tier2Unloaded(_logger, slot.Family.ModuleId, why);
     }
 
     private void TextIdleCheck(TextSlot slot)
@@ -276,9 +310,31 @@ public sealed class Tier2ModelPool : IDisposable
     /// <summary>
     /// The cache of sent models changed (a model sent or taken out; the admin chose another in the library, 2026-11-16): each module's
     /// loaded models are dropped, at once when idle and when its job ends when one runs, so its next job loads what the cache holds now.
+    /// A job still loading its models is marked too: what it loads may be from before the change. The text models go the same way.
+    /// Every slot is dropped, not only those of the task that changed: the pool does not know a family's tasks, and a send is rare.
     /// </summary>
     public void ModelsChanged()
     {
+        foreach (TextSlot text in _texts.Values)
+        {
+            // Marked first: a sentence holding the gate drops its model when it ends, and the next one checks the mark too.
+            text.Stale = true;
+            if (text.Gate.Wait(0))
+            {
+                ITextEmbedModel? dropped;
+                try
+                {
+                    dropped = TakeStale(text);
+                }
+                finally
+                {
+                    text.Gate.Release();
+                }
+
+                UnloadText(text, dropped, "models_changed");
+            }
+        }
+
         foreach (Slot slot in _slots.Values)
         {
             ITier2Models? models = null;
@@ -286,7 +342,8 @@ public sealed class Tier2ModelPool : IDisposable
             {
                 if (slot.Running)
                 {
-                    slot.Stale = slot.Models is not null;
+                    // Always, even while its models are still loading: Models is null then, but the load may read the old cache.
+                    slot.Stale = true;
                 }
                 else
                 {
@@ -700,6 +757,15 @@ public sealed class Tier2ModelPool : IDisposable
 internal sealed class TextSlot(ITextEmbedFamily family)
 {
     public ITextEmbedFamily Family { get; } = family;
+
+    /// <summary>The sent models changed since its model loaded: it is dropped under the gate, by whoever holds it next.</summary>
+    public bool Stale
+    {
+        get => Volatile.Read(ref _stale);
+        set => Volatile.Write(ref _stale, value);
+    }
+
+    private bool _stale;
 
     public SemaphoreSlim Gate { get; } = new(1, 1);
 
