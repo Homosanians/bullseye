@@ -189,6 +189,7 @@ function DescribesCard({ condition, onChange, action, writable, error }: Conditi
             id={ids.controlId}
             label={t('conditions.sentence')}
             hideLabel
+            className={styles.sentence}
             placeholder={t('conditions.sentenceHint')}
             maxLength={SMART_SEARCH_TEXT_MAX}
             disabled={!writable}
