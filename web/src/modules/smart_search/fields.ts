@@ -7,7 +7,8 @@ import type { FieldSpec } from '../fieldSpecs';
  * `MaxSmartSearchVectorDays`). The switch is on Settings › Modules, and a camera's own value is
  * its row in the camera's Detection group. The scene interval takes 0 (no scenes on a timer) or 60
  * seconds to an hour; the server refuses a value between. `smart_search.scene_event_gap` and
- * `smart_search.scene_change` are not contributed anywhere until the spike measures them.
+ * `smart_search.scene_change` (default 8, measured by the spike on light-normalised thumbnails) are
+ * not contributed to any screen.
  */
 export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'analysis.smart_search': {

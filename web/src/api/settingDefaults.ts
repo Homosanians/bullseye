@@ -132,7 +132,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.smart_search': false,
   'smart_search.scene_interval': 300,
   'smart_search.scene_event_gap': 30,
-  'smart_search.scene_change': 12,
+  'smart_search.scene_change': 8,
   'smart_search.min_confidence': 0.5,
   'smart_search.vector_days': 0,
 };

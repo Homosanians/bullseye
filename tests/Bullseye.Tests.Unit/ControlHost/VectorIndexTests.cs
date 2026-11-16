@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Bullseye.Control.Domain.SmartSearch;
+using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.SmartSearch;
 using Bullseye.Control.Host.Store;

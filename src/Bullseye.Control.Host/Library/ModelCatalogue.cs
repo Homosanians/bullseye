@@ -91,6 +91,26 @@ public sealed class ModelCatalogue
             .FirstOrDefault(bands => bands is not null);
     }
 
+    /// <summary>
+    /// The cosine at or above which a new scene of an image model extends the camera's last one (1g D8, amended): the <c>sceneExtend</c>
+    /// of the entry whose <c>embedModel</c> and version are those a vector carries. Null when no entry gives one: such scenes never extend.
+    /// </summary>
+    public double? SceneExtendOf(string embedModel, string version)
+    {
+        ArgumentNullException.ThrowIfNull(embedModel);
+        ArgumentNullException.ThrowIfNull(version);
+        foreach (CatalogueModel model in Models)
+        {
+            if (model.Version == version && Text(model.Entry, "embedModel") == embedModel
+                && model.Entry["sceneExtend"] is JsonValue value && value.TryGetValue(out double least) && least is > 0 and <= 1)
+            {
+                return least;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Whether a file name is a plain one: never a path, never hidden, never one of the library's own.</summary>
     public static bool IsPlainFileName(string? file) =>
         file is { Length: > 0 and <= 128 }

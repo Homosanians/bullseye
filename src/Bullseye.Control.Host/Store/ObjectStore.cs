@@ -77,6 +77,15 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>
+    /// Told of every review item a placed object opened, once its transaction is written (1g D7: a scene at each item's start). Called on
+    /// the writer's thread, possibly under a caller's lock: it must be quick and must not throw.
+    /// </summary>
+    public Action<ReviewItemRow>? ItemStarted { get; set; }
+
+    /// <summary>Where a failing <see cref="ItemStarted"/> is logged. Without it, the failure is let go silently.</summary>
+    public ILogger? Logger { get; set; }
+
+    /// <summary>
     /// Makes a new object and puts it in the review item its own times choose (<see cref="ReviewGrouping.Choose"/>): a <c>detection</c>
     /// item it opens, or one it joins, whose times then grow within the rules. The item before it closes within its bounds when it now
     /// has one after it. All of it is one transaction.
@@ -85,15 +94,19 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     public ObjectRow Place(ObjectRow made)
     {
         ArgumentNullException.ThrowIfNull(made);
-        return database.Write((connection, transaction) =>
+        ReviewItemRow? opened = null;
+        ObjectRow placed = database.Write((connection, transaction) =>
         {
+            opened = null;
             if (made.EventId is { } eventId && ByEvent(connection, transaction, eventId) is { } existing)
             {
                 return existing;
             }
 
-            return PlaceIn(connection, transaction, made, WriteObject);
+            return PlaceIn(connection, transaction, made, WriteObject, item => opened = item);
         });
+        Opened(opened);
+        return placed;
     }
 
     /// <summary>
@@ -105,8 +118,10 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     public ObjectRow? UpsertDetector(ObjectRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return database.Write((connection, transaction) =>
+        ReviewItemRow? opened = null;
+        ObjectRow? stored = database.Write((connection, transaction) =>
         {
+            opened = null;
             if (!EventExists(connection, transaction, row.EventId))
             {
                 return null;
@@ -121,7 +136,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                     return row with { ReviewItemId = null };
                 }
 
-                return PlaceIn(connection, transaction, row, WriteDetector);
+                return PlaceIn(connection, transaction, row, WriteDetector, item => opened = item);
             }
 
             ObjectRow kept = row with { ReviewItemId = existing.ReviewItemId ?? row.ReviewItemId };
@@ -133,6 +148,30 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
             return kept;
         });
+        Opened(opened);
+        return stored;
+    }
+
+    private void Opened(ReviewItemRow? item)
+    {
+        if (item is null || ItemStarted is not { } started)
+        {
+            return;
+        }
+
+        try
+        {
+            started(item);
+        }
+#pragma warning disable CA1031 // The write is committed: a listener's failure must not make it look failed to the caller.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            if (Logger is { } logger)
+            {
+                Hosting.ControlLog.ReviewItemListenerFailed(logger, item.CameraId, error.GetType().Name, error.Message);
+            }
+        }
     }
 
     /// <summary>Makes the review item an alert; its <c>updated_ms</c> moves only when it was not one. False when there is no such item.</summary>
@@ -456,7 +495,8 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>Places <paramref name="made"/> in the item its times choose and writes it with <paramref name="write"/>; within the caller's transaction.</summary>
-    private ObjectRow PlaceIn(SqliteConnection connection, SqliteTransaction transaction, ObjectRow made, Action<SqliteConnection, SqliteTransaction, ObjectRow> write)
+    private ObjectRow PlaceIn(SqliteConnection connection, SqliteTransaction transaction, ObjectRow made, Action<SqliteConnection, SqliteTransaction, ObjectRow> write,
+        Action<ReviewItemRow>? opened = null)
     {
         (ReviewItemRow? before, ReviewItemRow? after) = ItemsAround(connection, transaction, made.CameraId, made.Start);
         string itemId;
@@ -469,7 +509,9 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                 break;
             case ReviewChoice.New fresh:
                 itemId = GlobalIds.New(fresh.Start, Random);
-                WriteItem(connection, transaction, new ReviewItemRow(itemId, made.CameraId, fresh.Start, fresh.End, Detection));
+                ReviewItemRow newItem = new(itemId, made.CameraId, fresh.Start, fresh.End, Detection);
+                WriteItem(connection, transaction, newItem);
+                opened?.Invoke(newItem);
                 break;
             default:
                 throw new InvalidOperationException("Not a review choice.");

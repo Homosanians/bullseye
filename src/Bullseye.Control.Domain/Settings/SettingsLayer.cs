@@ -359,7 +359,7 @@ public sealed record SettingsLayer
     /// <summary><c>smart_search.scene_event_gap</c>: 0 to 600 s.</summary>
     public TimeSpan? SmartSearchSceneEventGap { get; init; }
 
-    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255 of mean grey difference on a 64 px thumbnail.</summary>
+    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255 of mean grey difference on a 64 px thumbnail, each brought to mean 128 and spread 40 first.</summary>
     public int? SmartSearchSceneChange { get; init; }
 
     /// <summary><c>smart_search.min_confidence</c>: 0.2 to 0.99.</summary>
@@ -1007,7 +1007,7 @@ public static class BuiltInDefaults
         SmartSearch = false,
         SmartSearchSceneInterval = TimeSpan.FromSeconds(300),
         SmartSearchSceneEventGap = TimeSpan.FromSeconds(30),
-        SmartSearchSceneChange = 12,
+        SmartSearchSceneChange = 8,
         SmartSearchMinConfidence = 0.5,
         SmartSearchVectorDays = 0,
     };

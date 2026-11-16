@@ -1,21 +1,10 @@
 using System.Security.Cryptography;
+using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.SmartSearch;
-
-/// <summary>What made a scene (1g D7): the interval timer, an event, the end of a motion episode, or a picture change.</summary>
-public static class SceneTriggers
-{
-    public const string Interval = "interval";
-    public const string Event = "event";
-    public const string Motion = "motion";
-    public const string Change = "change";
-
-    /// <summary>Every trigger a scene may carry.</summary>
-    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal) { Interval, Event, Motion, Change };
-}
 
 /// <summary>
 /// A span of one camera's picture that one vector describes (1g D9): from the moment it was made until the last moment a still
