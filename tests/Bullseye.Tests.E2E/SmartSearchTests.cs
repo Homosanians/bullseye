@@ -70,8 +70,8 @@ public class SmartSearchTests(ITestOutputHelper output)
         try
         {
             Step("the two redwalk cameras are added by their stream addresses and record");
-            first = await AdoptAsync(admin, "Redwalk " + suffix, "redwalk");
-            second = await AdoptAsync(admin, "Redwalk two " + suffix, "redwalk2");
+            first = await AdoptAsync(admin, "Smart walk A " + suffix, "redwalk");
+            second = await AdoptAsync(admin, "Smart walk B " + suffix, "redwalk2");
             await WaitOnlineAsync(admin, first);
             await WaitOnlineAsync(admin, second);
             string[] cameras = [first, second];
@@ -111,7 +111,7 @@ public class SmartSearchTests(ITestOutputHelper output)
             Step("on: the walk is found by colour, a filter of a red top, on both cameras");
             filterId = (await admin.SendAsync(HttpMethod.Post, "filters", new
             {
-                name = "Red tops " + suffix,
+                name = "Smart filter " + suffix,
                 visibility = "private",
                 conditions = new { version = 1, all = new object[] { new { kind = "attribute", attribute = "upper_color", values = Red } } },
             }, HttpStatusCode.Created)).GetProperty("id").GetString()!;
@@ -149,7 +149,7 @@ public class SmartSearchTests(ITestOutputHelper output)
             {
                 new
                 {
-                    name = "Parked car",
+                    name = "Mask " + suffix,
                     kind = "privacy_mask",
                     points = new[] { new { x = 0.28, y = 0.515 }, new { x = 1.0, y = 0.515 }, new { x = 1.0, y = 1.0 }, new { x = 0.28, y = 1.0 } },
                     minBoxHeight = (double?)null,
@@ -205,9 +205,15 @@ public class SmartSearchTests(ITestOutputHelper output)
     private static async Task<JsonElement> ModuleLoadAsync(Box box) =>
         (await box.SendAsync(HttpMethod.Get, "system/ai-load")).GetProperty("sources").EnumerateArray().Single(source => source.GetProperty("id").GetString() == Module);
 
-    /// <summary>An answer's items of one kind (<c>event</c> or <c>scene</c>).</summary>
-    private static JsonElement[] Items(JsonElement answer, string kind) =>
-        [.. answer.GetProperty("items").EnumerateArray().Where(item => item.GetProperty("kind").GetString() == kind)];
+    /// <summary>
+    /// An answer's items of one kind (<c>event</c> or <c>scene</c>). No word of the sentences is a camera's, zone's or day's, so none
+    /// is lifted: a chip would narrow the search, and a zone chip would leave the scenes out.
+    /// </summary>
+    private static JsonElement[] Items(JsonElement answer, string kind)
+    {
+        Assert.Empty(answer.GetProperty("chips").EnumerateArray());
+        return [.. answer.GetProperty("items").EnumerateArray().Where(item => item.GetProperty("kind").GetString() == kind)];
+    }
 
     private static bool OnBoth(JsonElement[] items, string[] cameras) =>
         cameras.All(camera => items.Any(item => item.GetProperty("cameraId").GetString() == camera));
