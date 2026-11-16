@@ -8,7 +8,8 @@
  * - Faces, stuck since 12 minutes ago;
  * - Vehicle colours, loaded (its models in memory, no job now);
  * - Sounds, failed (cut off after failures);
- * - Smart search, idle (nothing loaded), with its own figures, labelled by keys of its catalog, one not reported yet.
+ * - each module's own row, from its folder (`modules/<id>/mockAiLoad.ts`), found by file so the core
+ *   mock names no module.
  */
 import type { AiLoad, AiLoadSource, MetricsSeries } from './types';
 
@@ -25,7 +26,8 @@ function wave(seed: number, base: number, minute: number): number | null {
   return Math.max(0, Math.round(base * (day + ripple) * 100) / 100);
 }
 
-interface MockRow {
+/** A row of the mock's AI load; a module's folder may give its own (`AI_LOAD_ROW`). */
+export interface MockAiLoadRow {
   source: Omit<AiLoadSource, 'sparkStartUnixMs' | 'sparkStepMs' | 'spark'>;
   seed: number;
   /** Its usual load, seconds a minute; the spark and the series are drawn around it. */
@@ -33,6 +35,13 @@ interface MockRow {
   /** Its last 10 minutes, when they are far over the usual. */
   surge?: number;
 }
+
+/** The modules' own rows, found by file, by module id. */
+const MODULE_ROWS: readonly MockAiLoadRow[] = Object.entries(
+  import.meta.glob<{ AI_LOAD_ROW?: MockAiLoadRow }>('../modules/*/mockAiLoad.ts', { eager: true }),
+)
+  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  .flatMap(([, module]) => (module.AI_LOAD_ROW ? [module.AI_LOAD_ROW] : []));
 
 const NOTHING: Pick<
   AiLoadSource,
@@ -63,7 +72,7 @@ const NOTHING: Pick<
   cameras: [],
 };
 
-function rows(now: number): MockRow[] {
+function rows(now: number): MockAiLoadRow[] {
   return [
     {
       seed: 1,
@@ -200,52 +209,18 @@ function rows(now: number): MockRow[] {
         restarts: 3,
       },
     },
-    {
-      seed: 6,
-      base: 0,
-      source: {
-        ...NOTHING,
-        id: 'smart_search',
-        kind: 'module',
-        name: 'Smart search',
-        state: 'idle',
-        cpuSecondsPerMinute: 0,
-        acceleratorSecondsPerMinute: 0,
-        memoryBytes: 0,
-        ratePerSecond: 0,
-        rateUnit: 'jobs',
-        skippedPerMinute: 0,
-        errorsPerMinute: 0,
-        queue: 0,
-        restarts: 0,
-        figures: [
-          {
-            id: 'object_jobs',
-            label: 'metrics.objectJobs',
-            unit: 'count',
-            kind: 'counter',
-            value: 0,
-          },
-          {
-            id: 'index_rows',
-            label: 'metrics.indexRows',
-            unit: 'count',
-            kind: 'gauge',
-            value: null,
-          },
-        ],
-      },
-    },
+    // The modules' own rows (`modules/<id>/mockAiLoad.ts`), by module id: the core names none.
+    ...MODULE_ROWS,
   ];
 }
 
 /** The row's load at a minute: its day around its usual, its surge in the last 10 minutes. */
-function loadAt(row: MockRow, minute: number, lastMinute: number): number | null {
+function loadAt(row: MockAiLoadRow, minute: number, lastMinute: number): number | null {
   if (row.surge !== undefined && minute > lastMinute - 10) return row.surge;
   return row.base === 0 ? 0 : wave(row.seed, row.base, minute);
 }
 
-function seriesOf(row: MockRow, metric: string, now: number): MetricsSeries {
+function seriesOf(row: MockAiLoadRow, metric: string, now: number): MetricsSeries {
   const last = Math.floor(now / MINUTE);
   const first = last - SLOTS + 1;
   const scale: Record<string, number> = {
