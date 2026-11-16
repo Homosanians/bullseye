@@ -272,6 +272,11 @@ export interface QuickPlayerProps {
   frame?: 'dialog' | 'pane';
   /** In a pane: the facts and actions under the player. */
   details?: ReactNode;
+  /**
+   * What the result is, in the words of the module that listed it ("Scene, 4:24 AM to 6:53 AM"),
+   * in place of the kind and its tag: a module's own result that is no detector's event.
+   */
+  what?: string;
 }
 
 /** The player of a search result: its clip window, from the camera's pre-roll before the event to its post-roll after. */
@@ -286,6 +291,7 @@ export function QuickPlayer({
   onClose,
   frame = 'dialog',
   details,
+  what,
 }: QuickPlayerProps) {
   const { event } = hit;
   const ongoing = event.end === null;
@@ -298,10 +304,14 @@ export function QuickPlayer({
       playerKey={event.id}
       title={cameraName}
       facts={
-        <>
-          <span>{kindWords(event.kind)}</span>{' '}
-          {tag !== null && <span className={styles.source}>{tag}</span>}
-        </>
+        what !== undefined ? (
+          <span>{what}</span>
+        ) : (
+          <>
+            <span>{kindWords(event.kind)}</span>{' '}
+            {tag !== null && <span className={styles.source}>{tag}</span>}
+          </>
+        )
       }
       cameraId={event.cameraId}
       streams={streams}

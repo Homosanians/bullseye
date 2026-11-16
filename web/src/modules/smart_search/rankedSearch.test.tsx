@@ -122,6 +122,8 @@ describe.each([
     // The surest reason in a word and a score, the others behind the (i).
     const gate = results.find((one) => one.dataset.eventId === 'ss-event-1') as HTMLElement;
     expect(gate).toHaveTextContent('Top colour: red, strong 0.91');
+    // The object's own event: it reads Person, as any result of that event.
+    expect(gate).toHaveTextContent('Person');
     expect(within(gate).getByRole('button', { name: /Why this result/ })).toBeInTheDocument();
   });
 
@@ -132,7 +134,8 @@ describe.each([
     const results = await rankedResults();
     const scene = results.find((one) => one.dataset.eventId === 'ss-scene-1');
     if (scene === undefined) throw new Error('No scene result');
-    expect(within(scene).getAllByText('Scene').length).toBeGreaterThan(0);
+    // "Scene" once: the result's kind word, no badge beside it.
+    expect(within(scene).getAllByText('Scene')).toHaveLength(1);
     const from = NOW - 5 * HOUR + 60_000;
     expect(scene).toHaveTextContent(`${formatClock(from)} to ${formatClock(NOW - 2.5 * HOUR)}`);
 
@@ -145,6 +148,9 @@ describe.each([
       expect(player).toHaveTextContent('Dune');
     });
     if (!phone) expect(player).toHaveTextContent(formatClock(from, { seconds: true }));
+    // What it is in the module's words, never a detector's tag.
+    expect(player).toHaveTextContent(`Scene, ${formatClock(from)} to`);
+    expect(player).not.toHaveTextContent('Bullseye detections');
   });
 
   test('yesterday becomes a chip that can be removed', async () => {

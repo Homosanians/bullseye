@@ -3094,7 +3094,9 @@ const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   isIso(value.to) &&
   (value.score === undefined || isNumber(value.score)) &&
   Array.isArray(value.reasons) &&
-  value.reasons.every(isSmartSearchReason);
+  value.reasons.every(isSmartSearchReason) &&
+  (value.label === undefined || value.label === null || isString(value.label)) &&
+  (value.type === undefined || value.type === null || isString(value.type));
 
 export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer =>
   isRecord(value) &&

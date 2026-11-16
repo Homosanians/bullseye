@@ -6,6 +6,9 @@ import type {
   FilterCondition,
 } from '../../api/types';
 import manifest from './manifest.json';
+
+/** A scene's source: the module's own, so it is no detector's event (its What and Length are the module's words). */
+const SCENE_SOURCE = manifest.id;
 import { attributeName, strengthWord, valueName, type SmartSearchT } from './words';
 
 /*
@@ -49,36 +52,51 @@ function holdsOwn(conditions: readonly FilterCondition[]): boolean {
   );
 }
 
-/** Whether a saved filter asks what Smart search ranks: an attribute, or a sentence. */
-export const filterRanks = (filter: SavedFilter | null) =>
+/** Whether a saved filter holds what Smart search matches: an attribute, or a sentence. */
+export const filterAsks = (filter: SavedFilter | null) =>
   filter !== null && holdsOwn(filter.conditions?.all ?? []);
 
 /** The longest a scene's clip is played from its start: the player takes 30 minutes at most. */
 const SCENE_CLIP_MS = 20 * 60_000;
 
 /**
- * A ranked item as a result the player plays: an object by its event and span, a scene from its
- * start. The ranked answer carries no label or confidence, so the result shows none.
+ * A ranked item as a result (`clip`: as the player plays it, a scene from its start for at most
+ * a clip's length; the result itself keeps its whole span): an object is its own event, by the type and label the answer gives (a
+ * person reads "Person" as any other result of its event); a scene is the module's own result,
+ * played from its start. An older box that sends no type leaves the object as the module's read.
  */
-export function hitOfItem(item: SmartSearchItem, mayPlay: boolean): EventHit {
-  const [source, kind] = (manifest.eventKinds[0] ?? 'server_analytics.appearance').split('.');
+export function hitOfItem(
+  item: SmartSearchItem,
+  mayPlay: boolean,
+  { clip = false }: { clip?: boolean } = {},
+): EventHit {
+  const type =
+    item.kind === 'scene'
+      ? `${SCENE_SOURCE}.scene`
+      : (item.type ?? manifest.eventKinds[0] ?? 'server_analytics.appearance');
+  const dot = type.indexOf('.');
   const start = Date.parse(item.from);
   const end =
-    item.kind === 'scene'
+    item.kind === 'scene' && clip
       ? new Date(Math.min(Date.parse(item.to), start + SCENE_CLIP_MS)).toISOString()
       : item.to;
   return {
     event: {
       id: item.id,
-      source: source ?? 'server_analytics',
-      kind: item.kind === 'scene' ? 'scene' : (kind ?? 'appearance'),
+      source: dot > 0 ? type.slice(0, dot) : type,
+      kind: dot > 0 ? type.slice(dot + 1) : type,
       cameraId: item.cameraId,
       severity: 'info',
       start: item.from,
       end,
       message: '',
     },
-    details: { rule: null, objectClass: null, confidence: null, timeSource: null },
+    details: {
+      rule: null,
+      objectClass: item.label ?? null,
+      confidence: null,
+      timeSource: null,
+    },
     footage: mayPlay ? 'available' : 'not-allowed',
   };
 }

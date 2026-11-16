@@ -72,6 +72,18 @@ export function withoutModules(state: EventSearchState): EventSearchState {
   return rest;
 }
 
+/** The search with only those fields of the modules' part that a module that is on asks. */
+export function withModuleFields(
+  state: EventSearchState,
+  fields: ReadonlySet<keyof ModuleSearch>,
+): EventSearchState {
+  const asked = moduleSearchOf(state);
+  const kept: ModuleSearch = Object.fromEntries(
+    Object.entries(asked).filter(([field]) => fields.has(field as keyof ModuleSearch)),
+  );
+  return withModuleSearch(state, kept);
+}
+
 /** The modules' part of a search, as their filters and ranked results take it. */
 export function moduleSearchOf(state: EventSearchState): ModuleSearch {
   return {

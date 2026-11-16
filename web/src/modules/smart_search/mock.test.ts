@@ -45,6 +45,8 @@ test('a sentence ranks the red jacket on two cameras first, with its reasons and
       .sort(),
   ).toEqual(['gate', 'yard']);
   const [first] = answer.items;
+  // The result is its object's event: its label and type, as any result of that event.
+  expect(first).toMatchObject({ label: 'person', type: 'server_analytics.person' });
   expect(first?.reasons).toContainEqual(
     expect.objectContaining({ kind: 'describes', word: 'strong' }),
   );
@@ -106,6 +108,11 @@ test("a camera's name and a day word become chips, and a phrase kept stays in th
   });
   expect(kept.chips?.map((chip) => chip.kind)).toEqual(['camera']);
   expect(kept.items.map((item) => item.cameraId)).toEqual(['gate']);
+
+  expect(answer.chips).toBeDefined();
+  expect((await problemOf(api.smartSearch({ text: 'car', keep: Array(17).fill('x') }))).type).toBe(
+    PROBLEM_VALIDATION,
+  );
 
   const russian = await api.smartSearch({ text: 'красная куртка вчера' });
   expect(russian.chips).toEqual([expect.objectContaining({ kind: 'day', phrase: 'вчера' })]);

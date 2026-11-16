@@ -16,7 +16,8 @@ import searchStyles from '../../screens/search/search.module.css';
 import { formatDateTime } from '../../time/boxTime';
 import type { RankedResultsProps } from '../searchFilters';
 import { ReasonLine } from './ReasonLine';
-import { SceneCard } from './SceneCard';
+import { durationWords } from '../../screens/search/searchWords';
+import { SceneCard, useSceneWhat } from './SceneCard';
 import { hitOfItem, isRanked } from './reasonWords';
 import styles from './smart_search.module.css';
 
@@ -85,9 +86,24 @@ export function RankedResults({
     () => (answer?.items ?? []).map((item) => hitOfItem(item, mayPlay)),
     [answer, mayPlay],
   );
+  const sceneWhat = useSceneWhat();
   useEffect(() => {
-    onShown(hits);
-  }, [hits, onShown]);
+    const items = answer?.items ?? [];
+    onShown(
+      hits.map((hit, index) => {
+        const item = items[index];
+        // A scene is no detector's event: the player and its details say it in the module's words.
+        return item?.kind === 'scene'
+          ? {
+              hit,
+              what: sceneWhat(item),
+              length: durationWords(Date.parse(item.from), Date.parse(item.to)),
+              play: hitOfItem(item, mayPlay, { clip: true }),
+            }
+          : { hit };
+      }),
+    );
+  }, [answer, hits, mayPlay, onShown, sceneWhat]);
 
   const keep = (chip: SmartSearchChip) => {
     onSearchChange({ ...search, keep: [...(search.keep ?? []), chip.phrase] });

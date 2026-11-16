@@ -1,29 +1,27 @@
 import { useTranslation } from 'react-i18next';
-import type { SmartSearchItem, SmartSearchReason } from '../../api/types';
+import type { SmartSearchItem } from '../../api/types';
 import { InfoTip } from '../../components/InfoTip';
-import { isRanked, reasonWords, reasonsInOrder } from './reasonWords';
+import { reasonWords, reasonsInOrder } from './reasonWords';
 import styles from './smart_search.module.css';
 
 /**
- * A ranked result's second line (1g Task 13): its surest reason in a word and a score, and the
- * others behind an (i). An unranked item (no score: the other filters' answer alone) says so,
- * never a 0, and its reasons, if any, are behind the (i).
+ * A result's reason line (1g Task 13): its surest reason in a word and a score ("Top colour: red,
+ * strong 0.91"), the others behind an (i). An unranked item that a saved filter's attributes
+ * matched says its attribute the same way; the list's order note says it is newest first. One with
+ * no reason at all says "Not ranked: matches your other filters", never a 0.
  */
 export function ReasonLine({ item }: { item: SmartSearchItem }) {
   const { t } = useTranslation('smart_search');
-  const reasons = reasonsInOrder(item);
-  const ranked = isRanked(item) && reasons.length > 0;
-  const [first, ...rest] = reasons;
-  const behind: SmartSearchReason[] = ranked ? rest : reasons;
+  const [first, ...rest] = reasonsInOrder(item);
   return (
     <>
       <span className={styles.reasonText}>
-        {ranked && first !== undefined ? reasonWords(t, first) : t('search.unranked')}
+        {first === undefined ? t('search.unranked') : reasonWords(t, first)}
       </span>
-      {behind.length > 0 && (
+      {rest.length > 0 && (
         <InfoTip about={t('search.moreReasons')}>
           <ul className={styles.reasonList}>
-            {behind.map((reason) => (
+            {rest.map((reason) => (
               <li key={`${reason.kind}:${reason.label}`}>{reasonWords(t, reason)}</li>
             ))}
           </ul>

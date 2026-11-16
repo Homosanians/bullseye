@@ -72,5 +72,5 @@ function Describe({ value, onChange }: SearchFilterProps) {
  * holds them (the filter editor's condition, Task 14). Choosing such a filter ranks its results.
  */
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
-  describes: { Filter: Describe },
+  describes: { Filter: Describe, fields: ['describe', 'keep'] },
 };

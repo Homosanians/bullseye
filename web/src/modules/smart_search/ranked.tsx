@@ -1,13 +1,14 @@
 import type { RankedModule } from '../searchFilters';
 import { RankedResults } from './RankedResults';
-import { filterRanks } from './reasonWords';
+import { filterAsks } from './reasonWords';
 
 /**
- * Smart search's ranked results (1g Task 13): they take Search's results while a sentence is asked
- * or the saved filter shown holds an attribute or a sentence (D15), one result per object, best
- * first. Otherwise Search lists newest first as before.
+ * Smart search's results on Search (1g Task 13, D15): they take the list's place while a sentence
+ * is asked, ranked best first, or while the saved filter shown holds an attribute or a sentence:
+ * attributes are matched through a saved filter's conditions, newest first. One result per object.
+ * Otherwise Search lists newest first as before.
  */
 export const RANKED: RankedModule['RANKED'] = {
-  asks: (search, filter) => (search.describe ?? '') !== '' || filterRanks(filter),
+  asks: (search, filter) => (search.describe ?? '') !== '' || filterAsks(filter),
   Results: RankedResults,
 };

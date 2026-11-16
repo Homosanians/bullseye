@@ -42,6 +42,8 @@ export interface SearchFilterProps {
  */
 export interface SearchFilterSpec {
   Filter: ComponentType<SearchFilterProps>;
+  /** The fields of `ModuleSearch` it asks: each is sent, and kept in the search, only while a module that asks it is on. */
+  fields: readonly (keyof ModuleSearch)[];
 }
 
 /** What a module's `searchFilters.tsx` exports. */
@@ -96,7 +98,19 @@ export interface RankedResultsProps {
   selectedId: string | null;
   onOpen: (hit: EventHit) => void;
   /** The results as shown, best first: the player's previous and next, and the selection, follow them. */
-  onShown: (hits: readonly EventHit[]) => void;
+  onShown: (results: readonly RankedHit[]) => void;
+}
+
+/**
+ * A ranked result as the player and its details show it: its hit, and for a result of the module's
+ * own that is no detector's event (a scene), What and Length in the module's words.
+ */
+export interface RankedHit {
+  hit: EventHit;
+  what?: string;
+  length?: string;
+  /** What the player plays, when not the whole of `hit` (a scene longer than a clip, from its start). */
+  play?: EventHit;
 }
 
 /**

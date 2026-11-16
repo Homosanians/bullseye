@@ -67,6 +67,8 @@ export interface SmartSearchMock {
 /** The longest sentence the mock's encoder reads; a longer one is refused. */
 const TEXT_MAX = 200;
 const DEFAULT_LIMIT = 50;
+/** The most phrases a search keeps in its sentence, as the box takes. */
+const KEEP_MAX = 16;
 /** The most objects the other conditions admit to one search; older ones are named \	oo_many\. */
 const ADMITTED_MAX = 10_000;
 /** The made-up model's score bands (D13): a sentence's cosine at `good` or above matches. */
@@ -304,6 +306,13 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       (request.cameras?.length ?? 0) > 0 ||
       (request.types?.length ?? 0) > 0;
     if (!words) errors.push({ path: 'text', message: 'Describe what to find, or pick a filter.' });
+    const keep = request.keep ?? [];
+    if (keep.length > KEEP_MAX || keep.some((phrase) => phrase.length > TEXT_MAX)) {
+      errors.push({
+        path: 'keep',
+        message: `Give at most ${String(KEEP_MAX)} phrases, each of at most ${String(TEXT_MAX)} characters.`,
+      });
+    }
     if (text.length > TEXT_MAX) {
       errors.push({ path: 'text', message: `At most ${String(TEXT_MAX)} characters.` });
     }
@@ -384,6 +393,8 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
           to: iso(one.toMs),
           ...(score === undefined ? {} : { score }),
           reasons,
+          label: one.label,
+          type: `server_analytics.${one.label}`,
         };
       })
       .filter((item) => !read || (item.score ?? 0) >= BANDS.good);
@@ -418,6 +429,8 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
                   word: wordFor(score, BANDS.strong),
                 },
               ],
+              label: null,
+              type: null,
             };
           })
           .filter((item) => item.score >= BANDS.good)

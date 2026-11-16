@@ -44,12 +44,13 @@ import {
   asksModules,
   searchesNothing,
   moduleSearchOf,
+  withModuleFields,
   withModuleSearch,
   withoutModules,
   type EventSearchState,
 } from '../search/searchAddress';
-import { useModuleRanking, useModuleSearchOn } from '../../modules/ModuleSearchFilters';
-import type { RankedResultsProps } from '../../modules/searchFilters';
+import { useModuleRanking, useModuleSearchFields } from '../../modules/ModuleSearchFilters';
+import type { RankedHit, RankedResultsProps } from '../../modules/searchFilters';
 import {
   kindGroupWords,
   kindTag,
@@ -232,11 +233,12 @@ export function EventsBrowser({
   const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
   // An older address may name what is not a detection: it goes, silently, as the server drops it.
   // A module's part (a plate, its lists) is asked only while a module that draws it is on.
-  const moduleSearchOn = useModuleSearchOn();
+  // Each field of it is asked only while the module that owns it is on.
+  const moduleFields = useModuleSearchFields();
   const conditions = useMemo<EventSearchState>(() => {
     const searched = withoutDiagnostics(asked, serverClasses);
-    return moduleSearchOn || !asksModules(searched) ? searched : withoutModules(searched);
-  }, [asked, serverClasses, moduleSearchOn]);
+    return asksModules(searched) ? withModuleFields(searched, moduleFields) : searched;
+  }, [asked, serverClasses, moduleFields]);
   const { note } = listed;
   const kinds = useMemo<readonly EventKind[]>(
     () =>
@@ -291,7 +293,8 @@ export function EventsBrowser({
       : null);
   const moduleSearch = useMemo(() => moduleSearchOf(conditions), [conditions]);
   const Ranked = useModuleRanking(moduleSearch, rankingFilter);
-  const [rankedHits, setRankedHits] = useState<readonly EventHit[]>([]);
+  const [rankedHits, setRankedHits] = useState<readonly RankedHit[]>([]);
+  const rankedItems = useMemo(() => rankedHits.map((one) => one.hit), [rankedHits]);
 
   // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
   const listFilter = feedState.filter;
@@ -341,7 +344,7 @@ export function EventsBrowser({
       : source.kind === 'search'
         ? searchResults
         : source.kind === 'ranked'
-          ? { ...WAITING, status: 'ready' as const, items: rankedHits }
+          ? { ...WAITING, status: 'ready' as const, items: rankedItems }
           : WAITING;
   // Asked again only when its words change (`RankedResults` keys its request by them).
   const rankedQuery = rankedQueryOf(
@@ -594,6 +597,7 @@ export function EventsBrowser({
                 query: rankedQuery,
                 mayPlay,
                 onShown: setRankedHits,
+                shown: rankedHits,
               }
             : null
         }
@@ -791,7 +795,7 @@ export function EventsBrowser({
 type RankedSlot = Pick<
   RankedResultsProps,
   'search' | 'onSearchChange' | 'query' | 'mayPlay' | 'onShown'
-> & { Results: ComponentType<RankedResultsProps> };
+> & { Results: ComponentType<RankedResultsProps>; shown: readonly RankedHit[] };
 
 interface ResultsColumnsProps {
   selectionKey: string;
@@ -948,6 +952,14 @@ function ResultsColumns({
         ? (shown.find((hit) => hit.event.id === selectedId) ?? null)
         : opened;
   const neighbours = selected === null ? null : neighboursOf(shown, selected.event.id);
+  // A module's own result (a scene) says what it is in the module's words, not as a detector's event.
+  const words =
+    selected === null || ranked === null
+      ? undefined
+      : ranked.shown.find((one) => one.hit.event.id === selected.event.id);
+  const what = words?.what === undefined ? {} : { what: words.what };
+  const played = words?.play ?? selected;
+  const length = words?.length === undefined ? {} : { length: words.length };
   const go = (hit: EventHit) => {
     if (linked !== null) onLinkedDone();
     if (paned) select(hit.event.id);
@@ -1016,7 +1028,8 @@ function ResultsColumns({
           ) : (
             <QuickPlayer
               frame="pane"
-              hit={selected}
+              hit={played ?? selected}
+              {...what}
               cameraName={cameraName(selected.event.cameraId)}
               tag={kindTag(selected.event.source)}
               streams={streamsOf(selected)}
@@ -1026,7 +1039,7 @@ function ResultsColumns({
               onClose={() => undefined}
               details={
                 <>
-                  <EventDetails hit={selected} clock={clock} full />
+                  <EventDetails hit={selected} clock={clock} full {...what} {...length} />
                   {savedFilter !== null && (
                     <ResultFilterActions
                       eventId={selected.feedRow?.eventId ?? selected.event.id}
@@ -1042,7 +1055,7 @@ function ResultsColumns({
       )}
       {!paned && selected !== null && (
         <QuickPlayer
-          hit={selected}
+          hit={played ?? selected}
           cameraName={cameraName(selected.event.cameraId)}
           tag={kindTag(selected.event.source)}
           streams={streamsOf(selected)}
@@ -1054,7 +1067,8 @@ function ResultsColumns({
             setOpened(null);
           }}
           // The sheet's title says the rest; a module's read (and its Add to list) is under the player.
-          details={<EventDetails hit={selected} clock={clock} full={false} />}
+          {...what}
+          details={<EventDetails hit={selected} clock={clock} full={false} {...what} {...length} />}
         />
       )}
     </div>

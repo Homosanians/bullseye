@@ -60,10 +60,16 @@ export function useModuleRanking(
   return placed.find(({ ranked }) => ranked.asks(search, filter))?.ranked.Results ?? null;
 }
 
-/** Whether any module that is on draws a search filter: the modules' part of a search is asked only then. */
-export function useModuleSearchOn(): boolean {
+/**
+ * The fields of the modules' part of a search that a module that is on asks: each field is asked
+ * only while the module that owns it is on (a plate's text by plates, a sentence by Smart search).
+ */
+export function useModuleSearchFields(): ReadonlySet<keyof ModuleSearch> {
   const modules = useViewedModules();
-  return useMemo(() => searchFiltersOn(modules).length > 0, [modules]);
+  return useMemo(
+    () => new Set(searchFiltersOn(modules).flatMap(({ spec }) => spec.fields)),
+    [modules],
+  );
 }
 
 /**
