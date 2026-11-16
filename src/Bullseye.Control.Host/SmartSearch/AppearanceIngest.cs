@@ -148,7 +148,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// </summary>
     public Func<string, string, double?>? SceneExtendOf { get; init; }
 
-    /// <summary>The camera's privacy masks' revision, by camera: what the scene's frame was masked with. Without it, empty.</summary>
+    /// <summary>
+    /// The camera's privacy masks' revision now, by camera (1g Task 11). An answer whose frames were masked with another (its reply's
+    /// <c>mask_revision</c>; the masks changed while the job ran) is let go: what a mask drawn later removes is never written after it.
+    /// Without it, every answer is taken.
+    /// </summary>
     public Func<string, string>? MaskRevision { get; init; }
 
     /// <summary>
@@ -190,6 +194,13 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(reply);
+        if (MaskRevision?.Invoke(job.CameraId) is { } current && current != reply.MaskRevision)
+        {
+            // Made with masks the camera no longer has: the mask change has removed (or will remove) what they let through.
+            ControlLog.AnswerOfOtherMasksLetGo(_logger, _module.Id, job.CameraId);
+            return;
+        }
+
         if (job.ObjectId is null)
         {
             Scene(job, reply);
@@ -275,11 +286,38 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
+    /// Deletes the object's rows and vectors of the module, the index drops them, and its appearance event is emptied, so it names
+    /// nothing that is gone (1g Task 11: the object lay under a mask drawn later). False when the object is gone.
+    /// </summary>
+    public bool Clear(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        if (_objects.Find(objectId) is not { } row || !_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, [], VectorKind, [], replace: true))
+        {
+            return false;
+        }
+
+        try
+        {
+            Index?.Remove(OwnerKind, [objectId]);
+        }
+#pragma warning disable CA1031 // The rows are gone: the index's failure is logged and the index catches up when it is next built.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
+
+        Event(row, reindex: true);
+        return true;
+    }
+
+    /// <summary>
     /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
     /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene
     /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
     /// moves to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the
-    /// job's wall time and the masks' revision. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
+    /// job's wall time and the revision of the masks its frame was masked with (the reply's); a scene of other masks is never extended. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
     /// </summary>
     private void Scene(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
@@ -296,7 +334,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
-        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From
+        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From && latest.MaskRevision == reply.MaskRevision
             && SceneExtendOf?.Invoke(model, version) is { } least
             && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
             && SceneExtend.Extends(previous.Vector, vector, least))
@@ -310,7 +348,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, MaskRevision?.Invoke(job.CameraId) ?? string.Empty,
+        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
             (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
         if (scenes.Add(scene, vector))
         {

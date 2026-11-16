@@ -936,6 +936,25 @@ public static class ControlApp
                 : []);
         builder.Services.AddSingleton<IHostedService>(services =>
             services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is [{ } appearance] ? appearance : new NothingToRun());
+        // 1g Task 11: a privacy mask drawn, changed or removed later takes what the module made under it, and queues a re-index.
+        builder.Services.AddSingleton<IHostedService>(services =>
+        {
+            if (services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is not [{ } ingest])
+            {
+                return new NothingToRun();
+            }
+
+            var handler = new MaskChangeHandler(ingest, services.GetRequiredService<LogDatabase>(), services.GetRequiredService<PrivacyMasks>().Set,
+                services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>())
+            {
+                Scenes = services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(scenes => scenes.Module == ingest.ModuleId),
+                Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
+                Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
+                ModuleOn = camera => ModuleOnFor(services, camera, ingest.ModuleId),
+            };
+            services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
+            return handler;
+        });
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),

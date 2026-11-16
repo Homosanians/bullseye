@@ -1,0 +1,403 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Contracts.Ai;
+using Zone = Bullseye.Control.Domain.Analysis.Zone;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.SmartSearch;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.SmartSearch;
+using Bullseye.Control.Host.Stills;
+using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Tier2;
+using Bullseye.Security;
+using Bullseye.Tests.Unit.Control;
+using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// 1g Task 11: a privacy mask drawn (or changed) after the module ran. The camera's scenes made with other masks go with their vectors,
+/// its objects whose best frame lies at least half under the new masks lose their vectors and attributes (their appearance event says
+/// nothing any more), the vector index drops them, and a re-index is queued over what the module held; nothing comes back by itself.
+/// On a real log database, zone store, privacy masks, vector index and re-index runs.
+/// </summary>
+public sealed class MaskChangeHandlerTests : IDisposable
+{
+    private const string Camera = "gate";
+    private const string Module = "smart_search";
+    private const string Model = "siglip2-b16-224";
+
+    private static readonly DateTimeOffset B = LogsHarness.Start.AddHours(-2);
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    /// <summary>The left half of the picture.</summary>
+    private static readonly IReadOnlyList<ZonePoint> LeftHalf = [new(0, 0), new(0.5, 0), new(0.5, 1), new(0, 1)];
+
+    private readonly LogsHarness _harness = new();
+    private readonly Meter _meter = new("Bullseye.Control.MaskChangeHandlerTests." + Guid.NewGuid().ToString("N"));
+    private readonly ControlDatabase _control;
+    private readonly ZoneStore _zones;
+    private readonly PrivacyMasks _masks;
+    private readonly EnrichmentStore _enrichments;
+    private readonly EmbeddingStore _embeddings;
+    private readonly SceneStore _scenes;
+    private readonly VectorSearch _index;
+    private readonly AppearanceIngest _appearance;
+    private readonly Tier2JobStore _jobs;
+    private readonly Audits _audit = new();
+    private readonly ReindexJobs _reindex;
+    private readonly MaskChangeHandler _handler;
+    private readonly Dictionary<string, DateTimeOffset> _starts = new(StringComparer.Ordinal);
+    private bool _on = true;
+
+    public MaskChangeHandlerTests()
+    {
+        _control = ControlDatabase.Open(Path.Combine(_harness.Directory.Path, ControlDatabase.FileName));
+        var settings = new SettingsStore(_control, _harness.Time, _meter);
+        new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), _harness.Time).Add(
+            new CameraRecord(Camera, "Gate", "Acme", "Dome", "192.0.2.10", null, null, null, _harness.Time.GetUtcNow()),
+            new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.10/main"), null));
+        Assert.True(settings.SaveGlobal(new SettingsLayer { SmartSearch = true, SmartSearchMinConfidence = 0.5 }).IsSaved);
+        _zones = new ZoneStore(_control, _harness.Time, _harness.Loggers.CreateLogger("test"));
+        _masks = new PrivacyMasks(_zones);
+        var objects = new ObjectStore(_harness.Database, _harness.Time);
+        _enrichments = new EnrichmentStore(_harness.Database, _harness.Time);
+        _embeddings = new EmbeddingStore(_harness.Database, _harness.Time);
+        _scenes = new SceneStore(_harness.Database, _harness.Time, Module);
+        _index = new VectorSearch(_harness.Database, Module, () => true);
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, objects, _harness.Events, _harness.Open, settings, _harness.Time, _harness.Loggers)
+        {
+            Index = _index,
+            Scenes = _scenes,
+            Embeddings = _embeddings,
+            MaskRevision = camera => _masks.Set(camera).Revision,
+        };
+        _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
+        string keys = Path.Combine(_harness.Directory.Path, "keys");
+        Directory.CreateDirectory(keys);
+        _reindex = new ReindexJobs(_control, _harness.Database, _jobs, new ReadGrants(keys, _harness.Time, _audit, _meter), registry.All, _harness.Time)
+        {
+            ModuleOn = (_, _) => _on,
+        };
+        _handler = new MaskChangeHandler(_appearance, _harness.Database, _masks.Set, _harness.Time, _harness.Loggers)
+        {
+            Scenes = _scenes,
+            Index = _index,
+            Reindex = _reindex,
+            ModuleOn = _ => _on,
+        };
+        _masks.Changed += _handler.Changed;
+    }
+
+    public void Dispose()
+    {
+        _handler.Dispose();
+        _appearance.Dispose();
+        _control.Dispose();
+        _meter.Dispose();
+        _harness.Dispose();
+    }
+
+    [Fact]
+    public void Drawing_a_mask_removes_the_cameras_scenes_made_without_it()
+    {
+        Scene before = AddScene(B.AddMinutes(5), Unit(0), revision: string.Empty);
+        Scene other = AddScene(B.AddMinutes(6), Unit(1), revision: string.Empty, camera: "yard");
+
+        DrawMask(LeftHalf);
+        Scene after = AddScene(B.AddMinutes(30), Unit(2), revision: _masks.Revision(Camera));
+        _handler.ProcessPending();
+
+        Assert.Null(_scenes.Find(before.Id));
+        Assert.Empty(_embeddings.ForOwner("scene", before.Id));
+        Assert.NotNull(_scenes.Find(after.Id));
+        Assert.Single(_embeddings.ForOwner("scene", after.Id));
+        Assert.NotNull(_scenes.Find(other.Id));
+    }
+
+    [Fact]
+    public void Drawing_a_mask_removes_objects_under_it_and_keeps_the_others()
+    {
+        // Under the left half at its best frame, though not at every moment; and one clear of it at its best frame.
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f), (4000, 0.6f, 0.3f, 0.8f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 4000, (0, 0.1f, 0.3f, 0.3f, 0.7f), (4000, 0.6f, 0.3f, 0.8f, 0.7f));
+        Answer(under, Unit(0), "red");
+        Answer(clear, Unit(1), "blue");
+        Assert.Equal(["red"], Attributes(AppearanceEvent(under)).Values);
+
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+
+        Assert.Empty(_embeddings.ForOwner("object", under));
+        Assert.Empty(_enrichments.ForObject(under, Module));
+        Assert.Single(_embeddings.ForOwner("object", clear));
+        Assert.NotEmpty(_enrichments.ForObject(clear, Module));
+
+        // Its appearance event no longer names what was under the mask, so neither form of a filter finds it.
+        BoxEvent emptied = AppearanceEvent(under);
+        Assert.Empty(Attributes(emptied));
+        Assert.Equal("[]", emptied.Data[AppearanceIngest.EnrichmentsData]);
+        Assert.Equal(["blue"], Attributes(AppearanceEvent(clear)).Values);
+    }
+
+    [Fact]
+    public void After_a_mask_no_sentence_finds_what_was_under_it()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.6f, 0.3f, 0.8f, 0.7f));
+        Answer(under, Unit(0), "red");
+        Answer(clear, Unit(1), "blue");
+        Scene scene = AddScene(B.AddMinutes(30), Unit(0), revision: string.Empty);
+
+        // The index is built before the mask, so what it held must be dropped, not merely never read.
+        IReadOnlyList<RankedOwner> found = _index.Query(Ask(0));
+        Assert.Contains(found, hit => hit.OwnerId == under);
+        Assert.Contains(found, hit => hit.OwnerId == scene.Id);
+        Assert.True(_index.IsBuilt);
+
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+
+        Assert.True(_index.IsBuilt);
+        Assert.DoesNotContain(_index.Query(Ask(0)), hit => hit.OwnerId == under || hit.OwnerId == scene.Id);
+        Assert.Contains(_index.Query(Ask(1)), hit => hit.OwnerId == clear);
+    }
+
+    [Fact]
+    public void Removing_a_mask_queues_reindex_and_restores_nothing_by_itself()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.6f, 0.3f, 0.8f, 0.7f));
+        Answer(under, Unit(0), "red");
+        Answer(clear, Unit(1), "blue");
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        Scene masked = AddScene(B.AddMinutes(40), Unit(2), revision: _masks.Revision(Camera));
+        ReindexRun drawn = Assert.Single(_reindex.List());
+        Assert.Equal((Camera, Module), (drawn.CameraId, drawn.Module));
+        Assert.True(drawn.From <= B.AddMinutes(10));
+
+        DrawMask();
+        _handler.ProcessPending();
+
+        // The scene made with the mask is gone too (its revision is not the camera's), and a run is queued over what was held; the
+        // object under the old mask has nothing back until that run reads it again.
+        Assert.Null(_scenes.Find(masked.Id));
+        Assert.Equal(2, _reindex.List().Count);
+        ReindexRun removed = _reindex.List()[0];
+        Assert.True(removed.From <= B.AddMinutes(40));
+        Assert.Empty(_embeddings.ForOwner("object", under));
+        Assert.Empty(_enrichments.ForObject(under, Module));
+        Assert.Contains(_jobs.Ready().Select(each => _jobs.Claim(each.Id)), job => job?.ObjectId == under);
+        Assert.All(_audit.Entries, entry => Assert.Equal(AuditActions.ReadGrantIssued, entry.Action));
+    }
+
+    [Fact]
+    public void A_zone_edit_that_leaves_the_masks_as_they_were_removes_nothing_and_queues_nothing()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        Scene scene = AddScene(B.AddMinutes(30), Unit(2), revision: _masks.Revision(Camera));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.6f, 0.3f, 0.8f, 0.7f));
+        Answer(clear, Unit(1), "blue");
+        int runs = _reindex.List().Count;
+
+        Assert.True(_zones.Replace(Camera, [Mask("m1", LeftHalf), new Zone("z1", "Drive", ZoneKind.Zone, [new(0.5, 0.5), new(1, 0.5), new(1, 1)], [], null, null, "blue")]));
+        _handler.ProcessPending();
+
+        Assert.NotNull(_scenes.Find(scene.Id));
+        Assert.Single(_embeddings.ForOwner("object", clear));
+        Assert.Equal(runs, _reindex.List().Count);
+    }
+
+    [Fact]
+    public void With_the_module_off_a_mask_still_removes_what_was_under_it_but_queues_no_reindex()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        Answer(under, Unit(0), "red");
+        Scene scene = AddScene(B.AddMinutes(30), Unit(0), revision: string.Empty);
+        _on = false;
+
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+
+        Assert.Empty(_embeddings.ForOwner("object", under));
+        Assert.Null(_scenes.Find(scene.Id));
+        Assert.Empty(_reindex.List());
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public void A_scene_answer_made_with_masks_the_camera_no_longer_has_is_let_go()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        string current = _masks.Revision(Camera);
+
+        _appearance.Accept(SceneJob("01JC0000000000000000000001"), SceneReply(B.AddMinutes(50), Unit(0), revision: string.Empty));
+        _appearance.Accept(SceneJob("01JC0000000000000000000002"), SceneReply(B.AddMinutes(51), Unit(1), revision: current));
+
+        Scene kept = Assert.Single(Scenes());
+        Assert.Equal(current, kept.MaskRevision);
+        Assert.Equal(B.AddMinutes(51), kept.From);
+    }
+
+    [Fact]
+    public void A_scene_never_extends_one_made_with_other_masks()
+    {
+        // Made before the mask and not yet removed: a still picture with the mask is a scene of its own.
+        Scene before = AddScene(B.AddMinutes(5), Unit(0), revision: "older");
+        DrawMask(LeftHalf);
+        string current = _masks.Revision(Camera);
+        using var extending = new AppearanceIngest(ModuleRegistry.Builtin().Find(Module)!, _enrichments, new ObjectStore(_harness.Database, _harness.Time),
+            _harness.Events, _harness.Open, null, _harness.Time, _harness.Loggers)
+        {
+            Scenes = _scenes,
+            Embeddings = _embeddings,
+            SceneExtendOf = (_, _) => 0.5,
+            MaskRevision = camera => _masks.Set(camera).Revision,
+        };
+
+        extending.Accept(SceneJob("01JC0000000000000000000003"), SceneReply(B.AddMinutes(6), Unit(0), revision: current));
+
+        Assert.Equal(before.To, _scenes.Find(before.Id)!.To);
+        Assert.Equal(2, Scenes().Length);
+    }
+
+    [Fact]
+    public void An_object_answer_made_with_masks_the_camera_no_longer_has_is_let_go()
+    {
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.6f, 0.3f, 0.8f, 0.7f));
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+
+        Answer(clear, Unit(1), "blue", revision: string.Empty);
+        Assert.Empty(_embeddings.ForOwner("object", clear));
+
+        Answer(clear, Unit(1), "blue", revision: _masks.Revision(Camera));
+        Assert.Single(_embeddings.ForOwner("object", clear));
+    }
+
+    private void DrawMask(params IReadOnlyList<ZonePoint>[] masks) =>
+        Assert.True(_zones.Replace(Camera, [.. masks.Select((points, i) => Mask("m" + (i + 1), points))]));
+
+    private static Zone Mask(string id, IReadOnlyList<ZonePoint> points) => new(id, "Window", ZoneKind.PrivacyMask, points, [], null, null, "muted");
+
+    private Scene AddScene(DateTimeOffset at, float[] vector, string revision, string camera = Camera)
+    {
+        var scene = new Scene(_scenes.NewId(), camera, at, at, SceneTriggers.Interval, null, revision, 10, Model, "1", _harness.Time.GetUtcNow());
+        Assert.True(_scenes.Add(scene, vector));
+        _index.Refresh("scene", [scene.Id]);
+        return scene;
+    }
+
+    private Scene[] Scenes()
+    {
+        var found = new List<Scene>();
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _harness.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM smart_search_scenes ORDER BY from_ms;";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            found.Add(_scenes.Find(reader.GetString(0))!);
+        }
+
+        return [.. found];
+    }
+
+    /// <summary>A person track of ours on the camera, its box path and its best frame <paramref name="bestAfterMs"/> after its start.</summary>
+    private string Person(DateTimeOffset start, int bestAfterMs, params (int Ms, float X1, float Y1, float X2, float Y2)[] boxes)
+    {
+        string id = GlobalIds.New(start, Random);
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, best_frame_at_ms, box_path, updated_ms)
+                VALUES ($id, $camera, $source, $label, $start, $end, $best, $box, $start);
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$camera", Camera);
+            command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
+            command.Parameters.AddWithValue("$label", DetectorLabels.Person);
+            command.Parameters.AddWithValue("$start", start.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$end", start.AddSeconds(20).ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$best", start.AddMilliseconds(bestAfterMs).ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$box", SmartSearchDirectionTests.Boxes(boxes));
+            return command.ExecuteNonQuery();
+        });
+        _starts[id] = start;
+        return id;
+    }
+
+    /// <summary>A done job's answer about the object: one crop with its vector and a top colour, made with the masks named.</summary>
+    private void Answer(string objectId, float[] vector, string colour, string? revision = null)
+    {
+        DateTimeOffset start = _starts[objectId];
+        var job = new Tier2QueuedJob(GlobalIds.New(_harness.Time.GetUtcNow(), Random), objectId, Camera, Module, Tier2Classes.Detection, start, start.AddSeconds(5),
+            [start.AddSeconds(1)], "running", 1, null, start, start);
+        var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1, MaskRevision = revision ?? _masks.Revision(Camera) };
+        reply.Enrichments.Add(new WireEnrichment
+        {
+            Kind = "appearance",
+            Model = Model,
+            ModelVersion = "1",
+            ValueJson = JsonSerializer.Serialize(new { attributes = new Dictionary<string, Dictionary<string, double>> { ["upper_color"] = new() { [colour] = 0.9 } } }),
+            Confidence = 0.9,
+            AtUnixMs = start.AddSeconds(1).ToUnixTimeMilliseconds(),
+            Vector = { vector },
+            VectorModel = Model,
+            VectorModelVersion = "1",
+        });
+        _appearance.Accept(job, reply);
+    }
+
+    private static Tier2QueuedJob SceneJob(string id) =>
+        new(id, null, Camera, Module, Tier2Classes.Detection, B, B.AddSeconds(1), [B], "running", 1, null, B, B);
+
+    private static Tier2Reply SceneReply(DateTimeOffset at, float[] vector, string revision)
+    {
+        var reply = new Tier2Reply { JobId = "scene", State = "done", WallSeconds = 1, MaskRevision = revision };
+        reply.Enrichments.Add(new WireEnrichment
+        {
+            Kind = "scene",
+            ValueJson = "{}",
+            Confidence = 1,
+            AtUnixMs = at.ToUnixTimeMilliseconds(),
+            Vector = { vector },
+            VectorModel = Model,
+            VectorModelVersion = "1",
+        });
+        return reply;
+    }
+
+    private BoxEvent AppearanceEvent(string objectId) => _harness.Events.Find(AppearanceIngest.EventIdOf(Module, objectId))!;
+
+    private static Dictionary<string, string> Attributes(BoxEvent e) =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(e.Data[AppearanceIngest.AttributesData])!;
+
+    private static VectorQuery Ask(int axis) => new(Unit(axis), Model, "1", null, B.AddHours(-1), B.AddHours(2), 10);
+
+    private static float[] Unit(int axis)
+    {
+        float[] vector = new float[8];
+        vector[axis] = 1;
+        return vector;
+    }
+
+    private sealed class Audits : IAuditLog
+    {
+        public ConcurrentQueue<AuditEntry> Entries { get; } = new();
+
+        public void Write(AuditEntry entry) => Entries.Enqueue(entry);
+    }
+}

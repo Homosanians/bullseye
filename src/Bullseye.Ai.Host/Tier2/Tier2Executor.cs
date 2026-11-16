@@ -375,7 +375,9 @@ public sealed class Tier2Executor
         }
     }
 
-    private static Tier2Reply Answer(Tier2Job job, string state, string reason) => new() { JobId = job.JobId, State = state, Reason = reason };
+    /// <summary>A reply to the job, naming the masks it was sent with (1g Task 11), whatever came of it.</summary>
+    private static Tier2Reply Answer(Tier2Job job, string state, string reason) =>
+        new() { JobId = job.JobId, State = state, Reason = reason, MaskRevision = job.MaskRevision };
 
     private Tier2Reply Refuse(Tier2Job job, string reason)
     {

@@ -218,7 +218,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     {
         ArgumentNullException.ThrowIfNull(request);
         return _tier2 is null
-            ? Task.FromResult(new Tier2Reply { JobId = request.JobId, State = Tier2.Tier2States.Refused, Reason = Tier2.Tier2Reasons.Unavailable })
+            ? Task.FromResult(new Tier2Reply { JobId = request.JobId, State = Tier2.Tier2States.Refused, Reason = Tier2.Tier2Reasons.Unavailable, MaskRevision = request.MaskRevision })
             : _tier2.RunAsync(request, context?.CancellationToken ?? default);
     }
 

@@ -155,7 +155,7 @@ public sealed class SceneSchedulerTests : IDisposable
 
     private static Tier2Reply SceneReply(Tier2QueuedJob job, float[] vector, string version = "1", double wall = 1.25)
     {
-        var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = wall };
+        var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = wall, MaskRevision = "r7" };
         reply.Enrichments.Add(new WireEnrichment
         {
             Kind = "scene",
