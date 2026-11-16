@@ -1734,11 +1734,14 @@ public static class ControlApp
         }
     }
 
-    /// <summary>Whether the library has a present model of every task the module's manifest names (1f: its jobs need them on the AI host).</summary>
+    /// <summary>
+    /// Whether the library has a present model of every task the module's manifest names (1f: its jobs need them on the AI host). An
+    /// optional model (<see cref="Library.CatalogueModel.Optional"/>) does not count: it cannot do its task alone.
+    /// </summary>
     internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
     {
         IReadOnlyList<Library.LibraryEntry> entries = library.List();
-        return module.Models.All(task => entries.Any(entry => entry.Present && entry.Model.Task == task));
+        return module.Models.All(task => entries.Any(entry => entry.Present && !entry.Model.Optional && entry.Model.Task == task));
     }
 
     /// <summary>

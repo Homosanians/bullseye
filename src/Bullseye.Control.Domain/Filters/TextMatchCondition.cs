@@ -29,7 +29,7 @@ public sealed record TextMatchCondition(string Text) : EventCondition
     public override bool Passes(FilterEvent e, FilterContext context)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return IsSearch(Text) && e.Data.TryGetValue(DataKey, out string? read) && EnrichmentText.Distance(Text, read) is not null;
+        return IsSearch(Text) && !ReadAlerting.Refuses(e, context) && e.Data.TryGetValue(DataKey, out string? read) && EnrichmentText.Distance(Text, read) is not null;
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)

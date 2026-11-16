@@ -279,6 +279,41 @@ public class AutotrackRuleStarterTests
         Assert.Contains(rig.Host.Logs.Lines, line => line.ToString().Contains("Autotrack rule of filter", StringComparison.Ordinal) && line.ToString().Contains("started", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_read_condition_starts_a_follow_on_a_calibrated_read_only(bool uncalibrated, bool follows)
+    {
+        // A filter of a plate text: the track's event carrying the text passes it, unless its read is marked uncalibrated, which alerts no one.
+        await using Rig rig = await RigAsync(withRule: false);
+        Filter byPlate = rig.Host.Services.GetRequiredService<FilterStore>().AddPublic("admin", "Grey van", new FilterConditions([new TextMatchCondition("QX7KZ93")])).Filter!;
+        using (HttpResponseMessage made = await rig.AddRuleAsync(byPlate.Id))
+        {
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        }
+
+        rig.Track("confirmed", 1);
+        await rig.Starter.SettledAsync();
+        ObjectRow row = rig.Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", rig.TrackId(1), rig.Start)!;
+        Bullseye.Control.Domain.Events.BoxEvent detection = rig.Host.Events.Find(row.EventId!)!;
+        var data = new Dictionary<string, string>(detection.Data, StringComparer.Ordinal) { [TextMatchCondition.DataKey] = "QX7KZ93" };
+        if (uncalibrated)
+        {
+            data[FilterEvent.UncalibratedKey] = "true";
+        }
+
+        await rig.Starter.HandleAsync(new Bullseye.Control.Domain.Events.EventChange(detection with { Data = data }, Bullseye.Control.Domain.Events.EventPhase.Updated), default);
+        await rig.Starter.SettledAsync();
+        if (follows)
+        {
+            await rig.FiredAsync(1);
+        }
+        else
+        {
+            Assert.Empty(rig.FiringsOf(1));
+        }
+    }
+
     [Fact]
     public async Task A_match_outside_the_filters_zone_starts_nothing()
     {

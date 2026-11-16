@@ -481,7 +481,7 @@ public sealed partial class NotificationDispatcher
         if (filter.Conditions is { } conditions && ListMatchCondition.Named(conditions.All) is { Count: > 0 } named
             && ListMatchCondition.Matched(e.Data).Any(id => named.Contains(id, StringComparer.Ordinal)))
         {
-            return ListNoticing(named, change);
+            return ListNoticing(named, change, read.Value);
         }
 
         if (_rules?.Find(filter.Id) is { Builtin: null } rule)
@@ -521,10 +521,12 @@ public sealed partial class NotificationDispatcher
     /// cooldown lets it through (per list, identity and camera, <see cref="ListCooldowns"/>) words the notice; when every one holds it,
     /// nothing. The camera's break never holds it.
     /// </summary>
-    private Noticing? ListNoticing(IReadOnlyList<string> named, EventChange change)
+    private Noticing? ListNoticing(IReadOnlyList<string> named, EventChange change, (FilterEvent Event, FilterContext Context) read)
     {
         BoxEvent e = change.Event;
-        if (Lists is null || e.CameraId is not { } camera
+
+        // An OR filter ("a car OR on list X") passes by its other branch: the list notice itself must still refuse a read no calibrated reader made.
+        if (Lists is null || ReadAlerting.Refuses(read.Event, read.Context) || e.CameraId is not { } camera
             || change.Phase == EventPhase.Updated && !change.NewFacts.Contains(Tier2.EnrichmentIngest.EnrichmentData) && !change.NewFacts.Contains(ListMatchCondition.DataKey)
             || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true" || e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
         {
@@ -625,7 +627,7 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
-    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors);
+    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true);
 }
 
 /// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions, F3; the rules' reader, F4).</summary>
@@ -634,10 +636,11 @@ public static class FilterEvents
     /// <summary>
     /// The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, a module's read's object (its data's
     /// <see cref="FilterEvent.ObjectKey"/>, 1g D4), the zones and cameras of the moment, and, given <paramref name="vectors"/>, the
-    /// <c>describes</c> condition's lookups.
+    /// <c>describes</c> condition's lookups. <paramref name="alerting"/> for a reading that can alert (a notice, a rule, autotrack:
+    /// <see cref="FilterContext.Alerting"/>); off for the explain view.
     /// </summary>
     public static (FilterEvent Event, FilterContext Context) Read(BoxEvent e, ObjectStore? objectStore, ZoneStore? zoneStore, SettingsStore settingsStore,
-        SmartSearch.FilterVectors? vectors = null)
+        SmartSearch.FilterVectors? vectors = null, bool alerting = false)
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -661,7 +664,7 @@ public static class FilterEvents
             cameras.Add(FilterCamera(camera, settingsStore));
         }
 
-        var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
+        var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras) { Alerting = alerting };
         return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data) { ReadObjects = read }, vectors?.Over(context) ?? context);
     }
 

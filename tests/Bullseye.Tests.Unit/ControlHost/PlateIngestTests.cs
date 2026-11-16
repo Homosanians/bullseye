@@ -112,7 +112,10 @@ public sealed class PlateIngestTests : IDisposable
         return [.. jobs];
     }
 
-    private static Tier2Reply Reply(Tier2QueuedJob job, params (string Text, double Confidence)[] reads)
+    private static Tier2Reply Reply(Tier2QueuedJob job, params (string Text, double Confidence)[] reads) => Reply(job, calibrated: true, reads);
+
+    /// <summary>The reads, as a reader whose gate is not yet calibrated sends them (<c>"calibrated": false</c>) when not <paramref name="calibrated"/>.</summary>
+    private static Tier2Reply Reply(Tier2QueuedJob job, bool calibrated, params (string Text, double Confidence)[] reads)
     {
         var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1 };
         foreach ((string text, double confidence) in reads)
@@ -122,7 +125,7 @@ public sealed class PlateIngestTests : IDisposable
                 Kind = "plate",
                 Model = "fpo-cct-xs",
                 ModelVersion = "v1",
-                ValueJson = JsonSerializer.Serialize(new { text }),
+                ValueJson = calibrated ? JsonSerializer.Serialize(new { text }) : JsonSerializer.Serialize(new { text, reader = "ctc", readerVersion = "1", calibrated = false }),
                 Confidence = confidence,
                 CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, 2]),
                 ContextJpeg = ByteString.CopyFrom([0xFF, 0xD8, 3]),
@@ -426,6 +429,29 @@ public sealed class PlateIngestTests : IDisposable
         BoxEvent plate = Assert.Single(PlateEvents());
         Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
         Assert.Equal("true", plate.Data[EnrichmentIngest.LowData]);
+    }
+
+    [Fact]
+    public void An_uncalibrated_read_is_stored_at_its_own_confidence_and_names_its_lists_marked_uncalibrated()
+    {
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Reply(job, calibrated: false, (Plate, 0.95)));
+
+        // Stored as read: its confidence, its search key, not low, and its reader's flag kept.
+        StoredEnrichment read = Assert.Single(_enrichments.ForObject(job.ObjectId!, "plates"));
+        Assert.Equal(0.95, read.Confidence);
+        Assert.Equal(EnrichmentText.Fold(Plate), read.SearchKey);
+        JsonElement value = JsonDocument.Parse(read.Value).RootElement;
+        Assert.False(value.GetProperty("low").GetBoolean());
+        Assert.False(value.GetProperty("calibrated").GetBoolean());
+
+        // Its event names its list as any read's (search and the feed match it) and is marked, so no reading that alerts passes it.
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+        Assert.Equal("true", plate.Data[FilterEvent.UncalibratedKey]);
+        Assert.False(plate.Data.ContainsKey(EnrichmentIngest.LowData));
     }
 
     [Fact]

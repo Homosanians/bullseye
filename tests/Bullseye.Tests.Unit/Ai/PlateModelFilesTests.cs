@@ -72,6 +72,102 @@ public sealed class PlateModelFilesTests : IDisposable
         Assert.Contains("Send the models again from the model library", broken.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_sent_ctc_reader_is_checked_by_its_hash_and_loaded_only_when_a_plate_needs_it()
+    {
+        // Its file is no model: a reader that opened its session here would fail, so it must not.
+        string cyrillic = File("cyrillic reader"), other = File("other reader");
+        List(Ctc("cyr", cyrillic), Entry("new-ocr", "plate_ocr", "plate-ocr-slots", File("reader")), Ctc("cyr", other), Ctc("cyr-2", cyrillic));
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.IPlateSequenceReader> readers = PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions());
+
+        // One per name, the last sent; in the order sent.
+        Assert.Equal(["cyr", "cyr-2"], readers.Select(reader => reader.Model));
+        Assert.Equal(("АБВ0123", 0.1), (readers[0].Alphabet, readers[0].Gate));
+        foreach (Bullseye.Ai.Domain.Plates.IPlateSequenceReader reader in readers)
+        {
+            reader.Dispose();
+        }
+
+    }
+
+    [Fact]
+    public void An_altered_optional_reader_is_left_out_with_a_warning_and_the_plates_still_load_their_own()
+    {
+        string cyrillic = File("cyrillic reader"), other = File("other reader");
+        List(Ctc("cyr", cyrillic), Ctc("cyr-2", other));
+        System.IO.File.WriteAllText(Path.Combine(_cache, cyrillic + ".onnx"), "changed on disk");
+        var log = new CountingLogger();
+
+        IReadOnlyList<Bullseye.Ai.Domain.Plates.IPlateSequenceReader> readers = PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions(), log);
+
+        Assert.Equal(["cyr-2"], readers.Select(reader => reader.Model));
+        Assert.Equal(1, log.Warnings);
+        Assert.Contains("SHA-256", log.Last, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_reader_that_cannot_be_opened_is_tried_once_logged_once_and_reads_nothing()
+    {
+        // No device of the order takes it (a device this build does not know: the unit tests load no runtime), so opening it fails. The plate job goes on with no CTC read, and the next plate does not try again.
+        List(Ctc("cyr", File("not a model")));
+        var log = new CountingLogger();
+        Bullseye.Ai.Domain.Plates.IPlateSequenceReader reader = Assert.Single(
+            PlateModelFiles.SequenceReaders(PlateModelFiles.Entries(_cache), _cache, new DetectorOptions { DeviceOrder = ["no-such-device"] }, log));
+        var frame = new Bullseye.Ai.Domain.Decode.DecodedFrame(DateTimeOffset.UnixEpoch, 64, 32, new byte[64 * 32 * 3], new Bullseye.Ai.Domain.Frames.GreyPlane(16, 16, new byte[256]));
+
+        for (int plate = 0; plate < 3; plate++)
+        {
+            Assert.Equal(0, reader.Read(frame, new Bullseye.Ai.Domain.Tier2.PixelRect(4, 4, 40, 10), default).Frames);
+        }
+
+        Assert.Equal(1, log.Warnings);
+        reader.Dispose();
+    }
+
+    /// <summary>Counts the warnings written to it.</summary>
+    private sealed class CountingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public int Warnings { get; private set; }
+
+        public string Last { get; private set; } = string.Empty;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings++;
+                Last = formatter(state, exception);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_ctc_entry_without_what_its_family_needs_is_refused()
+    {
+        List(Ctc("cyr", File("cyrillic reader")));
+        ModelEntry entry = PlateModelFiles.Entries(_cache)[0];
+
+        PlateCtcFamily.Check(entry);
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { Alphabet = null }));
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { Alphabet = "AAB" }));
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { Gate = 0 }));
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { ChannelOrder = "rgb" }));
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { TextOrder = "up" }));
+        Assert.Throws<DetectorLoadException>(() => PlateCtcFamily.Check(entry with { Std = [0f] }));
+    }
+
+    private static string Ctc(string name, string sha) => $$"""
+        { "name": "{{name}}", "version": "1", "task": "plate_ocr", "family": "plate-ocr-ctc", "file": "{{sha}}.onnx", "sha256": "{{sha}}",
+          "inputWidth": 512, "inputHeight": 64, "resize": "height", "channelOrder": "grey", "scale": 0.003921569, "mean": [0.5], "std": [0.5],
+          "classes": [], "outputNames": ["probs"], "alphabet": "АБВ0123", "gate": 0.1, "textOrder": "ltr", "licence": "Apache-2.0" }
+        """;
+
     /// <summary>A model file named by its hash, as the AI host's cache keeps it; returns the hash.</summary>
     private string File(string content)
     {

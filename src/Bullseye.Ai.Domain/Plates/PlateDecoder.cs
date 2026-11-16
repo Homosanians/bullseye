@@ -29,7 +29,7 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 /// The read's confidence is, as before, its lowest character's probability (folded), so <c>plates.min_confidence</c> keeps its
 /// calibration. Pure.
 /// </summary>
-public static class PlateDecoder
+public static partial class PlateDecoder
 {
     /// <summary>
     /// The largest gap a format may have to be the read's (log-probability per slot). The spike's (2026-11-10): with cct-xs-v2 and the

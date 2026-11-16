@@ -38,7 +38,8 @@
     "minConfidence": "plates.min_confidence",
     "text": true,
     "moments": 3,
-    "cropCapMiB": 512
+    "cropCapMiB": 512,
+    "calibratedKey": "calibrated"
   },
   "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },
   "userAccess": {

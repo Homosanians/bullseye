@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
@@ -77,7 +78,8 @@ public sealed class ListMatchNoticeTests
     }
 
     /// <summary>A plate event as the ingest writes it at a track's first read: on the list unless <paramref name="listed"/> is false.</summary>
-    private static async Task<BoxEvent> ReadAsync(Box box, string camera = "drive", double confidence = 0.95, bool low = false, bool listed = true, bool quiet = false)
+    private static async Task<BoxEvent> ReadAsync(Box box, string camera = "drive", double confidence = 0.95, bool low = false, bool listed = true, bool quiet = false,
+        bool uncalibrated = false)
     {
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         string readId = GlobalIds.New(now, Random);
@@ -102,6 +104,11 @@ public sealed class ListMatchNoticeTests
         if (quiet)
         {
             data[ListMatchCondition.QuietKey] = "true";
+        }
+
+        if (uncalibrated)
+        {
+            data[FilterEvent.UncalibratedKey] = "true";
         }
 
         var e = new BoxEvent(EventIds.New(now, Random), AnalysisSources.ServerAnalytics, "plate", camera, EventSeverity.Info, now, null, "Licence plates: read", data);
@@ -145,6 +152,33 @@ public sealed class ListMatchNoticeTests
         await ReadAsync(box, confidence: 0.5, low: true);
 
         Assert.Empty(Pushes(box));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_or_filter_passed_by_its_other_branch_sends_no_list_notice_for_an_uncalibrated_read(bool uncalibrated)
+    {
+        // "on the camera Drive OR on the list": the read passes by its camera branch, so only the list notice itself can hold an uncalibrated read.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        (Filter? either, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Anna, "Drive or Banned", new FilterConditions([new AnyOfCondition(
+        [
+            [new CameraCondition(Pick.Only("drive"))],
+            [new ListMatchCondition([box.List])],
+        ])]));
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            GlobalIds.New(now, Random), box.Anna, either!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        {
+            FollowsLevel = true,
+            Nudge = 0,
+        }));
+
+        await ReadAsync(box, uncalibrated: uncalibrated);
+
+        int listNotices = Pushes(box).Count(push => push.Trigger == NotificationTriggers.ForListMatch(box.List));
+        Assert.Equal(uncalibrated, listNotices == 0);
     }
 
     [Fact]

@@ -262,7 +262,7 @@ public static class AiComposition
     {
         // 1g Task 4: smart search's figures, counted by its image family and its text models alike.
         var smartSearch = new Bullseye.Ai.Domain.SmartSearch.SmartSearchCounters();
-        services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(_ =>
+        services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(provider =>
         {
             var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
 #if BULLSEYE_E2E
@@ -274,7 +274,8 @@ public static class AiComposition
 #else
             // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
-            families.Add(new Bullseye.Ai.Domain.Plates.PlateTier2Family(cancellation => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(options.SentModels, devices, cancellation)));
+            ILogger plates = provider.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Plates");
+            families.Add(new Bullseye.Ai.Domain.Plates.PlateTier2Family(cancellation => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(options.SentModels, devices, cancellation, plates)));
 
             // Smart search (1g Task 4): its image tower from the same cache, read at each load.
             families.Add(new Bullseye.Ai.Domain.SmartSearch.SmartSearchTier2Family(

@@ -8,7 +8,8 @@ namespace Bullseye.Ai.Domain.Plates;
 /// <summary>
 /// The licence-plate module's tier-2 family (1f Task 11): in each frame's cut-out the plate detector finds the plates, the track's own
 /// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
-/// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>). A read that fits none is kept as unknown format, unless it is
+/// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
+/// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
 /// junk (<see cref="Plausible"/>), with a confidence below any <c>plates.min_confidence</c> (<see cref="UnknownFormatConfidence"/>), so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the one read the job answers with, carrying the picture of the frame that read it best. A plate below the
@@ -147,12 +148,14 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
-    /// that fits no format has the format <c>unknown</c> and no country.
+    /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
+    /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
+    /// gate is uncalibrated, so the UI can say so.
     /// </summary>
-    public static string ValueJson(string text, PlateFormat? format)
+    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var value = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
+        var value = new Dictionary<string, object>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
         if (format is { Country.Length: > 0 })
         {
             value["country"] = format.Country;
@@ -164,10 +167,23 @@ public sealed class PlateTier2Family : ITier2Family
             value["script"] = format.Script;
         }
 
+        if (decider is not null)
+        {
+            value["reader"] = decider.Model;
+            value["readerVersion"] = decider.ModelVersion;
+            if (!decider.Calibrated)
+            {
+                value["calibrated"] = false;
+            }
+        }
+
         return JsonSerializer.Serialize(value);
     }
 
-    /// <summary>A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format.</summary>
+    /// <summary>
+    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format. A read of an
+    /// uncalibrated reader keeps its own (the truth); its value's <c>"calibrated": false</c> keeps it from every list match and notice.
+    /// </summary>
     private static double Stored(PlateDecoded decoded, double confidence) =>
         decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
 
@@ -177,6 +193,9 @@ public sealed class PlateTier2Family : ITier2Family
         // fails before its end leaves nothing behind.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
+        // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale (D15), so a CTC
+        // reader installed for another script must not make every Russian read stale. A read the CTC reader made is recorded under them
+        // too, until a finding can name its own reader.
         public string Model { get; } = stages.Finder.Model + "+" + stages.Reader.Model;
 
         public string ModelVersion { get; } = stages.Finder.ModelVersion + "+" + stages.Reader.ModelVersion;
@@ -194,15 +213,22 @@ public sealed class PlateTier2Family : ITier2Family
 
             cancellation.ThrowIfCancellationRequested();
             IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
-            PlateDecoded decoded = PlateDecoder.Decode(stages.Reader.Read(frame.Frame, plate.Rect, cancellation), enabled);
+            PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
+            PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
+            PlateDecider? decider = null;
+            if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
+            {
+                (decoded, decider) = other;
+            }
+
             string text = decoded.Read.Text;
             if (decoded.Format is null && !Plausible(text))
             {
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format), Stored(decoded, decoded.Read.Confidence), plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format)));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence), plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider));
             return [finding];
         }
 
@@ -252,7 +278,36 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            return [new Tier2Conclusion(index, ValueJson(text, format), Stored(chosen.Value, voted.Confidence))];
+            return [new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence))];
+        }
+
+        /// <summary>
+        /// A read the fixed-slot reader fitted to no format, read again by the CTC reader of each enabled format it cannot read
+        /// (<see cref="PlateReaders"/>), in the readers' order: the first fit through its reader's gate, or null. A format the fixed-slot
+        /// reader reads is never decoded here, so its reads stay exactly as they were (Russia's, read by cct-xs-v2).
+        /// </summary>
+        private (PlateDecoded Decoded, PlateDecider Decider)? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet, CancellationToken cancellation)
+        {
+            IReadOnlyList<IPlateSequenceReader> readers = stages.SequenceReaders;
+            string[] alphabets = [.. readers.Select(reader => reader.Alphabet)];
+            ILookup<int?, PlateFormat> byReader = enabled.ToLookup(format => PlateReaders.ReaderFor(format, slotAlphabet, alphabets));
+            for (int i = 0; i < readers.Count; i++)
+            {
+                PlateFormat[] formats = [.. byReader[i]];
+                if (formats.Length == 0)
+                {
+                    continue;
+                }
+
+                cancellation.ThrowIfCancellationRequested();
+                PlateDecoded decoded = PlateDecoder.DecodeSequence(readers[i].Read(frame.Frame, plate, cancellation), formats, readers[i].Gate);
+                if (decoded.Format is not null)
+                {
+                    return (decoded, new PlateDecider(readers[i].Model, readers[i].ModelVersion, readers[i].Calibrated));
+                }
+            }
+
+            return null;
         }
 
         private static int IndexOf(IReadOnlyList<PlateFormat> enabled, PlateFormat format)
@@ -272,9 +327,13 @@ public sealed class PlateTier2Family : ITier2Family
         {
             stages.Finder.Dispose();
             stages.Reader.Dispose();
+            foreach (IPlateSequenceReader reader in stages.SequenceReaders)
+            {
+                reader.Dispose();
+            }
         }
 
         /// <summary>A frame's decoded read and its format's place in the admin's order (unknown last).</summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank);
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider);
     }
 }
