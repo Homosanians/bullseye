@@ -38,17 +38,18 @@ public static class FilterExplain
         // A read event's object stands for its objects where the filter binds it (1g D4).
         FilterObject[] objects = [.. FilterGroup.ObjectsOf(conditions.All, e)];
         FilterObject? first = objects.Length > 0 ? objects[0] : null;
+        bool inherited = FilterGroup.InheritedBy(conditions.All, bound: false);
         return
         [
             .. conditions.All.Select((condition, index) => condition switch
             {
-                LabelCondition => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context), Score: first?.Score),
-                ZoneCondition => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context), ZonesEntered: first?.ZonesEntered ?? []),
+                LabelCondition => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context, inherited), Score: first?.Score),
+                ZoneCondition => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context, inherited), ZonesEntered: first?.ZonesEntered ?? []),
                 AttributeCondition attribute => Attribute(index, attribute, e, context),
                 DescribesCondition describes => describes.Best(e, context) is { } best
-                    ? new ConditionExplained(index, condition.Kind, One(condition, e, objects, context), Score: best.Score, Word: best.Word)
-                    : new ConditionExplained(index, condition.Kind, One(condition, e, objects, context)),
-                _ => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context)),
+                    ? new ConditionExplained(index, condition.Kind, One(condition, e, objects, context, inherited), Score: best.Score, Word: best.Word)
+                    : new ConditionExplained(index, condition.Kind, One(condition, e, objects, context, inherited)),
+                _ => new ConditionExplained(index, condition.Kind, One(condition, e, objects, context, inherited)),
             }),
         ];
     }
@@ -66,11 +67,11 @@ public static class FilterExplain
         return new ConditionExplained(index, attribute.Kind, state, Score: score, Value: value, Word: score is { } p ? AttributeCondition.WordOf(p) : null);
     }
 
-    private static ConditionCheck One(FilterCondition condition, FilterEvent e, FilterObject[] objects, FilterContext context) => condition switch
+    private static ConditionCheck One(FilterCondition condition, FilterEvent e, FilterObject[] objects, FilterContext context, bool inherited) => condition switch
     {
         _ when IsStateful(condition) => ConditionCheck.CountedAtTheTime,
-        // The filter binds the read's object exactly when it was added to the objects: its OR groups inherit that (1g D4).
-        AnyOfCondition anyOf => AnyOf(anyOf, e, context, objects.Length > e.Objects.Count),
+        // Its OR groups inherit only a read the top group holds itself (1g D4).
+        AnyOfCondition anyOf => AnyOf(anyOf, e, context, inherited),
         EventCondition onEvent => Of(onEvent.Passes(e, context)),
         ObjectCondition onObject => Of(objects.Any(o => onObject.Passes(o, context))),
         _ => ConditionCheck.NotMatched,

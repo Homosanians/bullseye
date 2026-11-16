@@ -200,6 +200,11 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
                 [new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))],
                 [new ZoneCondition(Pick.Only(ZonePick.ByName("Porch")))],
             ])), false),
+        ["(person in a zone) OR (red top): the sibling group never binds the read"] = (Of(new AnyOfCondition(
+            [
+                [new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))],
+                [new AttributeCondition("upper_color", ["red"])],
+            ])), false),
         ["describes: good"] = (Of(new DescribesCondition(Sentence, StrengthWords.Good)), false),
         ["describes: strong, and a person"] = (Of(new DescribesCondition(Sentence, StrengthWords.Strong), new LabelCondition(Pick.Only("person"), null)), false),
         ["describes: never read, nothing"] = (Of(new DescribesCondition("a sentence the worker never read", StrengthWords.Good)), true),

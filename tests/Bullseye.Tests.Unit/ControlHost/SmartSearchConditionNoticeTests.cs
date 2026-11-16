@@ -119,6 +119,43 @@ public sealed class SmartSearchConditionNoticeTests
     }
 
     [Fact]
+    public async Task A_person_who_enters_the_zone_after_the_track_started_is_told_by_the_read()
+    {
+        // "(person in the Gate) OR red top": the detection started outside the Gate, so it was never told; entering later tells nothing
+        // (a detection is told at its start). Its read passes by the red top, and is the track's one notice.
+        (AlertWalk walk, string anna, string filter) = await StartAsync(new FilterConditions([new AnyOfCondition(
+        [
+            [new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ById(AlertWalk.GateZone)))],
+            [new AttributeCondition("upper_color", ["red"])],
+        ])]));
+        await using AlertWalk _ = walk;
+
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.GateZone]));
+        BoxEvent detection = walk.EventOf(1);
+        await walk.HandleAsync(new EventChange(Appearance(walk, "appearance-1", walk.ObjectOf(1).Id, "red", 0.8), EventPhase.Started));
+
+        Assert.Equal((0, 1), (Told(walk, detection.Id, anna, filter), Told(walk, "appearance-1", anna, filter)));
+    }
+
+    [Fact]
+    public async Task A_filter_changed_after_the_detection_is_told_by_the_read()
+    {
+        (AlertWalk walk, string anna, string filter) = await StartAsync(new FilterConditions(
+            [new AnyOfCondition([[new LabelCondition(Pick.Only("vehicle"), null)], [new AttributeCondition("upper_color", ["blue"])]])]));
+        await using AlertWalk _ = walk;
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        BoxEvent detection = walk.EventOf(1);
+
+        // Now "person OR red top": the detection would pass it, but it was never told of it.
+        Assert.NotNull(walk.Host.Services.GetRequiredService<FilterStore>().Change(filter, "Red tops", new FilterConditions(
+            [new AnyOfCondition([[new LabelCondition(Pick.Only("person"), null)], [new AttributeCondition("upper_color", ["red"])]])]), FilterVisibility.Public).Filter);
+        await walk.HandleAsync(new EventChange(Appearance(walk, "appearance-1", walk.ObjectOf(1).Id, "red", 0.8), EventPhase.Started));
+
+        Assert.Equal((0, 1), (Told(walk, detection.Id, anna, filter), Told(walk, "appearance-1", anna, filter)));
+    }
+
+    [Fact]
     public async Task A_filter_with_attribute_is_refused_while_smart_search_is_off()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

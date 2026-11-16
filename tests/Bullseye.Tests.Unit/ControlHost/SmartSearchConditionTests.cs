@@ -296,6 +296,10 @@ public sealed class SmartSearchConditionTests : IDisposable
         // person AND red top AND (zone Gate OR zone Door)
         Assert.Equal([AppearanceOf(inGate)], Both(Of(person, new AttributeCondition("upper_color", ["red"]),
             new AnyOfCondition([[new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))], [new ZoneCondition(Pick.Only(ZonePick.ById("z-door")))]]))));
+        // (person at the Door) OR (red top): the first group is the detection's alone; the person at the Door in blue has no read that passes.
+        string[] passed = Both(Of(new AnyOfCondition([[person, new ZoneCondition(Pick.Only(ZonePick.ById("z-door")))], [new AttributeCondition("upper_color", ["red"])]])));
+        Assert.DoesNotContain(AppearanceOf(atDoor), passed);
+        Assert.Contains(AppearanceOf(inGate), passed);
     }
 
     [Fact]

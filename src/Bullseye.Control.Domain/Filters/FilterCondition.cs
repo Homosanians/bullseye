@@ -250,13 +250,14 @@ internal static class FilterGroup
         }
 
         bool binds = bound || Binds(group);
+        bool handsDown = InheritedBy(group, bound);
         var onObject = new List<ObjectCondition>();
         foreach (FilterCondition condition in group)
         {
             switch (condition)
             {
-                // An OR group's groups inherit this group's binding: "person, red top, in the Gate or the Door zone" (1g D4).
-                case AnyOfCondition anyOf when !anyOf.Groups.Any(inner => Passes(inner, e, context, AdmitsWeak(inner), binds)):
+                // An OR group's groups inherit a read this group holds itself: "person, red top, in the Gate or the Door zone" (1g D4).
+                case AnyOfCondition anyOf when !anyOf.Groups.Any(inner => Passes(inner, e, context, AdmitsWeak(inner), handsDown)):
                     return false;
                 case AnyOfCondition:
                     break;
@@ -273,14 +274,20 @@ internal static class FilterGroup
 
     /// <summary>
     /// Whether the group reads a module's read (1g D4): it holds a condition on the read's own facts (its attributes, its likeness to a
-    /// sentence, its text or its lists), itself or in one of its OR groups. Such a group binds its object conditions to the object the read
-    /// is about as well (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the Gate zone" is the read and its person; and so
-    /// does every OR group inside it ("person, and red top or blue bottom"; "person, red top, in the Gate or the Door zone"). No other
-    /// group does, so a filter without such a condition matches what it matched before.
+    /// sentence, its text or its lists), itself or in one of its OR groups ("person, and red top or blue bottom"). Such a group binds its
+    /// own object conditions to the object the read is about as well (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the
+    /// Gate zone" is the read and its person. Its OR groups inherit the binding only from a read it holds itself (<see cref="InheritedBy"/>),
+    /// never from a sibling: in "(person in the Gate) OR (red top)" the first group is a detection's. No other group binds, so a filter
+    /// without such a condition matches what it matched before.
     /// </summary>
     public static bool Binds(IReadOnlyList<FilterCondition> group) =>
-        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition
-            || condition is AnyOfCondition anyOf && anyOf.Groups.Any(Binds));
+        HoldsARead(group) || group.Any(condition => condition is AnyOfCondition anyOf && anyOf.Groups.Any(Binds));
+
+    /// <summary>The binding a group hands to its OR groups: what it inherited, or a read condition of its own.</summary>
+    public static bool InheritedBy(IReadOnlyList<FilterCondition> group, bool bound) => bound || HoldsARead(group);
+
+    private static bool HoldsARead(IReadOnlyList<FilterCondition> group) =>
+        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition);
 
     /// <summary>The objects the group's object conditions are read against: the event's own, and its read's object when the group <see cref="Binds"/>.</summary>
     public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) => ObjectsOf(e, Binds(group));
@@ -303,7 +310,7 @@ internal static class FilterGroup
             switch (condition)
             {
                 case AnyOfCondition anyOf:
-                    parts.Add(anyOf.Groups.Count == 0 ? "0" : "(" + string.Join(" OR ", anyOf.Groups.Select(inner => Sql(inner, sql, context, e, binds))) + ")");
+                    parts.Add(anyOf.Groups.Count == 0 ? "0" : "(" + string.Join(" OR ", anyOf.Groups.Select(inner => Sql(inner, sql, context, e, InheritedBy(group, bound)))) + ")");
                     break;
                 case EventCondition onEvent:
                     parts.Add(onEvent.Sql(sql, context, e));

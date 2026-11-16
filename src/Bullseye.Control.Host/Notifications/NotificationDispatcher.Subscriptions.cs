@@ -259,7 +259,8 @@ public sealed partial class NotificationDispatcher
             foreach (Subscription subscription in subscriptions.Where(subscription => subscription.UserId == user.Id && noticing.ContainsKey(subscription.FilterId)).OrderBy(Rank))
             {
                 Filter filter = filters[subscription.FilterId];
-                if (MayTell(user, filter, noticing[subscription.FilterId].Trigger, e.CameraId) && !subscription.Paused(now) && !_notices!.Noticed(e.Id, subscription.Id))
+                if (MayTell(user, filter, noticing[subscription.FilterId].Trigger, e.CameraId) && !subscription.Paused(now) && !_notices!.Noticed(e.Id, subscription.Id)
+                    && !(noticing[subscription.FilterId].Detection is { } detection && _notices.Noticed(detection, subscription.Id)))
                 {
                     mine.Add((subscription, _pipeline.Plan(new DeliveryRequest(user.Id, subscription, filter, subscription.Level, e, now, delivery, userZone, boxZone, ChannelNames))));
                 }
@@ -451,7 +452,11 @@ public sealed partial class NotificationDispatcher
     /// What a filter notices of a change: the trigger its notice is worded by, the event as it is worded, and the rule's match. A list match
     /// also carries how many matches its list's cooldown held since its last push.
     /// </summary>
-    private sealed record Noticing(string Trigger, BoxEvent Words, string? Match, int Held = 0);
+    private sealed record Noticing(string Trigger, BoxEvent Words, string? Match, int Held = 0)
+    {
+        /// <summary>For a module's read told as its object (1g D4): its detection event, whose notice to a subscription stands for the read's.</summary>
+        public string? Detection { get; init; }
+    }
 
     /// <summary>
     /// What a filter notices of this change; null when nothing. A system filter: its own trigger, when the change gives it. A filter made from an
@@ -496,27 +501,19 @@ public sealed partial class NotificationDispatcher
 
         // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
         // detection would be, at the first change it passes; the notice log tells each subscription of one event once, so a later revision
-        // never tells it again. When the track's detection passes the filter itself ("person OR red top"), it told the track already: the
-        // read is not told again, so one track is one notice.
+        // never tells it again. A subscription the notice log shows was told of the track's detection ("person OR red top") is not told of its
+        // read as well (Detection), so one track is one notice; one never told of it (a zone entered later, a filter changed since) is.
         return filter.Conditions is { ReadsARead: true } && read.Value.Event.ReadObjects is [{ } about, ..]
             && NotificationTriggers.ForCameraEvent(e.Source, about.Label) is { } label
-            && !DetectionPasses(filter, e)
-            ? new Noticing(label, e, null)
+            ? new Noticing(label, e, null) { Detection = DetectionOf(e) }
             : null;
     }
 
-    /// <summary>Whether the detection of the object a read is about passes the filter by itself, read as it was told.</summary>
-    private bool DetectionPasses(Filter filter, BoxEvent read)
-    {
-        if (!read.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) || _objects?.Find(objectId)?.EventId is not { } detectionId
-            || detectionId == read.Id || _events.Find(detectionId) is not { } detection)
-        {
-            return false;
-        }
-
-        (FilterEvent Event, FilterContext Context) asRead = ReadForFilters(detection);
-        return filter.Passes(asRead.Event, FilterReader.Admin, asRead.Context);
-    }
+    /// <summary>The id of the detection event of the object a read is about; null when there is none apart from the read.</summary>
+    private string? DetectionOf(BoxEvent read) =>
+        read.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) && _objects?.Find(objectId)?.EventId is { } detectionId && detectionId != read.Id
+            ? detectionId
+            : null;
 
     /// <summary>
     /// What a filter with a <c>list_match</c> notices (1f Task 14): a read on one of its lists, at the read's first change and at each better
