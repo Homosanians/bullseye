@@ -32,5 +32,11 @@ public interface IPlateReader : IDisposable
     PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
 }
 
-/// <summary>The plates' two models, loaded together.</summary>
-public sealed record PlateStages(IPlateFinder Finder, IPlateReader Reader);
+/// <summary>
+/// The plates' models, loaded together: the finder, the fixed-slot reader, and the CTC readers of other scripts the model library sent
+/// (none when it sent none), each read only for a format the fixed-slot reader cannot read (<see cref="PlateReaders"/>).
+/// </summary>
+public sealed record PlateStages(IPlateFinder Finder, IPlateReader Reader)
+{
+    public IReadOnlyList<IPlateSequenceReader> SequenceReaders { get; init; } = [];
+}

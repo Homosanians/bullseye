@@ -6,10 +6,11 @@ using Bullseye.Ai.Domain.Plates;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// Loads the plate module's two models from the AI host's cache of the models the control host sent it (<c>&lt;data&gt;/ai/models</c>,
+/// Loads the plate module's models from the AI host's cache of the models the control host sent it (<c>&lt;data&gt;/ai/models</c>,
 /// whose <c>models.json</c> the control host's library fills through <c>PutModel</c>). Read at every load, never at start: the models may
 /// come later. For each task (<c>plate_detect</c>, <c>plate_ocr</c>) the entry of its family sent last is taken; its file must lie in the
-/// folder and have the entry's SHA-256. Nothing is downloaded. Licences are recorded in the catalogue and refuse nothing.
+/// folder and have the entry's SHA-256. Every CTC reader of another script sent (<see cref="PlateCtcFamily"/>) comes too, checked the same
+/// way and opened at its first plate. Nothing is downloaded. Licences are recorded in the catalogue and refuse nothing.
 /// </summary>
 public static class PlateModelFiles
 {
@@ -30,16 +31,34 @@ public static class PlateModelFiles
         (ModelEntry finderEntry, string finderPath) = Pick(entries, directory, PlateModule.DetectTask, PlateDetectorFamily.Name);
         (ModelEntry readerEntry, string readerPath) = Pick(entries, directory, PlateModule.ReadTask, PlateOcrFamily.Name);
         Calibrated(readerEntry);
+        IReadOnlyList<IPlateSequenceReader> sequences = SequenceReaders(entries, directory, options);
         IPlateFinder finder = PlateDetectorFamily.Create(finderEntry, finderPath, options, cancellation);
         try
         {
-            return new PlateStages(finder, PlateOcrFamily.Create(readerEntry, readerPath, options, cancellation));
+            return new PlateStages(finder, PlateOcrFamily.Create(readerEntry, readerPath, options, cancellation)) { SequenceReaders = sequences };
         }
         catch
         {
             finder.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The CTC readers of other scripts the control host sent (<see cref="PlateCtcFamily"/>), the last sent of each name, in the order
+    /// sent; none when it sent none, and their formats are then passed over as before. Each file is checked by its hash now and opened at
+    /// its first plate. Throws <see cref="DetectorLoadException"/> when one's file is missing or altered, or its entry lacks what it needs.
+    /// </summary>
+    internal static IReadOnlyList<IPlateSequenceReader> SequenceReaders(IReadOnlyList<ModelEntry> entries, string directory, DetectorOptions options)
+    {
+        ModelEntry[] sent = [.. entries
+            .Select((entry, order) => (Entry: entry, Order: order))
+            .Where(each => each.Entry.Task == PlateModule.ReadTask && each.Entry.Family == PlateCtcFamily.Name)
+            .GroupBy(each => each.Entry.Name, StringComparer.Ordinal)
+            .Select(group => group.Last())
+            .OrderBy(each => each.Order)
+            .Select(each => each.Entry)];
+        return [.. sent.Select(entry => PlateCtcFamily.Lazy(entry, Checked(entry, directory, PlateModule.ReadTask), options))];
     }
 
     /// <summary>
@@ -61,6 +80,12 @@ public static class PlateModelFiles
     {
         ModelEntry entry = entries.LastOrDefault(each => each.Task == task && each.Family == family)
             ?? throw new DetectorLoadException($"No {task} model of the {family} family has been sent to this AI host: install it in the model library.");
+        return (entry, Checked(entry, directory, task));
+    }
+
+    /// <summary>The entry's file's path. Throws <see cref="DetectorLoadException"/> when it names none, or its file is not the entry's.</summary>
+    private static string Checked(ModelEntry entry, string directory, string task)
+    {
         if (entry.File is null || entry.Sha256 is not { Length: 64 } sha256)
         {
             throw new DetectorLoadException($"The {task} model {entry.Name} names no file with its SHA-256.");
@@ -80,7 +105,7 @@ public static class PlateModelFiles
         }
 
         return string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase)
-            ? (entry, path)
+            ? path
             : throw new DetectorLoadException($"The {task} model {entry.Name}'s file has the SHA-256 {actual}, not the entry's {sha256}.");
     }
 

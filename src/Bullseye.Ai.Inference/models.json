@@ -224,6 +224,40 @@
       "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
     },
+    // The CTC reader of full Cyrillic (the plate scripts spike, 2026-11-14: Russia and full Cyrillic first). It reads
+    // only the formats whose letters cct-xs-v2 cannot give (Mongolia's Б Г Д Э Ө Ү З, an admin's own Cyrillic format); every format
+    // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the spike's 300 invented full-Cyrillic plates: 100 %
+    // format-constrained, 295 through the gate of 0.1 with none wrong, and none of 300 invented Latin plates kept; 18 ms on the build PC,
+    // one thread. EasyOCR's gen-2 cyrillic recogniser (cyrillic_g2.pth), our ONNX export (grey 64 x W, dynamic width, softmax added, its
+    // adaptive pooling written as the equal mean): upload only until its Hugging Face copy is published. Its alphabet is EasyOCR's
+    // character list for the model, unmasked (the spike's ru+en mask lacked Ө and Ү; without it the same 295 of 300 were kept, none
+    // wrong). Its licence: deploy/licenses/models/easyocr-cyrillic-g2/MODEL.md.
+    {
+      "name": "easyocr-cyrillic-g2",
+      "version": "2026-11-16-ec6f003c",
+      "task": "plate_ocr",
+      "family": "plate-ocr-ctc",
+      "file": "easyocr-cyrillic-g2.onnx",
+      "sha256": "ec6f003cc09e894095da52718feb9e5c7d2626facbc5643d8d93cbe17937f73b",
+      "size": 15251318,
+      "source": null,
+      "inputWidth": 512,
+      "inputHeight": 64,
+      "resize": "height",
+      "channelOrder": "grey",
+      "scale": 0.003921569,
+      "mean": [ 0.5 ],
+      "std": [ 0.5 ],
+      "outputNames": [ "probs" ],
+      "classes": [],
+      "alphabet": "0123456789!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ €₽ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяЂђЃѓЄєІіЇїЈјЉљЊњЋћЌќЎўЏџҐґҒғҚқҮүҲҳҶҷӀӏӢӣӨөӮӯ",
+      "gate": 0.1,
+      "textOrder": "ltr",
+      "licence": "Apache-2.0 (JaidedAI/EasyOCR); the weights are released with the code, no separate weights licence",
+      "licenceUrl": "https://github.com/JaidedAI/EasyOCR/blob/master/LICENSE",
+      "trainingData": "not stated per model",
+      "runtimes": [ "onnx" ]
+    },
     // The smart search module's models (1g Task 1's picks, accepted 2026-11-15; their families since 1g Task 4:
     // src/Bullseye.Ai.Inference/SmartSearch, read from the AI host's cache of the sent models). Each model is two towers, an image
     // and a text entry of one "embedModel" and one "version": the name and version every vector carries (1g D13), and the loader

@@ -8,7 +8,8 @@ namespace Bullseye.Ai.Domain.Plates;
 /// <summary>
 /// The licence-plate module's tier-2 family (1f Task 11): in each frame's cut-out the plate detector finds the plates, the track's own
 /// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
-/// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>). A read that fits none is kept as unknown format, unless it is
+/// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
+/// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
 /// junk (<see cref="Plausible"/>), with a confidence below any <c>plates.min_confidence</c> (<see cref="UnknownFormatConfidence"/>), so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the one read the job answers with, carrying the picture of the frame that read it best. A plate below the
@@ -177,9 +178,9 @@ public sealed class PlateTier2Family : ITier2Family
         // fails before its end leaves nothing behind.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
-        public string Model { get; } = stages.Finder.Model + "+" + stages.Reader.Model;
+        public string Model { get; } = string.Join('+', [stages.Finder.Model, stages.Reader.Model, .. stages.SequenceReaders.Select(reader => reader.Model)]);
 
-        public string ModelVersion { get; } = stages.Finder.ModelVersion + "+" + stages.Reader.ModelVersion;
+        public string ModelVersion { get; } = string.Join('+', [stages.Finder.ModelVersion, stages.Reader.ModelVersion, .. stages.SequenceReaders.Select(reader => reader.ModelVersion)]);
 
         public string Device { get; } = stages.Finder.Device == stages.Reader.Device ? stages.Finder.Device : stages.Finder.Device + "+" + stages.Reader.Device;
 
@@ -194,7 +195,13 @@ public sealed class PlateTier2Family : ITier2Family
 
             cancellation.ThrowIfCancellationRequested();
             IReadOnlyList<PlateFormat> enabled = Enabled(formats, frame.Settings);
-            PlateDecoded decoded = PlateDecoder.Decode(stages.Reader.Read(frame.Frame, plate.Rect, cancellation), enabled);
+            PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
+            PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
+            if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
+            {
+                decoded = other;
+            }
+
             string text = decoded.Read.Text;
             if (decoded.Format is null && !Plausible(text))
             {
@@ -255,6 +262,35 @@ public sealed class PlateTier2Family : ITier2Family
             return [new Tier2Conclusion(index, ValueJson(text, format), Stored(chosen.Value, voted.Confidence))];
         }
 
+        /// <summary>
+        /// A read the fixed-slot reader fitted to no format, read again by the CTC reader of each enabled format it cannot read
+        /// (<see cref="PlateReaders"/>), in the readers' order: the first fit through its reader's gate, or null. A format the fixed-slot
+        /// reader reads is never decoded here, so its reads stay exactly as they were (Russia's, read by cct-xs-v2).
+        /// </summary>
+        private PlateDecoded? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet, CancellationToken cancellation)
+        {
+            IReadOnlyList<IPlateSequenceReader> readers = stages.SequenceReaders;
+            string[] alphabets = [.. readers.Select(reader => reader.Alphabet)];
+            ILookup<int?, PlateFormat> byReader = enabled.ToLookup(format => PlateReaders.ReaderFor(format, slotAlphabet, alphabets));
+            for (int i = 0; i < readers.Count; i++)
+            {
+                PlateFormat[] formats = [.. byReader[i]];
+                if (formats.Length == 0)
+                {
+                    continue;
+                }
+
+                cancellation.ThrowIfCancellationRequested();
+                PlateDecoded decoded = PlateDecoder.DecodeSequence(readers[i].Read(frame.Frame, plate, cancellation), formats, readers[i].Gate);
+                if (decoded.Format is not null)
+                {
+                    return decoded;
+                }
+            }
+
+            return null;
+        }
+
         private static int IndexOf(IReadOnlyList<PlateFormat> enabled, PlateFormat format)
         {
             for (int i = 0; i < enabled.Count; i++)
@@ -272,6 +308,10 @@ public sealed class PlateTier2Family : ITier2Family
         {
             stages.Finder.Dispose();
             stages.Reader.Dispose();
+            foreach (IPlateSequenceReader reader in stages.SequenceReaders)
+            {
+                reader.Dispose();
+            }
         }
 
         /// <summary>A frame's decoded read and its format's place in the admin's order (unknown last).</summary>

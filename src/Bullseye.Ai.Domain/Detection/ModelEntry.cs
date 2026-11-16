@@ -31,13 +31,21 @@ namespace Bullseye.Ai.Domain.Detection;
 /// What the model does: <c>detect</c> for the detector <c>detection.model</c> names, or a module's task such as a plate
 /// reader's. Null reads as <c>detect</c>. The detector's registry takes only <c>detect</c> entries.
 /// </param>
-/// <param name="Alphabet">A fixed-slot reader's characters, in the order of its output (1f Task 11: the plate OCR's); null for other models.</param>
+/// <param name="Alphabet">
+/// A fixed-slot reader's characters, in the order of its output (1f Task 11: the plate OCR's); a CTC reader's (<c>plate-ocr-ctc</c>), its
+/// classes after the blank, which is its output's first; null for other models.
+/// </param>
 /// <param name="Slots">A fixed-slot reader's slot count; 0 for other models.</param>
 /// <param name="Pad">The character of <see cref="Alphabet"/> that marks an empty slot; null for other models.</param>
 /// <param name="EmbedModel">
 /// An embedding tower's model (1g Task 4): the name its vectors carry, shared by the image and the text tower of one model, which must
 /// also share <see cref="Version"/>; null for other models.
 /// </param>
+/// <param name="Gate">
+/// A CTC plate reader's gate: the largest gap a plate format may have to be its read's (log-probability per frame), its calibration; 0 for
+/// other models.
+/// </param>
+/// <param name="TextOrder">A CTC plate reader's output order: <c>ltr</c> (its frames read left to right) or <c>rtl</c>; null for other models.</param>
 public sealed record ModelEntry(
     string Name, string Version, string Family,
     string? File, string? Sha256,
@@ -52,7 +60,9 @@ public sealed record ModelEntry(
     string? Alphabet = null,
     int Slots = 0,
     string? Pad = null,
-    string? EmbedModel = null)
+    string? EmbedModel = null,
+    double Gate = 0,
+    string? TextOrder = null)
 {
     /// <summary>The task of the detector, and of an entry that names none.</summary>
     public const string DetectTask = "detect";
