@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import { parseRoute } from '../App';
 import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../api/mock';
 import {
   PERMISSIONS,
   type AutotrackChange,
+  type CameraFollowRule,
   type Me,
   type PtzFollowMessage,
   type PtzFollowState,
@@ -18,6 +19,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, type FakeSocket } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
+import { forgetFollowRule, forgetFollowRules, noteFollowRule } from './ptz/followRules';
 import { forgetFollowWords } from './ptz/followWords';
 import { FOLLOW_END_MS, TAKEN_OVER_WAIT_MS } from './ptz/useFollow';
 
@@ -55,6 +57,7 @@ afterEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
   forgetFollowWords();
+  forgetFollowRules();
 });
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -109,7 +112,7 @@ async function showPtz() {
     fireEvent.click(screen.getByRole('button', { name: 'More controls' }));
   }
   if (button.getAttribute('aria-pressed') !== 'true') fireEvent.click(button);
-  return screen.findByRole('button', { name: 'Follow' }, LATE);
+  return screen.findByRole('button', { name: 'Pick a target' }, LATE);
 }
 
 /** The picture, laid out 800 by 450 so a click has a point of it. */
@@ -184,7 +187,7 @@ test('Follow is not offered on a camera with autotrack off', async () => {
   const ptz = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);
   fireEvent.click(ptz);
   await screen.findByRole('button', { name: 'Click to move' }, LATE);
-  expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Pick a target' })).toBeNull();
 });
 
 test('Follow is not offered on a camera nothing turns, and Click to move says approximate where the box turns it in short turns', async () => {
@@ -212,14 +215,14 @@ test('Follow is not offered on a camera nothing turns, and Click to move says ap
     LATE,
   );
   expect(approximate.getAttribute('title')).toMatch(/approximate/);
-  expect(await screen.findByRole('button', { name: 'Follow' }, LATE)).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Pick a target' }, LATE)).toBeTruthy();
   cleanup();
 
   await offered({ follow: false, center: false, centerApproximate: false });
   await waitFor(() => {
     expect(screen.queryByRole('button', { name: /^Click to move/ })).toBeNull();
   });
-  expect(screen.queryByRole('button', { name: 'Follow' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Pick a target' })).toBeNull();
 });
 
 test('a click with Follow on starts a follow and shows the bracket on the target', async () => {
@@ -632,4 +635,196 @@ test('a follow already under way when the view opens shows at once', async () =>
   ).toBeInTheDocument();
   expect(read).toHaveBeenCalledWith('yard');
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+});
+
+/*
+ * The pick toggle and the auto-follow status ("Follow" read as an autotrack switch that was always off).
+ * The toggle is "Pick a target": a mode of a click, off whenever the page opens. The status stands in the badge's place at the
+ * top right of the big tile, without opening PTZ: while nothing is followed, what the camera's Follow automatically is set to;
+ * while a follow runs, the badge and Stop, and beside them only the target and who started it.
+ */
+
+/** The camera's Follow automatically as the box would answer it, for an admin's read. */
+function ruleOf(choice: Partial<CameraFollowRule>): CameraFollowRule {
+  return {
+    filterId: null,
+    filterName: null,
+    ruleId: null,
+    on: false,
+    filters: [],
+    covers: true,
+    waitingForReturn: false,
+    everything: false,
+    ...choice,
+  };
+}
+
+async function statusChip() {
+  return screen.findByTestId('follow-status', undefined, LATE);
+}
+
+test('the pick toggle is "Pick a target", a mode of a click, not an autotrack switch', async () => {
+  await renderYard();
+  const pick = await showPtz();
+  expect(pick).toHaveAttribute('aria-pressed', 'false');
+  expect(pick.getAttribute('title')).toMatch(/^Pick a target: /);
+  expect(pick.getAttribute('title')).toMatch(/Follow automatically/);
+  expect(screen.queryByRole('switch')).toBeNull();
+  fireEvent.click(pick);
+  expect(pick).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('an admin sees the camera Follow automatically without opening PTZ: off, everything, or the filter', async () => {
+  const cases: [Partial<CameraFollowRule>, string][] = [
+    [{}, 'Auto-follow: off'],
+    [{ everything: true }, 'Auto-follow: everything'],
+    [
+      { filterId: 'f-drive', filterName: 'Dune people', on: true },
+      'Auto-follow: Dune people',
+    ],
+    // A rule switched off, or one whose filter no longer covers the camera, starts nothing: off.
+    [{ filterId: 'f-drive', filterName: 'Dune people', on: false }, 'Auto-follow: off'],
+    [
+      { filterId: 'f-drive', filterName: 'Dune people', on: true, covers: false },
+      'Auto-follow: off',
+    ],
+  ];
+  for (const [choice, words] of cases) {
+    let read: MockInstance<ApiClient['getCameraFollowRule']> | undefined;
+    await renderYard(ADMIN_ME, (client) => {
+      read = vi.spyOn(client, 'getCameraFollowRule').mockResolvedValue(ruleOf(choice));
+    });
+    const chip = await statusChip();
+    expect(chip).toHaveTextContent(words);
+    // In the badge's place, on its backdrop, with no PTZ control shown.
+    expect(within(screen.getByTestId('follow-badge-group')).getByTestId('follow-status')).toBe(
+      chip,
+    );
+    expect(screen.queryByTestId('ptz-overlay')).toBeNull();
+    expect(read).toHaveBeenCalledWith('yard');
+    expect(read).toHaveBeenCalledTimes(1);
+    cleanup();
+    forgetFollowRules();
+  }
+});
+
+test('a user who may not read the rule sees no guessed setting, and nothing is asked for it', async () => {
+  const operator = userWith(['ptz', 'live']);
+  let read: MockInstance<ApiClient['getCameraFollowRule']> | undefined;
+  await renderYard(operator, (client) => {
+    read = vi.spyOn(client, 'getCameraFollowRule');
+  });
+  await showPtz();
+  expect(screen.queryByTestId('follow-status')).toBeNull();
+  expect(screen.queryByText(/Auto-follow/)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
+test('while a person follow runs: Following and Stop once, beside them only the target and who started it', async () => {
+  const { client, sockets } = await renderYard(ADMIN_ME, (c) => {
+    vi.spyOn(c, 'getCameraFollowRule').mockResolvedValue(ruleOf({ everything: true }));
+  });
+  await startFollow(sockets, client);
+  const events = await socketOf(sockets, '/events/stream');
+  say(events, {
+    type: 'autotrack',
+    autotrack: {
+      cameraId: 'yard',
+      state: 'started',
+      trackId: 'track-1',
+      label: 'person',
+      startedBy: 'person',
+      by: 'Anna',
+      at: new Date().toISOString(),
+    },
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId('follow-detail')).toHaveTextContent('Person, started by Anna');
+  });
+  const group = screen.getByTestId('follow-badge-group');
+  expect(within(group).getAllByText(/Following/)).toHaveLength(1);
+  expect(screen.getByTestId('follow-detail').textContent).not.toMatch(/Following/);
+  // The setting is not said while a follow runs: the badge has the place.
+  expect(screen.queryByTestId('follow-status')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+});
+
+test('an automatic follow names its origin on the badge only; beside it only the target', async () => {
+  const { sockets } = await renderYard(ADMIN_ME, (c) => {
+    vi.spyOn(c, 'getCameraFollowRule').mockResolvedValue(
+      ruleOf({ filterId: 'f-drive', filterName: 'Dune people', on: true }),
+    );
+  });
+  expect(await statusChip()).toHaveTextContent('Auto-follow: Dune people');
+  await showPtz();
+  const events = await socketOf(sockets, '/events/stream');
+  for (const started of [
+    { startedBy: 'everything' as const, badge: 'Following everything', origin: /everything/i },
+    {
+      startedBy: 'filter' as const,
+      filterId: 'f-drive',
+      filterName: 'Dune people',
+      badge: 'Following (rule: Dune people)',
+      origin: /Dune people/,
+    },
+  ]) {
+    const { badge, origin, ...word } = started;
+    say(events, {
+      type: 'autotrack',
+      autotrack: {
+        cameraId: 'yard',
+        state: 'started',
+        trackId: `track-${word.startedBy}`,
+        label: 'vehicle',
+        at: new Date(Date.now() + 1000).toISOString(),
+        ...word,
+      },
+    });
+    await waitFor(() => {
+      expect(within(screen.getByTestId('follow-badge')).getByText(badge)).toBeInTheDocument();
+    });
+    const detail = screen.getByTestId('follow-detail');
+    expect(detail).toHaveTextContent(/^Vehicle$/);
+    expect(detail.textContent).not.toMatch(origin);
+  }
+});
+
+test('a change saved on the camera Autotrack card, opened beside the picture, shows at once', async () => {
+  await renderYard(ADMIN_ME, (c) => {
+    vi.spyOn(c, 'getCameraFollowRule').mockResolvedValue(ruleOf({}));
+  });
+  expect(await statusChip()).toHaveTextContent('Auto-follow: off');
+  // The card writes what it saved to the page's store; Live reads nothing again.
+  act(() => {
+    noteFollowRule('yard', ruleOf({ everything: true }));
+  });
+  expect(screen.getByTestId('follow-status')).toHaveTextContent('Auto-follow: everything');
+});
+
+test('the rule is read again when the tab comes back into view, or when a filter forgot it', async () => {
+  let answer = ruleOf({});
+  let read: MockInstance<ApiClient['getCameraFollowRule']> | undefined;
+  await renderYard(ADMIN_ME, (c) => {
+    read = vi.spyOn(c, 'getCameraFollowRule').mockImplementation(() => Promise.resolve(answer));
+  });
+  expect(await statusChip()).toHaveTextContent('Auto-follow: off');
+  expect(read).toHaveBeenCalledTimes(1);
+
+  answer = ruleOf({ everything: true });
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId('follow-status')).toHaveTextContent('Auto-follow: everything');
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+
+  answer = ruleOf({ filterId: 'f-drive', filterName: 'Dune people', on: true });
+  act(() => {
+    forgetFollowRule('yard');
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId('follow-status')).toHaveTextContent('Auto-follow: Dune people');
+  });
+  expect(read).toHaveBeenCalledTimes(3);
 });

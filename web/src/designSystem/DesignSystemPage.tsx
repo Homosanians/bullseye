@@ -132,7 +132,7 @@ import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
-import { FollowSpecimen } from './FollowSpecimen';
+import { FollowPickSpecimen, FollowSpecimen } from './FollowSpecimen';
 
 /** One saved filter of the specimens: mine (private) or an admin's (public, Shared). */
 function dsFilter(id: string, name: string, visibility: 'private' | 'public'): SavedFilter {
@@ -2893,7 +2893,7 @@ function PtzStepsPattern() {
     <Block
       id="ptz-steps"
       title="Click to move that the camera ignores"
-      rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): the box checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as the box saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Follow, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Follow offered for it."
+      rule="Click to move on a camera whose steps do not turn it (patterns/settings.md, Click to move that the camera ignores): the box checks a click by the camera's position, or by its picture where the position does not change, tries its steps once more, then turns it by short timed turns. Click to move stays, called approximate in its own name and hint (Click to move, approximate), never a mark on the picture. The camera's PTZ group has a Click to move row: how a click turns it, as the box saw it, and Try steps again (a Button, busy on itself) wherever what was seen took its steps away. A camera nothing turns has no Click to move and no Pick a target, and its Autotrack card says so as the one need, a warning Callout with no fix (This camera can't turn, so it can't follow.), never the switch's usual needs; a camera turned by short turns has a note that following is rougher. Don't: an Approximate badge with no why and no way back, the usual needs on a camera that cannot turn, or Pick a target offered for it."
     >
       <PtzStepsSpecimen />
     </Block>
@@ -2941,9 +2941,10 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Follow is a picture mode beside Click to move, and the two exclude each other. The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
+      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes."
     >
       <FollowSpecimen />
+      <FollowPickSpecimen />
     </Block>
   );
 }

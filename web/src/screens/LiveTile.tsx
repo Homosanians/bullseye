@@ -60,6 +60,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
+import { useCameraFollowRule } from './ptz/FollowStatus';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
 import { ReplayStageHost } from './replay/ReplayStage';
@@ -681,10 +682,13 @@ export function LiveTile({
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
   // The PTZ controls only for a user who may move the camera: nothing is read or shown for anyone else.
-  const mayMovePtz = usePermissions().has('ptz');
+  const { has: mayDo, isAdmin } = usePermissions();
+  const mayMovePtz = mayDo('ptz');
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
   // Follow (1k D12): the follow of the camera shown large, for a user who may move it, on a camera that may follow.
   const follow = useFollow(ptz, ptz.followable);
+  // The camera's Follow automatically, for the auto-follow status beside the badge: an admin's read.
+  const autoFollow = useCameraFollowRule(deviceId, ptz.followable && isAdmin);
   // The camera's zone editor, open in its panel: its canvas is drawn over this big picture.
   const zoneStage = stage?.zones;
   const zonesHere = staged && zoneStage?.editing === true;
@@ -1601,7 +1605,11 @@ export function LiveTile({
       )}
       {!recording && (
         // Following (1k D12): every viewer of the camera sees it; Stop and the end only a user who may move it, shown large.
-        <FollowBadge deviceId={deviceId} follow={ptz.followable ? follow : undefined} />
+        <FollowBadge
+          deviceId={deviceId}
+          follow={ptz.followable ? follow : undefined}
+          autoFollow={autoFollow}
+        />
       )}
       {stagedRecording && playback.view.filling && (
         // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar

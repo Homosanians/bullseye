@@ -21,6 +21,7 @@ import {
   isFilterInUse,
   refusalWords,
 } from './problems';
+import { forgetFollowRule } from '../screens/ptz/followRules';
 import { useMyDelivery } from './SubscriptionForm';
 import { levelLine, levelName } from './urgencyWords';
 
@@ -193,6 +194,9 @@ export function FilterRules({
       });
       setRules((list) => [...(list ?? []), made]);
     }
+    // Live's auto-follow status of the camera it left and the one it went to reads them again (followRules.ts).
+    if (followCamera !== null) forgetFollowRule(followCamera);
+    if (camera !== null) forgetFollowRule(camera);
   };
   const followOptions = [
     { value: '', label: t('filterFollow.off') },
@@ -208,6 +212,9 @@ export function FilterRules({
   const off = rulesOffWords(rules);
   const replace = (kept: FilterRule) => {
     setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
+    // A follow rule turned on or off: Live's auto-follow status of its camera reads it again (followRules.ts).
+    const camera = kept.kind === 'ptz_autotrack' ? followCameraOf(kept) : null;
+    if (camera !== null) forgetFollowRule(camera);
   };
   const addKeep = async () => {
     const made = await api.addFilterRule(filter.id, { kind: 'keep_footage' });

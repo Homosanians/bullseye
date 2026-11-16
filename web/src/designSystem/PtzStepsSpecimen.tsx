@@ -1,4 +1,4 @@
-import { Crosshair, Focus, TriangleAlert } from 'lucide-react';
+import { Crosshair, Target, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createApiClient, type ApiClient } from '../api/client';
@@ -43,7 +43,7 @@ function Specimen() {
             </p>
           </CompactRows>
         ),
-        why: 'how a click turns the camera, as the box saw it, with Try steps again busy on its button; Click to move kept and called approximate in its own name and hint; a camera nothing turns says so as the one need, with no fix, and its Follow is not drawn.',
+        why: 'how a click turns the camera, as the box saw it, with Try steps again busy on its button; Click to move kept and called approximate in its own name and hint; a camera nothing turns says so as the one need, with no fix, and its Pick a target is not drawn.',
       }}
       bad={{
         example: (
@@ -59,11 +59,11 @@ function Specimen() {
               </Callout>
             </SettingGroup>
             <p>
-              <Icon icon={Crosshair} /> <Icon icon={Focus} /> <Icon icon={TriangleAlert} />
+              <Icon icon={Crosshair} /> <Icon icon={Target} /> <Icon icon={TriangleAlert} />
             </p>
           </CompactRows>
         ),
-        why: 'a badge with no why and no way back to the steps, the switch’s usual needs on a camera that cannot turn at all, and Follow offered beside a warning sign on the picture.',
+        why: 'a badge with no why and no way back to the steps, the switch’s usual needs on a camera that cannot turn at all, and Pick a target offered beside a warning sign on the picture.',
       }}
     />
   );

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
+import type { CameraFollowRule } from '../../api/types';
+import { autoFollowText, followDetailText } from './FollowStatus';
 import { followWordOf, useFollowing } from './followWords';
 import tile from '../screens.module.css';
 import styles from './ptz.module.css';
@@ -114,10 +116,13 @@ export function FollowBracket({
 export function FollowBadge({
   deviceId,
   follow,
+  autoFollow = null,
 }: {
   deviceId: string;
   /** The follow of the one-camera view, for a user who may move the camera; undefined on a grid tile. */
   follow?: FollowControl;
+  /** The camera's Follow automatically, where this user may read it (an admin); null otherwise: no guessed "off". */
+  autoFollow?: CameraFollowRule | null;
 }) {
   const { t } = useTranslation('core');
   const said = useFollowing(deviceId);
@@ -141,13 +146,29 @@ export function FollowBadge({
       : t('liveFollow.badgeRuleHint', { label, filter: rule });
   const ended = follow?.ended ?? null;
   const endText = !following && ended !== null ? followEndText(ended, t) : null;
+  // The auto-follow status, in the one-camera view only: while nothing is followed, what Follow
+  // automatically is set to; while a follow runs, only what the badge does not say, the target and who started it.
+  const detail =
+    following && follow !== undefined
+      ? followDetailText(
+          label === '' ? null : label,
+          started?.startedBy === 'person' ? (started.by ?? null) : null,
+          t,
+        )
+      : null;
+  const idle =
+    follow !== undefined && !following && endText === null ? autoFollowText(autoFollow, t) : null;
   if (!following && follow === undefined) return null;
   return (
     <div
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
-      data-rule={following && (rule !== null || everything) ? '' : undefined}
+      data-rule={
+        (following && (rule !== null || everything)) || detail !== null || idle !== null
+          ? ''
+          : undefined
+      }
       data-testid="follow-badge-group"
     >
       {following && (
@@ -162,6 +183,20 @@ export function FollowBadge({
           <span aria-hidden="true" className={styles.followBadgeText}>
             {badge}
           </span>
+        </span>
+      )}
+      {detail !== null && (
+        <span className={`${tile.pictureBadge} ${styles.followChip}`} data-testid="follow-detail">
+          {detail}
+        </span>
+      )}
+      {idle !== null && (
+        <span
+          className={`${tile.pictureBadge} ${styles.followChip}`}
+          title={t('liveFollow.statusHint')}
+          data-testid="follow-status"
+        >
+          {idle}
         </span>
       )}
       {following && follow?.following === true && (

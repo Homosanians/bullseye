@@ -15,6 +15,7 @@ import { DETECTION } from '../modules/detection/detection';
 import { moduleHref } from '../modules/ModuleSettings';
 import { Settings } from './Settings';
 import { mockBackAtReturn, mockWaitForReturn } from '../api/mockFollow';
+import { followRuleOf } from './ptz/followRules';
 
 /*
  * 1k Task 9: the Autotrack group of a PTZ camera's settings, against the mock box, at desktop width and at 375 px (a phone, where the
@@ -500,6 +501,8 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       expect(picker).toHaveTextContent('Everything');
     });
     expect((await client.getCameraFollowRule('yard')).everything).toBe(true);
+    // What was saved is what Live's auto-follow status says, beside the picture this panel opens over.
+    expect(followRuleOf('yard')?.everything).toBe(true);
     const yard = (await client.getCameraFollowRule('yard')).filters.find(
       (choice) => choice.name === 'Yard people',
     );

@@ -939,8 +939,15 @@
     "notChecked": "not checked"
   },
   "liveFollow": {
-    "toggle": "Follow",
-    "toggleHint": "Follow: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. A press of any PTZ control takes the camera back and ends the follow.",
+    "toggle": "Pick a target",
+    "toggleHint": "Pick a target: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. It is off whenever the page opens. Follow automatically, on the camera's Autotrack card, starts follows by itself without it. A press of any PTZ control takes the camera back and ends the follow.",
+    "statusOff": "Auto-follow: off",
+    "statusEverything": "Auto-follow: everything",
+    "statusFilter": "Auto-follow: {filter}",
+    "statusHint": "What starts this camera's follows by itself: Follow automatically, on the camera's Autotrack card",
+    "detailTarget": "{label, select, person {Person} vehicle {Vehicle} other {{label}}}",
+    "detailTargetBy": "{label, select, person {Person} vehicle {Vehicle} other {{label}}}, started by {name}",
+    "detailBy": "Started by {name}",
     "badge": "Following",
     "badgeHint": "{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}",
     "badgeRule": "Following (rule: {filter})",
