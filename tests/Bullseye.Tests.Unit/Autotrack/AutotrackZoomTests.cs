@@ -18,7 +18,13 @@ public class AutotrackZoomTests
     /// <summary>A person far away in the middle of the home picture: 0.1 of its height, strolling at a sixth of a walk.</summary>
     private static Walker Small(double vx = 0.02) => new(1, DetectorLabels.Person, 0.48, 0.465, 0.04, 0.1, [new WalkLeg(60, vx, 0)]);
 
-    private static AutotrackTuning Zooming(AutotrackMoveKind mode = AutotrackMoveKind.Steps) => new() { Mode = mode, Zoom = true };
+    private static AutotrackTuning Zooming(AutotrackMoveKind mode = AutotrackMoveKind.Steps) => new() { Mode = mode, Zoom = true, Narrowing = RigCurve };
+
+    /// <summary>
+    /// The rig camera's zoom curve (<see cref="PtzGeometry.Narrowing"/>) as its response measurement would find it: the speeds at zoom are scaled only by a
+    /// measured curve, never by the guess (2026-11-16).
+    /// </summary>
+    internal static readonly NarrowingCurve RigCurve = NarrowingCurve.Of([new(0, 1), new(1, 1 + PtzGeometry.ZoomGain)])!;
 
     [Theory]
     [InlineData(AutotrackMoveKind.Steps)]
@@ -224,7 +230,7 @@ public class AutotrackZoomTests
     /// <summary>The pan speed a follow with zoom off sends for <see cref="Right"/> after the given zoom reads (a pulse: how long it turns).</summary>
     private static double PanAfter(bool trusted, AutotrackMoveKind mode = AutotrackMoveKind.Continuous, params double?[] reads)
     {
-        var controller = new AutotrackController(new AutotrackTuning { Mode = mode, ZoomReadTrusted = trusted });
+        var controller = new AutotrackController(new AutotrackTuning { Mode = mode, ZoomReadTrusted = trusted, Narrowing = RigCurve });
         foreach (double? read in reads)
         {
             controller.ReadZoom(read, settled: false);
@@ -308,13 +314,13 @@ public class AutotrackZoomTests
     [Theory]
     [InlineData(AutotrackMoveKind.Continuous)]
     [InlineData(AutotrackMoveKind.Pulses)]
-    public void The_speeds_at_zoom_follow_the_measured_curve_and_the_guess_where_there_is_none(AutotrackMoveKind mode)
+    public void The_speeds_at_zoom_follow_the_measured_curve_and_are_not_scaled_without_one(AutotrackMoveKind mode)
     {
-        // At 0.5 of its zoom a 3× camera's picture is 2 times narrower: the speeds planned are the guess's where the guess says 2 (at 1/7). At 0.1 a 30×
-        // camera's is 3.9 times narrower, as the guess's at 2.9/7.
+        // At 0.5 of its zoom a 3× camera's picture is 2 times narrower: the speeds planned are those of a 1 + 7 x level curve where it says 2 (at 1/7). At 0.1
+        // a 30× camera's is 3.9 times narrower, as that curve's at 2.9/7. With no measured curve the guess scales nothing: the widest zoom's speeds.
         Assert.Equal(PanAfter(trusted: true, mode, 1.0 / 7), PanAt(mode, 0.5, ThreeTimes), 9);
         Assert.Equal(PanAfter(trusted: true, mode, 2.9 / 7), PanAt(mode, 0.1, ThirtyTimes), 9);
-        Assert.Equal(PanAfter(trusted: true, mode, 0.5), PanAt(mode, 0.5, NarrowingCurve.Guess), 9);
+        Assert.Equal(PanAfter(trusted: false, mode), PanAt(mode, 0.5, NarrowingCurve.Guess), 9);
     }
 
     [Fact]

@@ -932,6 +932,12 @@ public sealed class AutotrackService : BackgroundService
             Stream(cameraId, new AutotrackBoxMessage("box", follow.TrackId, follow.SubLabel ?? follow.Label, new AutotrackBoxModel(at.Left, at.Top, at.Width, at.Height), seen.Matched, DateTimeOffset.FromUnixTimeMilliseconds(seen.AtUnixMs)));
         }
 
+        if (decision.Command is { } sending)
+        {
+            LogCommand(cameraId, sending, follow.Controller.LastPlan, Equals(sending, runner.LastCommand));
+            runner.LastCommand = sending;
+        }
+
         if (decision.Command is { } command && await SendAsync(runner, command, decision.Motion).ConfigureAwait(false) is { } failed)
         {
             return failed;
@@ -992,6 +998,30 @@ public sealed class AutotrackService : BackgroundService
         {
             // The follow let the camera go, or the box is stopping.
         }
+    }
+
+    /// <summary>
+    /// Every command a follow sends (2026-11-16, the drift fix): a move with the point aimed at, the target's box, the velocity used and the motion planned;
+    /// a stop or a zoom with its values. A changed command at Information, the same one sent again (<paramref name="repeat"/>: a continuous move renewed) at
+    /// Debug. The camera's id only, never its address.
+    /// </summary>
+    private void LogCommand(string cameraId, AutotrackCommand command, AutotrackPlan? plan, bool repeat)
+    {
+        LogLevel level = repeat ? LogLevel.Debug : LogLevel.Information;
+        if (!_logger.IsEnabled(level))
+        {
+            return;
+        }
+
+        if (plan is null)
+        {
+            ControlLog.AutotrackCommandSent(_logger, level, cameraId, command);
+            return;
+        }
+
+        PictureBox box = plan.Box;
+        ControlLog.AutotrackMove(
+            _logger, level, cameraId, command, plan.Mode, plan.AimX, plan.AimY, box.Left, box.Top, box.Width, box.Height, plan.PaceRight, plan.PaceUp, plan.PlannedRight, plan.PlannedUp, plan.Capped);
     }
 
     /// <summary>Sends a move at autotrack's priority and then its image motion to the AI host; the end it comes to, or null.</summary>
@@ -1514,6 +1544,9 @@ public sealed class AutotrackService : BackgroundService
 
         /// <summary>The zoom was read once at the start of a follow that zooms (1k Task 12): a target small in the middle asks for no move to read it after.</summary>
         public bool ZoomRead { get; set; }
+
+        /// <summary>The last command the follow sent, for the log: the same command sent again (a continuous move renewed) is logged at Debug.</summary>
+        public AutotrackCommand? LastCommand { get; set; }
 
         /// <summary>How many of the follow's calls in a row the AI host left unanswered.</summary>
         public int Unreached { get; set; }

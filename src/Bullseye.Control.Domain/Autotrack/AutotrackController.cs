@@ -72,6 +72,31 @@ public static class AutotrackFigures
     /// </summary>
     public static readonly TimeSpan SteadyWindow = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// The least wait after a step's step time before the controller acts on a sighting: a camera a little slower than its figures is still moving then, and a
+    /// box from a frame mid-move is no measure of where the target is (2026-11-16, the drift fix). A larger step waits longer (<see cref="SettlePerStep"/>).
+    /// </summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// How the settle grows with the step: <see cref="SettlePerStep"/> of the step time for each <see cref="SettleStep"/> of the picture the step turns (its
+    /// larger axis), when that is more than <see cref="Settle"/>. The camera's response measurement times one step time for both axes; a tilt's own timing
+    /// is not measured yet.
+    /// </summary>
+    public const double SettlePerStep = 0.25;
+
+    /// <inheritdoc cref="SettlePerStep"/>
+    public const double SettleStep = 0.25;
+
+    /// <summary>
+    /// The safety cap of one follow in steps and pulses (2026-11-16): the camera's planned turn from where the follow began goes no further than this many
+    /// pictures at the widest zoom (heights on tilt, widths on pan) one way, unless the sighting's own box shows the target out that way. With head and body
+    /// or centre aims a step only ever goes where the box is, so the cap's exception always holds and their safety rests on aiming with no lead and acting
+    /// only on settled frames; the cap binds where the aim is not the box's point (edges framing toward a cut-off end). No setting of its own: nothing in the
+    /// catalog fits.
+    /// </summary>
+    public const double MostViewsAway = 1.0;
+
     /// <summary>A target not matched for this long is lost: the camera stops and holds, and a new track near the prediction may be taken.</summary>
     public static readonly TimeSpan MissedForLost = TimeSpan.FromSeconds(1);
 
@@ -380,6 +405,14 @@ public sealed class PtzRangeWatch
 public abstract record AutotrackCommand;
 
 /// <summary>
+/// Why the controller sent a move, for the log (2026-11-16): the mode, the point aimed at and the target's box (shares of the picture), the target's velocity
+/// used (right and up positive, shares a second; zero in steps and pulses, which lead by none), the image motion planned (shares of the picture, right and up
+/// positive), and whether the safety cap held an axis back (<see cref="AutotrackFigures.MostViewsAway"/>).
+/// </summary>
+public sealed record AutotrackPlan(
+    AutotrackMoveKind Mode, double AimX, double AimY, PictureBox Box, double PaceRight, double PaceUp, double PlannedRight, double PlannedUp, bool Capped);
+
+/// <summary>
 /// A move by an amount: the point of the picture (0..1 from the top left) to bring to the middle, as a click to move. The service sends it through
 /// <see cref="PtzStepChoice"/> with the camera's <c>ptz.move_mode</c>.
 /// </summary>
@@ -407,8 +440,11 @@ public sealed record AutotrackStop : AutotrackCommand
 /// The controller of one follow (1k D7): turns the target's offset from the middle of the picture into moves. It aims at where the target will be when the
 /// command takes effect: its last sighting carried forward by its age plus the camera's command delay, with the camera's own motion taken away.
 /// <list type="bullet">
-/// <item><b>Steps:</b> outside the dead zone, one step to the predicted point, the axes inside it left alone. No new step until the step time has passed, and no
-/// frame taken before the camera settled is acted on: it shows the picture mid-move.</item>
+/// <item><b>Steps</b> (and pulses): outside the dead zone, one step to the box's aim point as seen, with no lead by the tracker's velocity (2026-11-16: the
+/// AI host shifts its boxes by the motion planned, so on a camera that turns less than planned that velocity is a phantom against the turn), the axes inside
+/// it left alone. No new step until the step time has passed, and no frame taken before the camera settled (<see cref="AutotrackFigures.Settle"/> after it,
+/// longer for a large step) is acted on: it shows the picture mid-move. One follow's steps go no further than
+/// <see cref="AutotrackFigures.MostViewsAway"/> pictures from where it began unless the box is seen out that way.</item>
 /// <item><b>Continuous:</b> the image speed asked is the gain times the predicted offset plus the target's own (compensated) velocity, the derivative term:
 /// the camera keeps pace with the target and closes the gap. It is clamped to the camera's range and snapped to its nearest speed step, sent with a timeout
 /// and sent again before it runs out. Inside the dead zone the camera only keeps pace with a target that moves at least its slowest speed, and stops for one
@@ -417,7 +453,7 @@ public sealed record AutotrackStop : AutotrackCommand
 /// zoom brings the target's height into its band (<see cref="AutotrackFigures.HeightBand"/>); a lost target is zoomed out of fully, before the camera goes
 /// back.</item>
 /// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="AutotrackTuning.Narrowing"/>), with zoom on
-/// or off, where the zoom read is trusted (<see cref="Scaled"/>).</item>
+/// or off, where the zoom read is trusted and the curve was measured (<see cref="Scaled"/>).</item>
 /// </list>
 /// Pure: the caller gives the time.
 /// </summary>
@@ -429,6 +465,12 @@ public sealed class AutotrackController
 
     /// <summary>When the last step is over: its step time for a step, the end of its turn for a pulse.</summary>
     private DateTimeOffset? _stepDone;
+
+    /// <summary>How long after <see cref="_stepDone"/> a sighting is still taken as mid-move (<see cref="AutotrackFigures.Settle"/>, longer for a large step).</summary>
+    private TimeSpan _settle;
+
+    /// <summary>How far steps and pulses sent the camera since the follow began, in pictures at the widest zoom (right and up positive).</summary>
+    private (double Pan, double Tilt) _turned;
 
     private (double Pan, double Tilt)? _sent;
     private DateTimeOffset _sentAt;
@@ -546,10 +588,21 @@ public sealed class AutotrackController
         _zoom.Done = at;
     }
 
+    /// <summary>Why the last move was sent (the aim, the box, the velocity used, the motion planned), for the log; null when the last call sent no pan or tilt.</summary>
+    public AutotrackPlan? LastPlan { get; private set; }
+
+    /// <summary>
+    /// How far steps and pulses sent the camera from where the follow began, in pictures at the widest zoom, pan right and tilt up positive: an angle, the sum of
+    /// each step's planned turn taken back to the widest zoom by the measured curve (unmeasured, as the picture's shares). Planned, not measured: a camera that
+    /// turns less than planned is sent no further than this, which is what the safety cap needs.
+    /// </summary>
+    public (double Pan, double Tilt) Turned => _turned;
+
     /// <summary>The move for a fresh sighting of the target at <paramref name="now"/>, or null when the camera should carry on as it is.</summary>
     public AutotrackCommand? Next(TargetSighting target, DateTimeOffset now)
     {
         Save();
+        LastPlan = null;
         ArgumentNullException.ThrowIfNull(target);
         return _tuning.Mode == AutotrackMoveKind.Continuous ? NextVelocity(target, now) : NextStep(target, now);
     }
@@ -561,6 +614,7 @@ public sealed class AutotrackController
     public AutotrackCommand? Hold(DateTimeOffset now)
     {
         Save();
+        LastPlan = null;
         if (Moving(now))
         {
             return Stop(now);
@@ -610,19 +664,23 @@ public sealed class AutotrackController
         _stillFrom = saved.StillFrom;
         _zoom = saved.Zoom;
         ZoomLevel = saved.ZoomLevel;
+        _settle = saved.Settle;
+        _turned = saved.Turned;
+        LastPlan = null;
         _saved = null;
     }
 
-    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? StillFrom, ZoomState Zoom, double? ZoomLevel)? _saved;
+    private (ImageMotion[] Own, DateTimeOffset? StepDone, (double Pan, double Tilt)? Sent, DateTimeOffset SentAt, DateTimeOffset? StillFrom, ZoomState Zoom, double? ZoomLevel, TimeSpan Settle, (double Pan, double Tilt) Turned)? _saved;
 
-    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _stillFrom, _zoom, ZoomLevel);
+    private void Save() => _saved = ([.. _own], _stepDone, _sent, _sentAt, _stillFrom, _zoom, ZoomLevel, _settle, _turned);
 
     /// <summary>A zoom is under way, or the sighting was taken before it was over (it shows the picture mid-zoom).</summary>
     private bool Zooming(DateTimeOffset now, DateTimeOffset seen) => _zoom.Done is { } done && (now < done || seen < done);
 
     private AutotrackCommand? NextStep(TargetSighting target, DateTimeOffset now)
     {
-        if ((_stepDone is { } done && (now < done || target.At < done)) || Zooming(now, target.At))
+        // A sighting from before the camera settled shows the picture mid-move: nothing is sent on it.
+        if ((_stepDone is { } done && (now < done || target.At < done + _settle)) || Zooming(now, target.At))
         {
             return null;
         }
@@ -631,12 +689,22 @@ public sealed class AutotrackController
         (double x, double y) = (aim.X, aim.Y);
         bool panOut = aim.PanOut && !Blocked.Pan(x - 0.5);
         bool tiltOut = aim.TiltOut && !Blocked.Tilt(0.5 - y);
+        double wide = Widening();
+        bool panCapped = panOut && Capped(_turned.Pan, (x - 0.5) / wide, target, pan: true);
+        bool tiltCapped = tiltOut && Capped(_turned.Tilt, (0.5 - y) / wide, target, pan: false);
+        panOut &= !panCapped;
+        tiltOut &= !tiltCapped;
         if (!panOut && !tiltOut)
         {
             return Size(target, aim, now);
         }
 
         var step = new AutotrackStep(panOut ? Math.Clamp(x, 0, 1) : 0.5, tiltOut ? Math.Clamp(y, 0, 1) : 0.5);
+        double stepRight = step.X - 0.5;
+        double stepUp = 0.5 - step.Y;
+        _turned = (_turned.Pan + (stepRight / wide), _turned.Tilt + (stepUp / wide));
+        _settle = SettleFor(Math.Max(Math.Abs(stepRight), Math.Abs(stepUp)));
+        LastPlan = new AutotrackPlan(_tuning.Mode, x, y, target.Box, 0, 0, stepRight, stepUp, panCapped || tiltCapped);
         if (_tuning.Mode == AutotrackMoveKind.Pulses)
         {
             return NextPulse(step, now);
@@ -720,6 +788,7 @@ public sealed class AutotrackController
         double panSpeed = Math.Min(ImageSpeed(pan, panSpeeds), Room.Pan(pan) / seconds);
         double tiltSpeed = Math.Min(ImageSpeed(tilt, tiltSpeeds), Room.Tilt(tilt) / seconds);
         Record(new ImageMotion(from, from + AutotrackFigures.ContinuousTimeout, Math.Sign(pan) * panSpeed, Math.Sign(tilt) * tiltSpeed), now);
+        LastPlan = new AutotrackPlan(_tuning.Mode, aim.X, aim.Y, target.Box, target.Vx, -target.Vy, Math.Sign(pan) * panSpeed * seconds, Math.Sign(tilt) * tiltSpeed * seconds, false);
         return new AutotrackVelocity(pan, tilt, AutotrackFigures.ContinuousTimeout);
     }
 
@@ -730,6 +799,13 @@ public sealed class AutotrackController
     /// </summary>
     private AimPoint AimAt(TargetSighting target, DateTimeOffset now)
     {
+        if (_tuning.Mode != AutotrackMoveKind.Continuous)
+        {
+            // Steps and pulses never lead by the tracker's velocity (2026-11-16): the AI host shifts its boxes by the motion planned, so on a camera that
+            // turns less than planned a parked car reads as moving against the turn, and a step led by it ran the camera to the end of its range.
+            target = target with { Vx = 0, Vy = 0 };
+        }
+
         DateTimeOffset at = now + _tuning.CommandDelay;
         if (_tuning.Aim == AutotrackAim.Edges)
         {
@@ -882,16 +958,67 @@ public sealed class AutotrackController
     /// <list type="bullet">
     /// <item>the camera's response measurement saw the read move during a timed zoom (<see cref="AutotrackTuning.ZoomReadTrusted"/>, kept with its
     /// capabilities, so from the first move of every follow), or the read was seen to change during this follow;</item>
-    /// <item>and no zoom sent in this follow left the read unchanged (the read was seen not to follow the zoom).</item>
+    /// <item>and no zoom sent in this follow left the read unchanged (the read was seen not to follow the zoom);</item>
+    /// <item>and the camera's zoom curve was measured (<see cref="NarrowingCurve.Measured"/>): never by <see cref="PtzGeometry.ZoomGain"/>'s guess.</item>
     /// </list>
-    /// Else, and for a camera with no zoom (no zoom range, so no read), the widest zoom's speeds as they are. The narrowing for a level is the camera's
-    /// measured zoom curve (<see cref="AutotrackTuning.Narrowing"/>), else <see cref="PtzGeometry.ZoomGain"/>'s guess.
+    /// Else, and for a camera with no zoom (no zoom range, so no read), the widest zoom's speeds as they are.
     /// </summary>
     private IReadOnlyList<SpeedStep> Scaled(IReadOnlyList<SpeedStep> steps)
     {
-        bool trusted = (_tuning.ZoomReadTrusted || _zoom.Seen) && !_zoom.Frozen;
-        double narrowing = trusted ? _tuning.Narrowing.At(ZoomLevel) / _tuning.Narrowing.At(0) : 1;
+        double narrowing = Widening();
         return narrowing == 1 ? steps : [.. steps.Select(step => step with { ImageSpeed = step.ImageSpeed * narrowing })];
+    }
+
+    /// <summary>
+    /// How many times narrower the picture is now than at the widest zoom, by the camera's measured curve where the zoom read is trusted (<see cref="Scaled"/>);
+    /// else 1. The guess (1 + 7 x level) fits no camera well: a speed scaled by it over-claims the turn, and the over-claim reads as the target moving
+    /// (2026-11-16).
+    /// </summary>
+    private double Widening()
+    {
+        bool trusted = (_tuning.ZoomReadTrusted || _zoom.Seen) && !_zoom.Frozen && _tuning.Narrowing.Measured;
+        return trusted ? _tuning.Narrowing.At(ZoomLevel) / _tuning.Narrowing.At(0) : 1;
+    }
+
+    /// <summary>The settle after a step that turns <paramref name="size"/> of the picture on its larger axis: <see cref="AutotrackFigures.Settle"/> at least.</summary>
+    private TimeSpan SettleFor(double size)
+    {
+        TimeSpan grown = _tuning.StepTime * (AutotrackFigures.SettlePerStep * size / AutotrackFigures.SettleStep);
+        return grown > AutotrackFigures.Settle ? grown : AutotrackFigures.Settle;
+    }
+
+    /// <summary>
+    /// The safety cap (<see cref="AutotrackFigures.MostViewsAway"/>): a step of <paramref name="move"/> (pictures at the widest zoom, right or up positive) on an
+    /// axis already sent <paramref name="turned"/> from where the follow began is held back when it ends further than the cap that way, unless the sighting's
+    /// own box (as the detector saw it, no lead, no carry) shows the target out that way: the camera goes. Out is its aim point outside the dead zone; framing
+    /// by the edges, also its edge that way outside the safe area, but not an edge cut off at the end of the picture, whose end is not seen.
+    /// </summary>
+    private bool Capped(double turned, double move, TargetSighting target, bool pan)
+    {
+        if (move == 0 || Math.Sign(move) * (turned + move) <= AutotrackFigures.MostViewsAway)
+        {
+            return false;
+        }
+
+        (double x, double y) = MotionPredictor.Aim(target, _tuning.Aim);
+        double seen = pan ? x - 0.5 : 0.5 - y;
+        if (Math.Sign(seen) == Math.Sign(move) && Math.Abs(seen) > _tuning.DeadZone)
+        {
+            return false;
+        }
+
+        if (_tuning.Aim != AutotrackAim.Edges)
+        {
+            return true;
+        }
+
+        // The box's edge the way of the move, as a distance from the middle that way; within EdgeTouch of the picture's end it is cut off there.
+        PictureBox box = target.Box;
+        double edge = pan
+            ? (move > 0 ? box.Left + box.Width - 0.5 : 0.5 - box.Left)
+            : (move > 0 ? 0.5 - box.Top : box.Top + box.Height - 0.5);
+        bool cut = edge >= 0.5 - AutotrackFigures.EdgeTouch;
+        return cut || edge <= 0.5 - EdgeFraming.Margin(_tuning.DeadZone);
     }
 
     /// <summary>The shortest a step's motion is taken to last, for a camera whose step time is no longer than its delay.</summary>

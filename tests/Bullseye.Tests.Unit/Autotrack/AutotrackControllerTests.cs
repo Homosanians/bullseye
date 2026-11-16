@@ -78,8 +78,8 @@ public class AutotrackControllerTests
         DateTimeOffset during = T0 + tuning.StepTime - TimeSpan.FromMilliseconds(100);
         AutotrackCommand? early = controller.Next(Person(0.8, 0.5, during), during);
 
-        // After the step time, a frame taken before the camera settled is still ignored; one taken after it is acted on.
-        DateTimeOffset after = T0 + tuning.StepTime + TimeSpan.FromMilliseconds(100);
+        // After the step time and the settle, a frame taken before the camera settled is still ignored; one taken after it is acted on.
+        DateTimeOffset after = T0 + tuning.StepTime + AutotrackFigures.Settle + TimeSpan.FromMilliseconds(100);
         AutotrackCommand? stale = controller.Next(Person(0.8, 0.5, during), after);
         AutotrackCommand? fresh = controller.Next(Person(0.8, 0.5, after), after);
 
@@ -90,7 +90,7 @@ public class AutotrackControllerTests
     }
 
     [Fact]
-    public void Prediction_leads_by_age_plus_delay()
+    public void Prediction_leads_by_age_plus_delay_but_a_step_aims_at_the_box()
     {
         DateTimeOffset seen = T0;
         DateTimeOffset now = T0 + TimeSpan.FromMilliseconds(200);
@@ -99,10 +99,11 @@ public class AutotrackControllerTests
         (double x, double y) = MotionPredictor.Predict(walker, now + AutotrackFigures.CommandDelay);
         AutotrackStep step = Assert.IsType<AutotrackStep>(new AutotrackController(Steps).Next(walker, now));
 
-        // 200 ms old and 600 ms of delay: 0.8 s at 0.1 a second to the right and 0.05 a second up.
+        // 200 ms old and 600 ms of delay: 0.8 s at 0.1 a second to the right and 0.05 a second up. The controller leads by no tracker velocity (2026-11-16):
+        // the step goes to the box as seen.
         Assert.Equal(0.78, x, 6);
         Assert.Equal(0.46, y, 6);
-        Assert.Equal(0.78, step.X, 6);
+        Assert.Equal(0.7, step.X, 6);
     }
 
     [Fact]
@@ -164,11 +165,13 @@ public class AutotrackControllerTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void A_walker_stays_in_the_middle_third_70_percent_of_frames_in_steps_mode(int seed)
+    public void A_walker_stays_in_the_middle_third_60_percent_of_frames_in_steps_mode(int seed)
     {
         RigRun run = new VirtualPtzRig(new RigCamera(), seed).Run(TurningWalker, 32, Steps, [Crosser]);
 
-        Assert.True(run.MiddleThirdShare >= 0.7, $"middle third {run.MiddleThirdShare:P1}, in the picture {run.InPictureShare:P1}");
+        // 60%, not 70% (2026-11-16): a step aims at the box as seen, with no lead by the tracker's velocity, which on a camera that turns less than planned
+        // sent the camera after a parked car's phantom motion. A walker is a little behind the middle between steps; it never leaves the picture.
+        Assert.True(run.MiddleThirdShare >= 0.6, $"middle third {run.MiddleThirdShare:P1}, in the picture {run.InPictureShare:P1}");
         Assert.True(run.InPictureShare >= 0.95, $"in the picture {run.InPictureShare:P1}");
         Assert.Equal(1, run.Session.Target.TrackId);
         Assert.Equal(FollowState.Following, run.Session.State);
