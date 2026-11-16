@@ -705,6 +705,43 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         Assert.True(await held.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
+    [Fact]
+    public async Task A_pulse_a_script_gave_up_on_is_stopped_once_more_when_it_lands()
+    {
+        var landing = new TaskCompletionSource();
+        using (PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true))
+        {
+            script.MayStillLand(landing.Task);
+        }
+
+        await IdleAsync();
+        int before = _camera.Stops;
+        landing.SetResult();
+        await IdleAsync();
+
+        Assert.Equal(before + 1, _camera.Stops);
+    }
+
+    [Fact]
+    public async Task A_pulse_a_script_gave_up_on_does_not_stop_a_move_that_came_after_it_when_it_lands()
+    {
+        var landing = new TaskCompletionSource();
+        using (PtzScriptHandle script = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true))
+        {
+            script.MayStillLand(landing.Task);
+        }
+
+        await IdleAsync();
+        Assert.True(await Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None));
+        await IdleAsync();
+        int before = _camera.Stops;
+        landing.SetResult();
+        await IdleAsync();
+
+        // The person's move came after the script: the late landing is theirs to stop, not the box's.
+        Assert.Equal(before, _camera.Stops);
+    }
+
     // ---- sends that do not come back
 
     [Fact]

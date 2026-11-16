@@ -104,8 +104,17 @@ public sealed class PtzOptions
     /// </summary>
     public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>How long one call to a camera may take.</summary>
-    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(15);
+    /// <summary>
+    /// How long one call to a camera may take. Under <see cref="ScriptLimit"/> (2026-11-16: at 15 s a call inside a script outlived the script, and a slow camera's
+    /// click ended as "unreachable"), with a second to spare for a slow go-home answer.
+    /// </summary>
+    public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(9);
+
+    /// <summary>
+    /// How long opening a camera's PTZ may take: its clock read, the login and the node, which are several calls and slower than one move (2026-11-16 review:
+    /// kept at the 15 s every call had before). A single move keeps <see cref="CallLimit"/>.
+    /// </summary>
+    public TimeSpan OpenLimit { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>How long after a move's own timeout the camera is told to stop if no newer move came: a lost client must never leave a camera moving.</summary>
     public TimeSpan WatchdogGrace { get; init; } = TimeSpan.FromMilliseconds(250);
@@ -124,6 +133,27 @@ public sealed class PtzOptions
 
     /// <summary>The longest a script (a centering, a preset, home) holds the camera's loop. A script that is still there after that is cancelled and the loop goes on without it.</summary>
     public TimeSpan ScriptLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The longest click to move's chain (its opening, a step, its landing, its check, a retry, a pulse and its check) is given, in real time like its checks,
+    /// from the start of its script (2026-11-16: a camera that takes a step seconds late used up the whole <see cref="ScriptLimit"/> and the click ended in a
+    /// 504). Long enough for the fence camera's step (answered 6 to 9 s late) and its check. A chain cut by it answers what it saw: a step that landed and was
+    /// not judged yet counts as missed once, one still unanswered is no verdict; a later stage that would not fit is left to the next click. The lease is
+    /// renewed meanwhile.
+    /// </summary>
+    public TimeSpan ClickBudget { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The script limit of a click to move: its <see cref="ClickBudget"/>, a pulse's last stop (<see cref="StopSendTimeout"/>) and a margin, so that the budget
+    /// always ends the chain first. The scripts of the joystick's way stay at <see cref="ScriptLimit"/>.
+    /// </summary>
+    public TimeSpan ClickScriptLimit { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// The longest the picture check waits, after its wait, for a picture newer than the one there when the wait ended (real time): a camera the AI host decodes
+    /// at under one frame a second still gives one, and a slow AI host (a picture call may take a second) cannot hold the click.
+    /// </summary>
+    public TimeSpan PictureLimit { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// How long a PTZ view calibration holds the camera without a command (its start, step and click take the lease for this long): long enough for a person to
@@ -381,7 +411,7 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
     {
         try
         {
-            using var limit = new CancellationTokenSource(options.CallLimit, time);
+            using var limit = new CancellationTokenSource(options.OpenLimit, time);
             PtzPlan? reuse = PlanOf(cameraId, fingerprint);
             OpenedPtz? opened = await connect(target.WithReuse(reuse), limit.Token).ConfigureAwait(false);
             if (opened is null)
@@ -443,7 +473,7 @@ public sealed class PtzSessions(PtzConnect connect, TimeProvider time, PtzOption
     public async Task<PtzNode?> ReadNodeAsync(string cameraId, PtzTarget target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        using var limit = new CancellationTokenSource(options.CallLimit, time);
+        using var limit = new CancellationTokenSource(options.OpenLimit, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         using OpenedPtz? opened = await connect(target.WithReuse(null), linked.Token).ConfigureAwait(false);
         if (opened is null)

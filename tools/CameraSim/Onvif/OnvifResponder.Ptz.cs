@@ -27,8 +27,17 @@ public sealed partial class OnvifResponder
     /// <summary>One PTZ call. A camera with a <see cref="SimulatedPtz.MoveReplyDelay"/> takes a move at once and answers it late (only where the caller waits).</summary>
     private async Task<OnvifReply> HandlePtzAsync(string name, XElement call, bool wait, CancellationToken cancellation)
     {
-        OnvifReply reply = HandlePtz(name, call);
         TimeSpan delay = PtzState!.Behaviour.MoveReplyDelay;
+        if (wait && PtzState.Behaviour.MovesLandLate && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
+        {
+            // Taken late: the move lands after the delay whether or not the caller still waits for it, and only then is it answered.
+            Task<OnvifReply> landing = LandLateAsync(name, call, delay);
+            OnvifReply landed = await landing.WaitAsync(cancellation).ConfigureAwait(false);
+            Interlocked.Increment(ref _lateMovesAnswered);
+            return landed;
+        }
+
+        OnvifReply reply = HandlePtz(name, call);
         if (wait && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
         {
             await Task.Delay(delay, Clock, cancellation).ConfigureAwait(false);
@@ -38,7 +47,20 @@ public sealed partial class OnvifResponder
         return reply;
     }
 
+    private async Task<OnvifReply> LandLateAsync(string name, XElement call, TimeSpan delay)
+    {
+        await Task.Delay(delay, Clock).ConfigureAwait(false);
+        OnvifReply reply = HandlePtz(name, call);
+        Interlocked.Increment(ref _lateMovesLanded);
+        return reply;
+    }
+
     private int _lateMovesAnswered;
+
+    private int _lateMovesLanded;
+
+    /// <summary>How many moves of a camera with <see cref="SimulatedPtz.MovesLandLate"/> have landed, whether or not their caller still waited. For a test.</summary>
+    public int LateMovesLanded => Volatile.Read(ref _lateMovesLanded);
 
     /// <summary>How many moves of a camera with a <see cref="SimulatedPtz.MoveReplyDelay"/> it has answered (a caller that gave up is never answered). For a test.</summary>
     public int LateMovesAnswered => Volatile.Read(ref _lateMovesAnswered);
@@ -100,7 +122,7 @@ public sealed partial class OnvifResponder
                         return Ok("<tptz:ContinuousMoveResponse/>");
                     }
 
-                    state.MoveContinuous(new SimulatedPosition(vx, vy, Axis(velocity, "Zoom", "x")), timeout);
+                    state.MoveContinuous(new SimulatedPosition(vx, vy, Axis(velocity, "Zoom", "x")), behaviour.IgnoresMoveTimeout ? TimeSpan.FromHours(1) : timeout);
                     return Ok("<tptz:ContinuousMoveResponse/>");
                 }
 
