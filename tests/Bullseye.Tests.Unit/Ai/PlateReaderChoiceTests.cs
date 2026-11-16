@@ -149,7 +149,8 @@ public sealed class PlateReaderChoiceTests
 
         Assert.Equal(1, mongolian.Reads);
         Assert.Equal(finding.ValueJson, Assert.Single(models.Conclude([finding, finding])).ValueJson);
-        Assert.Equal("finder+fake-plate-ocr+easyocr-cyrillic-g2", models.Model);
+        // The job's model stays the finder's and the fixed-slot reader's, so installing the Cyrillic reader makes no Russian read stale.
+        Assert.Equal("finder+fake-plate-ocr", models.Model);
     }
 
     [Fact]

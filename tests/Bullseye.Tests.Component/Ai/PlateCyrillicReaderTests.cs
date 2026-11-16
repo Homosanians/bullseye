@@ -35,25 +35,30 @@ public sealed class PlateCyrillicReaderTests(ITestOutputHelper output)
         using ITier2Models today = Family(sequence: false).Load(default);
         using ITier2Models installed = Family(sequence: true).Load(default);
         var random = new Random(20261116);
-        int fitted = 0, exact = 0;
+        int fitted = 0, exact = 0, unfitted = 0, mongolian = 0;
         for (int i = 0; i < Count; i++)
         {
             string text = string.Concat(russian.Templates[i % 2].Select(set => set[random.Next(set.Length)]));
             Tier2Frame frame = Frame(Spaced(text, 6), 24 + (i % 25), random, """["ru-car", "mn-car"]""");
             Tier2Finding[] before = [.. today.Run(frame, default)];
             Tier2Finding[] after = [.. installed.Run(frame, default)];
-            Assert.Equal(before.Length, after.Length);
             if (before is [{ } read] && Format(read.ValueJson) == "ru-car")
             {
                 fitted++;
                 exact += Text(read.ValueJson) == text ? 1 : 0;
-                Assert.Equal(read.ValueJson, after[0].ValueJson);
+                Assert.Equal(read.ValueJson, Assert.Single(after).ValueJson);
                 Assert.Equal(read.Confidence, after[0].Confidence);
+                continue;
             }
+
+            // A Russian plate cct-xs-v2 fits no format is put to the Cyrillic reader: it must not come back as a Mongolian plate.
+            unfitted++;
+            mongolian += after is [{ } other] && Format(other.ValueJson) == "mn-car" ? 1 : 0;
         }
 
-        output.WriteLine($"ru-car: {fitted}/{Count} fitted by cct-xs-v2, {exact} exact; each read the same with the Cyrillic reader installed");
+        output.WriteLine($"ru-car: {fitted}/{Count} fitted by cct-xs-v2, {exact} exact, each read the same with the Cyrillic reader installed; of the {unfitted} unfitted, {mongolian} read as mn-car");
         Assert.True(fitted > Count / 2, $"{fitted} of {Count} fitted.");
+        Assert.Equal(0, mongolian);
     }
 
     /// <summary>Mongolian-shaped plates of Latin-twin letters: cct-xs-v2 cannot read the format, so the Cyrillic reader reads them.</summary>

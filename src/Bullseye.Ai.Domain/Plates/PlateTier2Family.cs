@@ -178,9 +178,12 @@ public sealed class PlateTier2Family : ITier2Family
         // fails before its end leaves nothing behind.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
-        public string Model { get; } = string.Join('+', [stages.Finder.Model, stages.Reader.Model, .. stages.SequenceReaders.Select(reader => reader.Model)]);
+        // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale (D15), so a CTC
+        // reader installed for another script must not make every Russian read stale. A read the CTC reader made is recorded under them
+        // too, until a finding can name its own reader.
+        public string Model { get; } = stages.Finder.Model + "+" + stages.Reader.Model;
 
-        public string ModelVersion { get; } = string.Join('+', [stages.Finder.ModelVersion, stages.Reader.ModelVersion, .. stages.SequenceReaders.Select(reader => reader.ModelVersion)]);
+        public string ModelVersion { get; } = stages.Finder.ModelVersion + "+" + stages.Reader.ModelVersion;
 
         public string Device { get; } = stages.Finder.Device == stages.Reader.Device ? stages.Finder.Device : stages.Finder.Device + "+" + stages.Reader.Device;
 
