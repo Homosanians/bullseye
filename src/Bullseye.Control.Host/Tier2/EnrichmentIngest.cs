@@ -24,7 +24,10 @@ namespace Bullseye.Control.Host.Tier2;
 /// and its folded form is the search key (<see cref="EnrichmentText"/>). Its crop is a file of the crop store; the job's best read also
 /// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
-/// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
+/// reads better (higher confidence). For a module that pools its frames (<see cref="ModuleTier2.ConsensusKey"/>) the event takes a job's
+/// consensus read over its surer voted one, which is kept as the raw record and drives nothing; of two consensus reads one not low wins,
+/// then the one of more frames, a tie to the later. A read whose value says it fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/> true) is
+/// low whatever its confidence. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
@@ -118,12 +121,12 @@ public sealed class EnrichmentIngest : ITier2Results
         }
 
         double least = Tier2Enqueuer.LeastConfidence(_tier2, _settings?.Resolve(row.CameraId).Settings ?? BuiltInDefaults.Settings);
-        List<(Wire.Enrichment Wire, string? Text, string Value)> reads = [];
+        List<(Wire.Enrichment Wire, string? Text, string Value, bool Low)> reads = [];
         foreach (Wire.Enrichment read in reply.Enrichments)
         {
             if (read.Kind == _tier2.Kind && Parse(read.ValueJson, read.Confidence < least) is { } parsed)
             {
-                reads.Add((read, parsed.Text, parsed.Value));
+                reads.Add((read, parsed.Text, parsed.Value, parsed.Low));
             }
         }
 
@@ -132,34 +135,47 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
+        // The job's consensus read when it sent one (the most frames, a tie to the later). Without one (a module that pools nothing, a CTC
+        // reader's vote, a pooled read that was junk) the surest read leads, as before the consensus.
+        int[] frames = [.. reads.Select(read => _tier2.ConsensusOf(read.Value))];
         int best = 0;
         for (int i = 1; i < reads.Count; i++)
         {
-            if (reads[i].Wire.Confidence > reads[best].Wire.Confidence)
+            if (frames.Any(count => count > 0) ? frames[i] >= frames[best] && frames[i] > 0 : reads[i].Wire.Confidence > reads[best].Wire.Confidence)
             {
                 best = i;
             }
         }
 
+        // Reads of one picture (the plates' vote and its consensus) share one crop file: a job stores each picture once, with the context
+        // beside it when the read the event names is one of them.
+        int[] owner = [.. Enumerable.Range(0, reads.Count).Select(i => Enumerable.Range(0, i + 1).First(j => SamePicture(reads[j].Wire, reads[i].Wire)))];
         var rows = new List<Enrichment>(reads.Count);
         try
         {
+            var written = new Dictionary<int, string?>();
             for (int i = 0; i < reads.Count; i++)
             {
-                (Wire.Enrichment read, string? text, string value) = reads[i];
+                (Wire.Enrichment read, string? text, string value, _) = reads[i];
                 string id = ReadIdOf(job.Id, i);
-                string? crop = read.CropJpeg.IsEmpty
-                    ? null
-                    : _crops.Write(_module.Id, row.CameraId, row.Start, id, read.CropJpeg.Span, i == best ? read.ContextJpeg.Span : default);
+                if (!written.TryGetValue(owner[i], out string? crop))
+                {
+                    bool context = owner[i] == owner[best];
+                    crop = read.CropJpeg.IsEmpty
+                        ? null
+                        : _crops.Write(_module.Id, row.CameraId, row.Start, id, read.CropJpeg.Span, context ? reads[best].Wire.ContextJpeg.Span : default);
+                    written[owner[i]] = crop;
+                }
+
                 rows.Add(new Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, read.Model, read.ModelVersion, value,
                     read.Confidence, text is null ? null : EnrichmentText.Fold(text), crop,
                     read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : null, _time.GetUtcNow(),
-                    EnrichmentWindows.Of(read.CropWindow, i == best ? read.ContextWindow : null).Text));
+                    EnrichmentWindows.Of(read.CropWindow, owner[i] == owner[best] ? reads[best].Wire.ContextWindow : null).Text));
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            _crops.Delete([.. rows.Select(each => each.CropRef).OfType<string>()]);
+            _crops.Delete([.. rows.Select(each => each.CropRef).OfType<string>().Distinct()]);
             ControlLog.EnrichmentNotStored(_logger, _module.Id, row.CameraId, error.GetType().Name);
             throw;
         }
@@ -170,15 +186,19 @@ public sealed class EnrichmentIngest : ITier2Results
         }
 
         Enrichment chosen = rows[best];
-        bool low = chosen.Confidence < least;
+        bool low = reads[best].Low;
         if (_logger.IsEnabled(LogLevel.Information))
         {
             string redacted = reads[best].Text is { } text ? EnrichmentText.Redact(text) : "-";
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value));
+        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value), frames[best]);
     }
+
+    /// <summary>Whether two reads of a job show one picture: the same moment and the same crop.</summary>
+    private static bool SamePicture(Wire.Enrichment one, Wire.Enrichment other) =>
+        one.AtUnixMs == other.AtUnixMs && one.CropJpeg.Span.SequenceEqual(other.CropJpeg.Span) && one.CropWindow.SequenceEqual(other.CropWindow);
 
     /// <summary>Whether a read's value says its reader is not calibrated: the module's <see cref="ModuleTier2.CalibratedKey"/> is false in it.</summary>
     private bool Uncalibrated(string value) =>
@@ -201,17 +221,26 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
-    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody.
+    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody. Better is, for a module that pools its frames,
+    /// a consensus read over a read that is none (never the other way); of two consensus reads, one that is not low (sure, and of a format)
+    /// over a low one, then the one of more frames (<paramref name="frames"/>), a tie to the later. So a smaller, lower or unknown-format
+    /// consensus never replaces a better one. Without consensus reads, the surer read.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, reindex, uncalibrated);
+            EventLocked(row, read, text, low, reindex, uncalibrated, frames);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
+    /// <summary>How many frames the read an event names pooled (0 for none, or a read gone).</summary>
+    private int HeldFrames(BoxEvent held, string objectId) =>
+        _tier2.ConsensusKey is null || !held.Data.TryGetValue(EnrichmentData, out string? id)
+            ? 0
+            : _enrichments.ForObject(objectId, _module.Id).FirstOrDefault(each => each.Id == id) is { } read ? _tier2.ConsensusOf(read.Value) : 0;
+
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -264,7 +293,12 @@ public sealed class EnrichmentIngest : ITier2Results
 
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-        if (reindex || (read.Confidence ?? 0) > heldConfidence)
+        int heldFrames = reindex ? 0 : HeldFrames(held, row.Id);
+        bool heldLow = held.Data.GetValueOrDefault(LowData) == "true";
+        bool better = frames > 0 || heldFrames > 0
+            ? frames > 0 && (heldFrames == 0 || (!low, frames).CompareTo((!heldLow, heldFrames)) >= 0)
+            : (read.Confidence ?? 0) > heldConfidence;
+        if (reindex || better)
         {
             // The better text is matched again: its lists replace the held ones.
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });
@@ -289,7 +323,7 @@ public sealed class EnrichmentIngest : ITier2Results
     /// The read's value as stored: the module's JSON with <c>low</c> set and, for a module with text, its text normalized. Null when it is
     /// not a JSON object, or a module with text sent none.
     /// </summary>
-    private (string? Text, string Value)? Parse(string valueJson, bool low)
+    private (string? Text, string Value, bool Low)? Parse(string valueJson, bool low)
     {
         JsonObject value;
         try
@@ -318,7 +352,9 @@ public sealed class EnrichmentIngest : ITier2Results
             value["text"] = text;
         }
 
+        // A read that fitted no format is low at its own confidence: it is kept and searchable, and never alerts.
+        low |= _tier2.Unfitted(value);
         value["low"] = low;
-        return (text, value.ToJsonString());
+        return (text, value.ToJsonString(), low);
     }
 }

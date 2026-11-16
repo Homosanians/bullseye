@@ -12,6 +12,18 @@ public static class PlateModule
     /// <summary>Its enrichments' kind (the manifest's <c>tier2.kind</c>).</summary>
     public const string Kind = "plate";
 
+    /// <summary>
+    /// The key of a consensus read's value (the manifest's <c>tier2.consensusKey</c>): how many frames were pooled into it
+    /// (<see cref="PlateConsensus"/>). A read without it is a frame's or the vote's, kept as the raw record.
+    /// </summary>
+    public const string ConsensusKey = "consensus";
+
+    /// <summary>
+    /// The key of a read's value that is true when it fitted no format (the manifest's <c>tier2.unfittedKey</c>): the ingest keeps it low at
+    /// its own confidence.
+    /// </summary>
+    public const string UnfittedKey = "unfitted";
+
     /// <summary>The setting of the least plate height, in the main frame's pixels of the detector's box (<c>plates.min_height</c>).</summary>
     public const string MinHeightSetting = "plates.min_height";
 

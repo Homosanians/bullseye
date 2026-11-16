@@ -46,8 +46,11 @@ internal sealed record AnalysisBenchRig(
     TimeProvider Time,
     GpuFigures? Gpu = null);
 
-/// <summary>One job's figures.</summary>
-internal sealed record BenchJob(string State, string Reason, double WallSeconds, double InModelsSeconds, double CpuSeconds, IReadOnlyList<string> Formats);
+/// <summary>One job's figures: the formats of its reads, and apart from them those of its consensus reads (the plates' pooled read).</summary>
+internal sealed record BenchJob(string State, string Reason, double WallSeconds, double InModelsSeconds, double CpuSeconds, IReadOnlyList<string> Formats)
+{
+    public IReadOnlyList<string> ConsensusFormats { get; init; } = [];
+}
 
 /// <summary>A run's figures, as printed.</summary>
 internal sealed record BenchFigures(
@@ -242,7 +245,10 @@ public static class AnalysisBench
                     reply.WallSeconds,
                     reply.AcceleratorSeconds,
                     (rig.ProcessCpu() - cpu).TotalSeconds,
-                    [.. reply.Enrichments.Select(enrichment => FormatOf(enrichment.ValueJson))]));
+                    [.. reply.Enrichments.Where(enrichment => !Pooled(enrichment.ValueJson)).Select(enrichment => FormatOf(enrichment.ValueJson))])
+                {
+                    ConsensusFormats = [.. reply.Enrichments.Where(enrichment => Pooled(enrichment.ValueJson)).Select(enrichment => FormatOf(enrichment.ValueJson))],
+                });
             }
 
             loaded = rig.Resident();
@@ -340,8 +346,30 @@ public static class AnalysisBench
             output.WriteLine($"| reasons | {reasons} |");
         }
 
-        string formats = string.Join(", ", jobs.SelectMany(job => job.Formats).GroupBy(format => format, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => $"{group.Key} {group.Count()}"));
+        string formats = Counted(jobs.SelectMany(job => job.Formats));
         output.WriteLine($"| reads by format (no text) | {(formats.Length > 0 ? formats : "none")} |");
+        string pooled = Counted(jobs.SelectMany(job => job.ConsensusFormats));
+        if (pooled.Length > 0)
+        {
+            output.WriteLine($"| consensus reads by format (no text) | {pooled} |");
+        }
+    }
+
+    private static string Counted(IEnumerable<string> formats) =>
+        string.Join(", ", formats.GroupBy(format => format, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => $"{group.Key} {group.Count()}"));
+
+    /// <summary>Whether a read is a consensus read (its value has <see cref="Domain.Plates.PlateModule.ConsensusKey"/>).</summary>
+    private static bool Pooled(string valueJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(valueJson);
+            return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty(Domain.Plates.PlateModule.ConsensusKey, out _);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>A read's format id from its value, never its text: <c>unknown</c> when it names none.</summary>

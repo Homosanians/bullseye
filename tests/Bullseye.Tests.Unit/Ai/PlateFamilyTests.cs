@@ -47,7 +47,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
         Assert.Equal(2, conclusion.Finding);
@@ -81,19 +81,20 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
-    public void A_read_of_no_format_is_kept_as_unknown_and_held_below_any_confidence_setting()
+    public void A_read_of_no_format_is_kept_as_unknown_at_its_own_confidence()
     {
         // Invented text with Q, which no Russian plate has, read surely.
         var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.95)] };
         using ITier2Models models = family.Load(default);
 
         Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude([read]));
+        Tier2Conclusion conclusion = Voted(models.Conclude([read]));
 
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", read.ValueJson);
-        Assert.Equal(PlateTier2Family.UnknownFormatConfidence, read.Confidence);
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", conclusion.ValueJson);
-        Assert.True(conclusion.Confidence < SettingLimits.MinPlateConfidence);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", read.ValueJson);
+        // Its own confidence, not held down: the ingest marks it low by its format (unknown), whatever the setting.
+        Assert.Equal(0.95, read.Confidence, 6);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", conclusion.ValueJson);
+        Assert.Equal(0.95, conclusion.Confidence, 6);
     }
 
     [Fact]
@@ -108,7 +109,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
         Assert.Equal(1, conclusion.Finding);
@@ -126,7 +127,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car", "zy-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"12QW","format":"zy-car","country":"ZY"}""", conclusion.ValueJson);
         Assert.Equal(0, conclusion.Finding);
@@ -203,7 +204,7 @@ public sealed class PlateFamilyTests
         Assert.Empty(models.Run(Frame(minHeight: "24"), default));
         Tier2Finding kept = Assert.Single(models.Run(Frame(minHeight: "24"), default));
 
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", kept.ValueJson);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", kept.ValueJson);
     }
 
     [Fact]
@@ -272,6 +273,15 @@ public sealed class PlateFamilyTests
         Assert.Equal(2, boxes.Count);
         Assert.Equal(new PixelRect(300, 400, 100, 40), boxes[0].Rect);
         Assert.Equal(new PixelRect(120, 240, 100, 30), boxes[1].Rect);
+    }
+
+    /// <summary>A job's voted read, the raw record, which comes first; the consensus follows it (<see cref="PlateConsensusFamilyTests"/>).</summary>
+    internal static Tier2Conclusion Voted(IReadOnlyList<Tier2Conclusion> concluded)
+    {
+        Assert.Equal(2, concluded.Count);
+        Assert.DoesNotContain($"\"{PlateModule.ConsensusKey}\"", concluded[0].ValueJson, StringComparison.Ordinal);
+        Assert.Contains($"\"{PlateModule.ConsensusKey}\":", concluded[1].ValueJson, StringComparison.Ordinal);
+        return concluded[0];
     }
 
     private static Tier2Frame Frame(string minHeight, string? formats = null)

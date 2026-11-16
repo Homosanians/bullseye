@@ -60,8 +60,9 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
             var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
             IReadOnlyList<Tier2Finding> found = models.Run(new Tier2Frame(frame, area, frame.At), default);
             IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
-            string text = concluded is [{ } read] ? Text(read.ValueJson) : string.Empty;
-            if (concluded is [{ } kept])
+            // The consensus row, which the event, lists and alerts follow (the vote, first, is the raw record).
+            string text = concluded is [_, { } read] ? Text(read.ValueJson) : string.Empty;
+            if (concluded is [_, { } kept])
             {
                 reads.Add((kept.Confidence, text == sample.Text));
             }
@@ -72,7 +73,8 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
 
         output.WriteLine($"exact {exact}/{Count} (measured: {MeasuredExact}), folded {folded}/{Count} (measured: {MeasuredFolded}) on {models.Device}");
 
-        // plates.min_confidence against the read's confidence (the lowest character's; an unknown-format read is held below 0.5).
+        // plates.min_confidence against the consensus read's confidence (the lowest character's; an unknown-format read is marked low by its
+        // format at ingest since 2026-11-16, no longer held below 0.5 here, so these figures want measuring again).
         // cct-xs-v1 without formats (2026-11-10, CPU): 0.50 kept 417 (83 % right), 0.60 kept 395 (86 %), 0.90 kept 330 (91 %).
         // cct-xs-v2 with the made-up formats (2026-11-10, CPU): 0.50 kept 343 (342 right), 0.60 kept 340 (339), 0.70 kept 337 (336),
         // 0.80 kept 330 (all right), 0.90 kept 318 (all), 0.95 kept 308 (all). The default (0.6) is the owner's call.

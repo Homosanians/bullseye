@@ -21,6 +21,12 @@ public static class Tier2Tracks
     /// <summary>How far past the confirmation the first pass reads (D8).</summary>
     public static readonly TimeSpan FirstPassAfter = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// How far after the earliest second-pass moment another may lie to be read in its job, for a module that pools its frames: one farther
+    /// (a car parked for long) stays a job of its own, so no job's read grant spans a long stay.
+    /// </summary>
+    public static readonly TimeSpan PooledSpan = TimeSpan.FromSeconds(30);
+
     /// <summary>True for a track the module reads: one of its labels, and not weak.</summary>
     public static bool Wanted(ModuleTier2 tier2, string? label, bool weak)
     {
