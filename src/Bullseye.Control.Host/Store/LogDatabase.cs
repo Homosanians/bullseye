@@ -438,6 +438,21 @@ public sealed class LogDatabase : IDisposable
         """
         CREATE INDEX smart_search_scenes_by_end ON smart_search_scenes (to_ms, camera_id);
         """,
+
+        // Phase 1g Task 11: what a module's handling of privacy mask changes last did on each camera (MaskChangeStore), so a change made
+        // while the box was down, or one whose handling failed, is handled at the next start: the masks' revision and polygons it handled
+        // last, a count of answers stored since with masks it had not handled (dirty), and the re-index run it queued last, which the next
+        // change cancels. A core table keyed by the module, like the tier-2 queue's rows.
+        """
+        CREATE TABLE mask_changes (
+            module TEXT NOT NULL,
+            camera_id TEXT NOT NULL,
+            revision TEXT NOT NULL DEFAULT '',
+            masks TEXT NOT NULL DEFAULT '[]',
+            dirty INTEGER NOT NULL DEFAULT 0,
+            run_id TEXT,
+            PRIMARY KEY (module, camera_id)) WITHOUT ROWID;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

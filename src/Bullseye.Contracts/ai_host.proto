@@ -280,6 +280,9 @@ message Tier2Reply {
   // AI load (2026-11-15): the module's own figures after the job, at most 8, by the ids its manifest declares. The AI host passes
   // them on unread; the control host keeps only declared ids with finite values and drops the rest.
   repeated ModuleFigure figures = 8;
+  // 1g Task 11: the job's mask_revision, sent back on every answer, so the control host stores what the frames were masked with and
+  // lets go of an answer made with masks the camera no longer has.
+  string mask_revision = 9;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read

@@ -127,6 +127,30 @@ public sealed class Tier2MaskAndTextTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_answer_names_the_mask_revision_its_job_ran_with()
+    {
+        // 1g Task 11: the control host stores what the job was masked with, not what the camera has when the answer comes back.
+        Tier2Job run = Job(moments: [1000]);
+        run.MaskRevision = "rev-2";
+        run.JobId = "job-2";
+        Tier2Job skipped = Job(moments: [1000, 2000]);
+        skipped.PrivacyMasks.Add(Polygon(0f, 0f, 0.5f, 0f, 0.5f, 1f, 0f, 1f));
+        skipped.MaskRevision = "rev-3";
+        skipped.JobId = "job-3";
+        Tier2Job refused = Job(moments: [1000]);
+        refused.Module = "nothing_known";
+        refused.MaskRevision = "rev-4";
+        refused.JobId = "job-4";
+
+        Assert.Equal("rev-2", (await _executor.RunAsync(run, default)).MaskRevision);
+        Tier2Reply masked = await _executor.RunAsync(skipped, default);
+        Assert.Equal((Tier2Reasons.SkippedMasked, "rev-3"), (masked.Reason, masked.MaskRevision));
+        Tier2Reply refusal = await _executor.RunAsync(refused, default);
+        Assert.Equal((Tier2States.Refused, "rev-4"), (refusal.State, refusal.MaskRevision));
+        Assert.Equal(string.Empty, (await _executor.RunAsync(Job(moments: [1000]), default)).MaskRevision);
+    }
+
+    [Fact]
     public async Task An_older_control_host_without_masks_still_runs_jobs()
     {
         Tier2Reply reply = await _executor.RunAsync(Job(moments: [1000]), default);

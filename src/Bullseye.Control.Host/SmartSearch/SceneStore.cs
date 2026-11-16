@@ -209,6 +209,44 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         return ids;
     }
 
+    /// <summary>
+    /// Deletes the camera's scenes made with other privacy masks than <paramref name="maskRevision"/> (1g Task 11: a mask drawn, changed
+    /// or removed), with their vectors, in one transaction; returns them, so the index can drop them and their hours be read again.
+    /// </summary>
+    public IReadOnlyList<Scene> DeleteOtherMasks(string cameraId, string maskRevision)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(maskRevision);
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand vectors = connection.CreateCommand())
+            {
+                vectors.Transaction = transaction;
+                vectors.CommandText = """
+                    DELETE FROM embeddings WHERE owner_kind = 'scene' AND owner_id IN (
+                        SELECT id FROM smart_search_scenes WHERE camera_id = $camera AND mask_revision <> $mask);
+                    """;
+                vectors.Parameters.AddWithValue("$camera", cameraId);
+                vectors.Parameters.AddWithValue("$mask", maskRevision);
+                vectors.ExecuteNonQuery();
+            }
+
+            using SqliteCommand scenes = connection.CreateCommand();
+            scenes.Transaction = transaction;
+            scenes.CommandText = $"DELETE FROM smart_search_scenes WHERE camera_id = $camera AND mask_revision <> $mask RETURNING {Columns};";
+            scenes.Parameters.AddWithValue("$camera", cameraId);
+            scenes.Parameters.AddWithValue("$mask", maskRevision);
+            var gone = new List<Scene>();
+            using SqliteDataReader reader = scenes.ExecuteReader();
+            while (reader.Read())
+            {
+                gone.Add(Read(reader));
+            }
+
+            return (IReadOnlyList<Scene>)gone;
+        });
+    }
+
     private static Scene Read(SqliteDataReader reader) => new(
         reader.GetString(0),
         reader.GetString(1),

@@ -148,7 +148,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// </summary>
     public Func<string, string, double?>? SceneExtendOf { get; init; }
 
-    /// <summary>The camera's privacy masks' revision, by camera: what the scene's frame was masked with. Without it, empty.</summary>
+    /// <summary>
+    /// The camera's privacy masks' revision now, by camera (1g Task 11). An answer whose frames were masked with another (its reply's
+    /// <c>mask_revision</c>; the masks changed while the job ran) is let go: what a mask drawn later removes is never written after it.
+    /// Without it, every answer is taken.
+    /// </summary>
     public Func<string, string>? MaskRevision { get; init; }
 
     /// <summary>
@@ -156,6 +160,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// must not throw.
     /// </summary>
     public Action<string>? SceneChanged { get; init; }
+
+    /// <summary>
+    /// Raised with the camera and the mask revision of every object answer stored (1g Task 11), so the mask change handling can tell an
+    /// object made with masks it has not handled. Must be quick and must not throw.
+    /// </summary>
+    public event Action<string, string>? ObjectAnswerWritten;
 
     /// <summary>
     /// What <see cref="SceneChanged"/> is in the host: the scene's rows read into the vector index again (D12), so a scene added, or
@@ -190,6 +200,13 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(reply);
+        if (MaskRevision?.Invoke(job.CameraId) is { } current && current != reply.MaskRevision)
+        {
+            // Made with masks the camera no longer has: the mask change has removed (or will remove) what they let through.
+            ControlLog.AnswerOfOtherMasksLetGo(_logger, _module.Id, job.CameraId);
+            return;
+        }
+
         if (job.ObjectId is null)
         {
             Scene(job, reply);
@@ -271,7 +288,81 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
+        if (MasksChangedSince(job.CameraId, reply, out _))
+        {
+            // The masks changed while this was written, after the check above: the mask change may have looked before it was there.
+            Clear(objectId);
+            return;
+        }
+
+        ObjectAnswerWritten?.Invoke(job.CameraId, reply.MaskRevision);
+
         Event(row, reindex);
+    }
+
+    /// <summary>
+    /// Whether the camera's masks are no longer those the answer was made with, read again after it was written. A mask change forgets
+    /// the old masks before it is handled, so a write that still reads the old revision here is seen by the handling; one that reads the
+    /// new revision undoes itself, whichever comes first.
+    /// </summary>
+    private bool MasksChangedSince(string cameraId, Wire.Tier2Reply reply, out string current)
+    {
+        current = MaskRevision?.Invoke(cameraId) ?? reply.MaskRevision;
+        if (current == reply.MaskRevision)
+        {
+            return false;
+        }
+
+        ControlLog.AnswerOfOtherMasksLetGo(_logger, _module.Id, cameraId);
+        return true;
+    }
+
+    /// <summary>Deletes the camera's scenes of other masks than its current ones, written while the masks changed, and the index drops them.</summary>
+    private void DropScenesOfOtherMasks(SceneStore scenes, string cameraId, string current)
+    {
+        IReadOnlyList<Scene> gone = scenes.DeleteOtherMasks(cameraId, current);
+        if (gone.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Index?.Remove(SceneOwnerKind, [.. gone.Select(scene => scene.Id)]);
+        }
+#pragma warning disable CA1031 // The scenes are gone: the index's failure is logged and the index catches up when it is next built.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the object's rows and vectors of the module, the index drops them, and its appearance event is emptied, so it names
+    /// nothing that is gone (1g Task 11: the object lay under a mask drawn later). False when the object is gone.
+    /// </summary>
+    public bool Clear(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        if (_objects.Find(objectId) is not { } row || !_enrichments.WriteAnswer(objectId, _module.Id, AttributeKind, [], VectorKind, [], replace: true))
+        {
+            return false;
+        }
+
+        try
+        {
+            Index?.Remove(OwnerKind, [objectId]);
+        }
+#pragma warning disable CA1031 // The rows are gone: the index's failure is logged and the index catches up when it is next built.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
+
+        Event(row, reindex: true, clearing: true);
+        return true;
     }
 
     /// <summary>
@@ -279,7 +370,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene
     /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
     /// moves to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the
-    /// job's wall time and the masks' revision. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
+    /// job's wall time and the revision of the masks its frame was masked with (the reply's); a scene of other masks is never extended. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
     /// </summary>
     private void Scene(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
@@ -296,7 +387,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
-        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From
+        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From && latest.MaskRevision == reply.MaskRevision
             && SceneExtendOf?.Invoke(model, version) is { } least
             && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
             && SceneExtend.Extends(previous.Vector, vector, least))
@@ -307,10 +398,15 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
                 SceneChanged?.Invoke(latest.Id);
             }
 
+            if (MasksChangedSince(job.CameraId, reply, out string masks))
+            {
+                DropScenesOfOtherMasks(scenes, job.CameraId, masks);
+            }
+
             return;
         }
 
-        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, MaskRevision?.Invoke(job.CameraId) ?? string.Empty,
+        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
             (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
         if (scenes.Add(scene, vector))
         {
@@ -318,6 +414,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         SceneOrigins?.Forget(job.Id);
+        if (MasksChangedSince(job.CameraId, reply, out string now))
+        {
+            DropScenesOfOtherMasks(scenes, job.CameraId, now);
+        }
     }
 
     /// <summary>Takes an ended track for its direction; never blocks and never throws (called under the results ingest's lock).</summary>
@@ -398,18 +498,19 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// Makes the track's event from its attribute rows, or rewrites it when what it names changed: the read and the write under one lock,
     /// so of two answers at once the later read sees both. A re-index always rewrites it.
     /// </summary>
-    private void Event(ObjectRow row, bool reindex)
+    private void Event(ObjectRow row, bool reindex, bool clearing = false)
     {
         lock (_eventGate)
         {
-            EventLocked(row, reindex);
+            EventLocked(row, reindex, clearing);
         }
     }
 
-    private void EventLocked(ObjectRow row, bool reindex)
+    private void EventLocked(ObjectRow row, bool reindex, bool clearing)
     {
         (string source, string kind) = _tier2.EventParts;
-        if (!Records(row.CameraId, source, kind))
+        // Clearing empties an event made before its kind was switched off: what it names is gone either way.
+        if (!clearing && !Records(row.CameraId, source, kind))
         {
             return;
         }

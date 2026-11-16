@@ -947,6 +947,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The vector index could not read an object's stored vectors again ({ErrorType}); the object may be missing from vector search until the index is next built")]
     public static partial void VectorIndexNotRefreshed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "A {Module} answer on {Camera} was made with privacy masks the camera no longer has; it was let go")]
+    public static partial void AnswerOfOtherMasksLetGo(ILogger logger, string module, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Privacy masks changed on {Camera}: {Scenes} scenes and {Objects} objects made under them were removed; re-index queued: {Reindex}")]
+    public static partial void MaskChangeHandled(ILogger logger, string camera, int scenes, int objects, bool reindex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "What the module made under the privacy masks of {Camera} could not be removed ({ErrorType}); it is tried again shortly")]
+    public static partial void MaskChangeNotHandled(ILogger logger, string camera, string errorType);
+
     // The alert rule and the camera events that wake the detector.
     [LoggerMessage(Level = LogLevel.Information, Message = "The detector's {Label} on {Camera} alerted in zone {Zone}")]
     public static partial void DetectorAlerted(ILogger logger, string camera, string label, string zone);
