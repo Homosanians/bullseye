@@ -1385,6 +1385,14 @@ public static class FiltersApi
             return;
         }
 
+        // Only for a user who may use the conditions while their module is on: no one else makes the worker read, or pushes kept sentences out.
+        if (context.RequestServices.GetService<Modules.ModuleRegistry>() is not { } registry
+            || Modules.ModuleGate.FeatureNotViewed(context.Principal(), Modules.ModuleGate.KindsOf(conditions), registry) is not null
+            || Modules.ModuleGate.ConditionsRefusal(context.RequestServices, conditions) is not null)
+        {
+            return;
+        }
+
         foreach (string text in Sentences(conditions.All).Distinct(StringComparer.Ordinal))
         {
             await reader.ReadAsync(text, context.RequestAborted).ConfigureAwait(false);

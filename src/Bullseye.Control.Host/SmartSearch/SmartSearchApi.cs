@@ -404,7 +404,8 @@ public static class SmartSearchApi
                 : notRead is null ? search.Ranked(read, split.Rest, limit, scenes: !others)
                 : fallback ? search.Newest(limit)
                 : [];
-            foreach ((string model, string version, string why) in read.Unread)
+            // Unread pairs are named only beside a read one: when none was read, textNotRead already says so.
+            foreach ((string model, string version, string why) in read.Unread.Where(pair => notRead is null || pair.Why == SentenceRead.NotIndexed))
             {
                 notSearched.AddRange(Spans(services, module.Id, model, version, scope, from, to, why));
             }
@@ -443,7 +444,7 @@ public static class SmartSearchApi
     /// </summary>
     private static Dictionary<string, Owner> Admitted(
         IServiceProvider services, string module, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to,
-        string[] zones, List<EventType> types, FilterClause? saved)
+        string[] zones, List<EventType> types, FilterClause? saved, int? newest = null)
     {
         var objects = new Dictionary<string, Owner>(StringComparer.Ordinal);
         if (scope.Count == 0 || to < from)
@@ -457,9 +458,13 @@ public static class SmartSearchApi
         {
             string zoned = zones.Length == 0 ? string.Empty
                 : " AND EXISTS (SELECT 1 FROM json_each(o.zones_entered) z WHERE z.value IN (SELECT value FROM json_each($zones)))";
+            // With nothing else to ask of them, only the newest few are read (the answer when no sentence is read).
+            string limited = newest is { } take && types.Count == 0 && saved is null
+                ? string.Create(CultureInfo.InvariantCulture, $" ORDER BY o.start_ms DESC, o.id DESC LIMIT {take}")
+                : string.Empty;
             command.CommandText = $"""
                 SELECT o.id, o.event_id, o.camera_id, o.start_ms, coalesce(o.end_ms, o.start_ms) FROM objects o
-                WHERE o.camera_id IN (SELECT value FROM json_each($cameras)) AND o.start_ms <= $to AND coalesce(o.end_ms, o.start_ms) >= $from{zoned};
+                WHERE o.camera_id IN (SELECT value FROM json_each($cameras)) AND o.start_ms <= $to AND coalesce(o.end_ms, o.start_ms) >= $from{zoned}{limited};
                 """;
             command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(scope));
             command.Parameters.AddWithValue("$zones", JsonSerializer.Serialize(zones));
@@ -626,7 +631,7 @@ public static class SmartSearchApi
         /// <summary>The objects that pass the other conditions alone, newest first: the answer when the sentence was not read, or none was asked.</summary>
         public List<SmartSearchItemModel> Newest(int limit)
         {
-            IEnumerable<Owner> owners = admitted is not null ? admitted.Values : Admitted(services, module.Id, scope, from, to, [], [], null).Values;
+            IEnumerable<Owner> owners = admitted is not null ? admitted.Values : Admitted(services, module.Id, scope, from, to, [], [], null, newest: limit).Values;
             return [.. owners.OrderByDescending(owner => owner.From).ThenByDescending(owner => owner.Id, StringComparer.Ordinal).Take(limit)
                 .Select(owner => ObjectItem(owner, null))];
         }
