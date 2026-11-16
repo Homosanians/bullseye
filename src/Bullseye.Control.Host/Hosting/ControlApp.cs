@@ -703,6 +703,8 @@ public static class ControlApp
             }
 
             var search = new VectorSearch(services.GetRequiredService<LogDatabase>(), images.Id, () => ModuleGate.IsOn(services, registry, images));
+            // The rows in memory on the AI load, when the module's manifest declares the figure (1g Task 18).
+            services.GetRequiredService<AiLoad.ModuleFigureIntake>().Watch(images.Id, VectorSearch.ResidentRowsFigure, () => search.ResidentRows);
             services.GetRequiredService<EventStore>().ObjectsGone += ids =>
             {
                 try
@@ -962,7 +964,16 @@ public static class ControlApp
                 }]
                 : []);
         builder.Services.AddSingleton<IHostedService>(services =>
-            services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is [{ } appearance] ? appearance : new NothingToRun());
+        {
+            if (services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is not [{ } appearance])
+            {
+                return new NothingToRun();
+            }
+
+            // The scenes extended on the AI load, when the module's manifest declares the figure (1g Task 18).
+            services.GetRequiredService<AiLoad.ModuleFigureIntake>().Watch(appearance.ModuleId, AppearanceIngest.ScenesExtendedFigure, () => appearance.ScenesExtended);
+            return appearance;
+        });
         // 1g Task 11: a privacy mask drawn, changed or removed later takes what the module made under it, and queues a re-index.
         builder.Services.AddSingleton<IHostedService>(services =>
         {

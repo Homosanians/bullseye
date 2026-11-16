@@ -60,6 +60,26 @@ public sealed class AiLoadTests
     }
 
     [Fact]
+    public void A_watched_figure_is_read_when_asked_and_only_a_declared_one_is_watched()
+    {
+        var time = new ManualTimeProvider(T0);
+        var intake = new ModuleFigureIntake(Registry(PlatesWithMetrics()), time, NullLogger<ModuleFigureIntake>.Instance);
+        double rows = 5;
+
+        Assert.True(intake.Watch("plates", "reads", () => rows));
+        Assert.False(intake.Watch("plates", "invented", () => 1));
+        Assert.False(intake.Watch("nobody", "reads", () => 1));
+
+        Assert.Equal(5, intake.Latest("plates", "reads")!.Value.Value);
+        rows = 7;
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(7, intake.Latest("plates", "reads")!.Value.Value);
+        rows = double.NaN;
+        Assert.Null(intake.Latest("plates", "reads"));
+        Assert.Null(intake.Latest("plates", "invented"));
+    }
+
+    [Fact]
     public void Only_declared_finite_figures_are_kept_one_each_ten_seconds()
     {
         var time = new ManualTimeProvider(T0);

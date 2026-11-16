@@ -139,13 +139,16 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
       # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
       - name: Test the model fetch script
         run: bash deploy/fetch-models.test.sh
       # How the 1f measurement script reads the box and puts its settings back: curl and docker stubbed, no box.
       - name: Test the 1f measurement script
         run: bash tools/gate/measure-1f.test.sh
+      # The 1g one the same way: the module's switch on the named cameras its only change, nothing private in what it writes.
+      - name: Test the 1g measurement script
+        run: bash tools/gate/measure-1g.test.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image

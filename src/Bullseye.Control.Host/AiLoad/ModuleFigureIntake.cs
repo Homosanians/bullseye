@@ -26,6 +26,7 @@ public sealed class ModuleFigureIntake(ModuleRegistry registry, TimeProvider tim
 
     private readonly Lock _gate = new();
     private readonly Dictionary<(string Module, string Id), KeptFigure> _kept = [];
+    private readonly Dictionary<(string Module, string Id), Func<double>> _watched = [];
     private readonly HashSet<string> _toldDropped = new(StringComparer.Ordinal);
     private long _dropped;
 
@@ -70,12 +71,43 @@ public sealed class ModuleFigureIntake(ModuleRegistry registry, TimeProvider tim
         return kept;
     }
 
-    /// <summary>The latest kept value of the module's figure, if any came.</summary>
-    public KeptFigure? Latest(string module, string id)
+    /// <summary>
+    /// A figure the control host keeps itself (an index's rows, a count it makes), read when the sampler reads it rather than sent with
+    /// job results; only an id the module's manifest declares. Returns whether it is watched.
+    /// </summary>
+    public bool Watch(string module, string id, Func<double> read)
     {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(read);
+        if (registry.Find(module)?.Metrics.Any(metric => string.Equals(metric.Id, id, StringComparison.Ordinal)) != true)
+        {
+            return false;
+        }
+
         lock (_gate)
         {
-            return _kept.TryGetValue((module, id), out KeptFigure figure) ? figure : null;
+            _watched[(module, id)] = read;
         }
+
+        return true;
+    }
+
+    /// <summary>The latest kept value of the module's figure, if any came; a watched figure's value now.</summary>
+    public KeptFigure? Latest(string module, string id)
+    {
+        Func<double>? read;
+        lock (_gate)
+        {
+            if (!_watched.TryGetValue((module, id), out read))
+            {
+                return _kept.TryGetValue((module, id), out KeptFigure figure) ? figure : null;
+            }
+        }
+
+        double value = read();
+        return double.IsFinite(value) && Math.Abs(value) <= MaxMagnitude
+            ? new KeptFigure(value, time.GetUtcNow().ToUnixTimeMilliseconds(), time.GetTimestamp())
+            : null;
     }
 }
