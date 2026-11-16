@@ -68,21 +68,83 @@ public static class MaskCover
         return boxes.All(box => Share((box.X1, box.Y1, box.X2, box.Y2), masks) >= SkipShare);
     }
 
+    /// <summary>The AI host's <c>CutOut.SameAspect</c>: aspects nearer than this share are the same picture.</summary>
+    private const float SameAspect = 0.02f;
+
     /// <summary>
     /// Whether any box of the track's path overlaps any of the masks at all, however little (1g Task 11: a crop of it may hold what a
-    /// mask now hides). False without a path or masks. A mask of fewer than three points is none.
+    /// mask now hides), as the AI host lays them. Its embedded area is the box's <see cref="Map"/> (the box and its centred-crop reading,
+    /// where the sub stream's aspect differs from the main's), and each mask is laid as drawn and, where the aspects differ, as the
+    /// sub's centred crop of the main (its <c>MaskFrame</c>); the area is widened by one pixel of the main picture, since the fill
+    /// blackens every pixel an edge passes through. Without <paramref name="sizes"/> the two pictures are taken as one aspect, and the
+    /// pixel as one of a 1920 by 1080 picture. False without a path or masks. A mask of fewer than three points is none.
     /// </summary>
-    public static bool Touches(byte[]? boxPath, IReadOnlyList<IReadOnlyList<ZonePoint>> masks)
+    public static bool Touches(byte[]? boxPath, IReadOnlyList<IReadOnlyList<ZonePoint>> masks, PictureSizes? sizes = null)
     {
         ArgumentNullException.ThrowIfNull(masks);
-        (float X, float Y)[][] polygons = [.. masks.Where(mask => mask.Count >= 3).Select(mask => mask.Select(point => ((float)point.X, (float)point.Y)).ToArray())];
-        if (polygons.Length == 0)
+        (float X, float Y)[][] drawn = [.. masks.Where(mask => mask.Count >= 3).Select(mask => mask.Select(point => ((float)point.X, (float)point.Y)).ToArray())];
+        if (drawn.Length == 0)
         {
             return false;
         }
 
-        return Tier2Moments.Boxes(boxPath).Any(box => polygons.Any(polygon => Overlaps((box.X1, box.Y1, box.X2, box.Y2), polygon)));
+        List<(float X, float Y)[]> readings = [.. drawn];
+        if (CropShare(sizes) is { } crop)
+        {
+            readings.AddRange(drawn.Select(mask => crop.AcrossWidth
+                ? mask.Select(point => (Centre(point.X, crop.Share), point.Y)).ToArray()
+                : mask.Select(point => (point.X, Centre(point.Y, crop.Share))).ToArray()));
+        }
+
+        float slackX = 1f / (sizes is { MainWidth: > 0 } known ? known.MainWidth : 1920);
+        float slackY = 1f / (sizes is { MainHeight: > 0 } knownHeight ? knownHeight.MainHeight : 1080);
+        return Tier2Moments.Boxes(boxPath).Any(box =>
+        {
+            (float X1, float Y1, float X2, float Y2) area = Map((box.X1, box.Y1, box.X2, box.Y2), sizes);
+            area = (area.X1 - slackX, area.Y1 - slackY, area.X2 + slackX, area.Y2 + slackY);
+            return readings.Any(polygon => Overlaps(area, polygon));
+        });
     }
+
+    /// <summary>
+    /// The area of the main picture a sub-stream box stands for, as the AI host maps it (its <c>CutOut.Map</c>): where the aspects
+    /// differ, the hull of the box as drawn and as the sub's centred crop of the main; clamped to the picture.
+    /// </summary>
+    public static (float X1, float Y1, float X2, float Y2) Map((float X1, float Y1, float X2, float Y2) box, PictureSizes? sizes)
+    {
+        if (CropShare(sizes) is not { } crop)
+        {
+            return Clamp(box);
+        }
+
+        (float X1, float Y1, float X2, float Y2) read = crop.AcrossWidth
+            ? (Centre(box.X1, crop.Share), box.Y1, Centre(box.X2, crop.Share), box.Y2)
+            : (box.X1, Centre(box.Y1, crop.Share), box.X2, Centre(box.Y2, crop.Share));
+        return Clamp((MathF.Min(box.X1, read.X1), MathF.Min(box.Y1, read.Y1), MathF.Max(box.X2, read.X2), MathF.Max(box.Y2, read.Y2)));
+    }
+
+    /// <summary>Where the aspects differ, the share of the main the sub's centred crop shows, and across which side; null otherwise.</summary>
+    private static (float Share, bool AcrossWidth)? CropShare(PictureSizes? sizes)
+    {
+        if (sizes is not { } s || s.SubWidth <= 0 || s.SubHeight <= 0 || s.MainWidth <= 0 || s.MainHeight <= 0)
+        {
+            return null;
+        }
+
+        float subAspect = s.SubWidth / s.SubHeight;
+        float mainAspect = (float)s.MainWidth / s.MainHeight;
+        if (MathF.Abs(subAspect - mainAspect) / mainAspect < SameAspect)
+        {
+            return null;
+        }
+
+        return subAspect < mainAspect ? (subAspect / mainAspect, true) : (mainAspect / subAspect, false);
+    }
+
+    private static float Centre(float fraction, float share) => 0.5f + ((fraction - 0.5f) * share);
+
+    private static (float X1, float Y1, float X2, float Y2) Clamp((float X1, float Y1, float X2, float Y2) box) =>
+        (Math.Clamp(box.X1, 0f, 1f), Math.Clamp(box.Y1, 0f, 1f), Math.Clamp(box.X2, 0f, 1f), Math.Clamp(box.Y2, 0f, 1f));
 
     /// <summary>A box and a polygon overlap when a corner of either lies in the other or an edge of one crosses an edge of the other.</summary>
     private static bool Overlaps((float X1, float Y1, float X2, float Y2) box, (float X, float Y)[] polygon)
@@ -141,3 +203,6 @@ public static class MaskCover
         return inside;
     }
 }
+
+/// <summary>A camera's sub stream size, which its boxes are fractions of, and its main stream size, which the AI host reads crops from.</summary>
+public readonly record struct PictureSizes(float SubWidth, float SubHeight, int MainWidth, int MainHeight);

@@ -953,7 +953,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Privacy masks changed on {Camera}: {Scenes} scenes and {Objects} objects made under them were removed; re-index queued: {Reindex}")]
     public static partial void MaskChangeHandled(ILogger logger, string camera, int scenes, int objects, bool reindex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "What the module made under the privacy masks of {Camera} could not be removed ({ErrorType}); it is tried again at the next change of the camera's zones")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "What the module made under the privacy masks of {Camera} could not be removed ({ErrorType}); it is tried again shortly")]
     public static partial void MaskChangeNotHandled(ILogger logger, string camera, string errorType);
 
     // The alert rule and the camera events that wake the detector.

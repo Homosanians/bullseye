@@ -42,6 +42,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
     private readonly LogsHarness _harness = new();
     private readonly Meter _meter = new("Bullseye.Control.MaskChangeHandlerTests." + Guid.NewGuid().ToString("N"));
     private readonly ControlDatabase _control;
+    private readonly SettingsStore _settings;
     private readonly ZoneStore _zones;
     private readonly PrivacyMasks _masks;
     private readonly EnrichmentStore _enrichments;
@@ -59,11 +60,11 @@ public sealed class MaskChangeHandlerTests : IDisposable
     public MaskChangeHandlerTests()
     {
         _control = ControlDatabase.Open(Path.Combine(_harness.Directory.Path, ControlDatabase.FileName));
-        var settings = new SettingsStore(_control, _harness.Time, _meter);
+        _settings = new SettingsStore(_control, _harness.Time, _meter);
         new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), _harness.Time).Add(
             new CameraRecord(Camera, "Gate", "Acme", "Dome", "192.0.2.10", null, null, null, _harness.Time.GetUtcNow()),
             new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.10/main"), null));
-        Assert.True(settings.SaveGlobal(new SettingsLayer { SmartSearch = true, SmartSearchMinConfidence = 0.5 }).IsSaved);
+        Assert.True(_settings.SaveGlobal(new SettingsLayer { SmartSearch = true, SmartSearchMinConfidence = 0.5 }).IsSaved);
         _zones = new ZoneStore(_control, _harness.Time, _harness.Loggers.CreateLogger("test"));
         _masks = new PrivacyMasks(_zones);
         var objects = new ObjectStore(_harness.Database, _harness.Time);
@@ -72,7 +73,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
         _scenes = new SceneStore(_harness.Database, _harness.Time, Module);
         _index = new VectorSearch(_harness.Database, Module, () => true);
         ModuleRegistry registry = ModuleRegistry.Builtin();
-        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, objects, _harness.Events, _harness.Open, settings, _harness.Time, _harness.Loggers)
+        _appearance = new AppearanceIngest(registry.Find(Module)!, _enrichments, objects, _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers)
         {
             Index = _index,
             Scenes = _scenes,
@@ -386,6 +387,144 @@ public sealed class MaskChangeHandlerTests : IDisposable
         Assert.Equal(before, _reindex.List().Count);
     }
 
+    /// <summary>The handler as the box makes it again after a restart: the same databases, nothing in memory.</summary>
+    private MaskChangeHandler Restarted(Func<string, bool>? moduleOn = null) =>
+        new(_appearance, _harness.Database, _masks.Set, _harness.Time, _harness.Loggers)
+        {
+            Scenes = _scenes,
+            Index = _index,
+            Reindex = _reindex,
+            ModuleOn = moduleOn ?? (_ => _on),
+            Cameras = () => [Camera],
+        };
+
+    private static readonly IReadOnlyList<ZonePoint> RightBand = [new(0.8, 0), new(1, 0), new(1, 1), new(0.8, 1)];
+
+    [Fact]
+    public void After_a_restart_a_zone_edit_that_leaves_the_masks_as_they_were_clears_nothing()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        // Made with the mask, partly under it: the worker blacked out what the mask hides.
+        string partly = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.4f, 0.3f, 0.6f, 0.7f));
+        Answer(partly, Unit(0), "red");
+        using MaskChangeHandler restarted = Restarted();
+        _masks.Changed += restarted.Changed;
+
+        Assert.Equal(0, restarted.CatchUp());
+        Assert.True(_zones.Replace(Camera, [Mask("m1", LeftHalf), new Zone("z1", "Drive", ZoneKind.Zone, [new(0.5, 0.5), new(1, 0.5), new(1, 1)], [], null, null, "blue")]));
+        restarted.ProcessPending();
+
+        Assert.Single(_embeddings.ForOwner("object", partly));
+    }
+
+    [Fact]
+    public void A_change_made_while_the_box_was_down_is_handled_at_start()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        string right = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.85f, 0.3f, 0.95f, 0.7f));
+        Answer(right, Unit(0), "red");
+        _masks.Changed -= _handler.Changed;
+        DrawMask(LeftHalf, RightBand);
+        using MaskChangeHandler restarted = Restarted();
+
+        Assert.Equal(1, restarted.CatchUp());
+        restarted.ProcessPending();
+
+        Assert.Empty(_embeddings.ForOwner("object", right));
+        Assert.Equal(0, restarted.CatchUp());
+    }
+
+    [Fact]
+    public void A_camera_whose_handling_failed_stays_pending_and_is_tried_again()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        Answer(under, Unit(0), "red");
+        int asked = 0;
+        using MaskChangeHandler failing = Restarted(_ => ++asked == 1 ? throw new ArgumentException("not now") : true);
+        _masks.Changed -= _handler.Changed;
+        _masks.Changed += failing.Changed;
+
+        DrawMask(LeftHalf);
+        failing.ProcessPending();
+        Assert.True(failing.HasFailures);
+        Assert.Empty(_reindex.List());
+        using (MaskChangeHandler other = Restarted())
+        {
+            Assert.Equal(1, other.CatchUp());
+        }
+
+        failing.ProcessPending();
+
+        Assert.False(failing.HasFailures);
+        Assert.Single(_reindex.List());
+        Assert.Empty(_embeddings.ForOwner("object", under));
+    }
+
+    [Fact]
+    public void The_run_of_the_last_change_is_cancelled_after_a_restart_too()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        Answer(under, Unit(0), "red");
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        ReindexRun first = Assert.Single(_reindex.List());
+        _masks.Changed -= _handler.Changed;
+        using MaskChangeHandler restarted = Restarted();
+        _masks.Changed += restarted.Changed;
+
+        DrawMask(LeftHalf, RightBand);
+        restarted.ProcessPending();
+
+        Assert.Equal(ReindexJobs.Cancelled, _reindex.Find(first.Id)!.State);
+        Assert.Single(_reindex.List(), run => run.State is ReindexJobs.Queued or ReindexJobs.Running);
+    }
+
+    [Fact]
+    public void Masks_changed_and_changed_back_while_waiting_still_take_what_was_made_in_between()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        string current = _masks.Revision(Camera);
+
+        // The masks move to the right band; before that is handled, an answer and a scene are made with them, showing the left half.
+        DrawMask(RightBand);
+        string between = _masks.Revision(Camera);
+        string left = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.3f, 0.3f, 0.45f, 0.7f));
+        Answer(left, Unit(0), "red", revision: between);
+        _appearance.Accept(SceneJob("01JC0000000000000000000005"), SceneReply(B.AddMinutes(50), Unit(1), revision: between));
+        Assert.Single(_embeddings.ForOwner("object", left));
+        Assert.Single(Scenes());
+
+        // And back, so the change seen at last is no change at all.
+        DrawMask(LeftHalf);
+        Assert.Equal(current, _masks.Revision(Camera));
+        _handler.ProcessPending();
+
+        Assert.Empty(_embeddings.ForOwner("object", left));
+        Assert.Empty(Scenes());
+    }
+
+    [Fact]
+    public void A_cleared_objects_event_is_emptied_though_its_kind_was_switched_off_since()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        Answer(under, Unit(0), "red");
+        Assert.Equal(["red"], Attributes(AppearanceEvent(under)).Values);
+        Assert.True(_settings.SaveGlobal(new SettingsLayer
+        {
+            SmartSearch = true,
+            SmartSearchMinConfidence = 0.5,
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [EventRecordPaths.Of(AnalysisSources.ServerAnalytics, "appearance")] = false },
+        }).IsSaved);
+
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+
+        Assert.Empty(Attributes(AppearanceEvent(under)));
+    }
+
     private string[] JobObjects(string runId)
     {
         var found = new List<string>();
@@ -405,7 +544,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
     private void DrawMask(params IReadOnlyList<ZonePoint>[] masks) =>
         Assert.True(_zones.Replace(Camera, [.. masks.Select((points, i) => Mask("m" + (i + 1), points))]));
 
-    private static Zone Mask(string id, IReadOnlyList<ZonePoint> points) => new(id, "Window", ZoneKind.PrivacyMask, points, [], null, null, "muted");
+    private static Zone Mask(string id, IReadOnlyList<ZonePoint> points) => new(id, "Window " + id, ZoneKind.PrivacyMask, points, [], null, null, "muted");
 
     private Scene AddScene(DateTimeOffset at, float[] vector, string revision, string camera = Camera)
     {

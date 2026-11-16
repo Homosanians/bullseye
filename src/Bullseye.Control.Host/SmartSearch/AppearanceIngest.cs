@@ -162,6 +162,12 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     public Action<string>? SceneChanged { get; init; }
 
     /// <summary>
+    /// Raised with the camera and the mask revision of every object answer stored (1g Task 11), so the mask change handling can tell an
+    /// object made with masks it has not handled. Must be quick and must not throw.
+    /// </summary>
+    public event Action<string, string>? ObjectAnswerWritten;
+
+    /// <summary>
     /// What <see cref="SceneChanged"/> is in the host: the scene's rows read into the vector index again (D12), so a scene added, or
     /// extended over a longer span, is found across it. The scene is stored: a failure is logged, as the objects' refresh is, and never
     /// fails the job.
@@ -289,6 +295,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
+        ObjectAnswerWritten?.Invoke(job.CameraId, reply.MaskRevision);
+
         Event(row, reindex);
     }
 
@@ -353,7 +361,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
-        Event(row, reindex: true);
+        Event(row, reindex: true, clearing: true);
         return true;
     }
 
@@ -490,18 +498,19 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// Makes the track's event from its attribute rows, or rewrites it when what it names changed: the read and the write under one lock,
     /// so of two answers at once the later read sees both. A re-index always rewrites it.
     /// </summary>
-    private void Event(ObjectRow row, bool reindex)
+    private void Event(ObjectRow row, bool reindex, bool clearing = false)
     {
         lock (_eventGate)
         {
-            EventLocked(row, reindex);
+            EventLocked(row, reindex, clearing);
         }
     }
 
-    private void EventLocked(ObjectRow row, bool reindex)
+    private void EventLocked(ObjectRow row, bool reindex, bool clearing)
     {
         (string source, string kind) = _tier2.EventParts;
-        if (!Records(row.CameraId, source, kind))
+        // Clearing empties an event made before its kind was switched off: what it names is gone either way.
+        if (!clearing && !Records(row.CameraId, source, kind))
         {
             return;
         }

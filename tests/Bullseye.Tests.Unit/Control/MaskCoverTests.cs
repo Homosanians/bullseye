@@ -48,6 +48,54 @@ public sealed class MaskCoverTests
         Assert.False(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.1f, 0.3f, 0.2f, 0.4f)), []));
     }
 
+    /// <summary>A 4:3 sub stream on a 16:9 main: the sub may be the whole field squeezed or its centred crop (share 0.75).</summary>
+    private static readonly PictureSizes FourThreeOnWide = new(640, 480, 1920, 1080);
+
+    private static IReadOnlyList<ZonePoint> Band(double from, double to) => [new(from, 0), new(to, 0), new(to, 1), new(from, 1)];
+
+    [Fact]
+    public void The_box_is_mapped_as_the_worker_maps_it()
+    {
+        var random = new Random(7);
+        PictureSizes[] sizes = [FourThreeOnWide, new(640, 360, 1920, 1080), new(1280, 720, 1440, 1080), new(0, 0, 1920, 1080)];
+        for (int i = 0; i < 200; i++)
+        {
+            float x1 = (float)random.NextDouble() * 0.8f, y1 = (float)random.NextDouble() * 0.8f;
+            float x2 = x1 + 0.01f + ((float)random.NextDouble() * 0.19f), y2 = y1 + 0.01f + ((float)random.NextDouble() * 0.19f);
+            PictureSizes size = sizes[i % sizes.Length];
+            Box worker = CutOut.Map(new Box(x1, y1, x2, y2), size.SubWidth, size.SubHeight, size.MainWidth, size.MainHeight);
+
+            Assert.Equal((worker.X1, worker.Y1, worker.X2, worker.Y2), MaskCover.Map((x1, y1, x2, y2), size));
+        }
+    }
+
+    [Fact]
+    public void Where_the_aspects_differ_a_mask_touching_only_the_crop_reading_of_the_box_counts()
+    {
+        // The box 0.90 to 1.00 is embedded as 0.80 to 1.00 (its crop reading); a mask at 0.82 to 0.88 lies in that and not in the box.
+        byte[] edge = SmartSearchDirectionTests.Boxes((0, 0.9f, 0.3f, 1f, 0.7f));
+        Assert.True(MaskCover.Touches(edge, [Band(0.82, 0.88)], FourThreeOnWide));
+        Assert.False(MaskCover.Touches(edge, [Band(0.82, 0.88)], new PictureSizes(640, 360, 1920, 1080)));
+    }
+
+    [Fact]
+    public void Where_the_aspects_differ_a_mask_is_laid_both_ways_as_the_worker_lays_it()
+    {
+        // The box 0.15 to 0.20 is embedded as 0.15 to 0.275. A mask drawn at 0.00 to 0.05 is laid as drawn and as 0.125 to 0.1625.
+        byte[] box = SmartSearchDirectionTests.Boxes((0, 0.15f, 0.3f, 0.2f, 0.7f));
+        Assert.True(MaskCover.Touches(box, [Band(0.0, 0.05)], FourThreeOnWide));
+        Assert.False(MaskCover.Touches(box, [Band(0.0, 0.05)], new PictureSizes(640, 360, 1920, 1080)));
+    }
+
+    [Fact]
+    public void A_mask_within_a_pixel_of_the_box_counts()
+    {
+        // The fill blackens every pixel an edge passes through: half a pixel of a 1920 px picture apart is touching.
+        byte[] box = SmartSearchDirectionTests.Boxes((0, 0.5f, 0.3f, 0.6f, 0.7f));
+        Assert.True(MaskCover.Touches(box, [Band(0.4, 0.5 - (0.5 / 1920))], new PictureSizes(640, 360, 1920, 1080)));
+        Assert.False(MaskCover.Touches(box, [Band(0.4, 0.5 - (3.0 / 1920))], new PictureSizes(640, 360, 1920, 1080)));
+    }
+
     [Fact]
     public void The_best_frames_box_decides_and_a_track_without_a_best_frame_is_masked_only_when_every_box_is()
     {

@@ -951,6 +951,12 @@ public static class ControlApp
                 Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
                 Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
                 ModuleOn = camera => ModuleOnFor(services, camera, ingest.ModuleId),
+                Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
+                Sizes = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams is { } streams
+                    && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
+                    && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
+                        ? new Domain.Tier2.PictureSizes(sub.Width, sub.Height, main.Width, main.Height)
+                        : null,
             };
             services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
             return handler;
