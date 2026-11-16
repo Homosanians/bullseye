@@ -63,10 +63,18 @@
 }
 
 /*
- * The auto-follow status (FollowStatus): one quiet line above the notice and the pad, "Auto-follow: everything" or "Following:
- * person, started by Anna". The notice's surface, never its live region; one line, cut with an ellipsis, whole on its tooltip.
+ * The auto-follow status (FollowStatus): one quiet line last in the controls' row, beside the pad and the lens, "Auto-follow:
+ * everything" or "Following: person, started by Anna". The notice's surface, never its live region; one line, cut with an
+ * ellipsis, whole on its tooltip. Its slot grows into what the row has left, and wraps under the pad only below three controls' width.
  */
+.followStatusSlot {
+  display: flex;
+  flex: 1 1 0;
+  min-width: calc(var(--size-control) * 3);
+}
+
 .followStatus {
+  min-width: 0;
   max-width: 100%;
   margin: 0;
   padding: var(--space-1) var(--space-3);

@@ -8,7 +8,7 @@ import type { FollowControl } from './useFollow';
 
 /*
  * The auto-follow status beside the PTZ controls ("Follow" read as an autotrack switch that was always
- * off). One quiet line in the PTZ overlay that says what the camera's Follow automatically is set to and, while a follow
+ * off). One quiet line in the PTZ controls' row, beside the pad, that says what the camera's Follow automatically is set to and, while a follow
  * runs, what is followed and who started it. The badge on the picture alone says that a follow runs, where an automatic
  * one came from (Everything, a rule) and has Stop: the line never repeats either.
  */
@@ -97,13 +97,16 @@ export function FollowStatus({
   );
   if (text === null) return null;
   return (
-    <p
-      className={styles.followStatus}
-      // Whole on its tooltip, where a long filter name or a person's name is cut.
-      title={following ? text : `${text}. ${t('liveFollow.statusHint')}`}
-      data-testid="follow-status"
-    >
-      {text}
-    </p>
+    // The slot takes what the row has left, so a long line is cut with an ellipsis rather than pushed off a short stage.
+    <div className={styles.followStatusSlot}>
+      <p
+        className={styles.followStatus}
+        // Whole on its tooltip, where a long filter name or a person's name is cut.
+        title={following ? text : `${text}. ${t('liveFollow.statusHint')}`}
+        data-testid="follow-status"
+      >
+        {text}
+      </p>
+    </div>
   );
 }

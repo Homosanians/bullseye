@@ -235,7 +235,7 @@ export function FollowPickSpecimen() {
     <DoDont
       good={{
         example: <PickRight />,
-        why: 'Pick a target with the Target icon, a mode of a click that is off whenever the page opens; one quiet line above the pad says what Follow automatically is set to, and, while a follow runs, what is followed and who started it, leaving Following everything and Stop to the badge.',
+        why: 'Pick a target with the Target icon, a mode of a click that is off whenever the page opens; one quiet line beside the pad says what Follow automatically is set to, and, while a follow runs, what is followed and who started it, leaving Following everything and Stop to the badge.',
       }}
       bad={{
         example: <PickWrong />,

@@ -334,7 +334,7 @@ export function PtzOverlay({
   status,
 }: {
   control: PtzControl;
-  /** The auto-follow status line (`FollowStatus`), first in the overlay, above the notice and the pad. */
+  /** The auto-follow status line (`FollowStatus`), last in the controls' row, beside the pad and the lens: never squeezed off a short stage. */
   status?: ReactNode;
 }) {
   const { offer, blocked, notice, unreachable } = control;
@@ -451,7 +451,6 @@ export function PtzOverlay({
       onPointerDownCapture={wake}
       onKeyDownCapture={wake}
     >
-      {status}
       <Status
         className={blocked ? `${styles.ptzNotice} ${styles.ptzNoticeBusy}` : styles.ptzNotice}
       >
@@ -486,6 +485,7 @@ export function PtzOverlay({
         {control.caps?.home.supported === true && (
           <HomeButton control={control} disabled={blocked} />
         )}
+        {status}
       </div>
     </div>
   );
