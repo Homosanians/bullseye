@@ -277,13 +277,14 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} moves in pulses from now: its steps were seen not to turn it")]
     public static partial void AutotrackPulses(ILogger logger, string id);
 
-    // Every autotrack command at Information (2026-11-16): what it aimed at and why, so a drift can be read from the box's log. Shares of the picture.
-    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} sends {Command} in {Mode}: aim {AimX:F3},{AimY:F3}, box {Left:F3},{Top:F3} {Width:F3}x{Height:F3}, pace {PaceRight:F3},{PaceUp:F3}, planned {PlannedRight:F3},{PlannedUp:F3}, capped {Capped}")]
+    // Every autotrack command (2026-11-16): what it aimed at and why, so a drift can be read from the box's log. Shares of the picture. Information for a
+    // changed command, Debug for the same one sent again; the caller gives the level.
+    [LoggerMessage(Message = "Autotrack on device {Id} sends {Command} in {Mode}: aim {AimX:F3},{AimY:F3}, box {Left:F3},{Top:F3} {Width:F3}x{Height:F3}, velocity {PaceRight:F3},{PaceUp:F3}, planned {PlannedRight:F3},{PlannedUp:F3}, capped {Capped}")]
     public static partial void AutotrackMove(
-        ILogger logger, string id, AutotrackCommand command, AutotrackMoveKind mode, double aimX, double aimY, double left, double top, double width, double height, double paceRight, double paceUp, double plannedRight, double plannedUp, bool capped);
+        ILogger logger, LogLevel level, string id, AutotrackCommand command, AutotrackMoveKind mode, double aimX, double aimY, double left, double top, double width, double height, double paceRight, double paceUp, double plannedRight, double plannedUp, bool capped);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} sends {Command}")]
-    public static partial void AutotrackCommandSent(ILogger logger, string id, AutotrackCommand command);
+    [LoggerMessage(Message = "Autotrack on device {Id} sends {Command}")]
+    public static partial void AutotrackCommandSent(ILogger logger, LogLevel level, string id, AutotrackCommand command);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack ended on device {Id}: track {TrackId}, reason {Reason}, {Retakes} retakes, after {Seconds} s")]
     public static partial void AutotrackEnded(ILogger logger, string id, string trackId, string reason, int retakes, long seconds);

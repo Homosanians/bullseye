@@ -89,6 +89,12 @@ internal sealed record RigCamera
     /// it), so its velocity holds whatever the camera turned less than planned. False: an ideal tracker that reports the scene velocity.
     /// </summary>
     public bool PlannedTracker { get; init; }
+
+    /// <summary>The camera's real zoom curve (null: <see cref="PtzGeometry.Narrowing"/>, the guess). The controller is told only what its tuning says.</summary>
+    public NarrowingCurve? Curve { get; init; }
+
+    /// <summary>Where the zoom is when the run starts, a share of the range.</summary>
+    public double StartZoom { get; init; }
 }
 
 /// <summary>What a run of the rig measured.</summary>
@@ -156,6 +162,7 @@ internal sealed class VirtualPtzRig
     {
         _camera = camera;
         _random = new Random(seed);
+        _zoom = camera.StartZoom;
     }
 
     private DateTimeOffset Now => _time.GetUtcNow();
@@ -166,7 +173,7 @@ internal sealed class VirtualPtzRig
     private double WideHeight => _camera.TiltShare * Range.Width;
 
     /// <summary>How many times narrower the picture is than at the widest zoom.</summary>
-    private double Narrowing => PtzGeometry.Narrowing(_zoom);
+    private double Narrowing => _camera.Curve is { } curve ? curve.At(_zoom) : PtzGeometry.Narrowing(_zoom);
 
     /// <summary>No zoom is on its way to the camera or under way: a read now tells what the last zoom did, as the service's read after a zoom does.</summary>
     private bool ZoomSettled => Now >= _zoomUntil && !_pending.Any(pending => pending.Command is AutotrackZoom);

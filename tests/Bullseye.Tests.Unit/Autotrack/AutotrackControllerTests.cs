@@ -31,10 +31,10 @@ public class AutotrackControllerTests
     [Fact]
     public void Continuous_speed_is_clamped_and_snapped_to_the_cameras_steps()
     {
-        AutotrackTuning tuning = Continuous with { Gain = 3 };
+        AutotrackTuning tuning = Continuous;
 
-        // Far to the right at a high gain: the demand is beyond the fastest step, so the fastest step is sent.
-        AutotrackCommand? far = new AutotrackController(tuning).Next(Person(0.95, 0.5, T0), T0);
+        // Far to the right and running away: the demand is beyond the fastest step, so the fastest step is sent.
+        AutotrackCommand? far = new AutotrackController(tuning).Next(Person(0.95, 0.5, T0, vx: 3), T0);
 
         // A little to the left: the demand falls between steps and is snapped to one of the camera's own velocities.
         AutotrackCommand? near = new AutotrackController(tuning).Next(Person(0.3, 0.5, T0), T0);
@@ -199,9 +199,7 @@ public class AutotrackControllerTests
         RigRun run = new VirtualPtzRig(camera).Run(TurningWalker, 32, Continuous with { CanMoveDiagonally = false }, [Crosser]);
 
         Assert.Equal(0, run.DiagonalCommands);
-
-        // 65% (2026-11-16): with no lead by the tracker's velocity, the one-axis camera is a little behind a walker that turns.
-        Assert.True(run.MiddleThirdShare >= 0.65, $"middle third {run.MiddleThirdShare:P1}");
+        Assert.True(run.MiddleThirdShare >= 0.7, $"middle third {run.MiddleThirdShare:P1}");
     }
 
     [Theory]
