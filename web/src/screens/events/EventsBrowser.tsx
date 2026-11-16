@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { LayoutGrid, List, ListFilter } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
@@ -43,10 +43,13 @@ import { SearchFilters } from '../search/SearchFilters';
 import {
   asksModules,
   searchesNothing,
+  moduleSearchOf,
+  withModuleSearch,
   withoutModules,
   type EventSearchState,
 } from '../search/searchAddress';
-import { useModuleSearchOn } from '../../modules/ModuleSearchFilters';
+import { useModuleRanking, useModuleSearchOn } from '../../modules/ModuleSearchFilters';
+import type { RankedResultsProps } from '../../modules/searchFilters';
 import {
   kindGroupWords,
   kindTag,
@@ -56,7 +59,7 @@ import {
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
 import { useBoxFormat } from '../../time/boxTime';
-import type { EventSearch } from '../search/useEventSearch';
+import { rankedQueryOf, type EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import {
   LIST_AS_IS,
@@ -142,6 +145,7 @@ function listWords(choice: FeedChoice, state: FeedState): string {
 /** Where the results come from (the seam E2's filters plug into). */
 type Source =
   | { kind: 'wait' }
+  | { kind: 'ranked' }
   | { kind: 'feed'; show: FeedShow; filter: FeedFilter; time: EventSearchState['range'] }
   | { kind: 'search'; state: EventSearchState };
 
@@ -276,6 +280,16 @@ export function EventsBrowser({
     [read, sheetCameras],
   );
 
+  // A module that ranks this search (a sentence, a saved filter's attributes) shows its own results,
+  // best first, one per object, in place of the newest-first ones (1g Task 13).
+  const rankingFilter =
+    feedState.saved ??
+    (savedId === null
+      ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
+      : null);
+  const Ranked = useModuleRanking(moduleSearchOf(conditions), rankingFilter);
+  const [rankedHits, setRankedHits] = useState<readonly EventHit[]>([]);
+
   // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
   const listFilter = feedState.filter;
   const listFilterJson = JSON.stringify(listFilter);
@@ -286,6 +300,8 @@ export function EventsBrowser({
   const source: Source =
     (savedId !== null && !filters.loaded) || (cameraIds === null && show !== 'all')
       ? { kind: 'wait' }
+      : Ranked !== null && !searchesNothing(conditions)
+        ? { kind: 'ranked' }
       : searchesNothing(conditions)
         ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
         : asIs
@@ -317,7 +333,19 @@ export function EventsBrowser({
     mayPlay,
   );
   const search =
-    source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
+    source.kind === 'feed'
+      ? feedResults
+      : source.kind === 'search'
+        ? searchResults
+        : source.kind === 'ranked'
+          ? { ...WAITING, status: 'ready' as const, items: rankedHits }
+          : WAITING;
+  const rankedQuery = useMemo(
+    () => rankedQueryOf({ ...conditions, ...withFilter }, now, zone),
+    // `withFilter` is new each render; its id is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conditions, savedId, now, zone],
+  );
 
   const [sheet, setSheet] = useState(false);
   // A wide screen edits the selected filter in the middle column, in place of the results.
@@ -400,7 +428,8 @@ export function EventsBrowser({
     (conditions.none === true ? 1 : 0) +
     (conditions.noCameras === true ? 1 : 0) +
     ((conditions.text ?? '') === '' ? 0 : 1) +
-    ((conditions.lists ?? []).length === 0 ? 0 : 1);
+    ((conditions.lists ?? []).length === 0 ? 0 : 1) +
+    ((conditions.describe ?? '') === '' ? 0 : 1);
   const clearFilters = () => {
     setConditions({
       ...withoutModules(withoutTimeOfDay(conditions)),
@@ -551,6 +580,20 @@ export function EventsBrowser({
           ) : null
         }
         search={search}
+        ranked={
+          source.kind === 'ranked' && Ranked !== null
+            ? {
+                Results: Ranked,
+                search: moduleSearchOf(conditions),
+                onSearchChange: (next) => {
+                  setConditions(withModuleSearch(conditions, next));
+                },
+                query: rankedQuery,
+                mayPlay,
+                onShown: setRankedHits,
+              }
+            : null
+        }
         linked={linked}
         onLinkedDone={() => {
           setLink(null);
@@ -742,6 +785,11 @@ export function EventsBrowser({
   );
 }
 
+type RankedSlot = Pick<
+  RankedResultsProps,
+  'search' | 'onSearchChange' | 'query' | 'mayPlay' | 'onShown'
+> & { Results: ComponentType<RankedResultsProps> };
+
 interface ResultsColumnsProps {
   selectionKey: string;
   /** The filter being edited, in place of the results (a wide screen). */
@@ -749,6 +797,11 @@ interface ResultsColumnsProps {
   /** The saved filter shown, for each result's "Why is this here?" and its pause. */
   savedFilter: SavedFilter | null;
   search: EventSearch;
+  /**
+   * A module's ranked results, drawn in place of the newest-first ones: `search.items` are then its
+   * results as it shows them, best first, and the selection and the player follow that order.
+   */
+  ranked: RankedSlot | null;
   /** A notice's event (`?event=<id>`): it plays until another result is chosen. */
   linked: LinkedEvent | null;
   /** The link has been followed or put away: the results' own selection again. */
@@ -777,6 +830,7 @@ function ResultsColumns({
   editorPane,
   savedFilter,
   search,
+  ranked,
   linked,
   onLinkedDone,
   layout,
@@ -795,9 +849,11 @@ function ResultsColumns({
 }: ResultsColumnsProps) {
   const paned = layout !== 'narrow';
   // The results in the order they are shown: urgent alerts first, then each day, newest first.
+  // Ranked results keep their own order: best first, never regrouped by day.
   const shown = useMemo(
-    () => daysOf(search.items, now, zone).flatMap((day) => day.hits),
-    [search.items, now, zone],
+    () =>
+      ranked !== null ? [...search.items] : daysOf(search.items, now, zone).flatMap((day) => day.hits),
+    [ranked, search.items, now, zone],
   );
   const ids = useMemo(() => shown.map((hit) => hit.event.id), [shown]);
   // The results' column: Up and Down move the selection there. Nothing is selected while the
@@ -910,6 +966,19 @@ function ResultsColumns({
                 <Callout>{GONE_WORDS}</Callout>
               </div>
             )}
+            {ranked !== null ? (
+              <ranked.Results
+                search={ranked.search}
+                onSearchChange={ranked.onSearchChange}
+                query={ranked.query}
+                view={shownView}
+                cameraName={(id) => cameraName(id)}
+                mayPlay={ranked.mayPlay}
+                selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+                onOpen={go}
+                onShown={ranked.onShown}
+              />
+            ) : (
             <EventResults
               search={search}
               noTypes={noTypes}
@@ -923,6 +992,7 @@ function ResultsColumns({
               show={show}
               selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
             />
+            )}
           </>
         )}
       </div>

@@ -22,6 +22,7 @@ import {
   type PHASE_1G_ROUTES,
   type ProblemDetails,
   type SmartSearchAttribute,
+  type SmartSearchChip,
   type SmartSearchItem,
   type SmartSearchNotSearched,
   type SmartSearchReason,
@@ -43,6 +44,8 @@ export interface SmartSearchMockEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
   cameraIds(): string[];
+  /** A camera's name, the words a sentence names it by (D16). */
+  cameraName(cameraId: string): string;
   /** Whether the signed-in user may see the camera's recordings (everything here is read with them). */
   mayPlayBack(cameraId: string): boolean;
   /** Whether Smart search runs on the camera: the module on and available, and its switch on there. */
@@ -151,6 +154,15 @@ const VOCABULARY: SmartSearchVocabularyEntry[] = [
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** The day words the mock lifts out of a sentence (D16), English and Russian: how many days back. */
+const DAY_WORDS: Readonly<Record<string, number>> = {
+  today: 0,
+  yesterday: 1,
+  сегодня: 0,
+  вчера: 1,
+};
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock {
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -237,6 +249,51 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
     return shared === 0 ? 0.18 : Math.min(0.36, 0.2 + 0.05 * shared);
   };
 
+  /**
+   * The sentence's camera names and day words as chips, in its order, less the phrases kept (D16);
+   * the rest is what is read. The mock's days are UTC days.
+   */
+  const split = (text: string, cameras: string[], keep: readonly string[]) => {
+    const kept = new Set(keep.map((phrase) => phrase.toLowerCase()));
+    const found: { at: number; length: number; chip: SmartSearchChip }[] = [];
+    const look = (phrase: string, chip: (written: string) => SmartSearchChip) => {
+      if (kept.has(phrase.toLowerCase())) return;
+      const match = new RegExp(
+        `(^|[^\\p{L}\\p{N}])(${escape(phrase)})(?=$|[^\\p{L}\\p{N}])`,
+        'iu',
+      ).exec(text);
+      if (match?.[2] === undefined) return;
+      const at = match.index + (match[1]?.length ?? 0);
+      if (found.some((one) => at < one.at + one.length && one.at < at + phrase.length)) return;
+      found.push({ at, length: phrase.length, chip: chip(match[2]) });
+    };
+    for (const camera of cameras) {
+      look(env.cameraName(camera), (phrase) => ({
+        kind: 'camera',
+        phrase,
+        id: camera,
+        from: null,
+        to: null,
+      }));
+    }
+    const today = Math.floor(env.now / DAY) * DAY;
+    for (const [word, back] of Object.entries(DAY_WORDS)) {
+      look(word, (phrase) => ({
+        kind: 'day',
+        phrase,
+        id: null,
+        from: iso(today - back * DAY),
+        to: iso(today - back * DAY + DAY),
+      }));
+    }
+    found.sort((a, b) => a.at - b.at);
+    let rest = text;
+    for (const one of [...found].reverse()) {
+      rest = rest.slice(0, one.at) + rest.slice(one.at + one.length);
+    }
+    return { rest: rest.replace(/\s+/g, ' ').trim(), chips: found.map((one) => one.chip) };
+  };
+
   const search: SmartSearchHandlers['POST smart-search/search'] = (request) => {
     const errors: FieldError[] = [];
     const text = typeof request.text === 'string' ? request.text.trim() : '';
@@ -253,16 +310,31 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       (request.cameras?.length ?? 0) > 0 ||
       (request.types?.length ?? 0) > 0;
     if (!words) errors.push({ path: 'text', message: 'Describe what to find, or pick a filter.' });
-    const fromMs = request.from === undefined ? -Infinity : Date.parse(request.from);
-    const toMs = request.to === undefined ? Infinity : Date.parse(request.to);
+    if (text.length > TEXT_MAX) {
+      errors.push({ path: 'text', message: `At most ${String(TEXT_MAX)} characters.` });
+    }
+    let fromMs = request.from === undefined ? -Infinity : Date.parse(request.from);
+    let toMs = request.to === undefined ? Infinity : Date.parse(request.to);
     if (Number.isNaN(fromMs)) errors.push({ path: 'from', message: 'Not a time.' });
     if (Number.isNaN(toMs)) errors.push({ path: 'to', message: 'Not a time.' });
     if (errors.length > 0) return invalid(errors);
 
+    const visible = env.cameraIds().filter((camera) => env.mayPlayBack(camera));
+    const { rest, chips } = split(text, visible, request.keep ?? []);
+    const chipCameras = chips.flatMap((chip) =>
+      chip.kind === 'camera' && chip.id !== null ? [chip.id] : [],
+    );
+    const days = chips.filter((chip) => chip.kind === 'day');
+    if (days.length > 0) {
+      fromMs = Math.max(fromMs, Math.min(...days.map((day) => Date.parse(day.from ?? ''))));
+      toMs = Math.min(toMs, Math.max(...days.map((day) => Date.parse(day.to ?? ''))));
+    }
     const asked = (request.cameras ?? []).length > 0 ? new Set(request.cameras) : null;
-    const scope = env
-      .cameraIds()
-      .filter((camera) => env.mayPlayBack(camera) && (asked === null || asked.has(camera)));
+    const scope = visible.filter(
+      (camera) =>
+        (asked === null || asked.has(camera)) &&
+        (chipCameras.length === 0 || chipCameras.includes(camera)),
+    );
     const on = scope.filter((camera) => env.isOnFor(camera));
     const span = {
       from: iso(Number.isFinite(fromMs) ? fromMs : env.now - 30 * 24 * HOUR),
@@ -273,28 +345,27 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       .map((camera) => ({ cameraId: camera, ...span, why: 'module_off' }));
 
     let textNotRead: SmartSearchTextNotRead | null = null;
-    if (text !== '') {
-      if (text.length > TEXT_MAX) textNotRead = 'refused';
-      else if (!kept.has(sentenceKey(text)) && env.workerAway()) textNotRead = 'worker_away';
-      else kept.add(sentenceKey(text));
+    if (rest !== '') {
+      if (!kept.has(sentenceKey(rest)) && env.workerAway()) textNotRead = 'worker_away';
+      else kept.add(sentenceKey(rest));
     }
-    const read = text !== '' && textNotRead === null;
+    const read = rest !== '' && textNotRead === null;
     const inSpan = (start: number) => start >= fromMs && start <= toMs;
     const types = request.types ?? [];
     const typeOk = (label: string) =>
       types.length === 0 || types.some((type) => type.endsWith(`.${label}`) || type === label);
-    const askedWords = read ? tokens(text) : [];
+    const askedWords = read ? tokens(rest) : [];
 
     const objectItems: SmartSearchItem[] = objects
       .filter((one) => on.includes(one.camera) && inSpan(one.fromMs) && typeOk(one.label))
       .map((one): SmartSearchItem => {
         const reasons: SmartSearchReason[] = [];
-        let score = 0;
+        let score: number | undefined;
         if (read) {
           score = cosine(askedWords, one.words);
           reasons.push({
             kind: 'describes',
-            label: text,
+            label: rest,
             score,
             word: wordFor(score, BANDS.strong),
           });
@@ -310,13 +381,14 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
             }
           }
         }
+        // An unranked item (no sentence read) carries no score, not a 0.
         return {
           kind: 'event',
           id: one.eventId,
           cameraId: one.camera,
           from: iso(one.fromMs),
           to: iso(one.toMs),
-          score,
+          ...(score === undefined ? {} : { score }),
           reasons,
         };
       })
@@ -347,7 +419,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
               reasons: [
                 {
                   kind: 'describes' as const,
-                  label: text,
+                  label: rest,
                   score,
                   word: wordFor(score, BANDS.strong),
                 },
@@ -357,14 +429,15 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
           .filter((item) => item.score >= BANDS.good)
       : [];
     // A sentence nobody read leaves only the other words; with none of them there is nothing to rank.
-    const others = (request.filter ?? '') !== '' || asked !== null || types.length > 0;
+    const others =
+      (request.filter ?? '') !== '' || asked !== null || types.length > 0 || chips.length > 0;
     const items =
-      text !== '' && !read && !others
+      rest !== '' && !read && !others
         ? []
         : [...objectItems, ...sceneItems]
             .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || b.from.localeCompare(a.from))
             .slice(0, limit);
-    return ok({ items, notSearched, textNotRead });
+    return ok({ items, notSearched, textNotRead, chips });
   };
 
   const handlers: SmartSearchHandlers = {

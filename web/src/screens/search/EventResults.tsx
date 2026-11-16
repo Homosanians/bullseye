@@ -147,7 +147,7 @@ const SKELETON_RESULTS = 8;
  * The results while the first page is on its way: the count line, a day heading, and rows (or
  * cards) in the shape of a result, picture and lines, so nothing jumps when they come.
  */
-function ResultsSkeleton({ view }: { view: ResultsView }) {
+export function ResultsSkeleton({ view }: { view: ResultsView }) {
   const results = Array.from({ length: SKELETON_RESULTS }, (_, at) => at);
   return (
     <SkeletonGroup label="Results">

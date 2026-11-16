@@ -78,6 +78,8 @@ export interface Phase1fEnv {
   now: number;
   /** The ids of the cameras of the box. */
   cameraIds(): string[];
+  /** A camera's name, for the words a Smart search sentence names it by. Absent: its id. */
+  cameraName?: (cameraId: string) => string | undefined;
   /** Whether the signed-in user may see the camera's recordings (a module's data is read with them). */
   mayPlayBack(cameraId: string): boolean;
   /** Whether the signed-in user is an administrator. */
@@ -362,6 +364,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const smartSearch = createSmartSearchMock({
     now: env.now,
     cameraIds: () => env.cameraIds(),
+    cameraName: (camera) => env.cameraName?.(camera) ?? camera,
     mayPlayBack: (camera) => env.mayPlayBack(camera),
     isOnFor: (camera) =>
       moduleOf(SMART_SEARCH_MODULE).state === 'on' &&

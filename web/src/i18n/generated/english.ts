@@ -1130,5 +1130,37 @@ export const english = {
       leftCancel: 'Keep editing',
       saveChangesFirst: 'Save your zone changes to make a filter for this zone.',
     },
+    rankedSearch: {
+      describeTitle: 'Description',
+      describe: 'Describe what you are looking for',
+      describeHint:
+        'A sentence such as: a man in a red jacket at the gate yesterday. Camera, zone and day words become filters you can remove, and the rest is matched against what the cameras saw. Up to 200 characters.',
+      chips: 'Taken from your description',
+      chipCamera: 'Camera {name}',
+      bestFirst: 'Best matches first',
+      newestFirst: 'Newest first',
+      notRead:
+        '{why, select, worker_away {Your description could not be read: the AI worker that reads it is away. These results match your other filters only.} other {Your description could not be read. Try other words. These results match your other filters only.}}',
+      count: '{count, plural, one {# result} other {# results}}',
+      none: 'Nothing matches',
+      noneHint: 'Try other words, a longer time range or fewer filters.',
+      failed: 'Search failed. {reason}.',
+      tryAgain: 'Try again',
+      reasonAttribute: '{attribute}: {value}, {strength} {score}',
+      reasonDescribes: 'Matches your words, {strength} {score}',
+      reasonOther: 'Matches a condition of the filter, {strength} {score}',
+      strength: '{strength, select, strong {strong} other {good}}',
+      attribute:
+        '{attribute, select, upper_color {Top colour} lower_color {Bottom colour} upper_type {Top} lower_type {Bottom} bag {Bag} hat {Hat} color {Colour} type {Type} direction {Direction} other {Attribute}}',
+      value:
+        '{value, select, black {black} white {white} grey {grey} red {red} orange {orange} yellow {yellow} green {green} blue {blue} purple {purple} pink {pink} brown {brown} beige {beige} short_sleeve {short sleeves} long_sleeve {long sleeves} jacket_coat {jacket or coat} dress {dress} trousers {trousers} shorts {shorts} skirt {skirt} backpack {backpack} handbag {handbag} shoulder_bag {shoulder bag} none {none} yes {yes} no {no} car {car} suv {SUV} van {van} pickup {pickup} truck {truck} bus {bus} motorcycle {motorcycle} bicycle {bicycle} towards {towards the camera} away {away from the camera} left {to the left} right {to the right} still {standing still} other {another value}}',
+      unranked: 'Not ranked: matches your other filters',
+      moreReasons: 'Why this result',
+      scene: 'Scene',
+      span: '{from} to {to}',
+      notSearchedTitle: 'Not searched',
+      notSearched:
+        '{camera}, {from} to {to}: {why, select, module_off {Smart search is off for this camera} not_indexed {not described yet, or being described again} worker_away {the AI worker that reads it is away} too_many {too many matches, so only the newer ones were ranked} other {not searched}}',
+    },
   },
 } as const;

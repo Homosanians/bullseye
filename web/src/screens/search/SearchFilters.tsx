@@ -16,7 +16,12 @@ import {
   isDetection,
   kindLabel,
 } from '../../events/eventWords';
-import { isDefaultTypes, withoutModules, type EventSearchState } from './searchAddress';
+import {
+  isDefaultTypes,
+  moduleSearchOf,
+  withModuleSearch,
+  type EventSearchState,
+} from './searchAddress';
 import styles from './search.module.css';
 
 /** A kind's leaf: one label, under one source. Two kinds of one source with the same words are one leaf. */
@@ -318,18 +323,9 @@ export function SearchFilters({
           </Collapsible>
           {/* A module's filters (a plate, its lists), after the core's, only while it is on. */}
           <ModuleSearchFilters
-            value={{
-              ...(state.text === undefined ? {} : { text: state.text }),
-              ...(state.lists === undefined ? {} : { lists: state.lists }),
-            }}
+            value={moduleSearchOf(state)}
             onChange={(next) => {
-              onChange({
-                ...withoutModules(state),
-                ...(next.text === undefined || next.text === '' ? {} : { text: next.text }),
-                ...(next.lists === undefined || next.lists.length === 0
-                  ? {}
-                  : { lists: [...next.lists] }),
-              });
+              onChange(withModuleSearch(state, next));
             }}
           />
         </>

@@ -1,0 +1,217 @@
+import { Search as SearchIcon } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi } from '../../api/context';
+import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
+import { Button } from '../../components/Button';
+import { Callout } from '../../components/Callout';
+import { Chip } from '../../components/Chip';
+import { Icon } from '../../components/Icon';
+import { ErrorAlert } from '../../screens/ErrorAlert';
+import { describeError } from '../../screens/errors';
+import { ResultsSkeleton } from '../../screens/search/EventResults';
+import { ResultCard } from '../../screens/search/ResultCard';
+import { ResultRow } from '../../screens/search/ResultRow';
+import searchStyles from '../../screens/search/search.module.css';
+import { formatDateTime } from '../../time/boxTime';
+import type { RankedResultsProps } from '../searchFilters';
+import { ReasonLine } from './ReasonLine';
+import { SceneCard } from './SceneCard';
+import { hitOfItem, isRanked } from './reasonWords';
+import styles from './smart_search.module.css';
+
+/** One page of the ranked answer: as many as the feed's page. */
+const LIMIT = 50;
+
+type Read =
+  | { key: string; state: 'loading' }
+  | { key: string; state: 'ready'; answer: SmartSearchAnswer }
+  | { key: string; state: 'failed'; error: unknown };
+
+/**
+ * Search's ranked results (1g Task 13, D15): a sentence, or a saved filter's attributes, asked of
+ * `POST smart-search/search`. One result per object (its read folded in), best first, each with
+ * its reason in a word and a score; scenes as `SceneCard`s. The sentence's camera, zone and day
+ * words are chips above, each removable (it then stays in the sentence). A sentence that could not
+ * be read is said in a `Callout`, and the other filters' answer stays, newest first and unranked.
+ * The spans not searched are named under the list.
+ */
+export function RankedResults({
+  search,
+  onSearchChange,
+  query,
+  view,
+  cameraName,
+  mayPlay,
+  selectedId,
+  onOpen,
+  onShown,
+}: RankedResultsProps) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const request = useMemo<SmartSearchRequest>(
+    () => ({
+      ...((search.describe ?? '') === '' ? {} : { text: search.describe }),
+      ...((search.keep ?? []).length === 0 ? {} : { keep: [...(search.keep ?? [])] }),
+      ...(query.from === undefined ? {} : { from: query.from }),
+      to: query.to,
+      ...(query.cameras.length === 0 ? {} : { cameras: [...query.cameras] }),
+      ...(query.types.length === 0 ? {} : { types: [...query.types] }),
+      ...(query.filter === undefined ? {} : { filter: query.filter }),
+      limit: LIMIT,
+    }),
+    [search.describe, search.keep, query],
+  );
+  const key = JSON.stringify(request);
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<Read>({ key, state: 'loading' });
+  useEffect(() => {
+    let live = true;
+    setRead({ key, state: 'loading' });
+    api.smartSearch(JSON.parse(key) as SmartSearchRequest).then(
+      (answer) => {
+        if (live) setRead({ key, state: 'ready', answer });
+      },
+      (error: unknown) => {
+        if (live) setRead({ key, state: 'failed', error });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, key, attempt]);
+
+  const answer = read.key === key && read.state === 'ready' ? read.answer : null;
+  const hits = useMemo(
+    () => (answer?.items ?? []).map((item) => hitOfItem(item, mayPlay)),
+    [answer, mayPlay],
+  );
+  useEffect(() => {
+    onShown(hits);
+  }, [hits, onShown]);
+
+  const keep = (chip: SmartSearchChip) => {
+    onSearchChange({ ...search, keep: [...(search.keep ?? []), chip.phrase] });
+  };
+
+  if (read.state === 'failed' && read.key === key) {
+    return (
+      <div className={searchStyles.state}>
+        <ErrorAlert className={searchStyles.stateError}>
+          {t('rankedSearch.failed', { reason: describeError(read.error).title })}
+        </ErrorAlert>
+        <Button
+          className={searchStyles.touch}
+          onClick={() => {
+            setAttempt((last) => last + 1);
+          }}
+        >
+          {t('rankedSearch.tryAgain')}
+        </Button>
+      </div>
+    );
+  }
+  if (answer === null) {
+    return (
+<ResultsSkeleton view={view} />
+    );
+  }
+
+  const chips = answer.chips ?? [];
+  const ranked = answer.textNotRead === null && answer.items.some(isRanked);
+  return (
+    <div className={styles.ranked}>
+      {chips.length > 0 && (
+        <ul className={styles.rankedChips} aria-label={t('rankedSearch.chips')}>
+          {chips.map((chip) => (
+            <li key={`${chip.kind}:${chip.phrase}`}>
+              <Chip
+                label={
+                  chip.kind === 'camera' && chip.id !== null
+                    ? t('rankedSearch.chipCamera', { name: cameraName(chip.id) })
+                    : chip.phrase
+                }
+                onRemove={() => {
+                  keep(chip);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {answer.textNotRead !== null && (
+        <div role="status">
+          <Callout tone="warning">
+            {t('rankedSearch.notRead', { why: answer.textNotRead })}
+          </Callout>
+        </div>
+      )}
+      <p className={searchStyles.count}>
+        {t('rankedSearch.count', { count: answer.items.length })}
+        {answer.items.length > 0 && (
+          <span className={styles.rankedOrder}>
+            {ranked ? t('rankedSearch.bestFirst') : t('rankedSearch.newestFirst')}
+          </span>
+        )}
+      </p>
+      {answer.items.length === 0 ? (
+        <div className={searchStyles.state}>
+          <Icon icon={SearchIcon} className={searchStyles.stateIcon} />
+          <p className={searchStyles.stateTitle}>{t('rankedSearch.none')}</p>
+          <p className={searchStyles.stateText}>{t('rankedSearch.noneHint')}</p>
+        </div>
+      ) : (
+        <ul className={view === 'grid' ? searchStyles.grid : searchStyles.rows}>
+          {answer.items.map((item, index) => {
+            const hit = hits[index];
+            if (hit === undefined) return null;
+            const name = cameraName(item.cameraId);
+            const selected = hit.event.id === selectedId;
+            if (item.kind === 'scene') {
+              return (
+                <SceneCard
+                  key={`scene:${item.id}`}
+                  item={item}
+                  hit={hit}
+                  view={view}
+                  cameraName={name}
+                  selected={selected}
+                  onOpen={onOpen}
+                />
+              );
+            }
+            const Result = view === 'grid' ? ResultCard : ResultRow;
+            return (
+              <Result
+                key={`event:${item.id}`}
+                hit={hit}
+                cameraName={name}
+                onOpen={onOpen}
+                tag={null}
+                selected={selected}
+                reason={<ReasonLine item={item} />}
+              />
+            );
+          })}
+        </ul>
+      )}
+      {answer.notSearched.length > 0 && (
+        <section className={styles.notSearched} aria-label={t('rankedSearch.notSearchedTitle')}>
+          <h3 className={styles.notSearchedTitle}>{t('rankedSearch.notSearchedTitle')}</h3>
+          <ul className={styles.notSearchedList}>
+            {answer.notSearched.map((span) => (
+              <li key={`${span.cameraId}:${span.why}:${span.from}`}>
+                {t('rankedSearch.notSearched', {
+                  camera: cameraName(span.cameraId),
+                  from: formatDateTime(span.from),
+                  to: formatDateTime(span.to),
+                  why: span.why,
+                })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

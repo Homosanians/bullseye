@@ -1,5 +1,5 @@
 import { Ellipsis, Server, VideoOff } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { EventHit } from '../../api/types';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -35,6 +35,11 @@ export interface ResultProps {
   fresh?: boolean;
   /** It is the one playing in the Events page's player pane (`aria-current`). */
   selected?: boolean;
+  /**
+   * Why a ranked result is there (1g Task 13): one line under the facts, drawn by the module that
+   * ranked it ("Red top, strong 0.91"). Absent on the newest-first results.
+   */
+  reason?: ReactNode;
 }
 
 /** The slot at the left of a row: the picture's, or a plain box where there is no picture to ask for. */
@@ -188,6 +193,7 @@ export function ResultRow({
   tag,
   fresh = false,
   selected = false,
+  reason,
 }: ResultProps) {
   const access = accessOf(hit);
   // After a dwell on its picture (the focus: on the row), the picture loops the event's action.
@@ -203,6 +209,7 @@ export function ResultRow({
       className={cx(styles.row, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={hit.event.id}
       data-fresh={fresh || undefined}
+      data-reason={reason === undefined ? undefined : true}
       aria-current={selected || undefined}
     >
       {access === 'no-camera' ? (
@@ -228,6 +235,8 @@ export function ResultRow({
           name={`More for ${kindWords(hit.event.kind)}, ${cameraName} at ${formatClock(hit.event.start, { seconds: true })}`}
         />
       )}
+      {/* A line of its own under the row, beside the press: its (i) is a button of its own. */}
+      {reason !== undefined && <div className={styles.reason}>{reason}</div>}
     </li>
   );
 }

@@ -65,13 +65,46 @@ test('a parked car is one scene, and scenes join only for a sentence', async () 
   expect(byCamera.items.every((item) => item.kind === 'event')).toBe(true);
 });
 
-test('with the worker away, a sentence is answered as not read, and a too long one as refused', async () => {
+test('with the worker away, a sentence is answered as not read, and a too long one is refused', async () => {
   const api = await on({ smartSearchWorkerAway: true });
   const away = await api.smartSearch({ text: 'red jacket' });
-  expect(away).toEqual({ items: [], notSearched: [], textNotRead: 'worker_away' });
+  expect(away).toEqual({ items: [], notSearched: [], textNotRead: 'worker_away', chips: [] });
 
-  const refused = await api.smartSearch({ text: 'x'.repeat(201) });
-  expect(refused.textNotRead).toBe('refused');
+  // As the box: past 200 characters the sentence is a field error, not a sentence not read.
+  const refused = await problemOf(api.smartSearch({ text: 'x'.repeat(201) }));
+  expect(refused.type).toBe(PROBLEM_VALIDATION);
+});
+
+test('unread, the other words answer newest first, and their items carry no score', async () => {
+  const api = await on({ smartSearchWorkerAway: true });
+  const answer = await api.smartSearch({ text: 'red jacket', cameras: ['gate', 'yard'] });
+  expect(answer.textNotRead).toBe('worker_away');
+  expect(answer.items.length).toBeGreaterThan(0);
+  expect(answer.items.every((item) => item.score === undefined)).toBe(true);
+  expect(answer.items.map((item) => item.from)).toEqual(
+    answer.items.map((item) => item.from).toSorted().reverse(),
+  );
+});
+
+test("a camera's name and a day word become chips, and a phrase kept stays in the sentence", async () => {
+  const api = await on();
+  const answer = await api.smartSearch({ text: 'red jacket at the gate yesterday' });
+  expect(answer.chips).toEqual([
+    expect.objectContaining({ kind: 'camera', phrase: 'gate', id: 'gate' }),
+    expect.objectContaining({ kind: 'day', phrase: 'yesterday', id: null }),
+  ]);
+  // Yesterday holds none of the seed, which is of today.
+  expect(answer.items).toEqual([]);
+
+  const kept = await api.smartSearch({
+    text: 'red jacket at the gate yesterday',
+    keep: ['yesterday'],
+  });
+  expect(kept.chips?.map((chip) => chip.kind)).toEqual(['camera']);
+  expect(kept.items.map((item) => item.cameraId)).toEqual(['gate']);
+
+  const russian = await api.smartSearch({ text: 'красная куртка вчера' });
+  expect(russian.chips).toEqual([expect.objectContaining({ kind: 'day', phrase: 'вчера' })]);
 });
 
 test('cameras where it is off are listed as not searched', async () => {
