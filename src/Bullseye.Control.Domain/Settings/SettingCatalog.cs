@@ -517,7 +517,7 @@ public static class SettingCatalog
         SettingPaths.AutotrackZoom, GlobalAndCamera, "on/off", "While following, zoom to keep the target's size in the picture. Off unless switched on.");
 
     public static SettingInfo AutotrackPreferPeople { get; } = new(
-        SettingPaths.AutotrackPreferPeople, GlobalAndCamera, "on/off", "When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off.");
+        SettingPaths.AutotrackPreferPeople, GlobalAndCamera, "on/off", "When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off. A click where boxes overlap picks the person either way.");
 
     // Smart search (1g): search by description, one module off by default. Its values wait for the 1g spike (Task 1).
     public static SettingInfo SmartSearch { get; } = new(

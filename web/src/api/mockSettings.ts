@@ -1161,7 +1161,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['autotrack.prefer_people'] ?? null,
     unit: 'on/off',
     description:
-      'When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off.',
+      'When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off. A click where boxes overlap picks the person either way.',
     check: onOff,
   },
   // Smart search (1g Task 2): the switch, the scenes' timing and change, the attribute confidence

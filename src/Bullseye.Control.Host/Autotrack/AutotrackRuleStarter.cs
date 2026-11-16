@@ -34,6 +34,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     private readonly FilterCache _cache;
     private readonly ObjectStore? _objects;
     private readonly ZoneStore? _zones;
+    private readonly CameraStore? _cameras;
     private readonly SettingsStore _settings;
     private readonly AutotrackService _autotrack;
     private readonly IEventBus? _bus;
@@ -50,7 +51,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     private int _disposed;
     private IDisposable? _subscription;
 
-    public AutotrackRuleStarter(FilterCache cache, ObjectStore? objects, ZoneStore? zones, SettingsStore settings, AutotrackService autotrack, IEventBus? bus, TimeProvider time, ILoggerFactory loggers)
+    public AutotrackRuleStarter(FilterCache cache, ObjectStore? objects, ZoneStore? zones, SettingsStore settings, AutotrackService autotrack, IEventBus? bus, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
         _cache = cache;
@@ -61,6 +62,29 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         _bus = bus;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        _cameras = cameras;
+        if (_cameras is not null)
+        {
+            _cameras.Changed += ForgetRemovedCameras;
+        }
+    }
+
+    /// <summary>The cameras whose tracks the starter keeps anything of (a test's look: what it keeps goes when a track ends or its camera goes).</summary>
+    public IReadOnlyCollection<string> Remembering
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return
+                [
+                    .. _candidates.Keys
+                        .Concat(_logged.Keys.Select(CameraOf))
+                        .Concat(_nothing.Select(CameraOf))
+                        .Distinct(StringComparer.Ordinal),
+                ];
+            }
+        }
     }
 
     /// <summary>How many matches were dropped because a start was already under way on their camera (a test's look).</summary>
@@ -101,6 +125,11 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         }
 
         _subscription?.Dispose();
+        if (_cameras is not null)
+        {
+            _cameras.Changed -= ForgetRemovedCameras;
+        }
+
         _stopping.Cancel();
         _stopping.Dispose();
     }
@@ -123,7 +152,18 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                 .Where(rule => rule.Acts(now) && rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))
                 .OrderBy(rule => rule.FilterId, StringComparer.Ordinal),
         ];
-        if (rules.Length == 0 || _objects?.FullByEvent(e.Id) is not { TrackId: { } trackId } row)
+        if (rules.Length == 0)
+        {
+            // The rule is off its schedule or gone: what the starter keeps of an ended track goes all the same (its row read only when something is kept).
+            if (change.Phase == EventPhase.Ended && Remembers(cameraId) && _objects?.ByEvent(e.Id) is { TrackId: { } ended })
+            {
+                Forget(cameraId, ended);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        if (_objects?.FullByEvent(e.Id) is not { TrackId: { } trackId } row)
         {
             return ValueTask.CompletedTask;
         }
@@ -358,6 +398,45 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     }
 
     private static string Key(string cameraId, string trackId) => cameraId + "\n" + trackId;
+
+    private static string CameraOf(string key) => key[..key.IndexOf('\n', StringComparison.Ordinal)];
+
+    /// <summary>Whether the starter keeps anything of the camera's tracks.</summary>
+    private bool Remembers(string cameraId)
+    {
+        string prefix = cameraId + "\n";
+        lock (_gate)
+        {
+            return _candidates.ContainsKey(cameraId)
+                || _logged.Keys.Any(key => key.StartsWith(prefix, StringComparison.Ordinal))
+                || _nothing.Any(key => key.StartsWith(prefix, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>A camera added or deleted: everything kept of a camera that is gone goes with it.</summary>
+    private void ForgetRemovedCameras()
+    {
+        CameraStore? cameras = _cameras;
+        if (cameras is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            foreach (string cameraId in _candidates.Keys.Where(id => cameras.Find(id) is null).ToList())
+            {
+                _candidates.Remove(cameraId);
+            }
+
+            foreach (string key in _logged.Keys.Where(key => cameras.Find(CameraOf(key)) is null).ToList())
+            {
+                _logged.Remove(key);
+            }
+
+            _nothing.RemoveWhere(key => cameras.Find(CameraOf(key)) is null);
+        }
+    }
 
     /// <summary>The camera's open tracks its filter matched; the caller holds the gate.</summary>
     private Dictionary<string, Candidate> Open(string cameraId)

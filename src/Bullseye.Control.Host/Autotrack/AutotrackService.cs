@@ -413,11 +413,16 @@ public sealed class AutotrackService : BackgroundService
         };
         AiOutcome outcome = await AiCallAsync(cameraId, PickLimit, async token => reply = await _ai.FollowAsync(request, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (outcome != AiOutcome.Answered || reply is null || reply.Refused.Length > 0 || reply.TrackId.Length == 0
-            || string.Equals(reply.TrackId, before.TrackId, StringComparison.Ordinal))
+        if (outcome != AiOutcome.Answered || reply is null || string.Equals(reply.TrackId, before.TrackId, StringComparison.Ordinal))
         {
-            // A refusal leaves the AI host's follow as it was, and so does a pick of the track followed already.
+            // No answer, or a pick of the track followed already: the AI host's follow is as it was, and the person is asked for again at their next change.
             return keep;
+        }
+
+        if (reply.Refused.Length > 0 || reply.TrackId.Length == 0)
+        {
+            // Refused: the AI host's follow is as it was, and the person's track is not there. Said as such, so the starter stops asking for it.
+            return new AutotrackRuleStart(AutotrackRuleOutcome.NothingThere, before.TrackId);
         }
 
         if (!string.Equals(reply.TrackId, trackId, StringComparison.Ordinal))
@@ -432,7 +437,9 @@ public sealed class AutotrackService : BackgroundService
         await old.Ended.Task.ConfigureAwait(false);
         if (!replaced)
         {
-            // Its end was its own already (lost, or its longest): it let the camera go and stopped the AI host's follow. The next match starts afresh.
+            // Its end was its own already (lost, its longest, taken over, switched off): it let the camera go, and its word to the AI host may have come
+            // before this pick. No follow is left to own the pick, so the AI host is told to follow nothing; the next match starts afresh, cooldown and all.
+            await StopAiAsync(cameraId).ConfigureAwait(false);
             return new AutotrackRuleStart(AutotrackRuleOutcome.Cooldown);
         }
 
@@ -443,7 +450,7 @@ public sealed class AutotrackService : BackgroundService
         catch (PtzProblemException problem)
         {
             // The old follow left its place to this one, which did not start: the AI host follows nothing for us, and our lease goes (never a person's).
-            await AiCallAsync(cameraId, AiCallLimit, call => _ai.FollowAsync(new FollowRequest { CameraId = cameraId, Stop = true }, call), CancellationToken.None).ConfigureAwait(false);
+            await StopAiAsync(cameraId).ConfigureAwait(false);
             if (problem.Type == Problems.PtzBusy)
             {
                 return new AutotrackRuleStart(AutotrackRuleOutcome.Busy);
@@ -452,10 +459,20 @@ public sealed class AutotrackService : BackgroundService
             _leases.Release(cameraId, old.Holder);
             return new AutotrackRuleStart(AutotrackRuleOutcome.Off);
         }
+        catch (OperationCanceledException)
+        {
+            // The box is stopping after the pick: the AI host is told to follow nothing, at best.
+            await StopAiAsync(cameraId).ConfigureAwait(false);
+            throw;
+        }
 
         ControlLog.AutotrackSwitched(_logger, cameraId, before.TrackId, before.SubLabel ?? before.Label, reply.TrackId, reply.SubLabel.Length > 0 ? reply.SubLabel : reply.Label);
         return new AutotrackRuleStart(AutotrackRuleOutcome.Started, reply.TrackId);
     }
+
+    /// <summary>Tells the AI host to follow nothing on the camera, briefly and whatever it answers.</summary>
+    private Task<AiOutcome> StopAiAsync(string cameraId) =>
+        AiCallAsync(cameraId, AiCallLimit, call => _ai.FollowAsync(new FollowRequest { CameraId = cameraId, Stop = true }, call), CancellationToken.None);
 
     /// <summary>
     /// The camera's step kind (2026-11-15): its steps, pulses where its steps do not turn it, and <see cref="PtzStepRoute.None"/> where nothing does. What the

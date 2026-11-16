@@ -840,6 +840,100 @@ public class AutotrackRuleStarterTests
         Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
     }
 
+    [Fact]
+    public async Task A_car_follow_that_ends_on_its_own_during_the_persons_pick_leaves_the_AI_host_following_nothing()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+        rig.Host.Time.Advance(AutotrackTargets.MinOnTarget + TimeSpan.FromSeconds(1));
+
+        // While the person is picked, autotrack is switched off on the camera: the car's follow ends by itself, its word to the AI host perhaps first.
+        int answered = -1;
+        rig.Ai.FollowAnswer = async (request, token) =>
+        {
+            if (request.TrackId == rig.TrackId(2))
+            {
+                rig.Set(new() { ["autotrack.enabled"] = false });
+                for (int i = 0; i < 300 && rig.Last("ended") is null; i++)
+                {
+                    await Task.Delay(10, token);
+                }
+
+                answered = rig.Ai.Follows.Count;
+            }
+
+            return new FollowReply { TrackId = request.TrackId, Label = rig.LabelOf(request.TrackId) };
+        };
+        await rig.FireAsync(2);
+        await rig.FireAsync(2);
+        await rig.UntilAsync(() => rig.FiringsOf(2)[^1].Outcome != AutotrackRuleOutcome.Running, "the switch came to its outcome");
+
+        // No follow owns the person's pick: once it is answered, the AI host is told to stop, and nothing follows.
+        Assert.Equal(AutotrackRuleOutcome.Cooldown, rig.FiringsOf(2)[^1].Outcome);
+        List<FollowRequest> asked = [.. rig.Ai.Follows];
+        Assert.True(answered >= 0, "the person was picked");
+        Assert.Contains(asked.Skip(answered), request => request.Stop);
+        Assert.True(asked[^1].Stop, "the last word to the AI host is a stop");
+        Assert.DoesNotContain("gate", rig.Autotrack.Following);
+        Assert.Equal(rig.TrackId(1), rig.Last("started")!.TrackId);
+    }
+
+    [Fact]
+    public async Task A_person_the_AI_host_refuses_is_not_asked_for_again()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+        rig.Host.Time.Advance(AutotrackTargets.MinOnTarget + TimeSpan.FromSeconds(1));
+        rig.Ai.FollowReply = request => request.TrackId == rig.TrackId(2)
+            ? new FollowReply { Refused = "nothing_there" }
+            : new FollowReply { TrackId = request.TrackId, Label = rig.LabelOf(request.TrackId) };
+
+        await rig.FireAsync(2);
+        await rig.FireAsync(2);
+        Assert.Equal(AutotrackRuleOutcome.NothingThere, rig.FiringsOf(2)[^1].Outcome);
+
+        // Its later changes ask for nothing; a later person's change closes the check.
+        rig.Track("updated", 2, entered: Drive);
+        rig.Track("updated", 2, entered: Lawn);
+        await rig.FireAsync(3);
+
+        Assert.Single(rig.Ai.Follows, request => request.TrackId == rig.TrackId(2));
+        Assert.NotEqual(rig.TrackId(2), rig.Autotrack.State("gate").TrackId);
+    }
+
+    [Fact]
+    public async Task What_the_starter_keeps_of_a_track_goes_when_it_ends_though_the_rule_is_gone()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        await rig.FireAsync(1);
+        await rig.FireAsync(2);
+        Assert.Contains("gate", rig.Starter.Remembering);
+
+        using (HttpResponseMessage off = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = (string?)null }))
+        {
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        }
+
+        rig.Track("ended", 1, ended: true);
+        rig.Track("ended", 2, ended: true);
+        await rig.UntilAsync(() => rig.Starter.Remembering.Count == 0, "both tracks let go");
+    }
+
+    [Fact]
+    public async Task What_the_starter_keeps_of_a_camera_goes_with_the_camera()
+    {
+        await using Rig rig = await AnythingRigAsync();
+        await rig.FireAsync(1);
+        await rig.FireAsync(2);
+        Assert.Contains("gate", rig.Starter.Remembering);
+
+        rig.Host.Services.GetRequiredService<CameraStore>().Delete("gate");
+
+        Assert.Empty(rig.Starter.Remembering);
+    }
+
     private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters, bool Covers = true, bool WaitingForReturn = false);
 
     private sealed record Choice(string FilterId, string Name);

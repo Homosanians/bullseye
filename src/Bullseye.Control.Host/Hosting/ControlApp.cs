@@ -852,7 +852,8 @@ public static class ControlApp
             services.GetRequiredService<Autotrack.AutotrackService>(),
             services.GetService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetService<CameraStore>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
 
         // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
