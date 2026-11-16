@@ -11,6 +11,18 @@ public interface ITier2Results
     /// <summary>The module whose answers these are, by its manifest id.</summary>
     string ModuleId { get; }
 
+    /// <summary>
+    /// The enrichment kind the module's reads are stored as, when it is not its manifest's tier-2 kind (1g Task 12): a re-index reads
+    /// its targets' moments, the newest model and the hours on an older one from the rows of this kind. Null for the tier-2 kind.
+    /// </summary>
+    string? ReadKind => null;
+
+    /// <summary>
+    /// Whether a done re-index job's answer, once <see cref="Accept"/> took it, replaced what the job's object or moment held, so it is
+    /// counted read again; false when it was left as it was, counted unchanged (1g Task 12). By default, whether the answer read anything.
+    /// </summary>
+    bool ReadAgain(Tier2QueuedJob job, Wire.Tier2Reply reply) => reply?.Enrichments.Count > 0;
+
     /// <summary>Stores a done job's answer.</summary>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The log could not be written: the job is tried again, its attempt counted.</exception>
     /// <exception cref="IOException">A crop could not be written: the same.</exception>

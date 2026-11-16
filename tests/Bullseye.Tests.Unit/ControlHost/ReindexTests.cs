@@ -339,6 +339,46 @@ public sealed class ReindexTests : IDisposable
         Assert.All(new[] { nothing, invalid, failing, purged }, car => Assert.Equal(["v1"], _enrichments.ForObject(car, Module).Select(row => row.ModelVersion)));
     }
 
+    [Fact]
+    public async Task A_done_reindex_reply_with_no_enrichments_reaches_Accept_and_a_normal_empty_reply_does_not()
+    {
+        string first = Car(Hour.AddMinutes(10), read: "v1");
+        string second = Car(Hour.AddMinutes(20), read: "v1");
+        foreach (bool clears in new[] { false, true })
+        {
+            var results = new Counting(clears);
+            _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };
+            using var dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
+            {
+                Results = [results],
+                Reindex = _reindex,
+            };
+            _jobs.Enqueue(first, Camera, Module, Tier2Classes.Detection, Hour.AddMinutes(10), Hour.AddMinutes(10).AddSeconds(5));
+            ReindexRun run = _reindex.Start(Camera, Module, Hour.AddMinutes(15), Hour.AddMinutes(25), Admin);
+            for (int i = 0; i < 10 && _jobs.Any(); i++)
+            {
+                await dispatcher.PassAsync(CancellationToken.None);
+                await dispatcher.IdleAsync();
+            }
+
+            // Only the re-index's empty answer is handed over; it is counted unchanged unless the module clears on one.
+            Assert.Equal([(second, Tier2Classes.Reindex)], results.Accepted);
+            ReindexRun done = _reindex.Find(run.Id)!;
+            Assert.Equal(clears ? (1, 0) : (0, 1), (done.Done, done.Unchanged));
+        }
+    }
+
+    private sealed class Counting(bool clears) : ITier2Results
+    {
+        public List<(string? Object, string Klass)> Accepted { get; } = [];
+
+        public string ModuleId => Module;
+
+        public bool ReadAgain(Tier2QueuedJob job, Tier2Reply reply) => clears || reply.Enrichments.Count > 0;
+
+        public void Accept(Tier2QueuedJob job, Tier2Reply reply) => Accepted.Add((job.ObjectId, job.Klass));
+    }
+
     private static GrantRequester Admin => new("u1", "Ann", "192.0.2.5");
 
     /// <summary>A stored vehicle track of ours, with a read of <paramref name="read"/>'s version when given; its id.</summary>

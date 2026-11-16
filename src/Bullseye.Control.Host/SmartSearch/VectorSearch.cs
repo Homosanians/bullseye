@@ -372,12 +372,14 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// The scenes before the line (<c>$before</c>, by when each was made, which is its vector's <c>created_ms</c>) whose span meets the
     /// query's time, driven from <c>smart_search_scenes_by_end</c>: a range on the end, so a scene that ended before the query's time is
     /// never read, and a scene's vector is fetched only once the scene is chosen (through <c>embeddings_by_owner</c>; a CROSS JOIN, so the planner keeps that order).
+    /// The line, the model and the version are the vector's own (as for the objects): what the scene was searched by is its vector, so a
+    /// scene row never disagrees with what is read (1g Task 12).
     /// </summary>
     internal static string OlderScenes(bool cameras) => $"""
         SELECT 'scene' AS owner_kind, s.id, s.camera_id AS camera, s.from_ms AS at_ms, e.vector, e.dim
         FROM smart_search_scenes s INDEXED BY smart_search_scenes_by_end
         CROSS JOIN embeddings e INDEXED BY embeddings_by_owner ON e.owner_kind = 'scene' AND e.owner_id = s.id AND e.kind = $kind
-        WHERE s.to_ms >= $from AND s.from_ms <= $to AND s.created_ms < $before AND s.model = $model AND s.model_version = $version
+        WHERE s.to_ms >= $from AND s.from_ms <= $to AND e.created_ms < $before AND e.model = $model AND e.model_version = $version
             AND e.module = $module{(cameras ? " AND s.camera_id IN (SELECT value FROM json_each($cameras))" : string.Empty)}
         """;
 

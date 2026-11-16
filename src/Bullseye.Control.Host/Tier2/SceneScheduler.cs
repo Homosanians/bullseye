@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
@@ -12,6 +13,9 @@ using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Tier2;
+
+/// <summary>A scene moment a re-index reads again: the camera and the moment (1g D18).</summary>
+public sealed record SceneMoment(string Camera, DateTimeOffset At);
 
 /// <summary>
 /// Queues the scene jobs (1g D7) of every module whose manifest declares <c>scenes</c>, on every camera where that module is on and its
@@ -56,6 +60,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     private IDisposable? _subscription;
     private DateTimeOffset _nextTicks = DateTimeOffset.MinValue;
     private readonly Dictionary<string, (long Generation, bool On)> _onSomewhere = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string Camera, string Module), DateTimeOffset> _lastQueued = new();
 
     /// <param name="modules">The modules to schedule for: those of them that declare scenes are used.</param>
     public SceneScheduler(IEnumerable<ModuleManifest> modules, Tier2JobStore queue, SettingsStore settings, SceneJobOrigins origins, TimeProvider time, ILoggerFactory loggers)
@@ -93,6 +98,12 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     /// <summary>A camera's effective settings. Without it, the settings store's.</summary>
     public Func<string, EffectiveSettings>? SettingsOf { get; init; }
 
+    /// <summary>
+    /// The start of the camera's newest scene of a module, by module id and camera; null when it has none (the module's scene store).
+    /// Without it, only the queue and this process are asked for the live moment.
+    /// </summary>
+    public Func<string, string, DateTimeOffset?>? NewestScene { get; init; }
+
     /// <summary>Where the motion episodes' ends are heard. Without it, none.</summary>
     public IEventBus? Bus { get; init; }
 
@@ -126,6 +137,68 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         {
             _triggers.Writer.TryWrite(new Trigger(camera, SceneTriggers.Motion, e.EndUtc ?? _time.GetUtcNow(), e.Id, e.StartUtc));
         }
+    }
+
+    /// <summary>
+    /// The interval moments a re-index walks again (1g D18): for the module, on <paramref name="cameraId"/> (every camera of
+    /// <see cref="Cameras"/> when null) where its switch is on, one moment every interval setting from <paramref name="from"/> while
+    /// before <paramref name="to"/>, not after now and before the camera's live moment (<see cref="LiveMoment"/>), so a walked moment
+    /// and a live one never overlap, after a restart too; none on a camera whose interval is 0. Queues nothing and keeps nothing: the
+    /// caller queues them. May be called from any thread.
+    /// <para>
+    /// Known and accepted: a walked moment that is retried (refused, failed) is answered after the moments behind it. It then extends
+    /// only the scene of the moment before it, and the moment after it never extends across it, so no scene spans a moment not yet read;
+    /// but the slot's scenes stay split where the retry came.
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<SceneMoment> Walk(string module, string? cameraId, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        if (_modules.FirstOrDefault(each => string.Equals(each.Id, module, StringComparison.Ordinal)) is not { } manifest)
+        {
+            return [];
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        var moments = new List<SceneMoment>();
+        foreach (string camera in cameraId is not null ? [cameraId] : Cameras?.Invoke() ?? [])
+        {
+            if (Settings(camera, manifest) is not { Interval: var interval } || interval <= TimeSpan.Zero)
+            {
+                continue;
+            }
+
+            DateTimeOffset end = now < to ? now.AddTicks(1) : to;
+            if (LiveMoment(camera, module) is { } live && live < end)
+            {
+                end = live;
+            }
+
+            for (DateTimeOffset at = from; at < end; at += interval)
+            {
+                moments.Add(new SceneMoment(camera, at));
+            }
+        }
+
+        return moments;
+    }
+
+    /// <summary>
+    /// The camera's live moment for the module, from what outlasts a restart as well as what this process queued: the latest of the last
+    /// scene this scheduler queued, the latest live scene job still in the queue, and the start of the camera's newest scene
+    /// (<see cref="NewestScene"/>; a walk always stays before it, so it is the live path's). Null when there is none.
+    /// </summary>
+    public DateTimeOffset? LiveMoment(string cameraId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(module);
+        DateTimeOffset?[] known =
+        [
+            _lastQueued.TryGetValue((cameraId, module), out DateTimeOffset queued) ? queued : null,
+            _queue.LatestLiveScene(cameraId, module),
+            NewestScene?.Invoke(module, cameraId),
+        ];
+        return known.Max();
     }
 
     /// <summary>Queues the scenes of every trigger taken so far, in order, then of every camera's tick that is due.</summary>
@@ -270,6 +343,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         if (state.Last is not { } last || at > last)
         {
             state.Last = at;
+            _lastQueued[(camera, module.Id)] = at;
         }
 
         if (picture is not null)
@@ -314,6 +388,22 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         ModuleScenes scenes = module.Scenes!;
         return new Resolved(Seconds(settings, scenes.Interval), Seconds(settings, scenes.EventGap), scenes.Change is { } change ? Number(settings, change) : 0);
     }
+
+    /// <summary>The module's scene interval in a camera's settings, through its manifest; zero for none.</summary>
+    public static TimeSpan IntervalOf(ModuleScenes scenes, EffectiveSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(scenes);
+        ArgumentNullException.ThrowIfNull(settings);
+        return Seconds(settings, scenes.Interval);
+    }
+
+    /// <summary>
+    /// How long before a new scene's moment the scene it extends may have ended (D8, 1g Task 12): one interval and one event gap, the
+    /// module's settings (the floor's tick and the keyframe a moment is read at come a little after the interval). A scene that ended
+    /// longer ago is never extended, so a still picture never spans a gap that was not read.
+    /// </summary>
+    public static TimeSpan ExtendReachOf(ModuleScenes scenes, EffectiveSettings settings) =>
+        IntervalOf(scenes, settings) + Seconds(settings ?? throw new ArgumentNullException(nameof(settings)), scenes.EventGap);
 
     /// <summary>A setting of seconds, as the codec shows it (a number); zero when it is not one.</summary>
     private static TimeSpan Seconds(EffectiveSettings settings, string path) =>

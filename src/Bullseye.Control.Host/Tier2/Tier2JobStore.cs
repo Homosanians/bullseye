@@ -148,7 +148,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// The jobs the scheduler may choose from now: per camera, module and class, the one with the earliest enqueue time among those
-    /// queued or held whose not-before has come (SQLite takes the row's other columns from that row). The scheduler orders by class,
+    /// queued or held whose not-before has come, and of those the earliest window. The scheduler orders by class,
     /// module use and enqueue time, so within one group it would pick that job first anyway; later jobs of the group are offered once it
     /// has left the queue.
     /// </summary>
@@ -156,10 +156,15 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
+        // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
+        // moments are read in time order (1g Task 12), then the id.
         command.CommandText = """
-            SELECT id, camera_id, module, klass, min(enqueued_ms) FROM tier2_jobs
-            WHERE state IN ('queued', 'held') AND not_before_ms <= $now
-            GROUP BY camera_id, module, klass;
+            SELECT id, camera_id, module, klass, enqueued_ms FROM (
+                SELECT id, camera_id, module, klass, enqueued_ms,
+                    row_number() OVER (PARTITION BY camera_id, module, klass ORDER BY enqueued_ms, from_ms, id) AS n
+                FROM tier2_jobs
+                WHERE state IN ('queued', 'held') AND not_before_ms <= $now)
+            WHERE n = 1;
             """;
         command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
         using SqliteDataReader reader = command.ExecuteReader();
@@ -174,6 +179,20 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     /// <summary>True while any job waits or runs.</summary>
     public bool Any() => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs);") == 1;
+
+    /// <summary>
+    /// The latest moment of a live scene job (no object, not a re-index's) of the module on the camera still queued or running; null when
+    /// there is none (1g Task 12: a re-index's walk stops before it, across restarts).
+    /// </summary>
+    public DateTimeOffset? LatestLiveScene(string cameraId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(module);
+        long latest = Scalar(
+            "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass <> $reindex;",
+            ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex));
+        return latest < 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(latest);
+    }
 
     /// <summary>Marks a job running and returns it; null when it is gone (purged meanwhile).</summary>
     public Tier2QueuedJob? Claim(string id) =>
