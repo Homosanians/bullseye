@@ -1,12 +1,18 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act as reactAct, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
-import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
+import {
+  PROBLEM_SETTINGS_CHANGED,
+  type IntelligenceStatus,
+  type Me,
+  type ModelCard,
+} from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
+import { stubViewportWidth } from '../../test/viewport';
 import { Settings } from '../Settings';
 import { english } from '../../i18n/generated/english';
 import { cameraEventsWake, wakeOf } from './Intelligence';
@@ -30,7 +36,7 @@ function renderPage(
   change?: (status: IntelligenceStatus) => IntelligenceStatus,
   me?: Me,
   /** An answer of its own for a write (`PATCH devices/gate/settings`), instead of the mock's. */
-  answerWrite?: (target: string) => Response | undefined,
+  answerWrite?: (target: string, init?: RequestInit) => Response | undefined,
   box: MockControlPlane = createMockControlPlane(Date.now()),
   /** An answer of its own for a read (`GET intelligence/models`), instead of the mock's. */
   answerRead?: (target: string) => Response | undefined,
@@ -44,7 +50,7 @@ function renderPage(
     }
     if (method !== 'GET') {
       writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
-      const own = answerWrite?.(`${method} ${route(input)}`);
+      const own = answerWrite?.(`${method} ${route(input)}`, init);
       if (own) return own;
     }
     const answer = await box.fetch(input, init);
@@ -456,33 +462,255 @@ test('the camera table and the camera panel write the same override', async () =
   expect(within(woken).getByRole('checkbox', { name: 'Camera events' })).toBeChecked();
 });
 
-/** The model library's card of one model. */
-async function modelCard(name: string) {
+/** The model library's row of one model: the table row whose name cell says it. */
+async function modelRow(name: string) {
   const library = await screen.findByRole('region', { name: 'Models' });
-  return within(library).findByRole('region', { name });
+  return waitFor(() => {
+    const row = within(library)
+      .getAllByRole('row')
+      .find((each) => within(each).queryByText(name, { exact: true }) !== null);
+    if (!row) throw new Error(`no row for ${name}`);
+    return row;
+  });
 }
 
-test('the model library shows a card per model: what it does, size and licence before install, never a file name or a refusal', async () => {
+/** Opens a model's row onto its details: the row under it. */
+async function modelDetails(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = await modelRow(name);
+  await user.click(within(row).getByRole('button', { name: `Show details for ${name}` }));
+  const details = row.nextElementSibling;
+  if (!(details instanceof HTMLElement)) throw new Error(`no details for ${name}`);
+  return details;
+}
+
+/** A model of the library as the box reports it, for a read the test answers itself. */
+const modelOf = (model: Partial<ModelCard> & Pick<ModelCard, 'name'>): ModelCard => ({
+  version: '1',
+  task: 'detect',
+  module: null,
+  family: 'yolo',
+  size: 10_000_000,
+  licence: 'MIT',
+  licenceUrl: null,
+  trainingData: 'not recorded',
+  state: 'installed',
+  custom: false,
+  downloadable: true,
+  offered: true,
+  inUse: false,
+  done: null,
+  inferenceMs: null,
+  notTakenByAiHost: false,
+  usage: 'not_used',
+  choice: null,
+  ...model,
+});
+
+/** A read of the library answered with these models. */
+const libraryOf =
+  (...models: ModelCard[]) =>
+  (target: string) =>
+    target === 'intelligence/models' ? json(200, { models, customFamilies: [] }) : undefined;
+
+test('the model library is a compact list: a row per model with its name, use, state, size and action, never a card', async () => {
   renderPage();
-  const builtIn = await modelCard('yolo26n');
-  expect(builtIn).toHaveTextContent('Finds people, vehicles and animals');
+  const library = await screen.findByRole('region', { name: 'Models' });
+  const builtIn = await modelRow('yolo26n');
   expect(builtIn).toHaveTextContent('In use');
-  const upload = await modelCard('dfine-n');
+  expect(builtIn).toHaveTextContent('Built in');
+  expect(builtIn).toHaveTextContent('9.94 MB');
+  // The muted second line: its version and its output format in words.
+  expect(builtIn).toHaveTextContent('Version 2026-11-02-88690e11, YOLO, end to end');
+  const upload = await modelRow('dfine-n');
   expect(upload).toHaveTextContent('Not installed');
-  expect(upload).toHaveTextContent('Apache-2.0');
   expect(upload).toHaveTextContent('15.5 MB');
   expect(within(upload).getByRole('button', { name: 'Upload the file to install' })).toBeEnabled();
-  const library = await screen.findByRole('region', { name: 'Models' });
+  // What it does and its licence wait behind its details.
+  expect(library).not.toHaveTextContent('Apache-2.0');
+  // A list, not a card per model.
+  expect(within(library).queryByRole('region', { name: 'yolo26n' })).toBeNull();
+  expect(
+    within(library).getByRole('table', { name: 'Object detection models' }),
+  ).toBeInTheDocument();
   expect(library).not.toHaveTextContent(/refused|\.onnx|models directory|·/i);
   // A module's models show only while the module is on.
-  expect(within(library).queryByRole('region', { name: 'oim-v9t-384' })).toBeNull();
+  expect(within(library).queryByText('oim-v9t-384')).toBeNull();
+});
+
+test("a model's details say what it does, its licence and its speed, and hold its Remove", async () => {
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true, inferenceMs: 11.5 }),
+      modelOf({ name: 'dfine-n', family: 'detr-post', licence: 'Apache-2.0' }),
+    ),
+  );
+  const used = await modelDetails(user, 'yolo26n');
+  expect(used).toHaveTextContent('Finds people, vehicles and animals');
+  expect(used).toHaveTextContent('12 ms a frame');
+  // The model in use is never removed.
+  expect(within(used).queryByRole('button', { name: 'Remove' })).toBeNull();
+  const installed = await modelDetails(user, 'dfine-n');
+  expect(installed).toHaveTextContent('Apache-2.0');
+  expect(within(installed).getByRole('button', { name: 'Remove' })).toBeEnabled();
+});
+
+test('a download shows its progress and its Stop in its row', async () => {
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'yolo11n', state: 'downloading', size: 1000, done: 450 }),
+    ),
+  );
+  const row = await modelRow('yolo11n');
+  expect(within(row).getByRole('button', { name: 'Installing, 45%' })).toBeDisabled();
+  expect(within(row).getByRole('button', { name: 'Stop' })).toBeEnabled();
+});
+
+test('a model the AI host did not keep says so in its row', async () => {
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(modelOf({ name: 'yolo26n', state: 'built_in', inUse: true, notTakenByAiHost: true })),
+  );
+  expect(await modelRow('yolo26n')).toHaveTextContent('Not loaded');
+});
+
+test('a download says Installing once: the state in words, the figure on its button', async () => {
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(
+      modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+      modelOf({ name: 'yolo11n', state: 'downloading', size: 1000, done: 450 }),
+    ),
+  );
+  const row = await modelRow('yolo11n');
+  expect(row.textContent.match(/Installing/g)).toHaveLength(1);
+  expect(within(row).getByRole('button', { name: 'Installing, 45%' })).toHaveTextContent(/^45%$/);
+});
+
+test('the details give the version whole, never the size the row says', async () => {
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPage(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    libraryOf(modelOf({ name: 'yolo26n', state: 'built_in', inUse: true, version: 'v-77' })),
+  );
+  const details = await modelDetails(user, 'yolo26n');
+  expect(within(details).queryByText('Size')).toBeNull();
+  // The wide row's muted line may be cut short: the version is read whole here.
+  expect(within(details).getByText('Version')).toBeInTheDocument();
+  expect(within(details).getByText('v-77')).toBeInTheDocument();
+});
+
+test('a narrow box stacks the rows: the name whole, Not tested yet still a warning Badge', async () => {
+  stubViewportWidth(375);
+  try {
+    renderPage(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      libraryOf(
+        modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+        modelOf({ name: 'my-yard', state: 'unconfirmed', custom: true }),
+      ),
+    );
+    const row = await modelRow('my-yard');
+    expect(within(row).getAllByRole('cell')).toHaveLength(1);
+    expect(within(row).getByText('Not tested yet')).toHaveClass('warning');
+    expect(within(row).getByText('my-yard')).toHaveClass('stackedName');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a row drawn again in another form keeps its upload going and its button busy', async () => {
+  // The list's box is measured: a ResizeObserver the test drives, and a width it sets.
+  let width = 1200;
+  const observers: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => width,
+  });
+  try {
+    let signal: AbortSignal | null = null;
+    renderPage(
+      undefined,
+      undefined,
+      (target, init) => {
+        if (!target.startsWith('PUT intelligence/models/yolo11n')) return undefined;
+        signal = init?.signal ?? null;
+        // The upload never ends while the test looks.
+        return new Promise<Response>(() => undefined) as unknown as Response;
+      },
+      undefined,
+      libraryOf(
+        modelOf({ name: 'yolo26n', state: 'built_in', inUse: true }),
+        modelOf({ name: 'yolo11n', state: 'not_installed', downloadable: false }),
+      ),
+    );
+    const row = await modelRow('yolo11n');
+    expect(within(row).getAllByRole('cell').length).toBeGreaterThan(1);
+    const input = row.querySelector('input[type="file"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+    await userEvent.upload(input, new File([new Uint8Array(10)], 'model.onnx'));
+    await waitFor(() => {
+      expect(
+        within(row).getByRole('button', { name: 'Upload the file to install' }),
+      ).toHaveAttribute('aria-busy', 'true');
+    });
+    // The box narrows: the rows stack.
+    width = 500;
+    reactAct(() => {
+      for (const observe of observers) observe();
+    });
+    const stacked = await modelRow('yolo11n');
+    await waitFor(() => {
+      expect(within(stacked).getAllByRole('cell')).toHaveLength(1);
+    });
+    expect(
+      within(stacked).getByRole('button', { name: 'Upload the file to install' }),
+    ).toHaveAttribute('aria-busy', 'true');
+    expect((signal as AbortSignal | null)?.aborted).toBe(false);
+  } finally {
+    if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+    vi.unstubAllGlobals();
+  }
 });
 
 test('yolo26s, an export with no public copy, is offered as an upload and is chosen once uploaded', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
-  const card = await modelCard('yolo26s');
-  expect(card).toHaveTextContent('Finds people, vehicles and animals');
+  const card = await modelRow('yolo26s');
   expect(card).toHaveTextContent('Not installed');
   expect(card).toHaveTextContent('38.3 MB');
   expect(within(card).queryByRole('button', { name: /download/i })).toBeNull();
@@ -501,7 +729,7 @@ test('yolo26s, an export with no public copy, is offered as an upload and is cho
 test('an uploaded model joins the library and is chosen after one confirmation', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
-  const card = await modelCard('yolo11n');
+  const card = await modelRow('yolo11n');
   const input = card.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
   await user.upload(input, new File([new Uint8Array(10_741_396)], 'model.onnx'));
@@ -524,7 +752,7 @@ test('an uploaded model joins the library and is chosen after one confirmation',
 test('a file that is not the model refuses on its button, never in a line of text', async () => {
   const user = userEvent.setup();
   renderPage();
-  const card = await modelCard('yolo11n');
+  const card = await modelRow('yolo11n');
   const input = card.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
   await user.upload(input, new File([new Uint8Array(10)], 'other.onnx'));
@@ -551,7 +779,7 @@ test("the library shows its cards' places while it is first read, and a failed r
   expect(library).toHaveTextContent('The models could not be read.');
   fail = false;
   await user.click(retry);
-  await modelCard('yolo26n');
+  await modelRow('yolo26n');
 });
 
 test('a user who may not manage the box sees the model in use, read only', async () => {
@@ -560,7 +788,7 @@ test('a user who may not manage the box sees the model in use, read only', async
       ? json(403, { type: 'urn:bullseye:problem:forbidden', title: 'No', status: 403 })
       : undefined,
   );
-  const card = await modelCard('yolo26n');
+  const card = await modelRow('yolo26n');
   expect(card).toHaveTextContent('In use');
   expect(within(card).queryByRole('button')).toBeNull();
   const library = await screen.findByRole('region', { name: 'Models' });
@@ -571,7 +799,7 @@ test('a model in use that the library does not list still shows as in use, not i
   renderPage(undefined, undefined, undefined, undefined, (target) =>
     target === 'intelligence/models' ? json(200, { models: [], customFamilies: [] }) : undefined,
   );
-  const card = await modelCard('yolo26n');
+  const card = await modelRow('yolo26n');
   expect(card).toHaveTextContent('In use');
   expect(card).toHaveTextContent('Not in the library');
 });
@@ -588,7 +816,7 @@ test('a switch the box refuses keeps the dialog, its reason on the button', asyn
         })
       : undefined,
   );
-  const card = await modelCard('yolo11n');
+  const card = await modelRow('yolo11n');
   const input = card.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
   await user.upload(input, new File([new Uint8Array(10_741_396)], 'model.onnx'));

@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
+import { english } from '../i18n/generated/english';
 import { StatusDot } from './StatusDot';
 import { Table, type SortState, type TableColumn } from './Table';
 
@@ -380,6 +381,25 @@ test('the chevron says whether the row is open', async () => {
 
   await userEvent.click(closed);
   expect(onToggle).toHaveBeenCalledWith('gate');
+});
+
+test("the chevron's name is the catalog's words, with the row's label in them", () => {
+  render(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      expansion={{
+        openKey: null,
+        onToggle: () => undefined,
+        label: (camera) => camera.name,
+        render: () => null,
+      }}
+    />,
+  );
+  expect(english.core.table.showDetails).toBe('Show details for {row}');
+  expect(screen.getByRole('button', { name: 'Show details for Gate' })).toBeInTheDocument();
 });
 
 test('a table without expansion has no chevrons', () => {

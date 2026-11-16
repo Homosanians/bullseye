@@ -1907,10 +1907,188 @@ function CheckboxListsPattern() {
   );
 }
 
+/** A model of the specimens: what a row of the library shows. */
+interface DsModel {
+  name: string;
+  /** Its version: the wide form's muted second line (with its output format), the narrow form's details. */
+  line: string;
+  use: 'in_use' | 'fallback' | 'when_needed' | null;
+  state: string;
+  size: string;
+  action: ReactNode;
+}
+
+function dsUseBadge(use: DsModel['use']) {
+  switch (use) {
+    case 'in_use':
+      return <Badge tone="accent">In use</Badge>;
+    case 'fallback':
+      return (
+        <Badge variant="subtle" tone="neutral">
+          Not in use
+        </Badge>
+      );
+    case 'when_needed':
+      return <Badge variant="subtle">Used when needed</Badge>;
+    default:
+      return null;
+  }
+}
+
 /**
- * The model library (1d Task 18b): a card per model with what it does, its size and licence before it is
- * installed, its state as a badge and its action as a button that holds its own progress. The Don't is
- * the radio list the owner saw (2026-11-04): file names, "refused", and nothing to install with.
+ * A Do/Don't half is narrower than the library's five columns (672 px), so the specimen is the
+ * library's narrow form, as the page beside the settings menu or a phone draws it: one column, each
+ * row stacked, never a table that scrolls sideways. The wide form puts the same facts in columns
+ * (Model with its version under it, Use, State, Size, the action).
+ */
+const DS_MODEL_COLUMNS: readonly TableColumn<DsModel>[] = [
+  {
+    key: 'name',
+    header: 'Model',
+    render: (model) => (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-1)',
+          paddingBlock: 'var(--space-2)',
+          whiteSpace: 'normal',
+        }}
+      >
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span
+            style={{
+              color: 'var(--color-text-primary)',
+              fontWeight: 'var(--font-weight-bold)',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {model.name}
+          </span>
+          {dsUseBadge(model.use)}
+        </span>
+        <span
+          style={{
+            fontSize: 'var(--font-size-sm)',
+            lineHeight: 'var(--line-height-sm)',
+            color: 'var(--color-text-tertiary-small)',
+          }}
+        >
+          {model.state}, {model.size}
+        </span>
+        {model.action !== null && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            {model.action}
+          </span>
+        )}
+      </div>
+    ),
+  },
+];
+
+const DS_DETECTORS: readonly DsModel[] = [
+  {
+    name: 'yolo26n',
+    line: '2026-11-02-88690e11',
+    use: 'in_use',
+    state: 'Built in',
+    size: '9.94 MB',
+    action: null,
+  },
+  {
+    name: 'dfine-n',
+    line: '2026-10-25-4a2d460e',
+    use: null,
+    state: 'Not installed',
+    size: '15.5 MB',
+    action: <Button>Upload the file to install</Button>,
+  },
+];
+
+const DS_PLATE_MODELS: readonly DsModel[] = [
+  {
+    name: 'oim-v9t-384',
+    line: '1',
+    use: null,
+    state: 'Installing',
+    size: '7.77 MB',
+    action: (
+      <>
+        {/* The row's state says Installing once; the button shows the figure, named in full. */}
+        <Button disabled aria-busy aria-label="Installing, 45%">
+          45%
+        </Button>
+        <Button variant="text">Stop</Button>
+      </>
+    ),
+  },
+  {
+    name: 'easyocr-cyrillic-g2',
+    line: '2026-11-16-ec6f003c',
+    use: 'when_needed',
+    state: 'Installed',
+    size: '15.3 MB',
+    action: null,
+  },
+];
+
+/**
+ * The model library as the owner asked for it (2026-11-16: "Could they be a list, like the Cameras
+ * page?"): a table row per model, grouped by what the models are for, each under its module's own
+ * name; a row opens onto what it does, its licence and its speed. `modules` adds a module's group.
+ */
+function ModelRows({ modules = true }: { modules?: boolean }) {
+  const [open, setOpen] = useState<string | null>('yolo26n');
+  const expansion = {
+    openKey: open,
+    onToggle: (key: string) => {
+      setOpen((was) => (was === key ? null : key));
+    },
+    render: (model: DsModel) => (
+      <KeyValueList
+        items={[
+          { key: 'does', label: 'What it does', value: 'Finds people, vehicles and animals' },
+          { key: 'version', label: 'Version', value: model.line },
+          {
+            key: 'licence',
+            label: 'Licence',
+            value: model.name === 'yolo26n' ? 'Ultralytics licence' : 'Apache-2.0',
+          },
+          { key: 'speed', label: 'Speed on this box', value: '12 ms a frame' },
+        ]}
+      />
+    ),
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-row)' }}>
+      <SettingSubheading>Object detection models</SettingSubheading>
+      <Table
+        label="Object detection models"
+        columns={DS_MODEL_COLUMNS}
+        rows={DS_DETECTORS}
+        rowKey={(model) => model.name}
+        expansion={expansion}
+      />
+      {modules && (
+        <>
+          <SettingSubheading>Licence plates</SettingSubheading>
+          <Table
+            label="Licence plates"
+            columns={DS_MODEL_COLUMNS}
+            rows={DS_PLATE_MODELS}
+            rowKey={(model) => model.name}
+            expansion={expansion}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The model library until 2026-11-16, now the Don't: one big card per model, as many to a line as
+ * fit, the facts and licence filling each (owner: "the models take a lot of space in the UI as card
+ * rectangles").
  */
 function ModelCards() {
   const facts = (size: string, licence: string) => (
@@ -1965,46 +2143,32 @@ function ModelCards() {
  * A module's models: each says how its module uses it, with the detector's Badge: "In use"
  * in the accent, "Not in use" (neutral: installed, another of its role used) with "Use this model" once per set, "Used when
  * needed" for an optional one with nothing to choose. The Don't is what the owner saw: every one
- * "Installed", and no way to tell or choose which one works.
+ * "Installed", and no way to tell or choose which one works. Rows of the library, as every model's.
  */
-function ModuleModelCards({ said }: { said: boolean }) {
-  const card = (name: string, does: string, usage: 'in_use' | 'fallback' | 'when_needed') => (
-    <Card
-      key={name}
-      title={name}
-      status={
-        !said ? (
-          <Badge variant="subtle">Installed</Badge>
-        ) : usage === 'in_use' ? (
-          <Badge tone="accent">In use</Badge>
-        ) : usage === 'fallback' ? (
-          <Badge variant="subtle" tone="neutral">
-            Not in use
-          </Badge>
-        ) : (
-          <Badge variant="subtle">Used when needed</Badge>
-        )
-      }
-    >
-      <p style={{ margin: 0 }}>{does}</p>
-      {said && usage === 'fallback' && (
-        <div>
-          <Button>Use this model</Button>
-        </div>
-      )}
-    </Card>
-  );
+function ModuleModelRows({ said }: { said: boolean }) {
+  const row = (name: string, use: 'in_use' | 'fallback', first = true): DsModel => ({
+    name,
+    line: '2026-11-16-6233b0d8',
+    use: said ? use : null,
+    state: 'Installed',
+    size: '45.7 MB',
+    // One "Use this model" per set, on its first row.
+    action: said && use === 'fallback' && first ? <Button>Use this model</Button> : null,
+  });
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))',
-        gap: 'var(--space-4)',
-      }}
-    >
-      {card('siglip2-b16-224-image', 'Describes people, vehicles and whole pictures', 'in_use')}
-      {card('mobileclip2-s0-image', 'Describes people, vehicles and whole pictures', 'fallback')}
-      {card('easyocr-cyrillic-g2', 'Reads licence plates', 'when_needed')}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-row)' }}>
+      <SettingSubheading>Smart search</SettingSubheading>
+      <Table
+        label="Smart search"
+        columns={DS_MODEL_COLUMNS}
+        rows={[
+          row('siglip2-b16-224-image', 'in_use'),
+          row('siglip2-b16-224-text', 'in_use'),
+          row('mobileclip2-s0-image', 'fallback'),
+          row('mobileclip2-s0-text', 'fallback', false),
+        ]}
+        rowKey={(model) => model.name}
+      />
     </div>
   );
 }
@@ -2190,8 +2354,18 @@ function SettingsPattern() {
       </SettingGroup>
       <DoDont
         good={{
+          example: <ModelRows />,
+          why: "a compact list, like the Cameras page's table: a table row per model, grouped by what it is for under its module's own name; the name whole, never cut, and its use as a Badge, its state and size, and its action as a Button, a download's figure on its disabled button with Stop beside it (Installing said once, in its state); what it does, its version, its licence and its speed behind the row's chevron. Drawn here in the stacked Table, as a box narrower than 672 px draws it (its own pattern: the Cameras phone view is cards); with room the same facts are columns, the version and output format on the name's muted second line, and the details leave them out.",
+        }}
+        bad={{
           example: <ModelCards />,
-          why: 'models are a library of cards: what each does, its size and licence before it is installed, its state as a Badge, its licence under the facts, and Install or Upload on a Button, disabled while it installs with the progress as its label; a model with no download says "Upload the file to install", never "refused".',
+          why: '"the models take a lot of space in the UI as card rectangles": one big card per model, as many to a line as fit, the facts and the licence filling each.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ModelRows modules={false} />,
+          why: 'every model in the library, each with what installs it: Install, or "Upload the file to install" for a model with no download, never "refused".',
         }}
         bad={{
           example: <ModelChoice explained={false} />,
@@ -2200,11 +2374,11 @@ function SettingsPattern() {
       />
       <DoDont
         good={{
-          example: <ModuleModelCards said />,
+          example: <ModuleModelRows said />,
           why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Not in use neutral with Use this model once per set where the module has a choice (the models of one set switch together, after one confirmation that names the set as people read it and says the older hours wait for a re-index), Used when needed for an optional one.",
         }}
         bad={{
-          example: <ModuleModelCards said={false} />,
+          example: <ModuleModelRows said={false} />,
           why: '"I don\'t understand how to choose the working one": every model of a module "Installed", with no word of which one runs and no way to choose.',
         }}
       />

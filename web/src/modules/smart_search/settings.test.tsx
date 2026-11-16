@@ -86,17 +86,22 @@ test('the scene interval row shows its per-camera override', async () => {
   ).toBeInTheDocument();
 });
 
-test("the module's models are cards on Intelligence, each with what it does and its licence", async () => {
+test("the module's models are rows on Intelligence, each opening onto what it does and its licence", async () => {
   await renderPage({ on: true });
+  // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   for (const [name, does] of [
     ['siglip2-b16-224-image', 'Describes people, vehicles and whole pictures for Smart search'],
     ['siglip2-b16-224-text', 'Reads the sentences Smart search is asked'],
   ] as const) {
-    const card = await screen.findByRole('region', { name });
+    const row = (await screen.findByText(name, { exact: true })).closest('tr');
+    if (!row) throw new Error(`no row for ${name}`);
+    await user.click(within(row).getByRole('button', { name: `Show details for ${name}` }));
+    const details = row.nextElementSibling as HTMLElement;
     await waitFor(() => {
-      expect(within(card).getByText(does)).toBeInTheDocument();
+      expect(within(details).getByText(does)).toBeInTheDocument();
     });
-    expect(within(card).getByText('Apache-2.0 (to verify)')).toBeInTheDocument();
+    expect(within(details).getByText('Apache-2.0 (to verify)')).toBeInTheDocument();
   }
 });
 

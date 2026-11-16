@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Archive } from 'lucide-react';
 import { expect, test, vi } from 'vitest';
-import { SettingNote, SettingRow } from './SettingRow';
+import { SettingNote, SettingRow, SettingSubheading } from './SettingRow';
 
 test('a row offers no reset unless it is given one', () => {
   render(
@@ -51,4 +51,29 @@ test('a setting note is secondary text, with an optional decorative mark', () =>
   const note = screen.getByText('Cameras use the global settings.').closest('p');
   expect(note).toHaveAttribute('data-setting-note');
   expect(note?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+});
+
+test("a heading with a setting's path is that setting's one title: its mark, its reset, found by path", async () => {
+  const onReset = vi.fn();
+  const { container } = render(
+    <SettingSubheading
+      path="detection.model"
+      marked
+      reset={{ text: 'Reset to default', name: 'Reset Object detection models', onReset }}
+    >
+      Object detection models
+    </SettingSubheading>,
+  );
+  const row = container.querySelector('[data-setting-path="detection.model"]');
+  expect(row).not.toBeNull();
+  expect(row?.querySelector('[data-setting-mark="shown"]')).not.toBeNull();
+  expect(row?.querySelector('[id$="-label"]')).toHaveTextContent('Object detection models');
+  await userEvent.click(screen.getByRole('button', { name: 'Reset Object detection models' }));
+  expect(onReset).toHaveBeenCalledOnce();
+});
+
+test('a plain heading is no setting: no path, no label id', () => {
+  const { container } = render(<SettingSubheading>Advanced</SettingSubheading>);
+  expect(container.querySelector('[data-setting-path]')).toBeNull();
+  expect(container.querySelector('[id$="-label"]')).toBeNull();
 });

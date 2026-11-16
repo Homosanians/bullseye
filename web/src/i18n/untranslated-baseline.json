@@ -22,7 +22,6 @@
   "components/Severity.tsx": 1,
   "components/SidePanel.tsx": 5,
   "components/SortableList.tsx": 2,
-  "components/Table.tsx": 1,
   "components/ThemeToggle.tsx": 2,
   "components/TimeChart.tsx": 3,
   "components/Toast.tsx": 2,

@@ -304,6 +304,18 @@ export const english = {
       readFailed: 'The models could not be read.',
       tryAgain: 'Try again',
       notInLibrary: 'Not in the library',
+      detection: 'Object detection models',
+      columnModel: 'Model',
+      columnUse: 'Use',
+      columnState: 'State',
+      columnAction: 'Action',
+      versionFamily: 'Version {version}, {family}',
+      versionOnly: 'Version {version}',
+      stateSize: '{state}, {size}',
+      installingFigure: '{percent}%',
+      does: 'What it does',
+      version: 'Version',
+      notLoaded: 'Not loaded',
     },
     recordingMode: {
       info: 'Always keeps everything for as long as retention says. Events only records all the time; it keeps the footage of events your filters keep footage for, and of camera alarms, as retention says, and other footage only as long as Keep other footage for says. It applies to footage recorded from now on; earlier footage is kept as before. Never records nothing.',
@@ -1152,6 +1164,9 @@ export const english = {
       leftConfirm: 'Save anyway',
       leftCancel: 'Keep editing',
       saveChangesFirst: 'Save your zone changes to make a filter for this zone.',
+    },
+    table: {
+      showDetails: 'Show details for {row}',
     },
   },
   smart_search: {

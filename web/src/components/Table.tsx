@@ -10,6 +10,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
@@ -154,8 +155,8 @@ interface BodyRowProps<Row> {
   expandable?: boolean;
   open?: boolean;
   detailsId?: string;
-  /** What the chevron's name calls the row. */
-  chevronLabel?: string;
+  /** The chevron's whole name ("Show details for Gate"), in the user's language. */
+  chevronName?: string;
   details?: ReactNode;
   /** Stable for the table's life, like `onSelect`. */
   onToggle?: (key: string) => void;
@@ -171,7 +172,7 @@ function BodyRowView<Row>({
   expandable = false,
   open = false,
   detailsId,
-  chevronLabel,
+  chevronName,
   details,
   onToggle,
 }: BodyRowProps<Row>) {
@@ -235,7 +236,7 @@ function BodyRowView<Row>({
                   className={cx(styles.chevron, open && styles.chevronOpen)}
                   aria-expanded={open}
                   aria-controls={open ? detailsId : undefined}
-                  aria-label={`Show details for ${chevronLabel ?? rowId}`}
+                  aria-label={chevronName}
                   onClick={() => {
                     onToggle?.(rowId);
                   }}
@@ -307,6 +308,7 @@ export function Table<Row>({
   empty,
   className,
 }: TableProps<Row>) {
+  const { t } = useTranslation('core');
   // The rows get one function for the table's life, which calls the latest onSelect: a screen's
   // new function on each render must not draw every row again.
   const onSelect = useRef(selection?.onSelect);
@@ -451,8 +453,10 @@ export function Table<Row>({
           {rows.map((row) => {
             const key = rowKey(row);
             const first = expansion && !expansion.label ? columns[0]?.render(row) : undefined;
-            const chevronLabel = expansion
-              ? (expansion.label?.(row) ?? (typeof first === 'string' ? first : key))
+            const chevronName = expansion
+              ? t('table.showDetails', {
+                  row: expansion.label?.(row) ?? (typeof first === 'string' ? first : key),
+                })
               : undefined;
             return (
               <BodyRow
@@ -469,7 +473,7 @@ export function Table<Row>({
                   expansion ? `${detailsPrefix}-details-${encodeURIComponent(key)}` : undefined
                 }
                 details={expansion?.openKey === key ? expansion.render(row) : undefined}
-                chevronLabel={chevronLabel}
+                chevronName={chevronName}
                 onToggle={toggle}
               />
             );

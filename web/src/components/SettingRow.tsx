@@ -343,16 +343,58 @@ export function SettingGroup({
  * A bold sub-heading that splits a long list of rows ("Advanced"). `info` is an (i) tip after it:
  * what the rows under it are for, instead of a paragraph.
  */
-export function SettingSubheading({ children, info }: { children: string; info?: ReactNode }) {
+export function SettingSubheading({
+  children,
+  info,
+  path,
+  marked = false,
+  reset,
+}: {
+  children: string;
+  info?: ReactNode;
+  /**
+   * The setting whose control is the whole section under this heading (the model library's
+   * Object detection list is `detection.model`): the heading is then that setting's one title, as
+   * a row's label is. A search lights it, a link or a refusal focuses it, and it carries the
+   * setting's mark and reset, so no row label repeats it under the heading.
+   */
+  path?: string;
+  /** The setting's accent mark before the heading (set in this layer), as a row's. */
+  marked?: boolean;
+  /** The setting's reset after the heading, as a row's. */
+  reset?: SettingReset;
+}) {
+  const base = useId();
+  const highlight = useContext(RowHighlightContext);
+  const lit = path !== undefined && (highlight?.rows.has(path) ?? false);
   return (
     // The tip is beside the heading, not in it, so the heading's name stays its words.
-    <div className={styles.subheading} data-subheading="">
-      <h3 className={styles.subheadingTitle}>{children}</h3>
-      {info !== undefined && (
-        <InfoTip about={children} placement="bottom" align="start">
-          {info}
-        </InfoTip>
-      )}
+    <div
+      className={cx(styles.subheading, lit && styles.subheadingLit)}
+      data-subheading=""
+      data-setting-path={path}
+      data-setting-row={path}
+      data-search-hit={lit ? '' : undefined}
+    >
+      {/* One box for the label's parts, as a row's label column (it draws no box of its own). */}
+      <div className={styles.subheadingLabel}>
+        {marked && <SettingMark />}
+        <h3
+          // A setting's title is its label, as a row's (`-label`), for whatever reads a row's label.
+          id={path === undefined ? undefined : `${base}-label`}
+          className={styles.subheadingTitle}
+          tabIndex={path === undefined ? undefined : -1}
+          data-setting-heading={path === undefined ? undefined : ''}
+        >
+          {lit && highlight ? highlight.mark(children) : children}
+        </h3>
+        {info !== undefined && (
+          <InfoTip about={children} placement="bottom" align="start">
+            {info}
+          </InfoTip>
+        )}
+        {reset && <SettingResetButton reset={reset} />}
+      </div>
     </div>
   );
 }

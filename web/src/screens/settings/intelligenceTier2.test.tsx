@@ -298,9 +298,15 @@ test('a model installed on Intelligence reads the modules again, so Needs models
     },
   });
   const user = userEvent.setup();
+  // A model's row in the library: the table row of its name.
+  const rowOf = (name: string) => {
+    const row = screen.getByText(name, { exact: true }).closest('tr');
+    if (!row) throw new Error(`no row for ${name}`);
+    return row;
+  };
   for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2']) {
-    const card = await screen.findByRole('region', { name });
-    await user.click(within(card).getByRole('button', { name: 'Install' }));
+    await screen.findByText(name, { exact: true });
+    await user.click(within(rowOf(name)).getByRole('button', { name: 'Install' }));
   }
   const before = modulesRead;
   // The library is read every second while a download runs; once both are in, the modules are too.
@@ -308,7 +314,7 @@ test('a model installed on Intelligence reads the modules again, so Needs models
     () => {
       for (const name of ['oim-v9t-384', 'fpo-cct-xs-v2']) {
         // A module's installed model says how it is used (2026-11-16).
-        expect(within(screen.getByRole('region', { name })).getByText('In use')).toBeTruthy();
+        expect(within(rowOf(name)).getByText('In use')).toBeTruthy();
       }
     },
     { timeout: 15_000 },
