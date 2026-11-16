@@ -224,6 +224,38 @@ public sealed class AiLoadTests
         Assert.All(away.Sources, source => Assert.Null(source.State));
     }
 
+    [Fact]
+    public void The_detector_fails_only_on_a_refused_model_and_an_unloaded_quiet_one_is_idle_with_no_frame_time()
+    {
+        var builder = new AiLoadBuilder();
+
+        // The model unloads after its idle minutes: cameras keep their rate and their last frame's time, the model is named, nothing is refused.
+        AiWire.AiStatusReply Status(string start, long analysed, bool loaded, string refused = "")
+        {
+            var ai = new AiWire.AiStatusReply { StartId = start, Device = "openvino-gpu", Model = "yolo", ModelLoaded = loaded };
+            ai.Cameras.Add(new AiWire.CameraAnalysisStatus { CameraId = "gate", RateInForce = 5, AnalysedFramesTotal = analysed, InferenceMs = 423 });
+            ai.Models.Add(new AiWire.ModelInfo { Name = "yolo", Refused = refused });
+            ai.Models.Add(new AiWire.ModelInfo { Name = "other", Refused = "This one did not load." });
+            return ai;
+        }
+
+        AiLoadSourceNow Row(AiWire.AiStatusReply ai, long unixMs) =>
+            builder.Sample(ai, unixMs, "Detection", [], new Dictionary<string, int>(), (_, _) => null).Now.Sources[0];
+
+        Row(Status("s1", 0, loaded: true), 0);
+        AiLoadSourceNow active = Row(Status("s1", 50, loaded: true), 10_000);
+        Assert.Equal(("active", 423.0), (active.State, active.JobMsP50!.Value));
+
+        AiLoadSourceNow quiet = Row(Status("s1", 50, loaded: true), 20_000);
+        Assert.Equal(("loaded", (double?)null), (quiet.State, quiet.JobMsP50));
+
+        AiLoadSourceNow unloaded = Row(Status("s1", 50, loaded: false), 30_000);
+        Assert.Equal(("idle", (double?)null), (unloaded.State, unloaded.JobMsP50));
+
+        AiLoadSourceNow refused = Row(Status("s1", 50, loaded: false, refused: "The model file is not one this host reads."), 40_000);
+        Assert.Equal("failed", refused.State);
+    }
+
     // ----- The API and the alarm -----
 
     [Fact]
