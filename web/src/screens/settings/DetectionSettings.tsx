@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
+import { english } from '../../i18n/generated/english';
 import { contributionsAt } from '../../modules/contributions';
 import { useDetectionShown } from '../../modules/detection/detection';
 import { useModules } from '../../modules/useModules';
@@ -40,11 +41,12 @@ export const DETECTION_PATHS = [
 export const MODEL_PATH = 'detection.model';
 
 /**
- * `detection.model`'s title: the model library's first heading (`modelLibrary.detection`), shared
- * with the search index and the save bar, so all three name it the same. Not "Object detection",
- * which is the switch's (`detection.enabled`): one search would find two settings by one name.
+ * `detection.model`'s title: the model library's first heading, from the catalog
+ * (`modelLibrary.detection`, as the search index and the save bar take their labels), so all three
+ * name it the same. Not "Object detection", which is the switch's (`detection.enabled`): one search
+ * would find two settings by one name.
  */
-export const MODEL_LABEL = 'Object detection models';
+export const MODEL_LABEL: string = english.core.modelLibrary.detection;
 
 export const DETECTOR_LABEL_CHOICES = [
   { value: 'person', label: 'Person' },

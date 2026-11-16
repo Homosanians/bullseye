@@ -603,7 +603,7 @@ test('a download says Installing once: the state in words, the figure on its but
   expect(within(row).getByRole('button', { name: 'Installing, 45%' })).toHaveTextContent(/^45%$/);
 });
 
-test('the details repeat nothing the wide row says: no size, no version', async () => {
+test('the details give the version whole, never the size the row says', async () => {
   // The tests' class names are not scoped: another sheet's `.chevron` takes the pointer away.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderPage(
@@ -615,8 +615,9 @@ test('the details repeat nothing the wide row says: no size, no version', async 
   );
   const details = await modelDetails(user, 'yolo26n');
   expect(within(details).queryByText('Size')).toBeNull();
-  expect(within(details).queryByText('Version')).toBeNull();
-  expect(details).not.toHaveTextContent('v-77');
+  // The wide row's muted line may be cut short: the version is read whole here.
+  expect(within(details).getByText('Version')).toBeInTheDocument();
+  expect(within(details).getByText('v-77')).toBeInTheDocument();
 });
 
 test('a narrow box stacks the rows: the name whole, Not tested yet still a warning Badge', async () => {

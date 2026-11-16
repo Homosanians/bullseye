@@ -543,25 +543,16 @@ function ModelActions({ model }: { model: ModelCard }) {
 function ModelDetails({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { act, failureOf, stacked } = useRowActions();
+  const { act, failureOf } = useRowActions();
   const own = useModuleWords(model.module === null ? [] : [model.module]);
-  // Nothing the row says already: the size is always in it, the version and format while it has columns.
+  // Not the size, always in the row. The version and format are here whole, in either form: the
+  // wide row's muted line may end in an ellipsis where its column is narrow.
   const facts = [
     { key: 'does', label: t('modelLibrary.does'), value: taskWords(t, model.task, own) },
-    ...(stacked
-      ? [
-          { key: 'version', label: t('modelLibrary.version'), value: model.version },
-          ...(knownFormatWords(t, model.family) === null
-            ? []
-            : [
-                {
-                  key: 'format',
-                  label: t('modelLibrary.format'),
-                  value: formatWords(t, model.family),
-                },
-              ]),
-        ]
-      : []),
+    { key: 'version', label: t('modelLibrary.version'), value: model.version },
+    ...(knownFormatWords(t, model.family) === null
+      ? []
+      : [{ key: 'format', label: t('modelLibrary.format'), value: formatWords(t, model.family) }]),
     {
       key: 'licence',
       label: t('modelLibrary.licence'),
