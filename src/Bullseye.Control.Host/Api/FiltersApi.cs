@@ -1194,7 +1194,23 @@ public static class FiltersApi
     private static IResult ListRules(string id, FilterStore filters, FilterRuleStore rules) =>
         filters.Find(id) is null ? Problems.Missing("The filter") : Results.Ok(rules.Of(id).Select(Model).ToList());
 
+    /// <summary>A rule added under the camera's follow choice's gate (<see cref="Autotrack.AutotrackApi.FollowChoice"/>): its Everything check and its write see one state.</summary>
     private static async Task<IResult> AddRuleAsync(
+        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
+    {
+        await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        try
+        {
+            return await AddRuleUnderGateAsync(id, context, filters, rules, alertRules, views, paths, cameras, zones, settings, ptz, ptzService, loggers).ConfigureAwait(false);
+        }
+        finally
+        {
+            Autotrack.AutotrackApi.FollowChoice.Release();
+        }
+    }
+
+    private static async Task<IResult> AddRuleUnderGateAsync(
         string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
@@ -1255,7 +1271,23 @@ public static class FiltersApi
         return Results.Created($"filters/{id}/rules/{made!.Id}", Model(made));
     }
 
+    /// <summary>A rule changed under the camera's follow choice's gate (<see cref="Autotrack.AutotrackApi.FollowChoice"/>): its Everything check and its write see one state.</summary>
     private static async Task<IResult> ChangeRuleAsync(
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras,
+        SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
+    {
+        await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        try
+        {
+            return await ChangeRuleUnderGateAsync(id, ruleId, context, filters, rules, alertRules, views, paths, cameras, settings, ptz, ptzService, loggers).ConfigureAwait(false);
+        }
+        finally
+        {
+            Autotrack.AutotrackApi.FollowChoice.Release();
+        }
+    }
+
+    private static async Task<IResult> ChangeRuleUnderGateAsync(
         string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras,
         SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, ILoggerFactory loggers)
     {
@@ -1716,20 +1748,70 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("everything", "Pick Everything or a filter, not both."));
         }
 
-        if (everything)
+        // One choice at a time across this route, the filter rules routes and the settings: the checks and the writes below see one state.
+        await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        try
         {
-            // Everything: the camera may follow, as for a filter's rule; its setting on first, then any filter's rule for it taken away.
-            if (CameraMayNotFollow(id, cameras, settings, ptz, ptzService) is { } off)
-            {
-                return off;
-            }
+            return everything
+                ? ChooseEverything(id, context, writer, cameras, filters, rules, settings, ptz, ptzService, autotrack, loggers)
+                : ChooseFilterOrOff(id, wanted, context, writer, cameras, filters, rules, alertRules, views, paths, zones, settings, ptz, ptzService, autotrack, loggers);
+        }
+        finally
+        {
+            Autotrack.AutotrackApi.FollowChoice.Release();
+        }
+    }
 
-            if (FollowEverything(context, id, true, cameras, settings) is { } unsaved)
-            {
-                return unsaved;
-            }
+    /// <summary>
+    /// Everything: the camera may follow, as for a filter's rule; any filter's rule for it is taken away first and Everything written last,
+    /// so the two are never on at once. Everything not saved: the rule is put back; if that fails too, the answer says the camera now follows nothing.
+    /// </summary>
+    private static IResult ChooseEverything(
+        string id, HttpContext context, User writer, CameraStore cameras, FilterStore filters, FilterRuleStore rules, SettingsStore settings, PtzStore ptz,
+        Ptz.PtzService ptzService, AutotrackService autotrack, ILoggerFactory loggers)
+    {
+        if (CameraMayNotFollow(id, cameras, settings, ptz, ptzService) is { } off)
+        {
+            return off;
         }
 
+        (_, IReadOnlyList<FilterRule> removed, FilterRuleRefusal refusal) = rules.PlaceFollow(writer, id, null, null);
+        if (RuleRefused(refusal) is { } refusedPlace)
+        {
+            return refusedPlace;
+        }
+
+        AuditRemoved(context, loggers, filters, removed);
+        if (SetEverything(context, id, true, cameras, settings))
+        {
+            return Results.Ok(FollowRuleOf(id, filters, rules, autotrack, settings));
+        }
+
+        string? back = null;
+        if (removed.Count > 0 && rules.PlaceFollow(writer, id, removed[0].FilterId, null) is { Made: { } made })
+        {
+            back = filters.Find(made.FilterId)?.Name ?? made.FilterId;
+            AuditFilter(context, loggers, AuditActions.FilterRuleChanged, made.FilterId, $"added the {FilterRuleKinds.PtzAutotrack} rule to the filter {back} again", "rule added");
+        }
+
+        return Problems.Of(StatusCodes.Status409Conflict, Problems.SettingsUnreadable, "The camera's settings cannot be saved now",
+            (removed.Count == 0
+                ? "Nothing was changed."
+                : back is not null
+                    ? $"The camera follows by {back} as before."
+                    : "The filter's rule was taken away, so the camera now follows nothing by itself.")
+            + " Open the camera's settings, save or discard what they hold, then choose again.");
+    }
+
+    /// <summary>
+    /// A filter, or Off: Everything is switched off first, then the filter's rule placed (the camera's rule on any other removed in the same write). A rule
+    /// that could not be placed puts Everything back; if that fails too, the answer says so.
+    /// </summary>
+    private static IResult ChooseFilterOrOff(
+        string id, string? wanted, HttpContext context, User writer, CameraStore cameras, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules,
+        FeedViewStore views, FilterPaths paths, ZoneStore zones, SettingsStore settings, PtzStore ptz, Ptz.PtzService ptzService, AutotrackService autotrack,
+        ILoggerFactory loggers)
+    {
         Filter? filter = null;
         Func<SqliteConnection, SqliteTransaction, bool>? dwell = null;
         FieldError? full = null;
@@ -1753,22 +1835,31 @@ public static class FiltersApi
             dwell = DwellGuard(wanted, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error);
         }
 
+        bool wasEverything = settings.Camera(id).AutotrackFollowEverything == true;
+        if (wasEverything && !SetEverything(context, id, false, cameras, settings))
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.SettingsUnreadable, "The camera's settings cannot be saved now",
+                "Nothing was changed: the camera still follows everything. Open the camera's settings, save or discard what they hold, then choose again.");
+        }
+
         // The rule made on that filter and the camera's rule on any other removed, in one write.
         (FilterRule? made, IReadOnlyList<FilterRule> removed, FilterRuleRefusal refusal) = rules.PlaceFollow(writer, id, wanted, dwell);
-        if (full is not null)
+        IResult? failed = full is not null
+            ? Problems.Invalid(full)
+            : refusal == FilterRuleRefusal.Exists && filter is not null
+                ? Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, $"{filter.Name} starts another camera's follows",
+                    "A filter starts one camera's follows. Pick another filter, or make one for this camera.")
+                : RuleRefused(refusal);
+        if (failed is not null)
         {
-            return Problems.Invalid(full);
-        }
+            // Refused: Everything as it was.
+            if (wasEverything && !SetEverything(context, id, true, cameras, settings))
+            {
+                return Problems.Of(StatusCodes.Status409Conflict, Problems.SettingsUnreadable, "The camera now follows nothing by itself",
+                    "The filter could not be chosen, and Everything could not be put back. Choose again in the camera's Follow automatically.");
+            }
 
-        if (refusal == FilterRuleRefusal.Exists && filter is not null)
-        {
-            return Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, $"{filter.Name} starts another camera's follows",
-                "A filter starts one camera's follows. Pick another filter, or make one for this camera.");
-        }
-
-        if (RuleRefused(refusal) is { } refusedPlace)
-        {
-            return refusedPlace;
+            return failed;
         }
 
         if (made is not null)
@@ -1776,29 +1867,27 @@ public static class FiltersApi
             AuditFilter(context, loggers, AuditActions.FilterRuleChanged, made.FilterId, $"added the {FilterRuleKinds.PtzAutotrack} rule to the filter {filter!.Name}", "rule added");
         }
 
+        AuditRemoved(context, loggers, filters, removed);
+        return Results.Ok(FollowRuleOf(id, filters, rules, autotrack, settings));
+    }
+
+    private static void AuditRemoved(HttpContext context, ILoggerFactory loggers, FilterStore filters, IReadOnlyList<FilterRule> removed)
+    {
         foreach (FilterRule old in removed)
         {
             AuditFilter(context, loggers, AuditActions.FilterRuleChanged, old.FilterId, $"removed the {FilterRuleKinds.PtzAutotrack} rule of the filter {filters.Find(old.FilterId)?.Name ?? old.FilterId}", "rule removed");
         }
-
-        // A filter or Off: Everything goes, one select.
-        if (!everything && FollowEverything(context, id, false, cameras, settings) is { } kept)
-        {
-            return kept;
-        }
-
-        return Results.Ok(FollowRuleOf(id, filters, rules, autotrack, settings));
     }
 
     /// <summary>
-    /// Switches the camera's Everything (<c>autotrack.follow_everything</c>) on, or off where its layer holds it on (nothing written, so no new revision, when it
-    /// is as asked already); a save that could not be made comes back as a 409 in plain words.
+    /// Switches the camera's Everything (<c>autotrack.follow_everything</c>) on, or off (its layer no longer holding it); false when the save could not be made.
+    /// Nothing is written, so no new revision, when it is as asked already.
     /// </summary>
-    private static IResult? FollowEverything(HttpContext context, string cameraId, bool on, CameraStore cameras, SettingsStore settings)
+    private static bool SetEverything(HttpContext context, string cameraId, bool on, CameraStore cameras, SettingsStore settings)
     {
-        if (settings.Resolve(cameraId).Settings.AutotrackFollowEverything == on)
+        if ((settings.Camera(cameraId).AutotrackFollowEverything == true) == on)
         {
-            return null;
+            return true;
         }
 
         SettingsSaveResult saved = on
@@ -1806,13 +1895,12 @@ public static class FiltersApi
             : settings.UpdateCamera(cameraId, new Dictionary<string, JsonElement>(), [Bullseye.Control.Domain.Settings.SettingPaths.AutotrackFollowEverything]);
         if (!saved.IsSaved)
         {
-            return Problems.Of(StatusCodes.Status409Conflict, Problems.SettingsUnreadable, "The camera's settings cannot be saved now",
-                "Nothing was changed. Open the camera's settings, save or discard what they hold, then choose again.");
+            return false;
         }
 
         string who = context.SignedInUser()?.Name ?? "-";
         context.Record(AuditActions.SettingsChanged, $"{who} changed settings for {cameras.Find(cameraId)?.Name ?? cameraId}: {Bullseye.Control.Domain.Settings.SettingPaths.AutotrackFollowEverything}.", cameraId);
-        return null;
+        return true;
     }
 
     /// <summary>The kinds the rules routes write.</summary>

@@ -939,6 +939,8 @@
     "badgeHint": "{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}",
     "badgeRule": "Following (rule: {filter})",
     "badgeRuleHint": "{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}, started by the filter {filter}",
+    "badgeEverything": "Following everything",
+    "badgeEverythingHint": "{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}, started by Follow automatically: Everything",
     "stop": "Stop",
     "stopHint": "Stop following. The camera stays where it is.",
     "target": "{label, select, person {The person followed} vehicle {The vehicle followed} other {The target followed}}",

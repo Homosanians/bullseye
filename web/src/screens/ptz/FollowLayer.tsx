@@ -124,9 +124,21 @@ export function FollowBadge({
   const following = said || follow?.following === true;
   const word = followWordOf(deviceId)?.change;
   const label = follow?.label ?? word?.label ?? '';
-  // A follow a filter started (1k D13) names its rule: "Following (rule: Dune people)".
-  const rule = word?.state === 'started' ? (word.filterName ?? null) : null;
-  const badge = rule === null ? t('liveFollow.badge') : t('liveFollow.badgeRule', { filter: rule });
+  // A follow a filter started (1k D13) names its rule: "Following (rule: Dune people)"; one the camera's Everything started
+  // says so: "Following everything".
+  const started = word?.state === 'started' ? word : undefined;
+  const everything = started?.startedBy === 'everything';
+  const rule = everything ? null : (started?.filterName ?? null);
+  const badge = everything
+    ? t('liveFollow.badgeEverything')
+    : rule === null
+      ? t('liveFollow.badge')
+      : t('liveFollow.badgeRule', { filter: rule });
+  const hint = everything
+    ? t('liveFollow.badgeEverythingHint', { label })
+    : rule === null
+      ? t('liveFollow.badgeHint', { label })
+      : t('liveFollow.badgeRuleHint', { label, filter: rule });
   const ended = follow?.ended ?? null;
   const endText = !following && ended !== null ? followEndText(ended, t) : null;
   if (!following && follow === undefined) return null;
@@ -135,23 +147,15 @@ export function FollowBadge({
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
-      data-rule={following && rule !== null ? '' : undefined}
+      data-rule={following && (rule !== null || everything) ? '' : undefined}
       data-testid="follow-badge-group"
     >
       {following && (
         <span
           className={`${tile.pictureBadge} ${styles.followBadge}`}
           role="img"
-          title={
-            rule === null
-              ? t('liveFollow.badgeHint', { label })
-              : t('liveFollow.badgeRuleHint', { label, filter: rule })
-          }
-          aria-label={
-            rule === null
-              ? t('liveFollow.badgeHint', { label })
-              : t('liveFollow.badgeRuleHint', { label, filter: rule })
-          }
+          title={hint}
+          aria-label={hint}
           data-testid="follow-badge"
         >
           <Icon icon={Focus} size="xs" />

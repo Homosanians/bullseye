@@ -359,6 +359,31 @@ test('a follow a filter started says its rule on the badge: Following (rule: Dun
   );
 });
 
+test('a follow the camera Everything started says so on the badge: Following everything', async () => {
+  const viewer = userWith(PERMISSIONS.filter((permission) => permission !== 'ptz'));
+  const { sockets } = await renderYard(viewer);
+  const events = await socketOf(sockets, '/events/stream');
+
+  say(events, {
+    type: 'autotrack',
+    autotrack: {
+      cameraId: 'yard',
+      state: 'started',
+      trackId: 'track-9',
+      label: 'vehicle',
+      startedBy: 'everything',
+      at: new Date().toISOString(),
+    },
+  });
+
+  const badge = await screen.findByTestId('follow-badge');
+  expect(within(badge).getByText('Following everything')).toBeInTheDocument();
+  expect(badge).toHaveAttribute(
+    'title',
+    'This camera is following a vehicle, started by Follow automatically: Everything',
+  );
+});
+
 /** The events socket's word of the follow's end, as the box sends it after the follow socket's end. */
 function endedWord(reason: string, by?: string) {
   return {

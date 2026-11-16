@@ -327,6 +327,13 @@ public static class AutotrackApi
     }
 
     /// <summary>
+    /// The one gate of a camera's follow choice (Everything and a filter's rule are never both on): the follow-rule route, the filter rules
+    /// routes and a camera's settings that switch Everything on each check and write under it, so two requests at once cannot leave both on. Held for a
+    /// check and a write or two, never across a wait on a camera.
+    /// </summary>
+    internal static readonly SemaphoreSlim FollowChoice = new(1, 1);
+
+    /// <summary>
     /// <c>autotrack.follow_everything</c> on, through the settings, on a camera a filter's rule follows by, as the field's error; null otherwise. The camera's
     /// Follow automatically is one select: Everything takes the filter's place there, never stands beside it.
     /// </summary>

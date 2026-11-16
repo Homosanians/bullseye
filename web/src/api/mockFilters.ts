@@ -1259,13 +1259,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           { path: 'everything', message: 'Pick Everything or a filter, not both.' },
         ]);
       if (everything) {
-        // As the box: the camera may follow, its setting on first, then any filter's rule for it taken away.
+        // As the box: the camera may follow; any filter's rule for it is taken away first, Everything written last.
         const why = env.followRefusal?.(id) ?? null;
         if (why !== null)
           return invalid('The request cannot be used as it is', [
             { path: 'params.camera_id', message: why },
           ]);
-        env.setFollowsEverything?.(id, true);
       }
       if (wanted !== null) {
         const target = find(wanted);
@@ -1304,8 +1303,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         }
       }
       for (const old of current) if (old.filterId !== wanted) rules.delete(old.id);
-      // A filter or Off: Everything goes, one select.
-      if (!everything) env.setFollowsEverything?.(id, false);
+      // One select: Everything on last, or off for a filter or Off (every refusal above was said before any write).
+      env.setFollowsEverything?.(id, everything);
       return ok(200, followRuleOf(id));
     },
 

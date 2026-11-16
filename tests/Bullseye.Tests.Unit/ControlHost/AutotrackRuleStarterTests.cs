@@ -76,7 +76,7 @@ public class AutotrackRuleStarterTests
         }
 
         /// <summary>One change of track <paramref name="n"/> on <paramref name="camera"/>, fed to the ingest as the AI host sends it.</summary>
-        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false)
+        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false, byte[]? ground = null)
         {
             DateTimeOffset now = Host.Time.GetUtcNow();
             Labels[TrackId(n)] = label;
@@ -90,7 +90,7 @@ public class AutotrackRuleStarterTests
                 StartUnixMs = Start.ToUnixTimeMilliseconds(),
                 EndUnixMs = ended ? now.ToUnixTimeMilliseconds() : 0,
                 BoxPath = ByteString.CopyFrom(BoxPathAt(0.6, 0.4, 0.7, 0.8)),
-                GroundPointPath = ByteString.CopyFrom([9]),
+                GroundPointPath = ByteString.CopyFrom(ground ?? [9]),
                 BestFrameAtUnixMs = Start.AddSeconds(1).ToUnixTimeMilliseconds(),
                 BestFrameJpeg = phase == "confirmed" ? ByteString.CopyFrom([0xff, 0xd8, 0xff, 0xe0, (byte)n]) : ByteString.Empty,
                 Model = "yolo11n",
@@ -1001,6 +1001,64 @@ public class AutotrackRuleStarterTests
         rig.Track("confirmed", 2, camera: "yard");
         await rig.Starter.SettledAsync();
         Assert.Empty(rig.FiringsOf(2));
+    }
+
+    /// <summary>A D8 ground-point path: version 1, then int32 ms and the point as uint16 fractions × 65535.</summary>
+    private static byte[] GroundAt(params (int Ms, double X, double Y)[] points)
+    {
+        byte[] bytes = new byte[1 + (points.Length * 8)];
+        bytes[0] = 1;
+        for (int i = 0; i < points.Length; i++)
+        {
+            Span<byte> span = bytes.AsSpan(1 + (i * 8));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span, points[i].Ms);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(span[4..], (ushort)Math.Round(points[i].X * 65535));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(span[6..], (ushort)Math.Round(points[i].Y * 65535));
+        }
+
+        return bytes;
+    }
+
+    [Fact]
+    public async Task Everything_never_starts_on_an_object_that_stands_still()
+    {
+        await using Rig rig = await EverythingRigAsync();
+
+        // A car that stands where it was confirmed (its ground point never travels): seen standing, as a filter's Moving condition reads it.
+        rig.Track("confirmed", 1, "vehicle", ground: GroundAt((0, 0.5, 0.8)));
+        rig.Track("updated", 1, "vehicle", Lawn, ground: GroundAt((2000, 0.5, 0.8), (4000, 0.501, 0.8)));
+        rig.Track("updated", 1, "vehicle", Drive, ground: GroundAt((6000, 0.5, 0.801)));
+
+        // A car that drives in: followed. Every change before it was handled.
+        rig.Track("confirmed", 2, "vehicle", ground: GroundAt((0, 0.2, 0.8)));
+        rig.Track("updated", 2, "vehicle", Lawn, ground: GroundAt((2000, 0.3, 0.8)));
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the moving car followed");
+
+        Assert.Equal(rig.TrackId(2), rig.Last("started")!.TrackId);
+        Assert.Empty(rig.FiringsOf(1));
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(1));
+    }
+
+    [Fact]
+    public async Task Everything_follows_a_parked_car_once_not_again_after_the_cooldown_and_the_return()
+    {
+        await using Rig rig = await EverythingRigAsync();
+        rig.Set(new() { ["autotrack.lost_after"] = 1, ["autotrack.cooldown"] = 5 });
+
+        // It drove in and parked: followed once, then lost (it sends no more boxes), and the camera goes back.
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+        await rig.UntilAsync(() => rig.Last("ended") is not null, "the follow ended", TimeSpan.FromMilliseconds(200));
+
+        // Back and past the cooldown: the parked car's changes start nothing; a new car's does.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(10));
+        rig.Track("updated", 1, "vehicle", Lawn);
+        rig.Track("updated", 1, "vehicle", Drive);
+        rig.Track("confirmed", 2, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started")!.TrackId == rig.TrackId(2), "the new car followed");
+
+        Assert.Single(rig.Ai.Follows, request => !request.Stop && request.TrackId == rig.TrackId(1));
+        Assert.Equal(2, rig.Changes.Count(change => change.State == "started"));
     }
 
     [Fact]

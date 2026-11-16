@@ -38,6 +38,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     /// <summary>What the log names in a filter's place for a start of the camera's Everything.</summary>
     private const string EverythingWord = "(everything)";
 
+    /// <summary>A filter's Moving condition with no zone: the track was seen moving at all. What Everything asks of an object before it starts a follow.</summary>
+    private static readonly MovingCondition SeenMoving = new([]);
+
     private readonly FilterCache _cache;
     private readonly ObjectStore? _objects;
     private readonly ZoneStore? _zones;
@@ -52,6 +55,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     private readonly List<AutotrackRuleFiring> _firings = [];
     private readonly HashSet<string> _starting = new(StringComparer.Ordinal);
     private readonly HashSet<string> _nothing = new(StringComparer.Ordinal);
+
+    /// <summary>The tracks Everything has followed, by camera and track: none is started again while it lasts.</summary>
+    private readonly HashSet<string> _followedBefore = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, Candidate>> _candidates = new(StringComparer.Ordinal);
     private readonly List<Task> _running = [];
     private readonly CancellationTokenSource _stopping = new();
@@ -88,6 +94,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     .. _candidates.Keys
                         .Concat(_logged.Keys.Select(CameraOf))
                         .Concat(_nothing.Select(CameraOf))
+                        .Concat(_followedBefore.Select(CameraOf))
                         .Distinct(StringComparer.Ordinal),
                 ];
             }
@@ -197,18 +204,26 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             }
         }
 
-        // Everything matches any object of the camera, wherever it is: no filter read, no zone. A weak detection (detection.keep_weak) is none, as a filter
-        // finds none unless it asks for one.
+        // Everything matches any object of the camera that was seen moving, wherever it is: no zone, and the moving test is a filter's own Moving condition
+        // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
+        // followed once is not started again (PR 333 review: no parked car followed over and over). A weak detection
+        // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
+        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, alerting: true);
         Filter[] matched;
         bool any;
         if (everything)
         {
             matched = [];
-            any = !row.Weak;
+            bool followedBefore;
+            lock (_gate)
+            {
+                followedBefore = _followedBefore.Contains(Key(cameraId, trackId));
+            }
+
+            any = !row.Weak && !followedBefore && SeenMoving.Passes(read, context);
         }
         else
         {
-            (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, alerting: true);
             matched =
             [
                 .. rules
@@ -304,6 +319,19 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     }
 
                     break;
+                }
+
+                if (target.Everything && start.Outcome == AutotrackRuleOutcome.Started)
+                {
+                    // Followed once by Everything: never started again while the track lasts (a car that parks stays parked).
+                    lock (_gate)
+                    {
+                        _followedBefore.Add(Key(cameraId, trackId));
+                        if (_candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
+                        {
+                            open.Remove(trackId);
+                        }
+                    }
                 }
 
                 if (start.Outcome is AutotrackRuleOutcome.Started or AutotrackRuleOutcome.Running)
@@ -420,6 +448,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         {
             _logged.Remove(Key(cameraId, trackId));
             _nothing.Remove(Key(cameraId, trackId));
+            _followedBefore.Remove(Key(cameraId, trackId));
             if (_candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
             {
                 open.Remove(trackId);
@@ -443,7 +472,8 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         {
             return _candidates.ContainsKey(cameraId)
                 || _logged.Keys.Any(key => key.StartsWith(prefix, StringComparison.Ordinal))
-                || _nothing.Any(key => key.StartsWith(prefix, StringComparison.Ordinal));
+                || _nothing.Any(key => key.StartsWith(prefix, StringComparison.Ordinal))
+                || _followedBefore.Any(key => key.StartsWith(prefix, StringComparison.Ordinal));
         }
     }
 
@@ -469,6 +499,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             }
 
             _nothing.RemoveWhere(key => cameras.Find(CameraOf(key)) is null);
+            _followedBefore.RemoveWhere(key => cameras.Find(CameraOf(key)) is null);
         }
     }
 

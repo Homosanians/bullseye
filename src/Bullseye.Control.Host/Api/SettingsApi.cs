@@ -185,6 +185,31 @@ public static class SettingsApi
             return Problems.Invalid(unmeasured);
         }
 
+        // Everything switched on: checked against the camera's filter rule and written under the follow choice's gate, so a rule made meanwhile cannot stand
+        // beside it.
+        bool gated = cameraId is not null && values.ContainsKey(SettingPaths.AutotrackFollowEverything);
+        if (gated)
+        {
+            await Autotrack.AutotrackApi.FollowChoice.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await SaveAsync(context, cameraId, settings, cameras, events, seen, link, loggers, values, request, discard).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (gated)
+            {
+                Autotrack.AutotrackApi.FollowChoice.Release();
+            }
+        }
+    }
+
+    private static async Task<IResult> SaveAsync(
+        HttpContext context, string? cameraId, SettingsStore settings, CameraStore cameras, EventStore events, SeenKindStore seen, MediaLink link, ILoggerFactory loggers,
+        Dictionary<string, JsonElement> values, UpdateSettingsModel request, bool discard)
+    {
         if (cameraId is not null && Autotrack.AutotrackApi.EverythingBesideFilter(values, cameraId, cameras, context.RequestServices.GetService<FilterRuleStore>(), context.RequestServices.GetService<FilterStore>()) is { } beside)
         {
             return Problems.Invalid(beside);

@@ -12814,6 +12814,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "everything": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 }
               }
@@ -23659,6 +23665,9 @@
             "type": "boolean"
           },
           "waitingForReturn": {
+            "type": "boolean"
+          },
+          "everything": {
             "type": "boolean"
           }
         }

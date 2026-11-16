@@ -497,6 +497,9 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
                 (failure: unknown) => {
                   setBusy(false);
                   refusals.fail('autoStart', label, followRuleRefusalWords(failure));
+                  // A refusal may come after part of the change (the box says what is now true): the picker shows the camera as it is.
+                  api.getCameraFollowRule(deviceId).then(setRule, () => undefined);
+                  if (touchesSettings) scope.refresh();
                 },
               );
             }}
