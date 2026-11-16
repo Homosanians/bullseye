@@ -1,0 +1,218 @@
+---
+title: Smart search
+---
+
+# Smart search
+
+With the Smart search module on, Bullseye describes the people, vehicles and whole pictures its
+cameras see, so you can find them later by their colours, by the way they went, or by a sentence
+such as "a man in a red jacket at the gate yesterday". Results come best first, each with the reason
+it is there.
+
+Smart search runs on a box whose analysis worker can run it, and the module is off until you switch
+it on. It describes the objects that the box's own object detection tracks (people and vehicles), so
+detection must be on for the camera too. Smart search belongs to the Analysis tier and runs on the
+analysis worker's CPU, faster with an Intel or NVIDIA GPU; a box of the Recorder tier, with 4 GB of
+memory, only records and leaves it off. See [Hardware](./hardware.md).
+
+## What it finds
+
+- **Attributes.** What a person or vehicle looked like, read a few seconds after it is seen:
+  - **Top colour** and **Bottom colour** of a person;
+  - **Vehicle colour**;
+  - **Direction** of any object: towards the camera, away from the camera, to the left, to the right
+    or standing still. It is taken from the object's path across the picture.
+
+  The colours are black, white, grey, red, orange, yellow, green, blue, purple, pink, brown and beige.
+- **Sentences.** Any description in your own words, matched against what the cameras saw: "a
+  delivery van", "someone carrying a ladder", "a white car with its doors open".
+- **Scenes.** The whole picture of a camera over a span of time, so things that are not tracked
+  objects can be found too: a car parked for the night, a gate left open, snow on the drive.
+
+### Languages
+
+Sentences are read in **English** and **Russian**, the two languages measured. The language is told
+from the letters of the sentence: any Cyrillic letter makes it Russian, otherwise Latin letters make
+it English. A sentence in another language, or one that mixes scripts, is still read, but its words
+are less reliable.
+
+## Setting it up
+
+1. **Switch object detection on for the camera.** Attributes are read only for the objects that
+   detection tracks.
+2. **Switch Smart search on.** On **Settings › Modules**, open **Smart search**, switch it on and pick
+   the cameras it runs on. A camera's own panel has the same switch in its **Detection** group. See
+   [Modules and analysis](./modules.md#switching-a-module-on).
+3. **Install the models.** Until they are installed the switch says **Needs models**. The module
+   needs two: one describes people, vehicles and whole pictures, the other reads the sentences you
+   search with. Both are in the **Models** card on **Settings › Intelligence**; see
+   [Installing the models](./plates.md#installing-the-models).
+4. **Check its settings** on **Settings › Intelligence**, in the **Smart search** card. See
+   [Its settings](#its-settings).
+
+Describing the footage is analysis of recorded footage: it shares the box's
+[analysis budget](./modules.md#the-analysis-budget) with the other modules.
+
+## Searching with a sentence
+
+On **Search**, the **Description** group has the field **Describe what you are looking for**. Type a
+sentence of up to 200 characters and press Enter (or leave the field).
+
+- **Camera, zone and day words become filters.** A camera or zone named in the sentence, and the words
+  today, yesterday and the days of the week (in English or Russian), are lifted out of it and shown
+  as chips above the results, under **Taken from your description**. "At the gate yesterday" searches
+  the camera or zone called Gate, on yesterday's date. A weekday is the latest such day, today
+  included.
+- **Removing a chip** puts its words back into the sentence, where they are matched like the rest.
+- **The rest of the sentence** is matched against what the cameras saw.
+- **The results come best first**, and the list says so: **Best matches first**. Your other filters
+  (cameras, types, time) still apply: only what passes them is ranked.
+- **One result per object.** A person seen for a minute is one result, not one per frame.
+
+Clearing the field searches without a sentence again, and Search lists newest first as before.
+
+## Reading a result
+
+Each result has a reason line under it: why it is there, in a word and a score.
+
+- **"Top colour: red, strong 0.91"** for an attribute; **"Matches your words, good 0.27"** for a
+  sentence.
+- **Good** means the match passes; **strong** means it is surer, and such matches are fewer. A
+  score is shown with two decimals; it is never a percentage, and the scores of attributes and of
+  sentences are on different scales, so compare the words rather than the numbers.
+- A result matched for more than one reason shows the surest first. **Why this result** (the (i)
+  beside it) lists the others.
+- **"Not ranked: matches your other filters"** is a result that passed your other filters but was not
+  ranked, such as when the sentence could not be read (see below).
+- **A scene** reads **Scene, 4:24 AM to 6:53 AM**: the camera's whole picture over that span. Pressing
+  it plays the camera from the start of the span.
+
+## Smart search in a filter
+
+A filter can hold Smart search's conditions, so a saved search, the feed and Search all use them.
+In a filter's conditions, **Add condition** offers two:
+
+- **Appearance:** **What** (Top colour, Bottom colour, Vehicle colour or Direction) and its
+  **Values**: any of the values picked. **At least** is **Good** (the camera's
+  **Minimum confidence**) or **Strong** (fewer, surer matches).
+- **Described as:** **Words**, a sentence of up to 200 characters, and **At least**, Good or Strong.
+
+A saved filter with either condition lists its results with their reasons on Search. Results of a
+filter's **Appearance** alone are listed newest first.
+
+Scenes have no attributes, so a scene is offered only for a sentence asked with no other condition.
+
+### Notifications
+
+A filter with an **Appearance** or **Described as** condition can notify you, like any other filter
+(its **Notify me**).
+
+- **The notice comes when the object's description arrives,** a few seconds after the object is
+  seen, since the description is read from the recording.
+- **Once per object.** A person or vehicle that matches is told once to each subscription, however
+  long it stays in view.
+- **Never twice for one object.** If the object's detection already notified that subscription, its
+  description does not notify again.
+
+## What it cannot find
+
+Smart search finds only what it has described. Under the results, **Not searched** names each
+camera and span that was left out, and why:
+
+- **Smart search is off for this camera:** nothing is described while the module is off for it.
+  Turning it on describes what is seen from then on; older footage needs
+  [Re-analyse footage](#re-analyse-footage).
+- **Not described yet, or being described again:** the footage waits in the queue, or holds
+  descriptions of an older model version, which a sentence cannot be compared with. A re-analysis
+  brings those hours to the current model.
+- **The AI worker that reads it is away:** the worker that reads sentences cannot be reached.
+- **Too many matches, so only the newer ones were ranked:** your other filters passed more objects
+  than one search ranks. Narrow the time or the cameras to rank the older ones.
+
+When the sentence itself could not be read, Search says so above the results ("Your description
+could not be read"), and lists what your other filters match, newest first and not ranked.
+
+It also never finds:
+
+- **footage that is gone:** descriptions go with their footage and objects, or sooner with
+  **Keep descriptions for** (see [How long descriptions are kept](#how-long-descriptions-are-kept));
+- **what is under a privacy mask:** see the next section;
+- **a match below Minimum confidence:** an attribute that weak is kept, but passes no filter.
+
+## Privacy masks drawn later
+
+What is under a [privacy mask](./zones.md#privacy-masks) is never described. When you draw, move or
+remove a mask on a camera where Smart search has already described footage:
+
+- **Scenes** made under the old masks are removed: a scene is one description of the whole picture.
+- **Objects** whose box touches the changed area, or lies at least half under a mask now, lose their
+  descriptions and attributes. The others keep theirs.
+- **A re-analysis is queued by itself** for the camera, over the footage still kept, with the masks as
+  they are now. What a removed or smaller mask hid is described for the first time; what a new mask
+  covers stays empty. It is listed with the other runs, and a newer change of the same camera's masks
+  replaces it.
+
+Nothing that was removed comes back except through that run.
+
+## Re-analyse footage
+
+**Re-analyse footage** on **Settings › Intelligence** runs Smart search's current model over recorded
+footage again, such as after a model update, or to describe footage from before the module was on.
+Pick **Smart search** as the module; see [Re-analyse footage](./modules.md#re-analyse-footage) for the
+steps.
+
+- **Objects** read again get new descriptions and attributes in place of the old.
+- **Scenes on the timer** (see **Describe the whole picture every**) are made again for the span, and
+  replace the older ones of the same moments. Scenes made by a detection, motion or a change of the
+  picture are never replaced.
+- A footage span that is gone, or a moment where nothing is found, keeps its older descriptions.
+- The line above the runs says how many hours still hold descriptions of an older model.
+
+## How scenes are made
+
+A scene is made when the camera's whole picture is described:
+
+- **On a timer:** when no picture has been described for **Describe the whole picture every** (5
+  minutes by default);
+- **On a detection or motion;**
+- **On a change of the picture** with no detection: checked every 10 seconds against the last picture
+  described, after both are brought to one brightness, so a change of light alone does not count
+  (`smart_search.scene_change`, 8 by default).
+
+Scenes made by a detection, motion or a change are at least `smart_search.scene_event_gap` apart
+(30 seconds by default).
+
+When a new picture looks the same as the camera's last scene, that scene is made longer instead of
+a new one being added. A car parked all night is one scene from when it stopped to when it left.
+
+## How long descriptions are kept
+
+- **As long as their footage, by default.** A scene goes when its camera's footage of that span is
+  removed by [retention](./recording/index.md#how-old-footage-is-removed). Attributes go with their
+  objects and events.
+- **Keep descriptions for** sets a shorter limit in days: scenes that ended longer ago, and the
+  descriptions of objects seen longer ago, are deleted. Attributes stay with their objects. 0 keeps
+  descriptions as long as their footage.
+
+Switching the module off keeps everything it made, but Search leaves out the cameras it is off
+for and names them under **Not searched**. Switching it on again brings them back. To delete what it made,
+use **Data** in the module's panel on **Settings › Modules**.
+
+## Its settings
+
+| Setting | Key | Default | Range | Where |
+| --- | --- | --- | --- | --- |
+| Smart search | `analysis.smart_search` | Off | on or off, for the box and per camera | **Settings › Modules**, a camera's **Detection** group |
+| Minimum confidence | `smart_search.min_confidence` | 50 % | 20 to 99 % | **Settings › Intelligence** |
+| Describe the whole picture every | `smart_search.scene_interval` | 5 minutes | 0, or 1 minute to 1 hour | **Settings › Intelligence**, a camera's **Detection** group |
+| Keep descriptions for | `smart_search.vector_days` | 0 days | 0 to 3650 days | **Settings › Intelligence** |
+| | `smart_search.scene_event_gap` | 30 seconds | 0 to 600 seconds | not on a screen |
+| | `smart_search.scene_change` | 8 | 0 (off) to 255 | not on a screen |
+
+- **Minimum confidence** is how sure an attribute must be to pass a filter. A weaker one is kept but
+  finds nothing. It is what **Good** means in a filter's **At least**.
+- **Describe the whole picture every** set to 0 turns the timer off; detections, motion and picture
+  changes still make scenes.
+
+Searching needs the **Smart search** feature at View in the [user permissions](./users.md#features),
+offered while the module is on. Each user searches only the cameras whose recordings they may see.

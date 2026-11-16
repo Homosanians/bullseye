@@ -56,7 +56,7 @@
     "feature": "smart_search",
     "name": "Smart search",
     "levels": {
-      "view": "Search their cameras by colours, clothing and vehicle type, and by a sentence.",
+      "view": "Search their cameras by the colours of a person's top and bottom or a vehicle, by direction, and by a sentence, scenes included.",
       "manage": "The same as view: smart search has nothing to manage."
     },
     "defaults": { "viewOnly": "view", "liveOnly": "none" }
