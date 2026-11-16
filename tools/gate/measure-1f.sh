@@ -69,11 +69,12 @@ work="$(mktemp -d)"
 gate_init
 reindex_id=""
 
+# The exit trap: Ctrl-C is ignored from its first line, so putting the settings back is never cut short.
 finish() {
+  local code=$?
+  trap '' INT TERM
   if [ -n "$reindex_id" ]; then api POST "reindex/$reindex_id/cancel" '{}' >/dev/null 2>&1 || true; reindex_id=""; fi
-  put_back
-  api DELETE session >/dev/null 2>&1 || true
-  rm -rf "$work"
+  gate_finish "$code"
 }
 trap finish EXIT
 trap 'exit 130' INT TERM
@@ -126,6 +127,7 @@ plates_off() {
     exit 1
   fi
   devices="$(api GET devices)"
+  hide_hosts_of "$devices"
   cameras="$(printf '%s' "$devices" | { grep -o '{"id":"[^"]*","kind":"' || true; } | sed 's/{"id":"\([^"]*\)".*/\1/')"
   if [ -z "$cameras" ]; then
     echo "measure-1f: the box lists no camera: there is nothing to measure (or its answer could not be read)" >&2
@@ -153,7 +155,7 @@ for row in "${wanted[@]}"; do
       plates_off
       sleep 30
       for n in $(seq 1 "$runs"); do run detection "$n"; done
-      put_back ;;
+      put_back || exit 3 ;;
     plates-idle)
       sleep "$settle"
       for n in $(seq 1 "$runs"); do run plates-idle "$n"; done ;;

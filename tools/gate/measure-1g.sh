@@ -126,10 +126,13 @@ fi
 # rows and day: the box.
 gate_init
 
+# The exit trap: Ctrl-C is ignored from its first line, so putting the switch back is never cut short; the results are named only
+# once it is back.
+done_message=""
 finish() {
-  put_back
-  api DELETE session >/dev/null 2>&1 || true
-  rm -rf "$work"
+  local code=$?
+  trap '' INT TERM
+  gate_finish "$code" "$done_message"
 }
 trap finish EXIT
 trap 'exit 130' INT TERM
@@ -156,9 +159,18 @@ if [ "$mode" = rows ]; then
   [ -n "$cameras" ] || { echo "$me: rows needs --cameras, the cameras the module is switched on and off for" >&2; exit 2; }
   IFS=, read -r -a named <<<"$cameras"
   devices="$(api GET devices)"
+  hide_hosts_of "$devices"
   for camera in "${named[@]}"; do
     case "$camera" in "" | *[!A-Za-z0-9_-]*) echo "$me: --cameras takes camera ids, comma-separated" >&2; exit 2 ;; esac
     grep -q "{\"id\":\"$camera\",\"kind\":\"camera\"" <<<"$devices" || { echo "$me: the box has no camera $camera" >&2; exit 2; }
+    # A switch whose value comes from a mode (or any layer above the camera's own) would not follow the camera's change, and putting
+    # it back would write the wrong layer: refused before anything changes.
+    parsed="$(setting "$(api GET "devices/$camera/settings")" analysis.smart_search)" || exit 1
+    read -r _ source <<<"$parsed"
+    case "$source" in
+      default | global | camera) ;;
+      *) echo "$me: on camera $camera the switch's value comes from a $source, which the camera's own setting does not override: end the $source first" >&2; exit 2 ;;
+    esac
   done
   parsed="$(setting "$(api GET settings)" analysis.smart_search)" || exit 1
   read -r global_on _ <<<"$parsed"
@@ -249,7 +261,7 @@ if [ "$mode" = rows ]; then
     echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     cat "$work/states"
   } | emit rows.md
-  echo "$me: results in $out" >&2
+  done_message="$me: results in $out"
   exit 0
 fi
 
@@ -363,4 +375,4 @@ if [ "${mem_max:--}" != - ] && [ "${cpu_mean:--}" != - ]; then
 else
   echo "$me: no budget: the day's series holds no loaded memory or CPU (was the module on?)" >&2
 fi
-echo "$me: results in $out" >&2
+done_message="$me: results in $out"
