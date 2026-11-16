@@ -31,6 +31,11 @@ while [ $# -gt 0 ]; do
 done
 route="${url#*/api/v1/}"
 echo "$method $route $body" >>"$STUB/log"
+# $STUB/interrupt: the first putting back of a setting is met with a Ctrl-C to the script (curl's parent), once.
+if [ -f "$STUB/interrupt" ] && [ "${body#*inherit}" != "$body" ]; then
+  rm -f "$STUB/interrupt"
+  kill -INT "$PPID"
+fi
 if [ -f "$STUB/fail" ] && grep -qxF "$method $route" "$STUB/fail"; then
   echo "curl: (7) Failed to connect to 192.0.2.10 port 443 after 2 ms: Could not connect to server" >&2
   exit 7
@@ -45,6 +50,11 @@ EOF
 # docker: the container answers every exec: 4 cores, the clock 100 ticks a second, three processes, the stub's logs database.
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
+# $STUB/unreachable: fails as docker over ssh does, naming the ssh user and host on standard error.
+if [ -f "$STUB/unreachable" ]; then
+  echo "ssh: connect to host ops-box.example port 22: Connection refused (opsuser@ops-box.example, 198.51.100.7)" >&2
+  exit 255
+fi
 case "${*: -1}" in
   *getconf*) echo 100 ;;
   nproc) echo 4 ;;
@@ -54,7 +64,9 @@ esac
 exit 0
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
-chmod +x "$work/bin/curl" "$work/bin/docker" "$work/bin/sleep"
+# ssh: BULLSEYE_DOCKER="ssh <user>@<host> docker": runs the rest of its command here.
+printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$work/bin/ssh"
+chmod +x "$work/bin/curl" "$work/bin/docker" "$work/bin/sleep" "$work/bin/ssh"
 
 # The module's row of the AI load, and a detector row whose camera names are addresses and an rtsp URL with credentials.
 ai_load='{"nowUnixMs":1763290800000,"sources":[{"id":"detector","kind":"detector","name":"Detector","state":"active","cameras":[{"id":"gate","name":"198.51.100.20"},{"id":"door","name":"rtsp://u:p@203.0.113.3:554/x"}]},{"id":"smart_search","kind":"module","name":"Smart search","state":"loaded","stuckSinceUnixMs":null,"cpuSecondsPerMinute":6,"acceleratorSecondsPerMinute":0,"memoryBytes":524288000,"ratePerSecond":0.1,"rateUnit":"jobs","skippedPerMinute":0,"skippedBusyPerMinute":null,"skippedRatePerMinute":null,"errorsPerMinute":0,"queue":0,"jobMsP50":120,"jobMsP95":300,"restarts":0,"overUsual":false,"sparkStartUnixMs":0,"sparkStepMs":60000,"spark":[1,2],"figures":[{"id":"query_ms","label":"x","unit":"ms","kind":"gauge","value":40}],"cameras":[]}]}'
@@ -77,7 +89,7 @@ box() {
 # measure <mode> <arguments>: against the stub box, results under $STUB/out; output in $STUB/output, its exit code returned.
 measure() {
   PATH="$work/bin:$PATH" BULLSEYE_URL=https://192.0.2.10 BULLSEYE_USER=gateadmin BULLSEYE_PASSWORD=not-a-real-one \
-    BULLSEYE_PINNEDPUBKEY=sha256//AAAA BULLSEYE_CONTAINER=bullseye BULLSEYE_DOCKER=docker BULLSEYE_GATE_OUT="$STUB/out" \
+    BULLSEYE_PINNEDPUBKEY=sha256//AAAA BULLSEYE_CONTAINER=bullseye BULLSEYE_DOCKER="${DOCKER_COMMAND:-docker}" BULLSEYE_GATE_OUT="$STUB/out" \
     bash "$script" "$@" >"$STUB/output" 2>&1
 }
 
@@ -120,6 +132,60 @@ PATCH devices/gate/settings {"inherit":["analysis.smart_search"]}'
 if [ "$code" != 0 ] && [ "$(patches)" = "$expected" ] && grep -q '^DELETE session' "$STUB/log"; then pass An_error_after_a_change_still_puts_the_switch_back
 else fail An_error_after_a_change_still_puts_the_switch_back "exit $code; $(patches)"; fi
 
+# A_setting_not_put_back_is_printed_and_its_restore_list_kept (the run above: door's switch could not be put back)
+kept="$(find "$STUB/out" -path '*/work/restore' -exec cat {} + 2>/dev/null)"
+if [ "$code" = 3 ] && grep -qF 'could not put back: door analysis.smart_search inherit' "$STUB/output" \
+  && [ "$kept" = 'door analysis.smart_search inherit' ] && ! grep -q 'results in' "$STUB/output" \
+  && [ -z "$(find "$STUB/out" -name cookies)" ]; then
+  pass A_setting_not_put_back_is_printed_and_its_restore_list_kept
+else fail A_setting_not_put_back_is_printed_and_its_restore_list_kept "exit $code; kept [$kept]; $(cat "$STUB/output")"; fi
+
+# Ctrl_C_while_the_switch_is_put_back_does_not_stop_it
+box interrupt
+: >"$STUB/interrupt"
+measure rows --cameras gate,door --runs 1 --seconds 1 --settle 0
+code=$?
+if [ ! -f "$STUB/interrupt" ] && [ "$(patches | grep -c inherit)" = 2 ] && grep -q '^DELETE session' "$STUB/log"; then
+  pass Ctrl_C_while_the_switch_is_put_back_does_not_stop_it
+else fail Ctrl_C_while_the_switch_is_put_back_does_not_stop_it "exit $code; $(patches)"; fi
+
+# A_switch_a_mode_sets_is_refused_before_any_change
+box mode
+echo '{"values":[{"path":"analysis.smart_search","value":true,"source":"mode","unit":"on/off","description":"x"}],"revision":1}' >"$STUB/devices_door_settings.json"
+measure rows --cameras gate,door --runs 1 --seconds 1 --settle 0
+code=$?
+if [ "$code" = 2 ] && [ -z "$(patches)" ] && grep -q 'comes from a mode' "$STUB/output"; then pass A_switch_a_mode_sets_is_refused_before_any_change
+else fail A_switch_a_mode_sets_is_refused_before_any_change "exit $code; $(results); $(patches)"; fi
+
+# Set_x_is_refused
+box trace
+PATH="$work/bin:$PATH" BULLSEYE_URL=https://192.0.2.10 BULLSEYE_USER=gateadmin BULLSEYE_PASSWORD=not-a-real-one \
+  BULLSEYE_PINNEDPUBKEY=sha256//AAAA BULLSEYE_GATE_OUT="$STUB/out" bash -x "$script" day >"$STUB/output" 2>&1
+code=$?
+if [ "$code" = 2 ] && ! grep -q 'not-a-real-one' "$STUB/output" && [ ! -s "$STUB/log" ]; then pass Set_x_is_refused
+else fail Set_x_is_refused "exit $code"; fi
+
+# Docker_and_ssh_errors_are_scrubbed
+box unreachable
+: >"$STUB/unreachable"
+DOCKER_COMMAND="ssh opsuser@ops-box.example docker" measure day
+code=$?
+if [ "$code" = 2 ] && ! grep -qE 'ops-box\.example|opsuser|198\.51\.100\.7' "$STUB/output" && grep -q 'Connection refused' "$STUB/output"; then
+  pass Docker_and_ssh_errors_are_scrubbed
+else fail Docker_and_ssh_errors_are_scrubbed "exit $code; $(cat "$STUB/output")"; fi
+
+# A_cameras_host_is_scrubbed
+scrubbed="$(printf 'cam-gate.lan answered\n' | (
+  # shellcheck disable=SC2034 # read by gate-common.sh's scrub
+  me=t hidden="$work/hidden"
+  # shellcheck source=tools/gate/gate-common.sh
+  . "$(dirname "$script")/gate-common.sh"
+  hide_hosts_of '{"items":[{"id":"gate","kind":"camera","address":"http://admin@cam-gate.lan:8080/onvif"}]}'
+  scrub
+))"
+if [ "$scrubbed" = '<host> answered' ]; then pass A_cameras_host_is_scrubbed
+else fail A_cameras_host_is_scrubbed "$scrubbed"; fi
+
 # A_camera_the_box_does_not_have_is_refused
 box unknown
 measure rows --cameras porch --runs 1 --seconds 1 --settle 0
@@ -153,7 +219,8 @@ else fail The_scrub_replaces_urls_credentials_and_addresses "$scrubbed"; fi
 # The_day_reads_the_series_and_the_scenes_and_writes_the_budget
 python="$(command -v python3 || command -v python || true)"
 if [ -z "$python" ] || ! "$python" -I -c 'import sqlite3, sys; sys.exit(not hasattr(sqlite3.connect(":memory:"), "deserialize"))'; then
-  echo "SKIP The_day_reads_the_series_and_the_scenes_and_writes_the_budget: no Python 3.11 or later here"
+  echo "SKIP The_day_reads_the_series_and_the_scenes_and_writes_the_budget: no Python 3.11 or later here." >&2
+  echo "SKIP !!! THE DAY READ (scenes, budget) IS NOT TESTED ON THIS MACHINE: install Python 3.11 or later to test it. !!!"
 else
   box day
   now=1763290800000

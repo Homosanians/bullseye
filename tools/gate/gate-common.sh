@@ -192,7 +192,11 @@ gate_finish() {
 
 # in_box <command>...: a command run in the box's container; docker's and ssh's errors (which can name the box and its user) scrubbed.
 in_box() {
-  "${docker[@]}" exec "$container" "$@" 2> >(scrub >&2)
+  local code=0 errors="$work/in_box.$BASHPID.err"
+  "${docker[@]}" exec "$container" "$@" 2>"$errors" || code=$?
+  scrub <"$errors" >&2
+  rm -f "$errors"
+  return "$code"
 }
 
 # sample: one line per process, "<name> <utime+stime ticks> <VmRSS kB>", "-" for a process that is not running.
