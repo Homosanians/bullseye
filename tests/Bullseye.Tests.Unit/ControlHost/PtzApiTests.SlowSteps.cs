@@ -129,6 +129,43 @@ public partial class PtzApiTests
     }
 
     [Fact]
+    public async Task Impatient_clicks_on_a_slow_camera_that_turns_never_make_its_steps_ignored()
+    {
+        // Steps land three seconds late; the picture has given up on each before that, and a newer click takes over while it waits for the landing.
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { FrozenPosition = true, MoveReplyDelay = TimeSpan.FromSeconds(3), MovesLandLate = true, MoveTime = TimeSpan.FromMilliseconds(400) },
+            picture: true,
+            tested: PictureOnly,
+            options: SlowCameraOptions(TimeSpan.FromSeconds(8)) is var slow ? new PtzOptions
+            {
+                MinInterval = slow.MinInterval, MinMove = slow.MinMove, DirectionGap = slow.DirectionGap, HeldCameraTimeout = slow.HeldCameraTimeout, HeldRefresh = slow.HeldRefresh,
+                VerifyPoll = slow.VerifyPoll, Nudge = slow.Nudge, VerifyAttempts = slow.VerifyAttempts, IdleHomeTimer = false, ReadInterval = slow.ReadInterval,
+                SessionIdle = slow.SessionIdle, SendTimeout = slow.SendTimeout, ClickBudget = slow.ClickBudget, PictureLimit = TimeSpan.FromMilliseconds(500),
+            } : null);
+
+        var clicks = new List<Task<JsonElement>>();
+        for (int click = 1; click <= 3; click++)
+        {
+            clicks.Add(ClickAsync(rig));
+            for (int i = 0; i < 800 && rig.Count("RelativeMove") < click; i++)
+            {
+                await Task.Delay(10);
+            }
+
+            if (click < 3)
+            {
+                await Task.Delay(1500);
+            }
+        }
+
+        await Task.WhenAll(clicks);
+
+        Assert.NotEqual(PtzStepVerdict.Ignored, Steps(rig)?.Steps ?? PtzStepVerdict.Unknown);
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+        Assert.Equal(PtzStepVerdict.Works, Steps(rig)?.Steps);
+    }
+
+    [Fact]
     public async Task A_step_answered_late_that_turns_the_camera_still_works()
     {
         await using StepRig rig = await StepRigAsync(

@@ -215,13 +215,8 @@ public sealed partial class PtzService
         {
             return ChainCut(camera.Id, ptz.Node, run, begun);
         }
-        catch (OperationCanceledException) when (run.Pending == "unseen")
-        {
-            // Taken over (a newer click, a person's move) after the picture saw the step not turn: what was seen still counts (2026-11-16, the fence after
-            // PR 328: a second click left the first one unjudged, and the record stayed unknown for ever).
-            KeepMiss(camera.Id, run, begun);
-            throw;
-        }
+        // Taken over (a newer click, a person's move) while the step was still unanswered: no verdict. A takeover is no evidence, and two impatient clicks on a
+        // slow camera that does turn must not make its steps ignored (PR 335 review).
     }
 
     /// <summary>Keeps this click's step as missed once (twice is ignored); true when that made the steps ignored.</summary>
@@ -484,7 +479,8 @@ public sealed partial class PtzService
         {
             // It answered after all: it has landed now, so it is looked at once more.
             (turned, by) = await TurnedAsync(id, ptz, before, StepWait(caps), expected, cancellationToken).ConfigureAwait(false);
-            turned = Credible(turned, by, caps) ?? false;
+            // A second look that cannot tell is no verdict, not a miss (PR 335 review).
+            turned = Credible(turned, by, caps);
         }
 
         run.Pending = "steps";
