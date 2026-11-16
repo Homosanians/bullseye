@@ -417,6 +417,7 @@ public sealed class SceneSchedulerTests : IDisposable
         Assert.Equal(jobs[1].Job.Moments[0], scene.To);
         Assert.Single(_embeddings.ForOwner("scene", scene.Id));
         Assert.Equal([scene.Id, scene.Id], _refreshed);
+        Assert.Equal(1, _appearance.ScenesExtended);
 
         // A picture unlike it (cosine below the model's 0.95) is a scene of its own, with its vector.
         Advance(300);
@@ -424,6 +425,7 @@ public sealed class SceneSchedulerTests : IDisposable
         Tier2QueuedJob third = Scenes()[2].Job;
         _appearance.Accept(third, SceneReply(third, Unit((0, 1), (1, 1))));
         Assert.Equal(2, AllScenes().Count());
+        Assert.Equal(1, _appearance.ScenesExtended);
     }
 
     [Fact]

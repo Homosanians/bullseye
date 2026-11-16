@@ -56,6 +56,9 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// <summary>How many rows the last query read from the database: those older than the index holds.</summary>
     public int ColdRowsRead => Volatile.Read(ref _coldRowsRead);
 
+    /// <summary>The module's figure of the rows in memory (a gauge, its manifest's metrics), <see cref="ResidentRows"/>, read by the AI load.</summary>
+    public const string ResidentRowsFigure = "index_rows";
+
     /// <summary>The query's best owners, best first, from the index and the older hours; none while the module is off.</summary>
     /// <exception cref="ArgumentException">The query vector is empty, not finite, or of another length than its model's rows.</exception>
     public IReadOnlyList<RankedOwner> Query(VectorQuery query)

@@ -129,6 +129,14 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     public string ModuleId => _module.Id;
 
+    /// <summary>The module's figure of the scenes extended (a counter, its manifest's metrics), read by the AI load.</summary>
+    public const string ScenesExtendedFigure = "scenes_extended";
+
+    private long _scenesExtended;
+
+    /// <summary>The scenes a still picture extended since the start: the running total of <see cref="ScenesExtendedFigure"/>.</summary>
+    public long ScenesExtended => Interlocked.Read(ref _scenesExtended);
+
     /// <summary>The module's reads are its attribute rows (D3), not rows of its tier-2 kind.</summary>
     public string? ReadKind => AttributeKind;
 
@@ -480,6 +488,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         {
             if (scenes.Extend(latest.Id, at))
             {
+                Interlocked.Increment(ref _scenesExtended);
                 SceneOrigins?.Forget(job.Id);
                 SceneChanged?.Invoke(latest.Id);
             }
