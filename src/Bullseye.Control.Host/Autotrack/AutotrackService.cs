@@ -900,16 +900,15 @@ public sealed class AutotrackService : BackgroundService
             return;
         }
 
-        string kind = command.GetType().Name;
         if (plan is null)
         {
-            ControlLog.AutotrackCommandSent(_logger, cameraId, kind);
+            ControlLog.AutotrackCommandSent(_logger, cameraId, command);
             return;
         }
 
         PictureBox box = plan.Box;
         ControlLog.AutotrackMove(
-            _logger, cameraId, kind, plan.Mode, plan.AimX, plan.AimY, box.Left, box.Top, box.Width, box.Height, plan.PaceRight, plan.PaceUp, plan.PlannedRight, plan.PlannedUp, plan.Capped);
+            _logger, cameraId, command, plan.Mode, plan.AimX, plan.AimY, box.Left, box.Top, box.Width, box.Height, plan.PaceRight, plan.PaceUp, plan.PlannedRight, plan.PlannedUp, plan.Capped);
     }
 
     /// <summary>Sends a move at autotrack's priority and then its image motion to the AI host; the end it comes to, or null.</summary>

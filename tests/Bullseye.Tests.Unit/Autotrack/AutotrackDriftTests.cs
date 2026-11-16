@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
@@ -19,13 +20,16 @@ public class AutotrackDriftTests
     private static RigCamera ShortTurning(double share = 0.6) => new() { TurnShare = share, PlannedTracker = true };
 
     [Theory]
-    [InlineData(AutotrackMoveKind.Steps, 0.6, 1)]
-    [InlineData(AutotrackMoveKind.Steps, 0.6, 2)]
-    [InlineData(AutotrackMoveKind.Continuous, 0.6, 1)]
-    [InlineData(AutotrackMoveKind.Continuous, 0.25, 1)]
-    public void A_parked_car_is_held_by_a_camera_that_turns_less_than_planned(AutotrackMoveKind mode, double share, int seed)
+    [InlineData(AutotrackMoveKind.Steps, 0.6, 1, AutotrackAim.HeadBody)]
+    [InlineData(AutotrackMoveKind.Steps, 0.6, 2, AutotrackAim.HeadBody)]
+    [InlineData(AutotrackMoveKind.Continuous, 0.6, 1, AutotrackAim.HeadBody)]
+    [InlineData(AutotrackMoveKind.Continuous, 0.25, 1, AutotrackAim.HeadBody)]
+    [InlineData(AutotrackMoveKind.Steps, 0.6, 1, AutotrackAim.Edges)]
+    [InlineData(AutotrackMoveKind.Continuous, 0.6, 1, AutotrackAim.Edges)]
+    [InlineData(AutotrackMoveKind.Steps, 0.6, 1, AutotrackAim.Centre)]
+    public void A_parked_car_is_held_by_a_camera_that_turns_less_than_planned(AutotrackMoveKind mode, double share, int seed, AutotrackAim aim)
     {
-        RigRun run = new VirtualPtzRig(ShortTurning(share), seed).Run(ParkedCar, 30, new AutotrackTuning { Mode = mode });
+        RigRun run = new VirtualPtzRig(ShortTurning(share), seed).Run(ParkedCar, 30, new AutotrackTuning { Mode = mode, Aim = aim });
 
         // The car is 0.25 of a picture height below the middle: the camera needs about that much tilt.
         Assert.True(run.MostTiltAway <= 0.5, $"tilted {run.MostTiltAway:F2} picture heights away");

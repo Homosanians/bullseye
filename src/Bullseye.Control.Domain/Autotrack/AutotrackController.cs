@@ -783,7 +783,7 @@ public sealed class AutotrackController
         double tiltSpeed = Math.Min(ImageSpeed(tilt, tiltSpeeds), Room.Tilt(tilt) / seconds);
         Record(new ImageMotion(from, from + AutotrackFigures.ContinuousTimeout, Math.Sign(pan) * panSpeed, Math.Sign(tilt) * tiltSpeed), now);
         LastPlan = new AutotrackPlan(
-            _tuning.Mode, aim.X, aim.Y, target.Box, moved?.Right.Speed ?? 0, moved?.Up.Speed ?? 0, Math.Sign(pan) * panSpeed * seconds, Math.Sign(tilt) * tiltSpeed * seconds, panCapped || tiltCapped);
+            _tuning.Mode, aim.X, aim.Y, target.Box, Applied(moved?.Right), Applied(moved?.Up), Math.Sign(pan) * panSpeed * seconds, Math.Sign(tilt) * tiltSpeed * seconds, panCapped || tiltCapped);
         return new AutotrackVelocity(pan, tilt, AutotrackFigures.ContinuousTimeout);
     }
 
@@ -828,7 +828,7 @@ public sealed class AutotrackController
     private double Axis(double offset, bool isOut, ScreenAxis? screen, double sent, IReadOnlyList<SpeedStep> steps)
     {
         double slowest = steps.Count == 0 ? 0 : steps.Min(step => step.ImageSpeed);
-        double pace = screen is { Away: > 0 } away ? away.Speed : 0;
+        double pace = Applied(screen);
         if (isOut)
         {
             double velocity = Snap((_tuning.Gain * offset) + pace, steps);
@@ -857,6 +857,9 @@ public sealed class AutotrackController
     /// <paramref name="Speed"/> (right or up positive), and how fast it went away from the middle (<paramref name="Away"/>; negative, toward it).
     /// </summary>
     private readonly record struct ScreenAxis(double Speed, double Away);
+
+    /// <summary>The pace a move keeps on one axis: the box's speed on screen when it moves away from the middle, else none (<see cref="Axis"/>).</summary>
+    private static double Applied(ScreenAxis? screen) => screen is { Away: > 0 } away ? away.Speed : 0;
 
     /// <summary>
     /// How the target's aim point moved on screen over the last <see cref="AutotrackFigures.SteadyWindow"/>, from its boxes as the detector saw them: the
