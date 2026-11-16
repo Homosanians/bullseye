@@ -209,6 +209,8 @@ public sealed class SmartSearchApiTests
             Assert.Equal(("attribute", "upper_color:red", 0.91, "strong"),
                 (reason.GetProperty("kind").GetString(), reason.GetProperty("label").GetString(), reason.GetProperty("score").GetDouble(), reason.GetProperty("word").GetString()));
             Assert.Equal("good", answer.GetProperty("items")[0].GetProperty("reasons")[0].GetProperty("word").GetString());
+            // Unranked: newest first, with no score.
+            Assert.All(answer.GetProperty("items").EnumerateArray(), item => Assert.False(item.TryGetProperty("score", out _)));
         }
     }
 
@@ -464,6 +466,53 @@ public sealed class SmartSearchApiTests
         }
     }
 
+    [Fact]
+    public async Task Off_on_every_camera_reads_no_sentence_and_names_each_camera_from_its_oldest_object()
+    {
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate", "yard");
+        await using (host)
+        {
+            DateTimeOffset oldest = At(host, 600);
+            Track(host, "gate", oldest, crops: [Near(0, 0.9)]);
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.9)]);
+            Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { SmartSearch = false }).IsSaved);
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            Assert.Equal(0, worker.Calls);
+            Assert.Empty(Ids(answer));
+            Assert.Equal(JsonValueKind.Null, answer.GetProperty("textNotRead").ValueKind);
+            JsonElement[] off = [.. answer.GetProperty("notSearched").EnumerateArray()];
+            Assert.Equal(["gate", "yard"], off.Select(span => span.GetProperty("cameraId").GetString()));
+            Assert.All(off, span => Assert.Equal("module_off", span.GetProperty("why").GetString()));
+            // Never 1970: the gate's span starts at its oldest object; the yard keeps none, so its span is the present moment.
+            Assert.Equal(oldest, off[0].GetProperty("from").GetDateTimeOffset());
+            Assert.Equal(host.Time.GetUtcNow(), off[1].GetProperty("from").GetDateTimeOffset());
+        }
+    }
+
+    [Fact]
+    public async Task A_sentence_of_chips_alone_is_no_failure_and_a_long_one_is_refused()
+    {
+        (ControlHostFixture host, Worker worker) = await StartAsync("gate", "yard");
+        await using (host)
+        {
+            DateTimeOffset yesterday = host.Time.GetUtcNow().AddDays(-1);
+            string wanted = Track(host, "gate", yesterday, crops: [Near(0, 0.5)]);
+            Track(host, "yard", yesterday, crops: [Near(0, 0.5)]);
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = "gate yesterday" });
+            using HttpResponseMessage tooLong = await host.Client.PostAsJsonAsync(Route, new { text = new string('a', DescribesCondition.MaxLength + 1) });
+
+            Assert.Equal(JsonValueKind.Null, answer.GetProperty("textNotRead").ValueKind);
+            Assert.Equal([wanted], Ids(answer));
+            Assert.Equal(0, worker.Calls);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
+        }
+    }
+
     /// <summary>The objects' ids, oldest first.</summary>
     private static string[] ObjectIds(ControlHostFixture host)
     {
@@ -487,10 +536,13 @@ public sealed class SmartSearchApiTests
 
         public bool Away { get; set; }
 
+        public int Calls { get; private set; }
+
         public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation) => throw new AiHostUnavailableException();
 
         public Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation)
         {
+            Calls++;
             if (Away)
             {
                 throw new AiHostUnavailableException();

@@ -32,8 +32,14 @@ public sealed record SmartSearchRequest(
 /// <summary>Why an item ranks where it does: an attribute's value (<c>&lt;attribute&gt;:&lt;value&gt;</c>) or the sentence, its score and its word.</summary>
 public sealed record SmartSearchReasonModel(string Kind, string Label, double Score, string Word);
 
-/// <summary>One ranked item: a tracked object, by its detection event (its read folded in, D4), or a scene.</summary>
-public sealed record SmartSearchItemModel(string Kind, string Id, string CameraId, DateTimeOffset From, DateTimeOffset To, double Score, IReadOnlyList<SmartSearchReasonModel> Reasons);
+/// <summary>
+/// One item: a tracked object, by its detection event (its read folded in, D4), or a scene. <paramref name="Score"/> is left out of an
+/// unranked item: the answer of the other conditions alone (no sentence asked or read), which is newest first, not best first.
+/// </summary>
+public sealed record SmartSearchItemModel(
+    string Kind, string Id, string CameraId, DateTimeOffset From, DateTimeOffset To,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? Score,
+    IReadOnlyList<SmartSearchReasonModel> Reasons);
 
 /// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c> or <c>not_indexed</c>.</summary>
 public sealed record SmartSearchNotSearchedModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Why);
@@ -106,6 +112,12 @@ public static class SmartSearchApi
 
     /// <summary>Why a camera was not searched: its module is off there.</summary>
     public const string ModuleOff = "module_off";
+
+    /// <summary>
+    /// The most objects the other conditions admit to one search, newest first (a constant: no setting holds it); past it the older ones are
+    /// not ranked. Task 18 measures what a long span costs.
+    /// </summary>
+    public const int MaxAdmitted = 10_000;
 
     private const int MaxBodyBytes = 16 * 1024;
     private const int MaxKeep = 16;
@@ -308,10 +320,15 @@ public static class SmartSearchApi
 
         if (request.Keep is { Count: > MaxKeep } || request.Keep?.Any(phrase => phrase is null || phrase.Length > DescribesCondition.MaxLength) == true)
         {
-            errors.Add(new FieldError("keep", $"Give at most {MaxKeep.ToString(CultureInfo.InvariantCulture)} phrases."));
+            errors.Add(new FieldError("keep", $"Give at most {MaxKeep.ToString(CultureInfo.InvariantCulture)} phrases, each of at most {DescribesCondition.MaxLength.ToString(CultureInfo.InvariantCulture)} characters."));
         }
 
         string text = request.Text?.Trim() ?? string.Empty;
+        if (text.Length > DescribesCondition.MaxLength)
+        {
+            errors.Add(new FieldError("text", $"At most {DescribesCondition.MaxLength.ToString(CultureInfo.InvariantCulture)} characters."));
+        }
+
         if (text.Length == 0 && string.IsNullOrEmpty(request.Filter) && askedCameras.Length == 0 && types.Count == 0)
         {
             errors.Add(new FieldError("text", "Describe what to find, or pick a filter."));
@@ -350,8 +367,17 @@ public static class SmartSearchApi
 
         // The sentence's place and day words (D16), from the cameras and zones the user may see.
         QueryPlace[] zonePlaces = [.. visible.SelectMany(camera => zones.List(camera.Id).Select(zone => new QueryPlace(zone.Id, zone.Name, camera.Id)))];
-        QuerySplit split = QueryWords.Split(text, [.. visible.Select(camera => new QueryPlace(camera.Id, camera.Name))], zonePlaces, now,
-            settings.ResolveGlobal().Settings.TimeZone, request.Keep);
+        QuerySplit split;
+        try
+        {
+            split = QueryWords.Split(text, [.. visible.Select(camera => new QueryPlace(camera.Id, camera.Name))], zonePlaces, now,
+                settings.ResolveGlobal().Settings.TimeZone, request.Keep);
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            // A name too costly to look for: nothing is lifted, and the sentence is read as written.
+            split = new QuerySplit(text, []);
+        }
         string[] chipCameras = [.. split.Chips.Where(chip => chip.Kind == QueryChip.Camera).Select(chip => chip.Id!)];
         string[] chipZones = [.. split.Chips.Where(chip => chip.Kind == QueryChip.Zone).Select(chip => chip.Id!).Distinct(StringComparer.Ordinal)];
         if (chipCameras.Length > 0)
@@ -373,19 +399,28 @@ public static class SmartSearchApi
             to = Min(to, days.Max(day => day.To!.Value));
         }
 
-        // The cameras the module is off for are not searched.
+        // The cameras the module is off for are not searched; with no from asked, each such span starts at the camera's oldest object kept.
         var notSearched = new List<SmartSearchNotSearchedModel>();
         IReadOnlyList<string> on = ModuleState.OnCameras(module, new StoredSettingsView(settings.Snapshot()), scope);
-        foreach (string off in scope.Where(camera => !on.Contains(camera)).Order(StringComparer.Ordinal))
+        string[] offCameras = [.. scope.Where(camera => !on.Contains(camera)).Order(StringComparer.Ordinal)];
+        Dictionary<string, DateTimeOffset> oldest = askedFrom is null && offCameras.Length > 0 ? OldestKept(services, offCameras) : [];
+        foreach (string off in offCameras)
         {
-            notSearched.Add(new SmartSearchNotSearchedModel(off, from, Max(from, to), ModuleOff));
+            DateTimeOffset start = askedFrom is null ? Min(Max(from, oldest.GetValueOrDefault(off, to)), to) : from;
+            notSearched.Add(new SmartSearchNotSearchedModel(off, start, Max(start, to), ModuleOff));
         }
 
         scope.IntersectWith(on);
+        if (scope.Count == 0)
+        {
+            // Off costs nothing: no camera is left to search, so the sentence is not read and nothing else is asked.
+            return Answer(context, module, time, started, [], notSearched, null, split);
+        }
+
         Filter? savedFilter = string.IsNullOrEmpty(request.Filter) ? null : filters.Find(request.Filter);
         AttributeCondition[] attributes = [.. Attributes(savedFilter?.Conditions?.All ?? [])];
         bool others = saved is not null || types.Count > 0 || chipZones.Length > 0;
-        var search = new Search(services, module, scope, from, to, others ? Admitted(services, module.Id, scope, from, to, chipZones, types, saved) : null, attributes);
+        var search = new Search(services, module, scope, from, to, others ? Admitted(services, module, scope, from, to, chipZones, types, saved, MaxAdmitted) : null, attributes);
 
         List<SmartSearchItemModel> items;
         string? notRead = null;
@@ -395,13 +430,14 @@ public static class SmartSearchApi
         }
         else
         {
-            SentenceRead read = split.Rest.Length == 0 || text.Length > DescribesCondition.MaxLength
-                ? new SentenceRead([], [], TextNotRead.Refused)
+            // A sentence of chips alone leaves nothing to read: no failure, the chips narrow the other conditions.
+            SentenceRead read = split.Rest.Length == 0
+                ? new SentenceRead([], [], null)
                 : await reader.ReadAsync(split.Rest, context.RequestAborted).ConfigureAwait(false);
             notRead = read.NotRead;
             bool fallback = others || askedCameras.Length > 0 || !string.IsNullOrEmpty(request.Filter) || split.Chips.Count > 0;
             items = to < from ? []
-                : notRead is null ? search.Ranked(read, split.Rest, limit, scenes: !others)
+                : split.Rest.Length > 0 && notRead is null ? search.Ranked(read, split.Rest, limit, scenes: !others)
                 : fallback ? search.Newest(limit)
                 : [];
             // Unread pairs are named only beside a read one: when none was read, textNotRead already says so.
@@ -411,6 +447,13 @@ public static class SmartSearchApi
             }
         }
 
+        return Answer(context, module, time, started, items, notSearched, notRead, split);
+    }
+
+    private static IResult Answer(HttpContext context, ModuleManifest module, TimeProvider time, long started, List<SmartSearchItemModel> items,
+        List<SmartSearchNotSearchedModel> notSearched, string? notRead, QuerySplit split)
+    {
+        IServiceProvider services = context.RequestServices;
         double took = time.GetElapsedTime(started).TotalMilliseconds;
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={took:0.#}");
         if (module.Metrics.Any(metric => metric.Id == QueryMetric))
@@ -440,11 +483,12 @@ public static class SmartSearchApi
 
     /// <summary>
     /// The objects that pass the other conditions (D15, before the top k): those in the scope and time, that entered a zone the sentence names,
-    /// and whose detection event or read event is of a type asked and passes the saved filter. By object id, with each one's details.
+    /// and whose detection event or read event (D4) is of a type asked and passes the saved filter; the newest <paramref name="cap"/> of them,
+    /// newest first, by object id. One statement: the events are asked of each object in it, never loaded.
     /// </summary>
     private static Dictionary<string, Owner> Admitted(
-        IServiceProvider services, string module, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to,
-        string[] zones, List<EventType> types, FilterClause? saved, int? newest = null)
+        IServiceProvider services, ModuleManifest module, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to,
+        string[] zones, List<EventType> types, FilterClause? saved, int cap)
     {
         var objects = new Dictionary<string, Owner>(StringComparer.Ordinal);
         if (scope.Count == 0 || to < from)
@@ -452,52 +496,12 @@ public static class SmartSearchApi
             return objects;
         }
 
-        LogDatabase logs = services.GetRequiredService<LogDatabase>();
-        using SqliteConnection connection = logs.Connect();
-        using (SqliteCommand command = connection.CreateCommand())
-        {
-            string zoned = zones.Length == 0 ? string.Empty
-                : " AND EXISTS (SELECT 1 FROM json_each(o.zones_entered) z WHERE z.value IN (SELECT value FROM json_each($zones)))";
-            // With nothing else to ask of them, only the newest few are read (the answer when no sentence is read).
-            string limited = newest is { } take && types.Count == 0 && saved is null
-                ? string.Create(CultureInfo.InvariantCulture, $" ORDER BY o.start_ms DESC, o.id DESC LIMIT {take}")
-                : string.Empty;
-            command.CommandText = $"""
-                SELECT o.id, o.event_id, o.camera_id, o.start_ms, coalesce(o.end_ms, o.start_ms) FROM objects o
-                WHERE o.camera_id IN (SELECT value FROM json_each($cameras)) AND o.start_ms <= $to AND coalesce(o.end_ms, o.start_ms) >= $from{zoned}{limited};
-                """;
-            command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(scope));
-            command.Parameters.AddWithValue("$zones", JsonSerializer.Serialize(zones));
-            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-            using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                string id = reader.GetString(0);
-                objects[id] = new Owner(id, reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2),
-                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)));
-            }
-        }
-
-        if ((types.Count == 0 && saved is null) || objects.Count == 0)
-        {
-            return objects;
-        }
-
-        // Each object's events: its detection and its read (D4); it passes when one of them does.
-        var byEvent = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Owner owner in objects.Values)
-        {
-            if (owner.EventId is { } detection)
-            {
-                byEvent[detection] = owner.Id;
-            }
-
-            byEvent[AppearanceIngest.EventIdOf(module, owner.Id)] = owner.Id;
-        }
-
-        var passed = new HashSet<string>(StringComparer.Ordinal);
-        using (SqliteCommand command = connection.CreateCommand())
+        using SqliteConnection connection = services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string zoned = zones.Length == 0 ? string.Empty
+            : " AND EXISTS (SELECT 1 FROM json_each(o.zones_entered) z WHERE z.value IN (SELECT value FROM json_each($zones)))";
+        string events = string.Empty;
+        if (types.Count > 0 || saved is not null)
         {
             var where = new List<string>();
             if (types.Count > 0)
@@ -515,18 +519,60 @@ public static class SmartSearchApi
                 where.Add(FeedStore.SavedFilter(command, saved, "ev.id"));
             }
 
-            command.CommandText = $"SELECT ev.id FROM events ev WHERE ev.id IN (SELECT value FROM json_each($events)) AND {string.Join(" AND ", where)};";
-            command.Parameters.AddWithValue("$events", JsonSerializer.Serialize(byEvent.Keys));
-            using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read())
+            // The read event's id begins with its object's time prefix (EnrichmentIngest.EventIdOf), so it is found by a short range of
+            // the events' key, then by the object it names.
+            EventType read = module.Tier2 is { } tier2 && EventType.TryParse(tier2.Event, out EventType parsed) ? parsed : new EventType(string.Empty, string.Empty);
+            command.Parameters.AddWithValue("$rs", read.Source);
+            command.Parameters.AddWithValue("$rk", read.Kind);
+            command.Parameters.AddWithValue("$objectKey", "$." + FilterEvent.ObjectKey);
+            events = $"""
+                 AND EXISTS (SELECT 1 FROM events ev WHERE ev.id IN (o.event_id, (SELECT r.id FROM events r
+                    WHERE r.id >= substr(o.id, 1, 12) AND r.id < substr(o.id, 1, 12) || 'g' AND r.source = $rs AND r.kind = $rk
+                        AND json_extract(r.data, $objectKey) = o.id LIMIT 1)) AND {string.Join(" AND ", where)})
+                """;
+        }
+
+        command.CommandText = $"""
+            SELECT o.id, o.event_id, o.camera_id, o.start_ms, coalesce(o.end_ms, o.start_ms) FROM objects o
+            WHERE o.camera_id IN (SELECT value FROM json_each($cameras)) AND o.start_ms <= $to AND coalesce(o.end_ms, o.start_ms) >= $from{zoned}{events}
+            ORDER BY o.start_ms DESC, o.id DESC LIMIT $cap;
+            """;
+        command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(scope));
+        command.Parameters.AddWithValue("$zones", JsonSerializer.Serialize(zones));
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$cap", cap);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string id = reader.GetString(0);
+            objects[id] = new Owner(id, reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)));
+        }
+
+        return objects;
+    }
+
+    /// <summary>The oldest moment an object was kept on each of these cameras; a camera with none has no entry.</summary>
+    private static Dictionary<string, DateTimeOffset> OldestKept(IServiceProvider services, IEnumerable<string> cameras)
+    {
+        var oldest = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        using SqliteConnection connection = services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        // Object ids begin with their start's time prefix, so the first id of a camera (objects_by_camera) is its oldest object.
+        command.CommandText = "SELECT start_ms FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera ORDER BY id LIMIT 1;";
+        SqliteParameter camera = command.Parameters.Add("$camera", SqliteType.Text);
+        foreach (string id in cameras)
+        {
+            camera.Value = id;
+            if (command.ExecuteScalar() is long ms)
             {
-                passed.Add(byEvent[reader.GetString(0)]);
+                oldest[id] = DateTimeOffset.FromUnixTimeMilliseconds(ms);
             }
         }
 
-        return objects.Where(entry => passed.Contains(entry.Key)).ToDictionary(StringComparer.Ordinal);
+        return oldest;
     }
-
     /// <summary>The camera hours of one model and version's vectors in the scope and time, merged into spans per camera.</summary>
     private static IEnumerable<SmartSearchNotSearchedModel> Spans(
         IServiceProvider services, string module, string model, string version, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to, string why)
@@ -631,7 +677,7 @@ public static class SmartSearchApi
         /// <summary>The objects that pass the other conditions alone, newest first: the answer when the sentence was not read, or none was asked.</summary>
         public List<SmartSearchItemModel> Newest(int limit)
         {
-            IEnumerable<Owner> owners = admitted is not null ? admitted.Values : Admitted(services, module.Id, scope, from, to, [], [], null, newest: limit).Values;
+            IEnumerable<Owner> owners = admitted is not null ? admitted.Values : Admitted(services, module, scope, from, to, [], [], null, limit).Values;
             return [.. owners.OrderByDescending(owner => owner.From).ThenByDescending(owner => owner.Id, StringComparer.Ordinal).Take(limit)
                 .Select(owner => ObjectItem(owner, null))];
         }
@@ -677,8 +723,7 @@ public static class SmartSearchApi
                 }
             }
 
-            double score = describes?.Score ?? (reasons.Count > 0 ? reasons.Max(reason => reason.Score) : 0);
-            return new SmartSearchItemModel(EventItem, owner.EventId ?? read, owner.CameraId, owner.From, owner.To, score, reasons);
+            return new SmartSearchItemModel(EventItem, owner.EventId ?? read, owner.CameraId, owner.From, owner.To, describes?.Score, reasons);
         }
     }
 }

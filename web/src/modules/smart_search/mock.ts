@@ -318,7 +318,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
           reasons,
         };
       })
-      .filter((item) => !read || item.score >= BANDS.good);
+      .filter((item) => !read || (item.score ?? 0) >= BANDS.good);
     // Scenes join only for a sentence: they have no attributes (D15).
     const sceneItems: SmartSearchItem[] = read
       ? scenes
@@ -350,7 +350,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       text !== '' && !read && !others
         ? []
         : [...objectItems, ...sceneItems]
-            .sort((a, b) => b.score - a.score || b.from.localeCompare(a.from))
+            .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || b.from.localeCompare(a.from))
             .slice(0, limit);
     return ok({ items, notSearched, textNotRead });
   };

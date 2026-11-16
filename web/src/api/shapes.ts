@@ -3092,7 +3092,7 @@ const isSmartSearchItem = (value: unknown): value is SmartSearchItem =>
   isString(value.cameraId) &&
   isIso(value.from) &&
   isIso(value.to) &&
-  isNumber(value.score) &&
+  (value.score === undefined || isNumber(value.score)) &&
   Array.isArray(value.reasons) &&
   value.reasons.every(isSmartSearchReason);
 

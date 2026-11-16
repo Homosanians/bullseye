@@ -1393,11 +1393,30 @@ public static class FiltersApi
             return;
         }
 
-        foreach (string text in Sentences(conditions.All).Distinct(StringComparer.Ordinal))
+        // One deadline for the whole save, and the first sentence the worker cannot read ends the reading: the check then refuses it.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        deadline.CancelAfter(SentenceDeadline);
+        try
         {
-            await reader.ReadAsync(text, context.RequestAborted).ConfigureAwait(false);
+            foreach (string text in Sentences(conditions.All).Distinct(StringComparer.Ordinal))
+            {
+                if ((await reader.ReadAsync(text, deadline.Token).ConfigureAwait(false)).NotRead is not null)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            // The worker took too long: what was read is kept, and the check refuses the rest.
         }
     }
+
+    /// <summary>
+    /// How long a filter's save waits for its sentences to be read, all of them together (1g D11; a constant, no setting holds it): long
+    /// enough for the worker to load its text model once, short of a request a browser gives up on.
+    /// </summary>
+    public static readonly TimeSpan SentenceDeadline = TimeSpan.FromSeconds(15);
 
     /// <summary>The texts of the <c>describes</c> conditions, those inside an any-of too.</summary>
     internal static IEnumerable<string> Sentences(IEnumerable<FilterCondition> conditions) =>

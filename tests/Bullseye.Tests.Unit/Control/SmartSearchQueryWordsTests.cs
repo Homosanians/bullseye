@@ -46,6 +46,19 @@ public sealed class SmartSearchQueryWordsTests
     }
 
     [Fact]
+    public void A_name_several_cameras_share_lifts_a_chip_for_each()
+    {
+        QueryPlace[] cameras = [new("cam-a", "Entrance"), new("cam-b", "entrance"), new("cam-c", "Yard")];
+        QueryPlace[] zones = [new("z-1", "Door", "cam-a"), new("z-2", "Door", "cam-c")];
+
+        QuerySplit split = QueryWords.Split("a courier at the entrance by the door", cameras, zones, Now, Box);
+
+        Assert.Equal("a courier", split.Rest);
+        Assert.Equal(["cam-a", "cam-b"], split.Chips.Where(chip => chip.Kind == QueryChip.Camera).Select(chip => chip.Id));
+        Assert.Equal(["z-1", "z-2"], split.Chips.Where(chip => chip.Kind == QueryChip.Zone).Select(chip => chip.Id));
+    }
+
+    [Fact]
     public void A_weekday_is_its_latest_day_today_included()
     {
         QueryChip monday = Assert.Single(QueryWords.Split("on Monday", Cameras, Zones, Now, Box).Chips);

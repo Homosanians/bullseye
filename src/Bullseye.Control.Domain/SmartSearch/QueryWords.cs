@@ -57,17 +57,16 @@ public static partial class QueryWords
         ArgumentNullException.ThrowIfNull(boxZone);
         var kept = new HashSet<string>((keep ?? []).Select(Fold), StringComparer.Ordinal);
 
-        // Longest first, so "Back gate" is lifted before "gate"; a name that is also a day word is a place.
-        var words = new List<(string Word, Func<string, QueryChip> Chip)>();
-        words.AddRange(cameras.Where(camera => camera.Name.Trim().Length > 0)
-            .Select(camera => (camera.Name.Trim(), (Func<string, QueryChip>)(phrase => new QueryChip(QueryChip.Camera, phrase, camera.Id)))));
-        words.AddRange(zones.Where(zone => zone.Name.Trim().Length > 0)
-            .Select(zone => (zone.Name.Trim(), (Func<string, QueryChip>)(phrase => new QueryChip(QueryChip.Zone, phrase, zone.Id)))));
-        words.AddRange(Days.Select(day => (day.Word, (Func<string, QueryChip>)(phrase => DayChip(phrase, day.DaysBack, day.Weekday, now, boxZone)))));
+        // Longest first, so "Back gate" is lifted before "gate"; a name that is also a day word is a place. A name several cameras (or
+        // zones) share is one word that lifts a chip for each of them.
+        var words = new List<(string Word, Func<string, IEnumerable<QueryChip>> Chips)>();
+        words.AddRange(Places(cameras, QueryChip.Camera));
+        words.AddRange(Places(zones, QueryChip.Zone));
+        words.AddRange(Days.Select(day => (day.Word, (Func<string, IEnumerable<QueryChip>>)(phrase => [DayChip(phrase, day.DaysBack, day.Weekday, now, boxZone)]))));
 
         var found = new List<(int At, QueryChip Chip)>();
         string rest = text;
-        foreach ((string word, Func<string, QueryChip> chip) in words.OrderByDescending(word => word.Word.Length))
+        foreach ((string word, Func<string, IEnumerable<QueryChip>> chips) in words.OrderByDescending(word => word.Word.Length))
         {
             if (kept.Contains(Fold(word)))
             {
@@ -78,13 +77,20 @@ public static partial class QueryWords
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
             rest = pattern.Replace(rest, match =>
             {
-                found.Add((match.Index, chip(match.Groups["name"].Value)));
+                found.AddRange(chips(match.Groups["name"].Value).Select(chip => (match.Index, chip)));
                 return new string('\u0001', match.Length);
             });
         }
 
         return new QuerySplit(Tidy(rest), [.. found.OrderBy(hit => hit.At).Select(hit => hit.Chip)]);
     }
+
+    /// <summary>The places' names, each once (any case), with a chip for every place of that name.</summary>
+    private static IEnumerable<(string Word, Func<string, IEnumerable<QueryChip>> Chips)> Places(IReadOnlyList<QueryPlace> places, string kind) =>
+        places.Where(place => place.Name.Trim().Length > 0)
+            .GroupBy(place => Fold(place.Name), StringComparer.Ordinal)
+            .Select(named => (named.First().Name.Trim(),
+                (Func<string, IEnumerable<QueryChip>>)(phrase => named.Select(place => new QueryChip(kind, phrase, place.Id)).ToList())));
 
     private static QueryChip DayChip(string phrase, int? daysBack, DayOfWeek? weekday, DateTimeOffset now, TimeZoneInfo boxZone)
     {

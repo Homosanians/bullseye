@@ -5365,7 +5365,11 @@ export interface SmartSearchItem {
   cameraId: string;
   from: string;
   to: string;
-  score: number;
+  /**
+   * Absent on an unranked item: the other conditions' answer alone (no sentence asked or read),
+   * which is newest first, not best first.
+   */
+  score?: number;
   reasons: SmartSearchReason[];
 }
 
