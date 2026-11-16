@@ -789,6 +789,8 @@ public static class ControlApp
         {
             // 1g Task 17: a module's models go only while it is on somewhere (off costs nothing).
             TaskNeeded = task => TaskNeededFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>().Snapshot(), task),
+            // 2026-11-16: only the module models used go, so the AI host loads the one the admin chose.
+            NotUsed = () => NotUsedByModules(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>()),
         });
         builder.Services.AddSingleton(services => new Library.ModelSync(
             services.GetRequiredService<Library.ModelSender>(),
@@ -1740,8 +1742,19 @@ public static class ControlApp
     /// </summary>
     internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
     {
+        // Ready when every task has a model the module can use (2026-11-16): a set of a model choice counts only when complete, whichever is chosen.
         IReadOnlyList<Library.LibraryEntry> entries = library.List();
-        return module.Models.All(task => entries.Any(entry => entry.Present && !entry.Model.Optional && entry.Model.Task == task));
+        return Library.ModelUsage.Ready(Library.ModelUsage.Of(entries, [module], null, _ => null), entries, module);
+    }
+
+    /// <summary>The present module models no module uses now, as the settings choose (<see cref="Library.ModelUsage.NotUsedByModules"/>).</summary>
+    internal static IReadOnlySet<string> NotUsedByModules(Library.ModelLibrary library, ModuleRegistry registry, SettingsStore settings)
+    {
+        IReadOnlyList<Library.LibraryEntry> entries = library.List();
+        Func<string, string?> setting = Api.ModelsApi.SettingOf(settings);
+        IEnumerable<string> named = registry.All.SelectMany(module => module.Models)
+            .Concat(registry.Failed.SelectMany(failed => failed.Manifest?.Models ?? []));
+        return Library.ModelUsage.NotUsedByModules(Library.ModelUsage.Of(entries, registry.All, null, setting), entries, named);
     }
 
     /// <summary>

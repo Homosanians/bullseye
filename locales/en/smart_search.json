@@ -9,7 +9,8 @@
   },
   "models": {
     "imageEmbed": "Describes people, vehicles and whole pictures for Smart search",
-    "textEmbed": "Reads the sentences Smart search is asked"
+    "textEmbed": "Reads the sentences Smart search is asked",
+    "chooseBody": "The image and text models switch together: a picture described by one model cannot be found with the other's words. Descriptions made so far are found again only after Smart search re-indexes them."
   },
   "conditions": {
     "appearance": "Appearance",

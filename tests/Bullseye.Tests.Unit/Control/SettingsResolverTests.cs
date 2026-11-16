@@ -168,6 +168,7 @@ public class SettingsResolverTests
         new(SettingCatalog.SmartSearchSceneChange, (l, n) => l with { SmartSearchSceneChange = 10 + n }, s => s.SmartSearchSceneChange, n => 10 + n),
         new(SettingCatalog.SmartSearchMinConfidence, (l, n) => l with { SmartSearchMinConfidence = 0.55 + (n * 0.1) }, s => s.SmartSearchMinConfidence, n => 0.55 + (n * 0.1)),
         new(SettingCatalog.SmartSearchVectorDays, (l, n) => l with { SmartSearchVectorDays = 10 + n }, s => s.SmartSearchVectorDays, n => 10 + n),
+        new(SettingCatalog.SmartSearchModel, (l, n) => l with { SmartSearchModel = $"embed-{n}" }, s => s.SmartSearchModel, n => $"embed-{n}"),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination

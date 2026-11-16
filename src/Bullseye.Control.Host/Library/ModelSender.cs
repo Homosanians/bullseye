@@ -53,6 +53,12 @@ public sealed class ModelSender : IDisposable
     /// </summary>
     public Func<string, bool>? TaskNeeded { get; init; }
 
+    /// <summary>
+    /// The present models of a module task that no module uses now (<see cref="ModelUsage.NotUsedByModules"/>): they are
+    /// not sent, and the AI host loses those it keeps, because it takes the model of a task sent last. Without it, every model is sent.
+    /// </summary>
+    public Func<IReadOnlySet<string>>? NotUsed { get; init; }
+
     /// <summary>The models the AI host did not take at their last send, by name.</summary>
     public IReadOnlySet<string> NotTaken
     {
@@ -119,8 +125,9 @@ public sealed class ModelSender : IDisposable
         bool changed = false;
         string? inForce = _inForce();
         IReadOnlyList<SendItem> present = _library.ToSend();
+        IReadOnlySet<string> notUsed = NotUsed?.Invoke() ?? new HashSet<string>(StringComparer.Ordinal);
         foreach (SendItem item in present.Where(item => item.Name == inForce || item.Name == alsoNeeded
-            || (item.Task != ModelCatalogue.DetectTask && (TaskNeeded?.Invoke(item.Task) ?? true))))
+            || (item.Task != ModelCatalogue.DetectTask && !notUsed.Contains(item.Name) && (TaskNeeded?.Invoke(item.Task) ?? true))))
         {
             if (kept.TryGetValue(item.Name, out string? sha256) && sha256 == item.Sha256)
             {
@@ -160,7 +167,8 @@ public sealed class ModelSender : IDisposable
             }
         }
 
-        var names = new HashSet<string>(present.Select(item => item.Name), StringComparer.Ordinal);
+        // What the library lost goes, and a module's model no module uses now (another of its role was chosen), so the AI host loads the one used.
+        var names = new HashSet<string>(present.Where(item => !notUsed.Contains(item.Name) || item.Name == alsoNeeded).Select(item => item.Name), StringComparer.Ordinal);
         foreach (string name in kept.Keys.Where(name => !names.Contains(name)))
         {
             if (await _ai.RemoveModelAsync(name, cancellation).ConfigureAwait(false))

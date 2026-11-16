@@ -12,7 +12,8 @@
     "smart_search.scene_event_gap",
     "smart_search.scene_change",
     "smart_search.min_confidence",
-    "smart_search.vector_days"
+    "smart_search.vector_days",
+    "smart_search.model"
   ],
   "screens": [],
   "searchFilters": ["attribute", "describes"],
@@ -28,6 +29,7 @@
     { "database": "logs", "table": "smart_search_text_vectors", "shared": false }
   ],
   "models": ["image_embed", "text_embed"],
+  "modelChoice": { "setting": "smart_search.model", "by": "embedModel" },
   "metrics": [
     { "id": "object_jobs", "label": "metrics.objectJobs", "unit": "count", "kind": "counter" },
     { "id": "scene_jobs", "label": "metrics.sceneJobs", "unit": "count", "kind": "counter" },

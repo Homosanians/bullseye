@@ -1220,6 +1220,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How long descriptions are kept, 0 to 3650 days: 0 keeps them as long as their objects or footage.',
     check: between(0, 3650, true, ' days'),
   },
+  {
+    path: 'smart_search.model',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['smart_search.model'] ?? null,
+    unit: 'model name',
+    description:
+      "The embedding model descriptions are made and searched with, by its name in the model library (its image and text models go together). Empty uses the first one installed in the library's order. Descriptions made with another model are found again only after a re-index.",
+    check: (value) => (value === '' ? null : modelName(value)),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

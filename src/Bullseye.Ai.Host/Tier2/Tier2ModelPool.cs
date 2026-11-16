@@ -273,6 +273,33 @@ public sealed class Tier2ModelPool : IDisposable
         }
     }
 
+    /// <summary>
+    /// The cache of sent models changed (a model sent or taken out; the admin chose another in the library, 2026-11-16): each module's
+    /// loaded models are dropped, at once when idle and when its job ends when one runs, so its next job loads what the cache holds now.
+    /// </summary>
+    public void ModelsChanged()
+    {
+        foreach (Slot slot in _slots.Values)
+        {
+            ITier2Models? models = null;
+            lock (slot)
+            {
+                if (slot.Running)
+                {
+                    slot.Stale = slot.Models is not null;
+                }
+                else
+                {
+                    models = Detach(slot);
+                    slot.IdleTimer?.Dispose();
+                    slot.IdleTimer = null;
+                }
+            }
+
+            Unload(slot, models, "models_changed");
+        }
+    }
+
     /// <summary>Each module's state for <see cref="AiStatusReply.Modules"/>.</summary>
     public IReadOnlyList<ModuleStatus> Status()
     {
@@ -596,14 +623,24 @@ public sealed class Tier2ModelPool : IDisposable
                 return;
             }
 
+            ITier2Models? stale = null;
             lock (_slot)
             {
                 _slot.Running = false;
                 _slot.StuckSince = null;
                 _slot.LastJobAt = _pool._time.GetUtcNow();
+                if (_slot.Stale)
+                {
+                    // The cache changed while the job ran: its models go now, and the next job loads the new ones.
+                    _slot.Stale = false;
+                    stale = Detach(_slot);
+                }
+
                 _slot.IdleTimer?.Dispose();
                 _slot.IdleTimer = _slot.Models is null ? null : _pool._time.CreateTimer(_ => _pool.IdleCheck(_slot), null, _pool._limits.IdleUnload, Timeout.InfiniteTimeSpan);
             }
+
+            _pool.Unload(_slot, stale, "models_changed");
         }
     }
 
@@ -612,6 +649,9 @@ public sealed class Tier2ModelPool : IDisposable
         public ITier2Family Family { get; } = family;
 
         public ITier2Models? Models { get; set; }
+
+        /// <summary>The sent models changed while a job ran on these: they are dropped when it ends.</summary>
+        public bool Stale { get; set; }
 
         public long ResidentBytes { get; set; }
 

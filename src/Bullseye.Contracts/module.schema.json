@@ -175,6 +175,16 @@
         "change": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" }
       }
     },
+    "modelChoice": {
+      "description": "Schema 2: the admin's choice among the module's models. setting: one of the module's own settings, naming the set in use (empty: the first complete set in the catalogue's order); by: the catalogue field whose value names a set, so the models of the module's tasks with the same value are used together.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setting", "by"],
+      "properties": {
+        "setting": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+        "by": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]{0,31}$" }
+      }
+    },
     "identities": {
       "description": "Schema 2: the known someones or somethings the module keeps and puts on lists. kind: its identities' kind; member: the kind of member they are known by (with tier2.text, a text folded into the search key); route: the segment under the API prefix its identities are served at (its lists are served at lists, its reads at reads).",
       "type": "object",

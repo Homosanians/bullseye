@@ -233,6 +233,8 @@ export const english = {
       stateDownloading: 'Installing',
       stateUnconfirmed: 'Not tested yet',
       inUse: 'In use',
+      usageFallback: 'Fallback',
+      usageWhenNeeded: 'Used when needed',
       custom: 'Custom',
       size: 'Size',
       licence: 'Licence',
@@ -254,6 +256,10 @@ export const english = {
       switchConfirm: 'Switch the model',
       switchBody:
         'Live tracks end and the new model loads; objects already stored keep their model.',
+      chooseTitle: 'Use {model} for {module}?',
+      chooseConfirm: 'Use this model',
+      chooseBody:
+        'The models of one set switch together. What the module stored with the model in use now is found again only after its re-index.',
       add: 'Add a custom model',
       name: 'Name',
       nameHint: 'Letters, digits, dots, dashes or underscores',
@@ -1146,6 +1152,8 @@ export const english = {
     models: {
       imageEmbed: 'Describes people, vehicles and whole pictures for Smart search',
       textEmbed: 'Reads the sentences Smart search is asked',
+      chooseBody:
+        "The image and text models switch together: a picture described by one model cannot be found with the other's words. Descriptions made so far are found again only after Smart search re-indexes them.",
     },
     conditions: {
       appearance: 'Appearance',
