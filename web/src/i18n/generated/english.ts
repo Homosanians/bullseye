@@ -1034,10 +1034,10 @@ export const english = {
       statusFilter: 'Auto-follow: {filter}',
       statusHint:
         "What starts this camera's follows by itself: Follow automatically, on the camera's Autotrack card",
-      statusFollowing:
-        'Following: {label, select, person {person} vehicle {vehicle} none {a target} other {{label}}}',
-      statusFollowingBy:
-        'Following: {label, select, person {person} vehicle {vehicle} none {a target} other {{label}}}, started by {name}',
+      detailTarget: '{label, select, person {Person} vehicle {Vehicle} other {{label}}}',
+      detailTargetBy:
+        '{label, select, person {Person} vehicle {Vehicle} other {{label}}}, started by {name}',
+      detailBy: 'Started by {name}',
       badge: 'Following',
       badgeHint:
         '{label, select, person {This camera is following a person} vehicle {This camera is following a vehicle} other {This camera is following a target}}',

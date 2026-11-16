@@ -1,14 +1,6 @@
 /* eslint-disable jsx-a11y/no-noninteractive-element-interactions -- the pad is an application region: pointer and keys are its job */
 import { House, Minus, Plus, TriangleAlert } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
@@ -329,14 +321,7 @@ function HomeButton({ control, disabled }: { control: PtzControl; disabled: bool
  * one line that says why they are off, or what a command came to. On a phone it fades after a few seconds without
  * use; the small PTZ button that is left brings it back.
  */
-export function PtzOverlay({
-  control,
-  status,
-}: {
-  control: PtzControl;
-  /** The auto-follow status line (`FollowStatus`), last in the controls' row, beside the pad and the lens: never squeezed off a short stage. */
-  status?: ReactNode;
-}) {
+export function PtzOverlay({ control }: { control: PtzControl }) {
   const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
   const [awake, setAwake] = useState(true);
@@ -485,7 +470,6 @@ export function PtzOverlay({
         {control.caps?.home.supported === true && (
           <HomeButton control={control} disabled={blocked} />
         )}
-        {status}
       </div>
     </div>
   );

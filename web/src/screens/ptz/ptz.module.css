@@ -62,31 +62,6 @@
   font-size: var(--font-size-sm);
 }
 
-/*
- * The auto-follow status (FollowStatus): one quiet line last in the controls' row, beside the pad and the lens, "Auto-follow:
- * everything" or "Following: person, started by Anna". The notice's surface, never its live region; one line, cut with an
- * ellipsis, whole on its tooltip. Its slot grows into what the row has left, and wraps under the pad only below three controls' width.
- */
-.followStatusSlot {
-  display: flex;
-  flex: 1 1 0;
-  min-width: calc(var(--size-control) * 3);
-}
-
-.followStatus {
-  min-width: 0;
-  max-width: 100%;
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  overflow: hidden;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
-  color: var(--color-text-on-inverse);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .ptzNoticeBusy {
   border: var(--border-width) solid var(--color-status-warning);
 }
@@ -898,13 +873,12 @@
   gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
-  white-space: nowrap;
   cursor: default;
 }
 
 /*
- * "Following (rule: …)": the group takes at most half the tile, so the camera's name at the top left stays readable, and a long
- * filter name is cut with an ellipsis; the whole name is in the badge's title.
+ * "Following (rule: …)", or the auto-follow status beside the badge: the group takes at most half the tile, so the camera's name
+ * at the top left stays readable, and a long name wraps rather than being cut (a phone has no tooltip to read it in).
  */
 .followGroup[data-rule] {
   max-width: calc(50% - var(--space-1));
@@ -912,8 +886,18 @@
 
 .followBadgeText {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The auto-follow status beside the badge (FollowStatus): "Auto-follow: everything" while nothing is
+ * followed, "Person, started by Anna" beside Following while a follow runs. The badge's chip, on its backdrop; it wraps
+ * rather than being cut, so a phone reads it whole without a tooltip.
+ */
+.followChip {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */

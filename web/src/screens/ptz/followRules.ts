@@ -32,6 +32,13 @@ export function followRuleOf(deviceId: string): CameraFollowRule | undefined {
   return rules.get(deviceId);
 }
 
+/** Forgets a camera's rule, so that the next view of it reads it again (a filter's rules moved or removed its follow rule). */
+export function forgetFollowRule(deviceId: string): void {
+  if (!rules.delete(deviceId)) return;
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
 /** Forgets every camera's rule (tests). */
 export function forgetFollowRules(): void {
   rules.clear();

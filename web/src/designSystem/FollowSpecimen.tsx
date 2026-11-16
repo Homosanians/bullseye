@@ -6,7 +6,6 @@ import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
 import { FollowBadge, FollowBracket } from '../screens/ptz/FollowLayer';
-import { FollowStatus } from '../screens/ptz/FollowStatus';
 import { noteAutotrack } from '../screens/ptz/followWords';
 import type { FollowControl } from '../screens/ptz/useFollow';
 import tile from '../screens/screens.module.css';
@@ -59,7 +58,17 @@ function Caption() {
 }
 
 /** A tile with the follow drawn on it, the bracket placed on the tile's own size. */
-function FollowTile({ follow, name }: { follow: FollowControl; name: string }) {
+function FollowTile({
+  follow,
+  name,
+  deviceId = 'ds-follow',
+  autoFollow = null,
+}: {
+  follow: FollowControl;
+  name: string;
+  deviceId?: string;
+  autoFollow?: CameraFollowRule | null;
+}) {
   const figure = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -76,7 +85,7 @@ function FollowTile({ follow, name }: { follow: FollowControl; name: string }) {
           place={(point) => ({ x: point.x * size.width, y: point.y * size.height })}
         />
       )}
-      <FollowBadge deviceId="ds-follow" follow={follow} />
+      <FollowBadge deviceId={deviceId} follow={follow} autoFollow={autoFollow} />
     </figure>
   );
 }
@@ -211,8 +220,18 @@ function PickRight() {
   return (
     <div className={styles.stack}>
       <PickButton />
-      <FollowStatus deviceId="ds-follow-idle" follow={IDLE} rule={EVERYTHING} />
-      <FollowStatus deviceId={ANNA_TILE} follow={following(false)} rule={EVERYTHING} />
+      <FollowTile
+        follow={IDLE}
+        name="Yard, nothing followed"
+        deviceId="ds-follow-idle"
+        autoFollow={EVERYTHING}
+      />
+      <FollowTile
+        follow={following(false)}
+        name="Yard, following what Anna picked"
+        deviceId={ANNA_TILE}
+        autoFollow={EVERYTHING}
+      />
     </div>
   );
 }
@@ -225,7 +244,7 @@ function PickWrong() {
       <p>
         <Icon icon={Focus} /> Follow
       </p>
-      <p>Auto-follow: everything, Following everything (Stop)</p>
+      <p>Following everything, Following: person (Stop)</p>
     </div>
   );
 }
@@ -235,11 +254,11 @@ export function FollowPickSpecimen() {
     <DoDont
       good={{
         example: <PickRight />,
-        why: 'Pick a target with the Target icon, a mode of a click that is off whenever the page opens; one quiet line beside the pad says what Follow automatically is set to, and, while a follow runs, what is followed and who started it, leaving Following everything and Stop to the badge.',
+        why: 'Pick a target with the Target icon, a mode of a click that is off whenever the page opens; in the badge’s place, without opening PTZ, a chip says what Follow automatically is set to; while a follow runs the badge says Following once, with Stop, and beside it only the target and who started it.',
       }}
       bad={{
         example: <PickWrong />,
-        why: 'a toggle named Follow that looks like an on/off switch for autotrack, always off although automatic following runs, and a status line that repeats the badge and carries a second Stop.',
+        why: 'a toggle named Follow that looks like an on/off switch for autotrack, always off although automatic following runs, and a status that says Following again beside the badge and carries a second Stop.',
       }}
     />
   );
