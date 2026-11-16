@@ -282,7 +282,52 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
 
+        if (MasksChangedSince(job.CameraId, reply, out _))
+        {
+            // The masks changed while this was written, after the check above: the mask change may have looked before it was there.
+            Clear(objectId);
+            return;
+        }
+
         Event(row, reindex);
+    }
+
+    /// <summary>
+    /// Whether the camera's masks are no longer those the answer was made with, read again after it was written. A mask change forgets
+    /// the old masks before it is handled, so a write that still reads the old revision here is seen by the handling; one that reads the
+    /// new revision undoes itself, whichever comes first.
+    /// </summary>
+    private bool MasksChangedSince(string cameraId, Wire.Tier2Reply reply, out string current)
+    {
+        current = MaskRevision?.Invoke(cameraId) ?? reply.MaskRevision;
+        if (current == reply.MaskRevision)
+        {
+            return false;
+        }
+
+        ControlLog.AnswerOfOtherMasksLetGo(_logger, _module.Id, cameraId);
+        return true;
+    }
+
+    /// <summary>Deletes the camera's scenes of other masks than its current ones, written while the masks changed, and the index drops them.</summary>
+    private void DropScenesOfOtherMasks(SceneStore scenes, string cameraId, string current)
+    {
+        IReadOnlyList<Scene> gone = scenes.DeleteOtherMasks(cameraId, current);
+        if (gone.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Index?.Remove(SceneOwnerKind, [.. gone.Select(scene => scene.Id)]);
+        }
+#pragma warning disable CA1031 // The scenes are gone: the index's failure is logged and the index catches up when it is next built.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
+        }
     }
 
     /// <summary>
@@ -345,6 +390,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
                 SceneChanged?.Invoke(latest.Id);
             }
 
+            if (MasksChangedSince(job.CameraId, reply, out string masks))
+            {
+                DropScenesOfOtherMasks(scenes, job.CameraId, masks);
+            }
+
             return;
         }
 
@@ -356,6 +406,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         }
 
         SceneOrigins?.Forget(job.Id);
+        if (MasksChangedSince(job.CameraId, reply, out string now))
+        {
+            DropScenesOfOtherMasks(scenes, job.CameraId, now);
+        }
     }
 
     /// <summary>Takes an ended track for its direction; never blocks and never throws (called under the results ingest's lock).</summary>

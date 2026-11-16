@@ -192,10 +192,11 @@ public sealed class MaskChangeHandlerTests : IDisposable
         Assert.Null(_scenes.Find(masked.Id));
         Assert.Equal(2, _reindex.List().Count);
         ReindexRun removed = _reindex.List()[0];
-        Assert.True(removed.From <= B.AddMinutes(40));
+        // The first change's run gave way to this one, which reaches as far back and reads both tracks again.
+        Assert.True(removed.From <= B.AddMinutes(10));
+        Assert.Equal(2, removed.Total);
         Assert.Empty(_embeddings.ForOwner("object", under));
         Assert.Empty(_enrichments.ForObject(under, Module));
-        Assert.Contains(_jobs.Ready().Select(each => _jobs.Claim(each.Id)), job => job?.ObjectId == under);
         Assert.All(_audit.Entries, entry => Assert.Equal(AuditActions.ReadGrantIssued, entry.Action));
     }
 
@@ -285,6 +286,53 @@ public sealed class MaskChangeHandlerTests : IDisposable
         Assert.Single(_embeddings.ForOwner("object", clear));
     }
 
+    [Fact]
+    public void An_answer_written_while_the_masks_changed_undoes_itself()
+    {
+        // The masks change between the ingest's check and its write: it reads the old revision first, the new one after.
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        int reads = 0;
+        using var racing = new AppearanceIngest(ModuleRegistry.Builtin().Find(Module)!, _enrichments, new ObjectStore(_harness.Database, _harness.Time),
+            _harness.Events, _harness.Open, null, _harness.Time, _harness.Loggers)
+        {
+            Index = _index,
+            Scenes = _scenes,
+            Embeddings = _embeddings,
+            MaskRevision = _ => reads++ % 2 == 0 ? "old" : "new",
+        };
+        DateTimeOffset start = _starts[under];
+        var job = new Tier2QueuedJob(GlobalIds.New(start, Random), under, Camera, Module, Tier2Classes.Detection, start, start.AddSeconds(5),
+            [start.AddSeconds(1)], "running", 1, null, start, start);
+        Tier2Reply reply = ObjectReply(job.Id, start, Unit(0), "red", "old");
+
+        racing.Accept(job, reply);
+        racing.Accept(SceneJob("01JC0000000000000000000004"), SceneReply(B.AddMinutes(50), Unit(1), revision: "old"));
+
+        Assert.Empty(_embeddings.ForOwner("object", under));
+        Assert.Empty(_enrichments.ForObject(under, Module));
+        Assert.Empty(Scenes());
+    }
+
+    [Fact]
+    public void Each_change_leaves_one_live_run_reaching_as_far_back_as_the_last()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        Answer(under, Unit(0), "red");
+        AddScene(B.AddMinutes(30), Unit(2), revision: string.Empty);
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        AddScene(B.AddMinutes(40), Unit(2), revision: _masks.Revision(Camera));
+
+        DrawMask([new ZonePoint(0, 0), new ZonePoint(0.4, 0), new ZonePoint(0.4, 1), new ZonePoint(0, 1)]);
+        _handler.ProcessPending();
+
+        ReindexRun[] runs = [.. _reindex.List()];
+        Assert.Equal(2, runs.Length);
+        ReindexRun live = Assert.Single(runs, run => run.State is ReindexJobs.Queued or ReindexJobs.Running);
+        Assert.Equal(ReindexJobs.Cancelled, Assert.Single(runs, run => run.Id != live.Id).State);
+        Assert.True(live.From <= B.AddMinutes(10));
+    }
+
     private void DrawMask(params IReadOnlyList<ZonePoint>[] masks) =>
         Assert.True(_zones.Replace(Camera, [.. masks.Select((points, i) => Mask("m" + (i + 1), points))]));
 
@@ -345,7 +393,12 @@ public sealed class MaskChangeHandlerTests : IDisposable
         DateTimeOffset start = _starts[objectId];
         var job = new Tier2QueuedJob(GlobalIds.New(_harness.Time.GetUtcNow(), Random), objectId, Camera, Module, Tier2Classes.Detection, start, start.AddSeconds(5),
             [start.AddSeconds(1)], "running", 1, null, start, start);
-        var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1, MaskRevision = revision ?? _masks.Revision(Camera) };
+        _appearance.Accept(job, ObjectReply(job.Id, start, vector, colour, revision ?? _masks.Revision(Camera)));
+    }
+
+    private static Tier2Reply ObjectReply(string jobId, DateTimeOffset start, float[] vector, string colour, string revision)
+    {
+        var reply = new Tier2Reply { JobId = jobId, State = "done", WallSeconds = 1, MaskRevision = revision };
         reply.Enrichments.Add(new WireEnrichment
         {
             Kind = "appearance",
@@ -358,7 +411,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
             VectorModel = Model,
             VectorModelVersion = "1",
         });
-        _appearance.Accept(job, reply);
+        return reply;
     }
 
     private static Tier2QueuedJob SceneJob(string id) =>

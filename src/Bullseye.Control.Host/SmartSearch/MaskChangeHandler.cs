@@ -27,7 +27,8 @@ public sealed record MaskChange(string CameraId, IReadOnlyList<string> Scenes, I
 /// <item>The vector index drops what went.</item>
 /// <item>When something went and the module is on for the camera, one re-index run is queued over the camera's hours the module held
 /// (<see cref="ReindexJobs.Start"/>, as the system): the footage still held is read again with the masks as they are now; what is gone
-/// is counted there. Nothing comes back by itself: a mask removed restores nothing until that run reads it.</item>
+/// is counted there. The run of the camera's previous change, if still going, is cancelled first. Nothing comes back by itself: a mask
+/// removed restores nothing until that run reads it.</item>
 /// </list>
 /// The change is taken on the thread that saved the zones and handled on this service's own, one camera at a time. A zone save that
 /// leaves the masks as they were (the same revision as last handled) does nothing. An answer still on its way, made with the old
@@ -45,6 +46,7 @@ public sealed class MaskChangeHandler : BackgroundService
     private readonly ILogger _logger;
     private readonly Channel<string> _changed = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<string, string> _handled = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _runs = new(StringComparer.Ordinal);
 
     /// <param name="objects">The module's ingest: it clears an object's rows and its event.</param>
     /// <param name="masks">A camera's privacy masks as they are now, with their revision.</param>
@@ -130,10 +132,19 @@ public sealed class MaskChangeHandler : BackgroundService
 
         ReindexRun? run = null;
         DateTimeOffset now = _time.GetUtcNow();
-        if ((scenes.Count > 0 || cleared.Count > 0) && Reindex is { } reindex && earliest is { } from && from < now
+        if ((scenes.Count > 0 || cleared.Count > 0) && Reindex is { } reindex && earliest is { } first && first < now
             && (ModuleOn?.Invoke(cameraId) ?? true))
         {
+            // Masks are often tuned over several saves: the run of the camera's last change, if still going, gives way to this one,
+            // which reaches back as far as it did.
+            DateTimeOffset from = first;
+            if (_runs.TryGetValue(cameraId, out string? last) && reindex.Cancel(last) is { State: ReindexJobs.Cancelled } given && given.From < from)
+            {
+                from = given.From;
+            }
+
             run = reindex.Start(cameraId, _objects.ModuleId, from, now, new GrantRequester(null, null, null));
+            _runs[cameraId] = run.Id;
         }
 
         _handled[cameraId] = set.Revision;
