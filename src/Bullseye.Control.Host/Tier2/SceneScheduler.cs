@@ -24,17 +24,18 @@ namespace Bullseye.Control.Host.Tier2;
 /// <item>the start of each review item on the camera (<see cref="ItemStarted"/>: ours or the camera's own objects), at its start;</item>
 /// <item>each newly confirmed track (<see cref="Stored"/>, phase <c>confirmed</c>, not weak), when it is confirmed;</item>
 /// <item>the end of a server-motion episode (<c>server_motion.motion</c> ended, from the event bus) that made no scene, at its end;</item>
-/// <item>an interval tick whose picture (the AI host's small grey copy of the camera's last frame) differs from the last scene's by more
-/// than the module's <c>change</c> setting (<see cref="SceneChange"/>, light taken out); 0 turns these off.</item>
+/// <item>a picture change: every <see cref="TicksEvery"/> the camera's picture (the AI host's small grey copy of its last frame) is
+/// compared with its last scene's, and a difference above the module's <c>change</c> setting (<see cref="SceneChange"/>, light taken
+/// out) makes a <c>change</c> scene, so a short moment no detector named does not fall between two timer ticks; 0 turns these off.</item>
 /// </list>
-/// The interval tick comes the module's <c>interval</c> setting after the camera's last scene, whatever made it, so the timer is only the
-/// floor for hours when nothing else made a scene: an unchanged picture (or a changed one inside the event gap) makes an
-/// <c>interval</c> scene, which the ingest may extend. An interval of 0 makes no ticks, so neither interval nor change scenes.
+/// The timer is only the floor: an <c>interval</c> scene comes the module's <c>interval</c> setting after the camera's last scene,
+/// whatever made it, and the ingest may extend it. An interval of 0 turns only the floor off.
 /// </para>
 /// <para>
-/// Off costs nothing: a camera with the module off, or a module without its models, is never asked for a picture and gets no job.
-/// Track and item changes are only taken under the ingest's lock (<see cref="Stored"/>, <see cref="ItemStarted"/>: a channel write);
-/// the work is done by <see cref="PassAsync"/>, once a second.
+/// Off costs nothing: while the module is on for no camera (or cannot run, or lacks its models) no camera and no settings are read, no
+/// picture is asked for and no job is queued; a camera with it off is read once a look and asked for nothing. Track and item changes are
+/// only taken under the ingest's lock (<see cref="Stored"/>, <see cref="ItemStarted"/>: a channel write); the work is done by
+/// <see cref="PassAsync"/>, once a second.
 /// </para>
 /// </summary>
 public sealed class SceneScheduler : BackgroundService, ITrackListener
@@ -54,6 +55,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     private readonly Channel<Trigger> _triggers = Channel.CreateUnbounded<Trigger>(new UnboundedChannelOptions { SingleReader = true });
     private IDisposable? _subscription;
     private DateTimeOffset _nextTicks = DateTimeOffset.MinValue;
+    private readonly Dictionary<string, (long Generation, bool On)> _onSomewhere = new(StringComparer.Ordinal);
 
     /// <param name="modules">The modules to schedule for: those of them that declare scenes are used.</param>
     public SceneScheduler(IEnumerable<ModuleManifest> modules, Tier2JobStore queue, SettingsStore settings, SceneJobOrigins origins, TimeProvider time, ILoggerFactory loggers)
@@ -67,8 +69,11 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
     }
 
-    /// <summary>Whether a module is on for a camera, by camera and module id. Without it, the module's switch alone.</summary>
-    public Func<string, string, bool>? ModuleOn { get; init; }
+    /// <summary>
+    /// Whether a module can run at all on this box (not failed, its models catalogued), by manifest; its switch is read from each camera's
+    /// settings here. Without it, always.
+    /// </summary>
+    public Func<ModuleManifest, bool>? ModuleAvailable { get; init; }
 
     /// <summary>Whether the model library has every model a module names. Without it, always.</summary>
     public Func<ModuleManifest, bool>? ModelsPresent { get; init; }
@@ -80,10 +85,13 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     public Func<string, CancellationToken, Task<PictureSample?>>? Picture { get; init; }
 
     /// <summary>
-    /// How often the cameras' ticks are looked at (a read of the cameras and of each one's settings): the least interval is a minute, so
-    /// a tick a few seconds late costs nothing, and a box with the module off reads its cameras only this often. Triggers are taken each pass.
+    /// How often each camera where the module is on is looked at: its picture against its last scene's (a change), and its interval
+    /// floor. A box where the module is on for no camera reads no camera and no settings. Triggers are taken each pass.
     /// </summary>
     public TimeSpan TicksEvery { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>A camera's effective settings. Without it, the settings store's.</summary>
+    public Func<string, EffectiveSettings>? SettingsOf { get; init; }
 
     /// <summary>Where the motion episodes' ends are heard. Without it, none.</summary>
     public IEventBus? Bus { get; init; }
@@ -123,16 +131,17 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     /// <summary>Queues the scenes of every trigger taken so far, in order, then of every camera's tick that is due.</summary>
     public async Task PassAsync(CancellationToken cancellation)
     {
+        ModuleManifest[] running = [.. _modules.Where(Runs)];
         while (_triggers.Reader.TryRead(out Trigger? trigger))
         {
-            foreach (ModuleManifest module in _modules)
+            foreach (ModuleManifest module in running)
             {
                 await ConsiderAsync(trigger, module, cancellation).ConfigureAwait(false);
             }
         }
 
         DateTimeOffset now = _time.GetUtcNow();
-        if (Cameras is null || now < _nextTicks)
+        if (running.Length == 0 || Cameras is null || now < _nextTicks)
         {
             return;
         }
@@ -140,9 +149,9 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         _nextTicks = now + TicksEvery;
         foreach (string camera in Cameras())
         {
-            foreach (ModuleManifest module in _modules)
+            foreach (ModuleManifest module in running)
             {
-                await TickAsync(camera, module, cancellation).ConfigureAwait(false);
+                await SweepAsync(camera, module, cancellation).ConfigureAwait(false);
             }
         }
     }
@@ -167,9 +176,11 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
                 {
                     await PassAsync(stoppingToken).ConfigureAwait(false);
                 }
-                catch (Exception error) when (error is SqliteException or IOException)
+#pragma warning disable CA1031 // One failed pass must not stop the scenes for good: the next pass tries again.
+                catch (Exception error) when (error is not OperationCanceledException)
+#pragma warning restore CA1031
                 {
-                    ControlLog.Tier2PassFailed(_logger, error.GetType().Name);
+                    ControlLog.ScenePassFailed(_logger, error.GetType().Name);
                 }
 
                 await Task.Delay(PassEvery, _time, stoppingToken).ConfigureAwait(false);
@@ -196,7 +207,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         CameraScenes state = State(trigger.Camera, module);
         if (trigger.EpisodeStart is { } episode && state.Last is { } made && made >= episode)
         {
-            // The motion episode made a scene already (a track's, an item's, a tick's).
+            // The motion episode made a scene already (a track's, an item's, a change's, the floor's).
             return;
         }
 
@@ -206,37 +217,44 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         }
 
         PictureSample? picture = await PictureAsync(trigger.Camera, cancellation).ConfigureAwait(false);
-        Queue(trigger.Camera, module, settings, state, trigger.Kind, trigger.At, trigger.EventId, picture);
+        Queue(trigger.Camera, module, state, trigger.Kind, trigger.At, trigger.EventId, picture);
     }
 
-    private async Task TickAsync(string camera, ModuleManifest module, CancellationToken cancellation)
+    /// <summary>
+    /// One look at a camera: a picture that differs from its last scene's by more than the change setting, outside the gap, makes a
+    /// change scene (compared with the last scene's, never the last look's, so a slow drift adds up); else the interval floor, due an
+    /// interval after the last scene (or after the camera was first looked at), makes an interval scene. The settings are read as they
+    /// are now, so a shorter interval takes effect at once. Nothing to compare and no floor due: no picture is asked for.
+    /// </summary>
+    private async Task SweepAsync(string camera, ModuleManifest module, CancellationToken cancellation)
     {
-        if (Settings(camera, module) is not { } settings || settings.Interval <= TimeSpan.Zero)
+        if (Settings(camera, module) is not { } settings)
         {
             return;
         }
 
         DateTimeOffset now = _time.GetUtcNow();
         CameraScenes state = State(camera, module);
-        state.NextTick ??= now + settings.Interval;
-        if (now < state.NextTick)
+        state.FirstSeen ??= now;
+        bool floorDue = settings.Interval > TimeSpan.Zero && now >= (state.Last ?? state.FirstSeen.Value) + settings.Interval;
+        bool looksForChange = settings.Change > 0 && state.Picture is not null && (state.Last is not { } last || now - last >= settings.Gap);
+        if (!floorDue && !looksForChange)
         {
             return;
         }
 
         PictureSample? picture = await PictureAsync(camera, cancellation).ConfigureAwait(false);
-        string trigger = SceneTriggers.Interval;
-        if (settings.Change > 0 && state.Picture is { } before && picture is not null
-            && SceneChange.Difference(before, picture) is { } difference && difference > settings.Change
-            && (state.Last is not { } last || now - last >= settings.Gap))
+        if (looksForChange && picture is not null && SceneChange.Difference(state.Picture!, picture) is { } difference && difference > settings.Change)
         {
-            trigger = SceneTriggers.Change;
+            Queue(camera, module, state, SceneTriggers.Change, now, null, picture);
         }
-
-        Queue(camera, module, settings, state, trigger, now, null, picture);
+        else if (floorDue)
+        {
+            Queue(camera, module, state, SceneTriggers.Interval, now, null, picture);
+        }
     }
 
-    private void Queue(string camera, ModuleManifest module, Resolved settings, CameraScenes state, string trigger, DateTimeOffset at, string? eventId, PictureSample? picture)
+    private void Queue(string camera, ModuleManifest module, CameraScenes state, string trigger, DateTimeOffset at, string? eventId, PictureSample? picture)
     {
         try
         {
@@ -254,19 +272,41 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
             state.Last = at;
         }
 
-        state.NextTick = settings.Interval > TimeSpan.Zero ? state.Last + settings.Interval : null;
         if (picture is not null)
         {
             state.Picture = picture;
         }
     }
 
-    /// <summary>The camera's scene settings for the module, read through its manifest; null when the module is off there or lacks its models.</summary>
+    /// <summary>
+    /// Whether the module may make scenes anywhere now: it can run on this box, its models are present, and its switch is on for some
+    /// camera (the global layer, or a camera's own). The switch is read from the stored layers once per change of the settings.
+    /// </summary>
+    private bool Runs(ModuleManifest module)
+    {
+        if (!(ModuleAvailable?.Invoke(module) ?? true) || !(ModelsPresent?.Invoke(module) ?? true))
+        {
+            return false;
+        }
+
+        long generation = _settings.Generation;
+        if (_onSomewhere.TryGetValue(module.Id, out (long Generation, bool On) held) && held.Generation == generation)
+        {
+            return held.On;
+        }
+
+        StoredSettings stored = _settings.Snapshot();
+        bool on = ModuleState.IsOnIn(module, stored.ResolveGlobal().Settings)
+            || stored.Cameras.Keys.Any(camera => ModuleState.IsOnIn(module, stored.Resolve(camera).Settings));
+        _onSomewhere[module.Id] = (generation, on);
+        return on;
+    }
+
+    /// <summary>The camera's scene settings for the module, read once through its manifest; null when its switch is off there.</summary>
     private Resolved? Settings(string camera, ModuleManifest module)
     {
-        EffectiveSettings settings = _settings.Resolve(camera).Settings;
-        bool on = ModuleOn is { } moduleOn ? moduleOn(camera, module.Id) : ModuleState.IsOnIn(module, settings);
-        if (!on || !(ModelsPresent?.Invoke(module) ?? true))
+        EffectiveSettings settings = SettingsOf?.Invoke(camera) ?? _settings.Resolve(camera).Settings;
+        if (!ModuleState.IsOnIn(module, settings))
         {
             return null;
         }
@@ -324,12 +364,13 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
 
     private sealed record Resolved(TimeSpan Interval, TimeSpan Gap, double Change);
 
-    /// <summary>One camera's scenes of one module: the last one's moment and picture, and when its next tick is due.</summary>
+    /// <summary>One camera's scenes of one module: the last one's moment and picture, and when it was first looked at.</summary>
     private sealed class CameraScenes
     {
         public DateTimeOffset? Last { get; set; }
 
-        public DateTimeOffset? NextTick { get; set; }
+        /// <summary>When the camera was first looked at: the floor's start before it has a scene.</summary>
+        public DateTimeOffset? FirstSeen { get; set; }
 
         public PictureSample? Picture { get; set; }
     }

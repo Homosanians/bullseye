@@ -42,6 +42,8 @@ public sealed class SceneSchedulerTests : IDisposable
     private readonly List<string> _refreshed = [];
     private PictureSample? _picture;
     private int _pictures;
+    private int _settingsReads;
+    private int _cameraLists;
 
     public SceneSchedulerTests()
     {
@@ -57,7 +59,16 @@ public sealed class SceneSchedulerTests : IDisposable
         _scheduler = new SceneScheduler(registry.All, _jobs, _settings, _origins, _harness.Time, _harness.Loggers)
         {
             TicksEvery = TimeSpan.Zero,
-            Cameras = () => [Camera],
+            Cameras = () =>
+            {
+                _cameraLists++;
+                return [Camera];
+            },
+            SettingsOf = camera =>
+            {
+                _settingsReads++;
+                return _settings.Resolve(camera).Settings;
+            },
             Picture = (_, _) =>
             {
                 _pictures++;
@@ -545,6 +556,187 @@ public sealed class SceneSchedulerTests : IDisposable
         Assert.Equal(0.95, catalogue.SceneExtendOf(embedModel, image.Version));
         Assert.Null(catalogue.SceneExtendOf(embedModel, "another"));
         Assert.Null(catalogue.SceneExtendOf("unknown", image.Version));
+    }
+
+    [Fact]
+    public async Task A_change_between_ticks_makes_a_change_scene_long_before_the_interval()
+    {
+        DateTimeOffset start = Now;
+        await PassAsync();
+        _scheduler.Stored(Track("a"), "confirmed");
+        await PassAsync();
+
+        // The picture changes (a moment no detector named): inside the 30 s gap at 20 s nothing, at 40 s a change scene, long before 300 s.
+        _picture = Pattern(1);
+        Advance(20);
+        await PassAsync();
+        Advance(20);
+        await PassAsync();
+
+        Assert.Equal([SceneTriggers.Event, SceneTriggers.Change], Triggers());
+        Assert.Equal(start.AddSeconds(40), Scenes()[1].Job.Moments.Single());
+    }
+
+    [Fact]
+    public async Task A_change_inside_the_gap_makes_nothing()
+    {
+        Settings(new SettingsLayer { SmartSearch = true, SmartSearchSceneInterval = TimeSpan.FromSeconds(300), SmartSearchSceneEventGap = TimeSpan.FromSeconds(60), SmartSearchSceneChange = 8 });
+        await PassAsync();
+        _scheduler.Stored(Track("a"), "confirmed");
+        await PassAsync();
+        _picture = Pattern(1);
+        for (int i = 0; i < 5; i++)
+        {
+            Advance(10);
+            await PassAsync();
+        }
+
+        Assert.Equal([SceneTriggers.Event], Triggers());
+
+        // Slow drift adds up: the check is against the last scene's picture, so once past the gap the change shows.
+        Advance(10);
+        await PassAsync();
+        Assert.Equal([SceneTriggers.Event, SceneTriggers.Change], Triggers());
+    }
+
+    [Fact]
+    public async Task A_flat_unchanged_picture_makes_no_scene_until_the_interval()
+    {
+        _picture = new PictureSample(64, 36, new byte[64 * 36], Now);
+        DateTimeOffset start = Now;
+        await PassAsync();
+        _scheduler.Stored(Track("a"), "confirmed");
+        await PassAsync();
+        for (int i = 0; i < 29; i++)
+        {
+            Advance(10);
+            await PassAsync();
+        }
+
+        Assert.Equal([SceneTriggers.Event], Triggers());
+        Advance(10);
+        await PassAsync();
+        Assert.Equal([SceneTriggers.Event, SceneTriggers.Interval], Triggers());
+        Assert.Equal(start.AddSeconds(300), Scenes()[1].Job.Moments.Single());
+    }
+
+    [Fact]
+    public async Task Interval_zero_still_makes_change_scenes()
+    {
+        Settings(new SettingsLayer { SmartSearch = true, SmartSearchSceneInterval = TimeSpan.Zero, SmartSearchSceneChange = 8 });
+        await PassAsync();
+        _scheduler.Stored(Track("a"), "confirmed");
+        await PassAsync();
+        _picture = Pattern(1);
+        Advance(40);
+        await PassAsync();
+
+        Assert.Equal([SceneTriggers.Event, SceneTriggers.Change], Triggers());
+    }
+
+    [Fact]
+    public async Task A_shorter_interval_takes_effect_at_once()
+    {
+        DateTimeOffset start = Now;
+        Settings(new SettingsLayer { SmartSearch = true, SmartSearchSceneInterval = TimeSpan.FromSeconds(3600) });
+        await PassAsync();
+        Advance(400);
+        await PassAsync();
+        Assert.Empty(Scenes());
+
+        Settings(new SettingsLayer { SmartSearch = true, SmartSearchSceneInterval = TimeSpan.FromSeconds(300) });
+        await PassAsync();
+        Assert.Equal([SceneTriggers.Interval], Triggers());
+        Assert.Equal(start.AddSeconds(400), Scenes()[0].Job.Moments.Single());
+    }
+
+    [Fact]
+    public async Task A_module_on_for_no_camera_reads_no_camera_and_no_settings()
+    {
+        Settings(new SettingsLayer { SmartSearch = false });
+        for (int i = 0; i < 5; i++)
+        {
+            _scheduler.Stored(Track("t" + i), "confirmed");
+            _scheduler.ItemStarted(new ReviewItemRow("item-" + i, Camera, Now, null, ObjectStore.Detection));
+            await PassAsync();
+            Advance(600);
+        }
+
+        Assert.Equal(0, _cameraLists);
+        Assert.Equal(0, _settingsReads);
+
+        // On for the camera: one read of its settings per sweep, the triggers' included.
+        Settings(new SettingsLayer { SmartSearch = true });
+        await PassAsync();
+        Assert.Equal(1, _settingsReads);
+        _scheduler.Stored(Track("x"), "confirmed");
+        await PassAsync();
+        Assert.Equal(3, _settingsReads);
+    }
+
+    [Fact]
+    public void A_throwing_item_listener_never_fails_the_write()
+    {
+        _objects.Logger = _harness.Loggers.CreateLogger("test");
+        _objects.ItemStarted = _ => throw new InvalidOperationException("listener");
+        ObjectRow placed = _objects.Place(Track("a") with { ReviewItemId = null, EventId = null });
+        Assert.NotNull(_objects.Find(placed.Id));
+        Assert.Contains("listener", _harness.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_event_scene_is_never_absorbed_by_extend()
+    {
+        await PassAsync();
+        Advance(300);
+        await PassAsync();
+        Advance(40);
+        _scheduler.Stored(Track("a"), "confirmed");
+        await PassAsync();
+        (Tier2QueuedJob Job, SceneOrigin? Origin)[] jobs = Scenes();
+        Assert.Equal([SceneTriggers.Interval, SceneTriggers.Event], Triggers());
+        _appearance.Accept(jobs[0].Job, SceneReply(jobs[0].Job, Unit((0, 1))));
+        _appearance.Accept(jobs[1].Job, SceneReply(jobs[1].Job, Unit((0, 1))));
+
+        Scene[] stored = [.. AllScenes()];
+        Assert.Equal([SceneTriggers.Interval, SceneTriggers.Event], stored.Select(scene => scene.Trigger));
+        Assert.Equal("event-a", stored[1].EventId);
+    }
+
+    [Fact]
+    public async Task A_pass_that_throws_is_logged_and_the_loop_goes_on()
+    {
+        int calls = 0;
+        using var failing = new SceneScheduler(ModuleRegistry.Builtin().All, _jobs, _settings, _origins, _harness.Time, _harness.Loggers)
+        {
+            TicksEvery = TimeSpan.Zero,
+            Cameras = () =>
+            {
+                Interlocked.Increment(ref calls);
+                throw new InvalidOperationException("broken");
+            },
+        };
+        await failing.StartAsync(CancellationToken.None);
+        await Until(() => Volatile.Read(ref calls) >= 1);
+        for (int i = 0; i < 50 && Volatile.Read(ref calls) < 2; i++)
+        {
+            Advance(1);
+            await Task.Delay(20);
+        }
+
+        Assert.True(Volatile.Read(ref calls) >= 2);
+        Assert.Contains("InvalidOperationException", _harness.Logs.Text, StringComparison.Ordinal);
+        await failing.StopAsync(CancellationToken.None);
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (int i = 0; i < 200 && !done(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(done());
     }
 
     [Fact]

@@ -82,6 +82,9 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     /// </summary>
     public Action<ReviewItemRow>? ItemStarted { get; set; }
 
+    /// <summary>Where a failing <see cref="ItemStarted"/> is logged. Without it, the failure is let go silently.</summary>
+    public ILogger? Logger { get; set; }
+
     /// <summary>
     /// Makes a new object and puts it in the review item its own times choose (<see cref="ReviewGrouping.Choose"/>): a <c>detection</c>
     /// item it opens, or one it joins, whose times then grow within the rules. The item before it closes within its bounds when it now
@@ -151,9 +154,23 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     private void Opened(ReviewItemRow? item)
     {
-        if (item is not null)
+        if (item is null || ItemStarted is not { } started)
         {
-            ItemStarted?.Invoke(item);
+            return;
+        }
+
+        try
+        {
+            started(item);
+        }
+#pragma warning disable CA1031 // The write is committed: a listener's failure must not make it look failed to the caller.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            if (Logger is { } logger)
+            {
+                Hosting.ControlLog.ReviewItemListenerFailed(logger, item.CameraId, error.GetType().Name, error.Message);
+            }
         }
     }
 

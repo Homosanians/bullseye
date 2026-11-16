@@ -252,7 +252,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
-    /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. When the camera's latest scene
+    /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
+    /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene
     /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
     /// moves to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the
     /// job's wall time and the masks' revision. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
@@ -268,7 +269,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         DateTimeOffset at = read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : job.Moments.Count > 0 ? job.Moments[0] : job.From;
         float[] vector = [.. read.Vector];
         string model = read.VectorModel, version = read.VectorModelVersion;
-        if (scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From
+        SceneOrigin origin = SceneOrigins?.Find(job.Id) ?? new SceneOrigin(SceneTriggers.Interval, null);
+        // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
+        // motion episode's is always a row of its own, so its trigger and event are kept.
+        bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
+        if (mayExtend && scenes.Latest(job.CameraId, model, version) is { } latest && at >= latest.From
             && SceneExtendOf?.Invoke(model, version) is { } least
             && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
             && SceneExtend.Extends(previous.Vector, vector, least))
@@ -282,7 +287,6 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        SceneOrigin origin = SceneOrigins?.Find(job.Id) ?? new SceneOrigin(SceneTriggers.Interval, null);
         var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, MaskRevision?.Invoke(job.CameraId) ?? string.Empty,
             (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
         if (scenes.Add(scene, vector))

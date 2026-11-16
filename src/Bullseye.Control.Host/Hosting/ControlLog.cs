@@ -1116,6 +1116,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "A tier-2 job for a track on {Camera} was not queued ({ErrorType}); the track's next pass asks again")]
     public static partial void Tier2JobNotQueued(ILogger logger, string camera, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "A pass of the scene scheduler failed ({ErrorType}); the next pass tries again")]
+    public static partial void ScenePassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of new review items on {Camera} failed ({ErrorType}: {Error}); the item is stored")]
+    public static partial void ReviewItemListenerFailed(ILogger logger, string camera, string errorType, string error);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The module {Module} queues no tier-2 jobs: the model library lacks its models ({Tasks}); install them and its jobs resume")]
     public static partial void Tier2ModelsMissing(ILogger logger, string module, string tasks);
 

@@ -976,13 +976,16 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())
             {
-                ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
+                ModuleAvailable = module => !services.GetRequiredService<ModuleRegistry>().IsFailed(module)
+                    && ModulesApi.ModelsCatalogued(services.GetRequiredService<Library.ModelLibrary>(), module),
                 ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
                 Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
                 Picture = (camera, cancellation) => services.GetRequiredService<IAiHost>().PictureAsync(camera, cancellation),
                 Bus = services.GetRequiredService<IEventBus>(),
             };
-            services.GetRequiredService<ObjectStore>().ItemStarted = scheduler.ItemStarted;
+            ObjectStore objects = services.GetRequiredService<ObjectStore>();
+            objects.ItemStarted = scheduler.ItemStarted;
+            objects.Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory);
             return scheduler;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.SceneScheduler>());
