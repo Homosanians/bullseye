@@ -1677,7 +1677,6 @@ public static class ControlApp
         return module.Models.All(task => entries.Any(entry => entry.Present && entry.Model.Task == task));
     }
 
-    /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
     /// <summary>
     /// Whether a live filter could fire on a module's read on a camera (1f Q3, 1g D2): the filter of a subscription not paused, or of a rule
     /// that acts now, holds a condition kind the module contributes (its manifest's <c>contributes.filterConditions</c>) and covers the
@@ -1698,6 +1697,7 @@ public static class ControlApp
             && conditions.Covers(camera) && ModuleGate.KindsOf(conditions).Any(kind => kinds.Contains(kind, StringComparer.Ordinal)));
     }
 
+    /// <summary>The control host's word on whether a module is on for a camera: its switch, not failed and available; the core always.</summary>
     private static bool ModuleOnFor(IServiceProvider services, string camera, string module)
     {
         if (module == Domain.Modules.ModuleTableRules.Core)

@@ -241,7 +241,7 @@ internal static class FilterGroup
     /// The in-memory form of a part of a group: <paramref name="admitsWeak"/> is the whole group's <see cref="AdmitsWeak"/>, so a part that
     /// leaves some conditions aside (the live filters' wake) agrees with the query form on weak detections.
     /// </summary>
-    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context, bool admitsWeak)
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context, bool admitsWeak, bool bound = false)
     {
         ArgumentNullException.ThrowIfNull(e);
         if (e.Weak && !admitsWeak)
@@ -249,11 +249,17 @@ internal static class FilterGroup
             return false;
         }
 
+        bool binds = bound || Binds(group);
         var onObject = new List<ObjectCondition>();
         foreach (FilterCondition condition in group)
         {
             switch (condition)
             {
+                // An OR group's groups inherit this group's binding: "person, red top, in the Gate or the Door zone" (1g D4).
+                case AnyOfCondition anyOf when !anyOf.Groups.Any(inner => Passes(inner, e, context, AdmitsWeak(inner), binds)):
+                    return false;
+                case AnyOfCondition:
+                    break;
                 case EventCondition onEvent when !onEvent.Passes(e, context):
                     return false;
                 case ObjectCondition objectCondition:
@@ -262,23 +268,27 @@ internal static class FilterGroup
             }
         }
 
-        return onObject.Count == 0 || ObjectsOf(group, e).Any(o => onObject.All(condition => condition.Passes(o, context)));
+        return onObject.Count == 0 || ObjectsOf(e, binds).Any(o => onObject.All(condition => condition.Passes(o, context)));
     }
 
     /// <summary>
     /// Whether the group reads a module's read (1g D4): it holds a condition on the read's own facts (its attributes, its likeness to a
-    /// sentence, its text or its lists). Such a group binds its object conditions to the object the read is about as well
-    /// (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the Gate zone" is the read and its person. No other group does, so a
-    /// filter without such a condition matches what it matched before.
+    /// sentence, its text or its lists), itself or in one of its OR groups. Such a group binds its object conditions to the object the read
+    /// is about as well (<see cref="FilterEvent.ReadObjects"/>): "a person, red top, in the Gate zone" is the read and its person; and so
+    /// does every OR group inside it ("person, and red top or blue bottom"; "person, red top, in the Gate or the Door zone"). No other
+    /// group does, so a filter without such a condition matches what it matched before.
     /// </summary>
     public static bool Binds(IReadOnlyList<FilterCondition> group) =>
-        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition);
+        group.Any(condition => condition is AttributeCondition or DescribesCondition or TextMatchCondition or ListMatchCondition
+            || condition is AnyOfCondition anyOf && anyOf.Groups.Any(Binds));
 
     /// <summary>The objects the group's object conditions are read against: the event's own, and its read's object when the group <see cref="Binds"/>.</summary>
-    public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) =>
-        e.ReadObjects.Count > 0 && Binds(group) ? e.Objects.Concat(e.ReadObjects) : e.Objects;
+    public static IEnumerable<FilterObject> ObjectsOf(IReadOnlyList<FilterCondition> group, FilterEvent e) => ObjectsOf(e, Binds(group));
 
-    public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e)
+    private static IEnumerable<FilterObject> ObjectsOf(FilterEvent e, bool binds) =>
+        e.ReadObjects.Count > 0 && binds ? e.Objects.Concat(e.ReadObjects) : e.Objects;
+
+    public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e, bool bound = false)
     {
         var parts = new List<string>();
         if (!AdmitsWeak(group))
@@ -286,11 +296,15 @@ internal static class FilterGroup
             parts.Add($"{e}.weak = 0");
         }
 
+        bool binds = bound || Binds(group);
         var onObject = new List<ObjectCondition>();
         foreach (FilterCondition condition in group)
         {
             switch (condition)
             {
+                case AnyOfCondition anyOf:
+                    parts.Add(anyOf.Groups.Count == 0 ? "0" : "(" + string.Join(" OR ", anyOf.Groups.Select(inner => Sql(inner, sql, context, e, binds))) + ")");
+                    break;
                 case EventCondition onEvent:
                     parts.Add(onEvent.Sql(sql, context, e));
                     break;
@@ -303,7 +317,7 @@ internal static class FilterGroup
         if (onObject.Count > 0)
         {
             string o = sql.NextObjectAlias();
-            string of = Binds(group)
+            string of = binds
                 ? $"({o}.event_id = {e}.id OR {o}.id = json_extract({e}.data, {sql.Value(EventFacts.PathOf(FilterEvent.ObjectKey))}))"
                 : $"{o}.event_id = {e}.id";
             string where = And([of, .. onObject.Select(condition => condition.Sql(sql, context, o))]);

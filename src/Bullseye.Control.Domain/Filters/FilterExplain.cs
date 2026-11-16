@@ -66,10 +66,11 @@ public static class FilterExplain
         return new ConditionExplained(index, attribute.Kind, state, Score: score, Value: value, Word: score is { } p ? AttributeCondition.WordOf(p) : null);
     }
 
-    private static ConditionCheck One(FilterCondition condition, FilterEvent e, IReadOnlyList<FilterObject> objects, FilterContext context) => condition switch
+    private static ConditionCheck One(FilterCondition condition, FilterEvent e, FilterObject[] objects, FilterContext context) => condition switch
     {
         _ when IsStateful(condition) => ConditionCheck.CountedAtTheTime,
-        AnyOfCondition anyOf => AnyOf(anyOf, e, context),
+        // The filter binds the read's object exactly when it was added to the objects: its OR groups inherit that (1g D4).
+        AnyOfCondition anyOf => AnyOf(anyOf, e, context, objects.Length > e.Objects.Count),
         EventCondition onEvent => Of(onEvent.Passes(e, context)),
         ObjectCondition onObject => Of(objects.Any(o => onObject.Passes(o, context))),
         _ => ConditionCheck.NotMatched,
@@ -78,13 +79,13 @@ public static class FilterExplain
     /// <summary>
     /// Matched when some group passes whole; else counted at the time when some group passes all but its stateful conditions; else not matched.
     /// </summary>
-    private static ConditionCheck AnyOf(AnyOfCondition anyOf, FilterEvent e, FilterContext context)
+    private static ConditionCheck AnyOf(AnyOfCondition anyOf, FilterEvent e, FilterContext context, bool bound)
     {
         var counted = false;
         foreach (IReadOnlyList<FilterCondition> group in anyOf.Groups)
         {
             FilterCondition[] stateless = [.. group.Where(condition => !IsStateful(condition))];
-            if (!FilterGroup.Passes(stateless, e, context))
+            if (!FilterGroup.Passes(stateless, e, context, FilterGroup.AdmitsWeak(stateless), bound))
             {
                 continue;
             }

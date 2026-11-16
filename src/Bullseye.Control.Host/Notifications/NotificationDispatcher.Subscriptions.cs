@@ -496,11 +496,26 @@ public sealed partial class NotificationDispatcher
 
         // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
         // detection would be, at the first change it passes; the notice log tells each subscription of one event once, so a later revision
-        // never tells it again, and the detection itself never passed (it has no read).
+        // never tells it again. When the track's detection passes the filter itself ("person OR red top"), it told the track already: the
+        // read is not told again, so one track is one notice.
         return filter.Conditions is { ReadsARead: true } && read.Value.Event.ReadObjects is [{ } about, ..]
             && NotificationTriggers.ForCameraEvent(e.Source, about.Label) is { } label
+            && !DetectionPasses(filter, e)
             ? new Noticing(label, e, null)
             : null;
+    }
+
+    /// <summary>Whether the detection of the object a read is about passes the filter by itself, read as it was told.</summary>
+    private bool DetectionPasses(Filter filter, BoxEvent read)
+    {
+        if (!read.Data.TryGetValue(FilterEvent.ObjectKey, out string? objectId) || _objects?.Find(objectId)?.EventId is not { } detectionId
+            || detectionId == read.Id || _events.Find(detectionId) is not { } detection)
+        {
+            return false;
+        }
+
+        (FilterEvent Event, FilterContext Context) asRead = ReadForFilters(detection);
+        return filter.Passes(asRead.Event, FilterReader.Admin, asRead.Context);
     }
 
     /// <summary>

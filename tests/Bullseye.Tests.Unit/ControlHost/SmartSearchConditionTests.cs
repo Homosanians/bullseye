@@ -266,6 +266,39 @@ public sealed class SmartSearchConditionTests : IDisposable
     }
 
     [Fact]
+    public void A_track_with_crops_but_no_attribute_at_the_bar_still_matches_describes()
+    {
+        _texts.Put(Sentence, Model, Version, Axis(0));
+        (Tier2QueuedJob job, string person, _) = Confirmed();
+        Answer(job, Top("red", 0.3), At(0.9));
+
+        Assert.Equal([AppearanceOf(person)], Both(Of(new DescribesCondition(Sentence, StrengthWords.Strong), new LabelCondition(Pick.Only(DetectorLabels.Person), null))));
+        Assert.Empty(Both(Of(new AttributeCondition("upper_color", ["red"]))));
+    }
+
+    [Fact]
+    public void Or_groups_inherit_the_binding_of_the_group_they_are_in()
+    {
+        (Tier2QueuedJob red, string inGate, _) = Confirmed();
+        Answer(red, new() { ["upper_color"] = new() { ["red"] = 0.8 }, ["lower_color"] = new() { ["blue"] = 0.7 } });
+        Entered(inGate, "z-gate");
+        (Tier2QueuedJob blue, string atDoor, _) = Confirmed();
+        Answer(blue, new() { ["lower_color"] = new() { ["blue"] = 0.7 } });
+        Entered(atDoor, "z-door");
+        (Tier2QueuedJob green, string inYard, _) = Confirmed();
+        Answer(green, Top("red", 0.9));
+        Entered(inYard, "z-yard");
+        var person = new LabelCondition(Pick.Only(DetectorLabels.Person), null);
+
+        // person AND (red top OR blue bottom)
+        Assert.Equal(new[] { AppearanceOf(inGate), AppearanceOf(atDoor), AppearanceOf(inYard) }.Order(StringComparer.Ordinal), Both(Of(person,
+            new AnyOfCondition([[new AttributeCondition("upper_color", ["red"])], [new AttributeCondition("lower_color", ["blue"])]]))));
+        // person AND red top AND (zone Gate OR zone Door)
+        Assert.Equal([AppearanceOf(inGate)], Both(Of(person, new AttributeCondition("upper_color", ["red"]),
+            new AnyOfCondition([[new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))], [new ZoneCondition(Pick.Only(ZonePick.ById("z-door")))]]))));
+    }
+
+    [Fact]
     public void Describes_without_a_cached_vector_fails_both_forms_and_is_a_problem()
     {
         (Tier2QueuedJob job, _, _) = Confirmed();

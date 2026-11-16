@@ -57,7 +57,7 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// <see cref="LabelData"/>, <see cref="AttributesData"/> (a JSON object of attribute to value), <see cref="AttributeConfidencesData"/> (each
 /// value's probability, what a filter's least confidence reads in memory), <see cref="EnrichmentsData"/> (a JSON array of
 /// the rows named) and <see cref="ConfidenceData"/> (the surest model value's). It is rewritten whenever what it names changes. No value
-/// at the bar: no event, so no card that says nothing; one made already is emptied (a re-index that found nothing), so it never names a
+/// at the bar and no crop vector: no event, so no card that says nothing (a track with vectors has one, for a sentence to match); one made already is emptied (a re-index that found nothing), so it never names a
 /// row that is gone. Its kind is a decision-67 switch like every kind.
 /// </para>
 /// <para>
@@ -440,10 +440,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
         string id = EventIdOf(_module.Id, row.Id);
         BoxEvent? existing = _events.Find(id);
-        if (chosen.Count == 0 && existing is null)
+        if (chosen.Count == 0 && existing is null && !_enrichments.HasVectors(row.Id, _module.Id, VectorKind))
         {
-            // Nothing at the bar and no event yet: no card that says nothing. One already made is emptied below (a re-index that
-            // found nothing), so it never names rows that are gone.
+            // Nothing at the bar, no crop's vector and no event yet: no card that says nothing (a direction alone is none). A track with
+            // vectors gets its event even with no value at the bar, so a filter's describes condition has a read to pass (1g Task 9). One
+            // already made is emptied below (a re-index that found nothing), so it never names rows that are gone.
             return;
         }
 

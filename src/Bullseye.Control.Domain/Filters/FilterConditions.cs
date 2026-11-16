@@ -274,9 +274,9 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         {
             problems.Add(new RuleProblem(at + ".values", Invariant($"Give 1 to {AlertRuleRules.MaxEntries} values.")));
         }
-        else if (attribute.Values.FirstOrDefault(value => !entries.Any(entry => entry.Values.Contains(value, StringComparer.Ordinal))) is { } unknown)
+        else if (attribute.Values.Any(value => !entries.Any(entry => entry.Values.Contains(value, StringComparer.Ordinal))))
         {
-            problems.Add(new RuleProblem(at + ".values", $"{unknown} is not a value of {attribute.Attribute}."));
+            problems.Add(new RuleProblem(at + ".values", "Pick only values the box can tell apart for this."));
         }
 
         if (attribute.MinConfidence is { } min && (double.IsNaN(min) || min < 0 || min > 1))

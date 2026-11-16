@@ -189,6 +189,17 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
                 [new AttributeCondition("color", ["white"])],
                 [new AttributeCondition("color", ["red"]), new LabelCondition(Pick.Only("car"), 0.4)],
             ])), false),
+        ["person, and an upper or a lower colour in OR groups"] = (Of(new LabelCondition(Pick.Only("person"), null), new AnyOfCondition(
+            [
+                [new AttributeCondition("upper_color", ["red"])],
+                [new AttributeCondition("lower_color", ["blue"])],
+            ])), false),
+        ["person, red top, in either of two zones (OR groups inherit the binding)"] = (Of(new LabelCondition(Pick.Only("person"), null),
+            new AttributeCondition("upper_color", ["red"]), new AnyOfCondition(
+            [
+                [new ZoneCondition(Pick.Only(ZonePick.ByName("Gate")))],
+                [new ZoneCondition(Pick.Only(ZonePick.ByName("Porch")))],
+            ])), false),
         ["describes: good"] = (Of(new DescribesCondition(Sentence, StrengthWords.Good)), false),
         ["describes: strong, and a person"] = (Of(new DescribesCondition(Sentence, StrengthWords.Strong), new LabelCondition(Pick.Only("person"), null)), false),
         ["describes: never read, nothing"] = (Of(new DescribesCondition("a sentence the worker never read", StrengthWords.Good)), true),

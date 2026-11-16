@@ -100,6 +100,24 @@ public sealed class SmartSearchConditionNoticeTests
         Assert.Equal(0, Told(walk, detection.Id, anna, filter));
     }
 
+    [Theory]
+    [InlineData("person", 1, 0)]
+    [InlineData("vehicle", 0, 1)]
+    public async Task An_or_filter_tells_one_track_once_by_its_detection_or_else_by_its_read(string label, int byDetection, int byRead)
+    {
+        // "<label> OR red top": a person in red passes by its detection when the label is a person's, else only by its read.
+        (AlertWalk walk, string anna, string filter) = await StartAsync(new FilterConditions(
+            [new AnyOfCondition([[new LabelCondition(Pick.Only(label), null)], [new AttributeCondition("upper_color", ["red"])]])]));
+        await using AlertWalk _ = walk;
+
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        BoxEvent detection = walk.EventOf(1);
+        await walk.HandleAsync(new EventChange(Appearance(walk, "appearance-1", walk.ObjectOf(1).Id, "red", 0.8), EventPhase.Started));
+        await walk.HandleAsync(new EventChange(Appearance(walk, "appearance-1", walk.ObjectOf(1).Id, "red", 0.9), EventPhase.Updated));
+
+        Assert.Equal((byDetection, byRead), (Told(walk, detection.Id, anna, filter), Told(walk, "appearance-1", anna, filter)));
+    }
+
     [Fact]
     public async Task A_filter_with_attribute_is_refused_while_smart_search_is_off()
     {
