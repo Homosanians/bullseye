@@ -214,7 +214,8 @@ public sealed class ReindexJobs
 
     /// <summary>
     /// Cancels a run: its jobs leave the queue, the running one too, whose answer is then let go. Objects already read stay replaced, the
-    /// rest keep their rows. A finished run is returned as it is; null when there is none.
+    /// rest keep their rows. Scenes were deleted when the run started: only the moments already read have scenes again, until another run
+    /// walks the rest. A finished run is returned as it is; null when there is none.
     /// </summary>
     public ReindexRun? Cancel(string id)
     {

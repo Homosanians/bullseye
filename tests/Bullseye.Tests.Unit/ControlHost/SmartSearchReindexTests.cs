@@ -71,6 +71,7 @@ public sealed class SmartSearchReindexTests : IDisposable
             Scenes = _scenes,
             Embeddings = _embeddings,
             SceneChanged = AppearanceIngest.RefreshScene(_index, NullLogger.Instance),
+            SceneExtendOf = (_, _) => 0.95,
         };
         var scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
@@ -204,6 +205,24 @@ public sealed class SmartSearchReindexTests : IDisposable
         Assert.Empty(_embeddings.ForOwner("object", person));
         ReindexRun done = _reindex.Find(run.Id)!;
         Assert.Equal((1, 0), (done.Done, done.Unchanged));
+    }
+
+    [Fact]
+    public async Task A_walked_still_picture_extends_the_scene_before_its_moment_not_the_cameras_latest()
+    {
+        DateTimeOffset at = Hour.AddMinutes(35);
+        var before = new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(30), Hour.AddMinutes(30), SceneTriggers.Interval, null, string.Empty, 100, Model, "2", at);
+        var latest = new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(90), Hour.AddMinutes(90), SceneTriggers.Interval, null, string.Empty, 100, Model, "2", at);
+        Assert.True(_scenes.Add(before, SceneVector(at)));
+        Assert.True(_scenes.Add(latest, Unit(3)));
+
+        ReindexRun run = _reindex.Start(Camera, _module, at, at.AddMinutes(5), Admin);
+        await DrainAsync();
+
+        Assert.Equal(1, _reindex.Find(run.Id)!.Done);
+        Assert.Equal([before.Id, latest.Id], Scenes().Select(scene => scene.Id));
+        Assert.Equal(at, _scenes.Find(before.Id)!.To);
+        Assert.Equal(Hour.AddMinutes(90), _scenes.Find(latest.Id)!.To);
     }
 
     [Fact]

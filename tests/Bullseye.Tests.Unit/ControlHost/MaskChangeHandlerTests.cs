@@ -202,6 +202,43 @@ public sealed class MaskChangeHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Scenes_a_mask_removed_on_a_camera_with_no_tracks_are_walked_again_by_its_reindex()
+    {
+        // 1g Task 12: the re-index is what rebuilds them, from the earliest scene removed, its interval moments read again.
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        var scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _harness.Time, _harness.Loggers);
+        var reindex = new ReindexJobs(_control, _harness.Database, _jobs, new ReadGrants(Path.Combine(_harness.Directory.Path, "keys"), _harness.Time, _audit, _meter),
+            registry.All, _harness.Time)
+        {
+            Walk = scheduler.Walk,
+            ClearScenes = (_, camera, from, to) => _appearance.ClearScenes(camera, from, to),
+        };
+        using var handler = new MaskChangeHandler(_appearance, _harness.Database, _masks.Set, _harness.Time, _harness.Loggers)
+        {
+            Scenes = _scenes,
+            Index = _index,
+            Reindex = reindex,
+        };
+        Scene removed = AddScene(B.AddMinutes(12), Unit(0), revision: string.Empty);
+
+        DrawMask(LeftHalf);
+        MaskChange change = handler.Handle(Camera);
+
+        Assert.Equal([removed.Id], change.Scenes);
+        ReindexRun run = Assert.IsType<ReindexRun>(change.Reindex);
+        var queued = new List<Tier2QueuedJob>();
+        while (_jobs.Ready() is { Count: > 0 } ready)
+        {
+            queued.AddRange(ready.Select(each => _jobs.Claim(each.Id)!));
+        }
+
+        Assert.Equal(run.Total, queued.Count);
+        Assert.All(queued, job => Assert.Equal((null, Tier2Classes.Reindex, run.Id), (job.ObjectId, job.Klass, job.ReindexId)));
+        Assert.Equal(B.AddMinutes(12), queued.Min(job => job.Moments[0]));
+        Assert.Equal(TimeSpan.FromMinutes(5), queued.Select(job => job.Moments[0]).Order().Skip(1).First() - B.AddMinutes(12));
+    }
+
+    [Fact]
     public void A_zone_edit_that_leaves_the_masks_as_they_were_removes_nothing_and_queues_nothing()
     {
         DrawMask(LeftHalf);
