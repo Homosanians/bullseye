@@ -31,7 +31,7 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
     public override bool Passes(FilterEvent e, FilterContext context)
     {
         ArgumentNullException.ThrowIfNull(e);
-        return Lists.Count > 0 && Matched(e.Data).Any(id => Lists.Contains(id, StringComparer.Ordinal));
+        return Lists.Count > 0 && !ReadAlerting.Refuses(e, context) && Matched(e.Data).Any(id => Lists.Contains(id, StringComparer.Ordinal));
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)

@@ -183,7 +183,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             }
         }
 
-        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
+        (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, alerting: true);
         Filter[] matched =
         [
             .. rules

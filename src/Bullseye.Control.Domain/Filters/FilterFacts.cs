@@ -22,6 +22,13 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     /// </summary>
     public const string ObjectKey = "objectId";
 
+    /// <summary>
+    /// The key of <c>events.data</c> that marks a module's read as made by a reader not yet calibrated: the module's tier-2
+    /// <c>calibratedKey</c> said false in its value (<see cref="Modules.ModuleTier2.CalibratedKey"/>). Such a read alerts no one
+    /// (<see cref="ReadAlerting"/>).
+    /// </summary>
+    public const string UncalibratedKey = "uncalibrated";
+
     private static readonly Dictionary<string, string> NoData = [];
 
     /// <summary>The event's data; empty when it has none.</summary>
@@ -54,6 +61,12 @@ public sealed record FilterCamera(string CameraId, bool DetectorOn, IReadOnlyLis
 /// </summary>
 public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo BoxZone, IReadOnlyList<FilterCamera>? Cameras = null)
 {
+    /// <summary>
+    /// Whether this reading can alert: a notice, a rule's verdict, an autotrack start. Search, the feed and the explain view read with it
+    /// off. On, a read condition refuses a read no calibrated reader made (<see cref="ReadAlerting"/>).
+    /// </summary>
+    public bool Alerting { get; init; }
+
     /// <summary>The cameras known to <see cref="CountedCondition"/>; empty when none were given.</summary>
     public IReadOnlyList<FilterCamera> Cameras { get; init; } = Cameras ?? [];
 

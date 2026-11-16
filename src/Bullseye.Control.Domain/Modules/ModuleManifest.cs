@@ -242,6 +242,12 @@ public static class ModuleIdentitiesRules
 /// </summary>
 public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, string Event, string MinConfidence, bool Text, int Moments, int CropCapMiB)
 {
+    /// <summary>
+    /// The key of its reads' value that says whether the reader that made a read is calibrated (optional); a read where it is false is kept
+    /// and searchable but alerts no one. Null: every read is calibrated.
+    /// </summary>
+    public string? CalibratedKey { get; init; }
+
     /// <summary>The source and kind of <see cref="Event"/>.</summary>
     public (string Source, string Kind) EventParts =>
         Event.IndexOf('.', StringComparison.Ordinal) is int dot and > 0 ? (Event[..dot], Event[(dot + 1)..]) : (Event, string.Empty);

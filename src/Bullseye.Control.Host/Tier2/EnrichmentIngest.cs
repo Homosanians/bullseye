@@ -27,8 +27,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
-/// <c>low</c> when low. A read whose value says <c>"calibrated": false</c> (its reader's gate is not yet calibrated on real plates) is
-/// stored and searchable at its own confidence, but matches no list and its event says <c>uncalibrated</c>: it never alerts. A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
+/// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
+/// not yet calibrated, is stored and searchable at its own confidence and named on its lists as any read, and its event says so
+/// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
 /// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention (Q5).</item>
 /// </list>
@@ -41,7 +42,7 @@ public sealed class EnrichmentIngest : ITier2Results
         EnrichmentData = Domain.Filters.TextMatchCondition.ReadKey,
         ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = "low", ModelData = "model", ModelVersionData = "modelVersion",
         ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey,
-        UncalibratedData = "uncalibrated";
+        UncalibratedData = Domain.Filters.FilterEvent.UncalibratedKey;
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -179,9 +180,9 @@ public sealed class EnrichmentIngest : ITier2Results
         Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value));
     }
 
-    /// <summary>Whether a read's value says its reader's gate is uncalibrated (<c>"calibrated": false</c>).</summary>
-    private static bool Uncalibrated(string value) =>
-        JsonNode.Parse(value) is JsonObject read && read["calibrated"] is JsonValue flag && flag.TryGetValue(out bool calibrated) && !calibrated;
+    /// <summary>Whether a read's value says its reader is not calibrated: the module's <see cref="ModuleTier2.CalibratedKey"/> is false in it.</summary>
+    private bool Uncalibrated(string value) =>
+        _tier2.CalibratedKey is { } key && JsonNode.Parse(value) is JsonObject read && read[key] is JsonValue flag && flag.TryGetValue(out bool calibrated) && !calibrated;
 
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
     private bool StoreRows(Tier2QueuedJob job, string objectId, List<Enrichment> rows)
@@ -218,8 +219,7 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
-        // An uncalibrated read matches no list: neither a filter's list condition nor a list notice may fire on it.
-        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null && !uncalibrated ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
+        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),

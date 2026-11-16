@@ -432,9 +432,9 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
-    public void An_uncalibrated_read_is_searchable_at_its_own_confidence_but_matches_no_list_and_never_alerts()
+    public void An_uncalibrated_read_is_stored_at_its_own_confidence_and_names_its_lists_marked_uncalibrated()
     {
-        Listed(Plate);
+        (string banned, _) = Listed(Plate);
         Tier2QueuedJob job = ConfirmedCar();
 
         _plates.Accept(job, Reply(job, calibrated: false, (Plate, 0.95)));
@@ -447,10 +447,10 @@ public sealed class PlateIngestTests : IDisposable
         Assert.False(value.GetProperty("low").GetBoolean());
         Assert.False(value.GetProperty("calibrated").GetBoolean());
 
-        // Its event names no list (no filter's list condition, no list notice), and says why.
+        // Its event names its list as any read's (search and the feed match it) and is marked, so no reading that alerts passes it.
         BoxEvent plate = Assert.Single(PlateEvents());
-        Assert.Empty(ListMatchCondition.Matched(plate.Data));
-        Assert.Equal("true", plate.Data[EnrichmentIngest.UncalibratedData]);
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+        Assert.Equal("true", plate.Data[FilterEvent.UncalibratedKey]);
         Assert.False(plate.Data.ContainsKey(EnrichmentIngest.LowData));
     }
 
