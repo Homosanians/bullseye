@@ -5301,9 +5301,15 @@ export const SMART_SEARCH_REASON_KINDS = ['attribute', 'describes'] as const;
 export type SmartSearchReasonKind = (typeof SMART_SEARCH_REASON_KINDS)[number];
 /**
  * Why a camera's span was not searched: Smart search is off there, the worker that reads it is
- * away, or the span is not indexed yet (a re-index is running or footage was never read).
+ * away, the span is not indexed yet (a re-index is running or footage was never read), or more
+ * objects passed the other conditions than one search ranks (its older hours, `too_many`).
  */
-export const SMART_SEARCH_NOT_SEARCHED = ['module_off', 'worker_away', 'not_indexed'] as const;
+export const SMART_SEARCH_NOT_SEARCHED = [
+  'module_off',
+  'worker_away',
+  'not_indexed',
+  'too_many',
+] as const;
 export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[number];
 /**
  * Why the sentence could not be read (D11): the worker that encodes it is away and the box has

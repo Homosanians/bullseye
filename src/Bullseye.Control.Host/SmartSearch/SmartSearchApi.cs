@@ -11,6 +11,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.SmartSearch;
@@ -78,6 +79,9 @@ public sealed record SmartSearchVocabularyEntryModel(string Attribute, string Wo
 /// <summary>The vocabulary (D5), by its version.</summary>
 public sealed record SmartSearchVocabularyModel(int Version, IReadOnlyList<SmartSearchVocabularyEntryModel> Items);
 
+/// <summary>The search's caps, when a host sets its own (tests); <see cref="SmartSearchApi.MaxAdmitted"/> otherwise.</summary>
+public sealed record SmartSearchCaps(int Admitted);
+
 /// <summary>
 /// The ranked search (1g D15), under the API prefix of the module whose sentences are read (<see cref="SentenceReader"/>), so the core names
 /// no module. <c>POST search</c> answers best first: camera scope, then time, then the filter's other conditions, then the top k by vector.
@@ -109,6 +113,9 @@ public static class SmartSearchApi
 
     /// <summary>The item kinds.</summary>
     public const string EventItem = "event", SceneItem = "scene";
+
+    /// <summary>Why a camera's older hours were not searched: more objects passed the other conditions than one search ranks (<see cref="MaxAdmitted"/>).</summary>
+    public const string TooMany = "too_many";
 
     /// <summary>Why a camera was not searched: its module is off there.</summary>
     public const string ModuleOff = "module_off";
@@ -420,7 +427,19 @@ public static class SmartSearchApi
         Filter? savedFilter = string.IsNullOrEmpty(request.Filter) ? null : filters.Find(request.Filter);
         AttributeCondition[] attributes = [.. Attributes(savedFilter?.Conditions?.All ?? [])];
         bool others = saved is not null || types.Count > 0 || chipZones.Length > 0;
-        var search = new Search(services, module, scope, from, to, others ? Admitted(services, module, scope, from, to, chipZones, types, saved, MaxAdmitted) : null, attributes);
+        var cutOff = new List<(string Camera, DateTimeOffset Before)>();
+        Dictionary<string, Owner>? admitted = others
+            ? Admitted(services, module, scope, from, to, chipZones, types, saved, services.GetService<SmartSearchCaps>()?.Admitted ?? MaxAdmitted, cutOff)
+            : null;
+        Dictionary<string, DateTimeOffset> oldestOn = askedFrom is null && cutOff.Count > 0 ? OldestKept(services, cutOff.Select(cut => cut.Camera)) : [];
+        foreach ((string camera, DateTimeOffset before) in cutOff.OrderBy(cut => cut.Camera, StringComparer.Ordinal))
+        {
+            // The older matches past the cap: not searched, from the camera's oldest object (or the asked from) to the oldest one kept.
+            DateTimeOffset start = askedFrom is null ? Min(Max(from, oldestOn.GetValueOrDefault(camera, before)), before) : Min(from, before);
+            notSearched.Add(new SmartSearchNotSearchedModel(camera, start, before, TooMany));
+        }
+
+        var search = new Search(services, module, scope, from, to, admitted, attributes);
 
         List<SmartSearchItemModel> items;
         string? notRead = null;
@@ -482,13 +501,14 @@ public static class SmartSearchApi
         });
 
     /// <summary>
-    /// The objects that pass the other conditions (D15, before the top k): those in the scope and time, that entered a zone the sentence names,
-    /// and whose detection event or read event (D4) is of a type asked and passes the saved filter; the newest <paramref name="cap"/> of them,
-    /// newest first, by object id. One statement: the events are asked of each object in it, never loaded.
+    /// The objects that pass the other conditions (D15, before the top k): those that started in the scope and time, that entered a zone the
+    /// sentence names, and whose detection event or read event (D4) is of a type asked and passes the saved filter; the newest
+    /// <paramref name="cap"/> of them, by object id. The events are asked of each object in its statement, never loaded. A camera whose older
+    /// matches the cap cut off is added to <paramref name="cutOff"/>, with the start of its oldest object kept.
     /// </summary>
     private static Dictionary<string, Owner> Admitted(
         IServiceProvider services, ModuleManifest module, HashSet<string> scope, DateTimeOffset from, DateTimeOffset to,
-        string[] zones, List<EventType> types, FilterClause? saved, int cap)
+        string[] zones, List<EventType> types, FilterClause? saved, int cap, List<(string Camera, DateTimeOffset Before)>? cutOff = null)
     {
         var objects = new Dictionary<string, Owner>(StringComparer.Ordinal);
         if (scope.Count == 0 || to < from)
@@ -532,26 +552,67 @@ public static class SmartSearchApi
                 """;
         }
 
-        command.CommandText = $"""
-            SELECT o.id, o.event_id, o.camera_id, o.start_ms, coalesce(o.end_ms, o.start_ms) FROM objects o
-            WHERE o.camera_id IN (SELECT value FROM json_each($cameras)) AND o.start_ms <= $to AND coalesce(o.end_ms, o.start_ms) >= $from{zoned}{events}
-            ORDER BY o.start_ms DESC, o.id DESC LIMIT $cap;
-            """;
-        command.Parameters.AddWithValue("$cameras", JsonSerializer.Serialize(scope));
+        command.CommandText = ObjectsSql(zoned + events);
         command.Parameters.AddWithValue("$zones", JsonSerializer.Serialize(zones));
         command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
-        command.Parameters.AddWithValue("$cap", cap);
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
+        command.Parameters.AddWithValue("$low", GlobalIds.Prefix(from));
+        command.Parameters.AddWithValue("$high", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        command.Parameters.AddWithValue("$cap", cap + 1);
+        SqliteParameter camera = command.Parameters.Add("$camera", SqliteType.Text);
+
+        // One camera at a time, through objects_by_camera: its id range is the time, its order newest first, and at most cap + 1 are read.
+        var found = new List<Owner>();
+        var full = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string id in scope.Order(StringComparer.Ordinal))
         {
-            string id = reader.GetString(0);
-            objects[id] = new Owner(id, reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)));
+            camera.Value = id;
+            int read = 0;
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (++read > cap)
+                {
+                    full.Add(id);
+                    break;
+                }
+
+                found.Add(new Owner(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), id,
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3))));
+            }
+        }
+
+        List<Owner> kept = [.. found.OrderByDescending(owner => owner.Id, StringComparer.Ordinal).Take(cap)];
+        foreach (Owner owner in kept)
+        {
+            objects[owner.Id] = owner;
+        }
+
+        // A camera that had more than were kept (its own read was full, or the newest of all took the page): its older matches are cut off.
+        foreach (string id in found.Where(owner => !objects.ContainsKey(owner.Id)).Select(owner => owner.CameraId).Distinct(StringComparer.Ordinal))
+        {
+            full.Add(id);
+        }
+
+        foreach (string id in full)
+        {
+            // Up to the oldest kept of the camera, or of all when none of its own was kept.
+            Owner? oldest = kept.LastOrDefault(owner => owner.CameraId == id) ?? kept.LastOrDefault();
+            cutOff?.Add((id, oldest?.From ?? to));
         }
 
         return objects;
     }
+
+    /// <summary>
+    /// The objects of one camera (<c>$camera</c>) that started in the time, by the id range of their start (an object's id begins with its
+    /// start, <see cref="GlobalIds.Prefix"/>), newest first, read through <c>objects_by_camera</c> for both the range and the order.
+    /// </summary>
+    internal static string ObjectsSql(string and) => $"""
+        SELECT o.id, o.event_id, o.start_ms, coalesce(o.end_ms, o.start_ms) FROM objects o INDEXED BY objects_by_camera
+        WHERE o.camera_id = $camera AND o.id >= $low AND o.id < $high AND o.start_ms >= $from AND o.start_ms <= $to{and}
+        ORDER BY o.id DESC LIMIT $cap;
+        """;
 
     /// <summary>The oldest moment an object was kept on each of these cameras; a camera with none has no entry.</summary>
     private static Dictionary<string, DateTimeOffset> OldestKept(IServiceProvider services, IEnumerable<string> cameras)

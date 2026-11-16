@@ -30,6 +30,8 @@ public sealed class SmartSearchApiTests
     private const string Model = "siglip2-b16-224", Version = "2026-11-16-6233b0d8";
     private const string Walk = "a person in a red jacket";
 
+    private static readonly string[] PlanParameters = ["$camera", "$low", "$high", "$from", "$to", "$cap"];
+
     private static readonly string[] Words = ["good", "strong"], Yard = ["yard"], Taken = ["gate", "yesterday"];
 
     private static DateTimeOffset At(ControlHostFixture host, int minutesAgo) => host.Time.GetUtcNow().AddMinutes(-minutesAgo);
@@ -50,10 +52,19 @@ public sealed class SmartSearchApiTests
         return vector;
     }
 
-    private static async Task<(ControlHostFixture Host, Worker Worker)> StartAsync(params string[] cameras)
+    private static Task<(ControlHostFixture Host, Worker Worker)> StartAsync(params string[] cameras) => StartAsync(null, cameras);
+
+    private static async Task<(ControlHostFixture Host, Worker Worker)> StartAsync(SmartSearchCaps? caps, params string[] cameras)
     {
         var worker = new Worker();
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<ITier2Runner>(worker));
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton<ITier2Runner>(worker);
+            if (caps is not null)
+            {
+                services.AddSingleton(caps);
+            }
+        });
         foreach (string camera in cameras)
         {
             MediaLinkTests.AddCamera(host, camera);
@@ -511,6 +522,55 @@ public sealed class SmartSearchApiTests
             Assert.Equal(0, worker.Calls);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Matches_past_the_cap_are_named_too_many_not_dropped_silently()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync(new SmartSearchCaps(2), "gate");
+        await using (host)
+        {
+            DateTimeOffset oldest = At(host, 50);
+            Track(host, "gate", oldest, attributes: new() { ["upper_color:red"] = 0.9 }, crops: [Near(0, 0.9)]);
+            Track(host, "gate", At(host, 40), attributes: new() { ["upper_color:red"] = 0.9 }, crops: [Near(0, 0.9)]);
+            string[] newest = [Track(host, "gate", At(host, 20), attributes: new() { ["upper_color:red"] = 0.9 }, crops: [Near(0, 0.3)]),
+                Track(host, "gate", At(host, 30), attributes: new() { ["upper_color:red"] = 0.9 }, crops: [Near(0, 0.2)])];
+            await host.SignInAsync();
+            using HttpResponseMessage saved = await SaveFilterAsync(host.Client, new AttributeCondition("upper_color", ["red"]));
+            string filter = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk, filter });
+
+            // Only the newest two are ranked; the older hours are named, from the camera's oldest object to the oldest one kept.
+            Assert.Equal(newest, Ids(answer));
+            JsonElement cut = Assert.Single(answer.GetProperty("notSearched").EnumerateArray());
+            Assert.Equal(("gate", "too_many"), (cut.GetProperty("cameraId").GetString(), cut.GetProperty("why").GetString()));
+            Assert.Equal(oldest, cut.GetProperty("from").GetDateTimeOffset());
+            Assert.Equal(At(host, 30), cut.GetProperty("to").GetDateTimeOffset());
+        }
+    }
+
+    [Fact]
+    public async Task The_objects_of_a_camera_are_read_by_their_id_range_in_the_index_order()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        using SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + SmartSearchApi.ObjectsSql(string.Empty);
+        foreach (string name in PlanParameters)
+        {
+            command.Parameters.AddWithValue(name, name is "$from" or "$to" or "$cap" ? 1 : "a");
+        }
+
+        var plan = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        Assert.Contains(plan, step => step.Contains("objects_by_camera (camera_id=? AND id>? AND id<?)", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
     }
 
     /// <summary>The objects' ids, oldest first.</summary>
