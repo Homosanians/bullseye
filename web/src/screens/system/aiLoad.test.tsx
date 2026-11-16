@@ -42,7 +42,10 @@ test('every state reads as a dot and a word, idle apart from active at a glance'
   expect(within(rowOf('Faces')).getByText('Stuck')).toBeInTheDocument();
   expect(within(rowOf('Vehicle colours')).getByText('Loaded')).toBeInTheDocument();
   expect(within(rowOf('Sounds')).getByText('Failed')).toBeInTheDocument();
-  expect(within(rowOf('Smart search')).getByText('Idle')).toBeInTheDocument();
+  // The idle row is a module's own, contributed from its folder: the core names none.
+  const idle = aiLoadOf(NOW).sources.find((source) => source.state === 'idle');
+  if (idle === undefined) throw new Error('no idle row');
+  expect(within(rowOf(idle.name)).getByText('Idle')).toBeInTheDocument();
 
   const tones = Object.fromEntries(
     aiLoadOf(NOW).sources.map((source) => [source.id, stateTone(source)]),
@@ -53,7 +56,7 @@ test('every state reads as a dot and a word, idle apart from active at a glance'
     people: 'danger',
     colours: 'info',
     sounds: 'danger',
-    smart_search: 'neutral',
+    [idle.id]: 'neutral',
   });
 });
 
