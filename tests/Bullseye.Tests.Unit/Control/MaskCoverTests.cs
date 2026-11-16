@@ -34,6 +34,21 @@ public sealed class MaskCoverTests
     }
 
     [Fact]
+    public void A_track_touches_a_mask_when_any_box_overlaps_it_at_all()
+    {
+        IReadOnlyList<ZonePoint> sliver = [new(0.59, 0.5), new(0.7, 0.5), new(0.7, 0.55)];
+
+        // A corner of the polygon in the box, an edge across it, the box inside the polygon, and clear of both.
+        Assert.True(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.4f, 0.3f, 0.6f, 0.7f)), [sliver]));
+        Assert.True(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.4f, 0.3f, 0.6f, 0.7f)), [[new(0.5, 0), new(0.52, 0), new(0.52, 1), new(0.5, 1)]]));
+        Assert.True(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.1f, 0.3f, 0.2f, 0.4f)), [LeftHalf]));
+        Assert.True(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.8f, 0.3f, 0.9f, 0.4f), (500, 0.45f, 0.3f, 0.55f, 0.4f)), [LeftHalf]));
+        Assert.False(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.75f, 0.3f, 0.9f, 0.7f)), [LeftHalf, sliver]));
+        Assert.False(MaskCover.Touches(null, [LeftHalf]));
+        Assert.False(MaskCover.Touches(SmartSearchDirectionTests.Boxes((0, 0.1f, 0.3f, 0.2f, 0.4f)), []));
+    }
+
+    [Fact]
     public void The_best_frames_box_decides_and_a_track_without_a_best_frame_is_masked_only_when_every_box_is()
     {
         DateTimeOffset start = DateTimeOffset.UnixEpoch.AddDays(20000);

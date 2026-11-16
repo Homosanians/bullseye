@@ -68,6 +68,64 @@ public static class MaskCover
         return boxes.All(box => Share((box.X1, box.Y1, box.X2, box.Y2), masks) >= SkipShare);
     }
 
+    /// <summary>
+    /// Whether any box of the track's path overlaps any of the masks at all, however little (1g Task 11: a crop of it may hold what a
+    /// mask now hides). False without a path or masks. A mask of fewer than three points is none.
+    /// </summary>
+    public static bool Touches(byte[]? boxPath, IReadOnlyList<IReadOnlyList<ZonePoint>> masks)
+    {
+        ArgumentNullException.ThrowIfNull(masks);
+        (float X, float Y)[][] polygons = [.. masks.Where(mask => mask.Count >= 3).Select(mask => mask.Select(point => ((float)point.X, (float)point.Y)).ToArray())];
+        if (polygons.Length == 0)
+        {
+            return false;
+        }
+
+        return Tier2Moments.Boxes(boxPath).Any(box => polygons.Any(polygon => Overlaps((box.X1, box.Y1, box.X2, box.Y2), polygon)));
+    }
+
+    /// <summary>A box and a polygon overlap when a corner of either lies in the other or an edge of one crosses an edge of the other.</summary>
+    private static bool Overlaps((float X1, float Y1, float X2, float Y2) box, (float X, float Y)[] polygon)
+    {
+        if (!(box.X2 > box.X1) || !(box.Y2 > box.Y1))
+        {
+            return false;
+        }
+
+        if (polygon.Any(point => point.X >= box.X1 && point.X <= box.X2 && point.Y >= box.Y1 && point.Y <= box.Y2))
+        {
+            return true;
+        }
+
+        (float X, float Y)[] corners = [(box.X1, box.Y1), (box.X2, box.Y1), (box.X2, box.Y2), (box.X1, box.Y2)];
+        if (corners.Any(corner => Inside(polygon, corner.X, corner.Y)))
+        {
+            return true;
+        }
+
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                if (Cross(polygon[j], polygon[i], corners[k], corners[(k + 1) % 4]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Cross((float X, float Y) a, (float X, float Y) b, (float X, float Y) c, (float X, float Y) d)
+    {
+        static double Side((float X, float Y) p, (float X, float Y) q, (float X, float Y) r) =>
+            ((double)(q.X - p.X) * (r.Y - p.Y)) - ((double)(q.Y - p.Y) * (r.X - p.X));
+
+        double d1 = Side(c, d, a), d2 = Side(c, d, b), d3 = Side(a, b, c), d4 = Side(a, b, d);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
     private static bool Inside((float X, float Y)[] polygon, float x, float y)
     {
         bool inside = false;

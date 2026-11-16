@@ -125,9 +125,9 @@ public sealed class MaskChangeHandlerTests : IDisposable
     [Fact]
     public void Drawing_a_mask_removes_objects_under_it_and_keeps_the_others()
     {
-        // Under the left half at its best frame, though not at every moment; and one clear of it at its best frame.
+        // Under the left half at its best frame, though not at every moment; and one that never touches it.
         string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f), (4000, 0.6f, 0.3f, 0.8f, 0.7f));
-        string clear = Person(B.AddMinutes(20), bestAfterMs: 4000, (0, 0.1f, 0.3f, 0.3f, 0.7f), (4000, 0.6f, 0.3f, 0.8f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 4000, (0, 0.55f, 0.3f, 0.7f, 0.7f), (4000, 0.6f, 0.3f, 0.8f, 0.7f));
         Answer(under, Unit(0), "red");
         Answer(clear, Unit(1), "blue");
         Assert.Equal(["red"], Attributes(AppearanceEvent(under)).Values);
@@ -331,6 +331,75 @@ public sealed class MaskChangeHandlerTests : IDisposable
         ReindexRun live = Assert.Single(runs, run => run.State is ReindexJobs.Queued or ReindexJobs.Running);
         Assert.Equal(ReindexJobs.Cancelled, Assert.Single(runs, run => run.Id != live.Id).State);
         Assert.True(live.From <= B.AddMinutes(10));
+    }
+
+    [Fact]
+    public void A_person_partly_under_a_new_mask_loses_its_rows_and_is_read_again()
+    {
+        // A fifth of its box (0.40 to 0.60) lies under the new mask (to 0.44): below the skip share, but made partly of what is now hidden.
+        string partly = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.4f, 0.3f, 0.6f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.7f, 0.3f, 0.9f, 0.7f));
+        Answer(partly, Unit(0), "red");
+        Answer(clear, Unit(1), "blue");
+        DrawMask([new ZonePoint(0, 0), new ZonePoint(0.44, 0), new ZonePoint(0.44, 1), new ZonePoint(0, 1)]);
+        _handler.ProcessPending();
+
+        Assert.Empty(_embeddings.ForOwner("object", partly));
+        Assert.Empty(_enrichments.ForObject(partly, Module));
+        Assert.Empty(Attributes(AppearanceEvent(partly)));
+        Assert.DoesNotContain(_index.Query(Ask(0)), hit => hit.OwnerId == partly);
+        Assert.Single(_embeddings.ForOwner("object", clear));
+        ReindexRun run = Assert.Single(_reindex.List());
+        Assert.Contains(partly, JobObjects(run.Id));
+    }
+
+    [Fact]
+    public void Removing_a_mask_reads_again_what_it_hid_though_nothing_was_deleted()
+    {
+        // Skipped under the mask: it holds no rows, and the camera no scenes, so the removal deletes nothing.
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        string hidden = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        int before = _reindex.List().Count;
+
+        DrawMask();
+        _handler.ProcessPending();
+
+        Assert.Equal(before + 1, _reindex.List().Count);
+        ReindexRun run = _reindex.List()[0];
+        Assert.True(run.From <= B.AddMinutes(10));
+        Assert.Contains(hidden, JobObjects(run.Id));
+    }
+
+    [Fact]
+    public void Shrinking_a_mask_reads_again_with_the_module_on_only()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        _on = false;
+        int before = _reindex.List().Count;
+
+        DrawMask([new ZonePoint(0, 0), new ZonePoint(0.2, 0), new ZonePoint(0.2, 1), new ZonePoint(0, 1)]);
+        _handler.ProcessPending();
+
+        Assert.Equal(before, _reindex.List().Count);
+    }
+
+    private string[] JobObjects(string runId)
+    {
+        var found = new List<string>();
+        using Microsoft.Data.Sqlite.SqliteConnection connection = _harness.Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT object_id FROM tier2_jobs WHERE reindex_id = $run AND object_id IS NOT NULL;";
+        command.Parameters.AddWithValue("$run", runId);
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            found.Add(reader.GetString(0));
+        }
+
+        return [.. found];
     }
 
     private void DrawMask(params IReadOnlyList<ZonePoint>[] masks) =>
