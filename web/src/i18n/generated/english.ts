@@ -1001,7 +1001,7 @@ export const english = {
       autoStartEverything: 'Everything',
       autoStartMake: 'Make a filter for this camera',
       autoStartNone:
-        'No public filter covers this camera yet. Pick Everything, or make a filter with the camera and a person already chosen, save it as a public filter, then pick it here.',
+        'No public filter covers this camera. Pick Everything, or make a filter with the camera and a person already chosen, save it as a public filter, then pick it here.',
       autoStartRuleOff:
         'The rule is off on the filter for now. Pick the filter again to turn it on.',
       autoStartWaiting:
