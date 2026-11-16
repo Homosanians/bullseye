@@ -99,7 +99,9 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             embedding.Parameters.AddWithValue("$version", scene.ModelVersion);
             embedding.Parameters.AddWithValue("$dim", vector.Count);
             embedding.Parameters.AddWithValue("$vector", bytes);
-            embedding.Parameters.AddWithValue("$created", scene.Created.ToUnixTimeMilliseconds());
+            // The vector is dated by the scene's moment, as an object's is by its crop's (D3): the vector index holds the newest moments,
+            // so a scene a re-index made of an older hour never pushes newer ones out of it (1g Task 12).
+            embedding.Parameters.AddWithValue("$created", scene.From.ToUnixTimeMilliseconds());
             embedding.ExecuteNonQuery();
             return true;
         });
@@ -213,33 +215,34 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
-    /// Deletes the camera's scenes that start in [<paramref name="from"/>, <paramref name="to"/>), with their vectors, in one transaction
-    /// (1g D18: a re-index walks them again); returns their ids, so the index can drop them.
+    /// Deletes the camera's interval scenes made before <paramref name="madeBefore"/> that start in [<paramref name="from"/>,
+    /// <paramref name="to"/>), with their vectors, in one transaction (1g D18: a re-index's walked moment replaced them); returns their
+    /// ids, so the index can drop them. Scenes of events, motion or a picture change are never deleted here.
     /// </summary>
-    public IReadOnlyList<string> DeleteStartingIn(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    public IReadOnlyList<string> DeleteIntervalScenesIn(string cameraId, DateTimeOffset from, DateTimeOffset to, DateTimeOffset madeBefore)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
+        const string Which = "camera_id = $camera AND from_ms >= $from AND from_ms < $to AND trigger = 'interval' AND created_ms < $made";
         return database.Write((connection, transaction) =>
         {
             using (SqliteCommand vectors = connection.CreateCommand())
             {
                 vectors.Transaction = transaction;
-                vectors.CommandText = """
-                    DELETE FROM embeddings WHERE owner_kind = 'scene' AND owner_id IN (
-                        SELECT id FROM smart_search_scenes WHERE camera_id = $camera AND from_ms >= $from AND from_ms < $to);
-                    """;
+                vectors.CommandText = $"DELETE FROM embeddings WHERE owner_kind = 'scene' AND owner_id IN (SELECT id FROM smart_search_scenes WHERE {Which});";
                 vectors.Parameters.AddWithValue("$camera", cameraId);
                 vectors.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
                 vectors.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+                vectors.Parameters.AddWithValue("$made", madeBefore.ToUnixTimeMilliseconds());
                 vectors.ExecuteNonQuery();
             }
 
             using SqliteCommand scenes = connection.CreateCommand();
             scenes.Transaction = transaction;
-            scenes.CommandText = "DELETE FROM smart_search_scenes WHERE camera_id = $camera AND from_ms >= $from AND from_ms < $to RETURNING id;";
+            scenes.CommandText = $"DELETE FROM smart_search_scenes WHERE {Which} RETURNING id;";
             scenes.Parameters.AddWithValue("$camera", cameraId);
             scenes.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
             scenes.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            scenes.Parameters.AddWithValue("$made", madeBefore.ToUnixTimeMilliseconds());
             var gone = new List<string>();
             using SqliteDataReader reader = scenes.ExecuteReader();
             while (reader.Read())
@@ -249,6 +252,31 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
             return (IReadOnlyList<string>)gone;
         });
+    }
+
+    /// <summary>
+    /// The scenes' vectors by camera, UTC hour of their start, model and version, with when the newest scene of each was made (1g D18): the
+    /// re-index's count of hours on an older model.
+    /// </summary>
+    public IReadOnlyList<Tier2.SceneVersionHour> Versions()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.camera_id, s.from_ms / 3600000, e.model, e.model_version, max(s.created_ms)
+            FROM smart_search_scenes s JOIN embeddings e ON e.owner_kind = 'scene' AND e.owner_id = s.id AND e.kind = $kind
+            GROUP BY s.camera_id, s.from_ms / 3600000, e.model, e.model_version;
+            """;
+        command.Parameters.AddWithValue("$kind", VectorKind);
+        var hours = new List<Tier2.SceneVersionHour>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            hours.Add(new Tier2.SceneVersionHour(reader.GetString(0), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1) * 3_600_000), reader.GetString(2),
+                reader.GetString(3), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
+        }
+
+        return hours;
     }
 
     /// <summary>

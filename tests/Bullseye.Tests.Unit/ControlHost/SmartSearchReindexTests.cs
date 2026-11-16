@@ -48,6 +48,7 @@ public sealed class SmartSearchReindexTests : IDisposable
     private readonly FakeMediaCore _media = new();
     private readonly Runner _runner = new();
     private readonly AppearanceIngest _appearance;
+    private readonly SceneScheduler _scheduler;
     private readonly ReindexJobs _reindex;
     private readonly Tier2Dispatcher _dispatcher;
 
@@ -73,7 +74,7 @@ public sealed class SmartSearchReindexTests : IDisposable
             SceneChanged = AppearanceIngest.RefreshScene(_index, NullLogger.Instance),
             SceneExtendOf = (_, _) => 0.95,
         };
-        var scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
+        _scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
         var grants = new ReadGrants(keys, _logs.Time, new NoAudit(), _meter);
@@ -81,8 +82,8 @@ public sealed class SmartSearchReindexTests : IDisposable
         _reindex = new ReindexJobs(_control, _logs.Database, _jobs, grants, registry.All, _logs.Time)
         {
             KindOf = module => module == results.ModuleId ? results.ReadKind : null,
-            Walk = scheduler.Walk,
-            ClearScenes = (_, camera, from, to) => _appearance.ClearScenes(camera, from, to),
+            Walk = _scheduler.Walk,
+            SceneVersions = _ => _scenes.Versions(),
         };
         _dispatcher = new Tier2Dispatcher(_jobs, _runner, grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
         {
@@ -134,26 +135,44 @@ public sealed class SmartSearchReindexTests : IDisposable
         Scene earlier = OldScene(Hour.AddMinutes(-10), 0);
         Scene gone = OldScene(Hour.AddMinutes(5), 1);
         Scene held = OldScene(Hour.AddMinutes(40), 2);
+        Scene eventScene = OldScene(Hour.AddMinutes(41), 3, SceneTriggers.Event);
         FootageFrom(Hour.AddMinutes(30));
         Assert.Contains(_index.Query(Ask(Unit(2), "1")), hit => hit.OwnerId == held.Id); // the index is built
 
         ReindexRun run = _reindex.Start(Camera, _module, Hour, Hour.AddHours(1), Admin);
+        Assert.NotNull(_scenes.Find(held.Id)); // nothing is deleted before its moment is read
         await DrainAsync();
 
-        // The hour's twelve interval moments: those before the footage are counted gone, the others read again.
+        // The hour's twelve interval moments: those before the footage are counted gone and keep their scenes, the others read again.
         ReindexRun done = _reindex.Find(run.Id)!;
         Assert.Equal((ReindexJobs.Done, 12, 6, 6), (done.State, done.Total, done.Done, done.Gone));
-        Assert.Null(_scenes.Find(gone.Id));
+        Assert.NotNull(_scenes.Find(gone.Id));
+        Assert.Single(_embeddings.ForOwner("scene", gone.Id));
         Assert.Null(_scenes.Find(held.Id));
         Assert.Empty(_embeddings.ForOwner("scene", held.Id));
         Assert.NotNull(_scenes.Find(earlier.Id));
-        IReadOnlyList<Scene> rebuilt = Scenes();
-        Assert.Equal([.. Enumerable.Range(6, 6).Select(step => Hour.AddMinutes(5 * step))], rebuilt.Where(scene => scene.ModelVersion == "2").Select(scene => scene.From));
+        Assert.NotNull(_scenes.Find(eventScene.Id)); // an event's scene is never replaced
+        List<Scene> rebuilt = [.. Scenes().Where(scene => scene.ModelVersion == "2")];
+        Assert.Equal([.. Enumerable.Range(6, 6).Select(step => Hour.AddMinutes(5 * step))], rebuilt.Select(scene => scene.From));
 
-        // The index dropped the deleted scenes and took in the new ones.
+        // Each new vector is dated by its moment (the index's order), and the index dropped the old scene and took in the new ones.
+        Assert.All(rebuilt, scene => Assert.Equal(scene.From, Assert.Single(_embeddings.ForOwner("scene", scene.Id)).Created));
         Assert.DoesNotContain(_index.Query(Ask(Unit(2), "1")), hit => hit.OwnerId == held.Id);
-        Scene first = rebuilt.First(scene => scene.ModelVersion == "2");
-        Assert.Equal(first.Id, _index.Query(Ask(SceneVector(first.From), "2"))[0].OwnerId);
+        Assert.Equal(rebuilt[0].Id, _index.Query(Ask(SceneVector(rebuilt[0].From), "2"))[0].OwnerId);
+    }
+
+    [Fact]
+    public async Task A_walked_moment_whose_answer_holds_no_scene_keeps_its_scene_and_is_counted_unchanged()
+    {
+        Scene held = OldScene(Hour.AddMinutes(40), 2);
+        _runner.SceneEmpty = true;
+
+        ReindexRun run = _reindex.Start(Camera, _module, Hour.AddMinutes(40), Hour.AddMinutes(45), Admin);
+        await DrainAsync();
+
+        ReindexRun done = _reindex.Find(run.Id)!;
+        Assert.Equal((1, 0, 1), (done.Total, done.Done, done.Unchanged));
+        Assert.NotNull(_scenes.Find(held.Id));
     }
 
     [Fact]
@@ -208,21 +227,85 @@ public sealed class SmartSearchReindexTests : IDisposable
     }
 
     [Fact]
-    public async Task A_walked_still_picture_extends_the_scene_before_its_moment_not_the_cameras_latest()
+    public async Task Walked_moments_extend_only_their_runs_scenes_up_to_the_moment_before_even_answered_out_of_order()
     {
-        DateTimeOffset at = Hour.AddMinutes(35);
-        var before = new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(30), Hour.AddMinutes(30), SceneTriggers.Interval, null, string.Empty, 100, Model, "2", at);
-        var latest = new Scene(_scenes.NewId(), Camera, Hour.AddMinutes(90), Hour.AddMinutes(90), SceneTriggers.Interval, null, string.Empty, 100, Model, "2", at);
-        Assert.True(_scenes.Add(before, SceneVector(at)));
-        Assert.True(_scenes.Add(latest, Unit(3)));
+        // One still picture all hour; an older scene of the same model sits in the 25 minutes' slot. The 20 minutes' moment is refused
+        // once, so it is answered after the later ones.
+        _runner.SameVector = true;
+        _runner.RefuseOnce = Hour.AddMinutes(20);
+        Scene old = OldScene(Hour.AddMinutes(25), 4, version: "2");
 
-        ReindexRun run = _reindex.Start(Camera, _module, at, at.AddMinutes(5), Admin);
+        ReindexRun run = _reindex.Start(Camera, _module, Hour, Hour.AddHours(1), Admin);
+        for (int i = 0; i < 40 && _jobs.Any(); i++)
+        {
+            await _dispatcher.PassAsync(CancellationToken.None);
+            await _dispatcher.IdleAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RetryAfter);
+        }
+
+        Assert.False(_jobs.Any());
+        Assert.Equal(12, _reindex.Find(run.Id)!.Done);
+        // The 25 minutes' moment never extended over the unread 20 (nor the older scene, which it replaced); the 20 minutes' extended the
+        // scene of the moment before it when it came.
+        Assert.Null(_scenes.Find(old.Id));
+        Assert.Equal(
+            [(Hour, Hour.AddMinutes(20)), (Hour.AddMinutes(25), Hour.AddMinutes(55))],
+            Scenes().Select(scene => (scene.From, scene.To)));
+    }
+
+    [Fact]
+    public async Task A_live_scene_never_extends_one_that_ended_longer_ago_than_an_interval_and_a_gap()
+    {
+        _runner.SameVector = true;
+        DateTimeOffset at = Hour.AddMinutes(100);
+        Scene old = OldScene(at.AddMinutes(-20), 4, version: "2");
+
+        _jobs.Enqueue(null, Camera, _module, Tier2Classes.Detection, at, at.AddMilliseconds(1), [at]);
+        await DrainAsync();
+        _jobs.Enqueue(null, Camera, _module, Tier2Classes.Detection, at.AddMinutes(5), at.AddMinutes(5).AddMilliseconds(1), [at.AddMinutes(5)]);
         await DrainAsync();
 
-        Assert.Equal(1, _reindex.Find(run.Id)!.Done);
-        Assert.Equal([before.Id, latest.Id], Scenes().Select(scene => scene.Id));
-        Assert.Equal(at, _scenes.Find(before.Id)!.To);
-        Assert.Equal(Hour.AddMinutes(90), _scenes.Find(latest.Id)!.To);
+        // 20 minutes is past the reach (5 minutes and 30 seconds by default): a scene of its own, which the next interval extends.
+        Assert.Equal(
+            [(old.From, old.To), (at, at.AddMinutes(5))],
+            Scenes().Select(scene => (scene.From, scene.To)));
+    }
+
+    [Fact]
+    public async Task The_walk_stops_before_the_cameras_last_live_scene()
+    {
+        await _scheduler.PassAsync(CancellationToken.None);
+        _logs.Time.Advance(TimeSpan.FromMinutes(5));
+        await _scheduler.PassAsync(CancellationToken.None);
+        DateTimeOffset live = Assert.Single(Ready()).Moments[0];
+
+        IReadOnlyList<SceneMoment> walked = _scheduler.Walk(_module, Camera, live.AddHours(-1), live.AddHours(1));
+
+        Assert.Equal(12, walked.Count);
+        Assert.True(walked.Max(moment => moment.At) < live);
+    }
+
+    [Fact]
+    public void A_camera_with_old_scenes_and_no_tracks_counts_as_stale()
+    {
+        OldScene(Hour.AddMinutes(5), 1);
+        OldScene(Hour.AddMinutes(70), 2, version: "2");
+
+        ReindexStaleModel stale = Assert.Single(_reindex.Stale(), model => model.Module == _module);
+
+        Assert.Equal((Model, "2", 1), (stale.Model, stale.ModelVersion, stale.Hours));
+        Assert.Equal((Camera, 1, 0), (stale.Cameras[0].Camera, stale.Cameras[0].Hours, stale.Cameras[0].Objects));
+    }
+
+    private Tier2QueuedJob[] Ready()
+    {
+        var jobs = new List<Tier2QueuedJob>();
+        while (_jobs.Ready() is { Count: > 0 } ready)
+        {
+            jobs.AddRange(ready.Select(each => _jobs.Claim(each.Id)!));
+        }
+
+        return [.. jobs];
     }
 
     [Fact]
@@ -306,9 +389,10 @@ public sealed class SmartSearchReindexTests : IDisposable
             Hour.AddMinutes(10).AddSeconds(20), _logs.Time.GetUtcNow())));
     }
 
-    private Scene OldScene(DateTimeOffset at, int axis)
+    /// <summary>A scene made at its moment (before any run), a minute long.</summary>
+    private Scene OldScene(DateTimeOffset at, int axis, string trigger = SceneTriggers.Interval, string version = "1")
     {
-        var scene = new Scene(_scenes.NewId(), Camera, at, at.AddMinutes(1), SceneTriggers.Interval, null, string.Empty, 100, Model, "1", at);
+        var scene = new Scene(_scenes.NewId(), Camera, at, at.AddMinutes(1), trigger, null, string.Empty, 100, Model, version, at);
         Assert.True(_scenes.Add(scene, Unit(axis)));
         return scene;
     }
@@ -347,6 +431,15 @@ public sealed class SmartSearchReindexTests : IDisposable
         /// <summary>Whether an object's answer finds nothing.</summary>
         public bool Empty { get; set; }
 
+        /// <summary>Whether a scene moment's answer holds no scene.</summary>
+        public bool SceneEmpty { get; set; }
+
+        /// <summary>Whether every scene is the same still picture.</summary>
+        public bool SameVector { get; set; }
+
+        /// <summary>A scene moment refused (busy) the first time it is asked for.</summary>
+        public DateTimeOffset? RefuseOnce { get; set; }
+
         public Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation)
         {
             lock (Ran)
@@ -356,7 +449,13 @@ public sealed class SmartSearchReindexTests : IDisposable
 
             var reply = new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 1 };
             DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(job.MomentsUnixMs.FirstOrDefault());
-            if (job.ObjectId.Length == 0)
+            if (RefuseOnce == at)
+            {
+                RefuseOnce = null;
+                return Task.FromResult(new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "busy" });
+            }
+
+            if (job.ObjectId.Length == 0 && !SceneEmpty)
             {
                 reply.Enrichments.Add(new WireEnrichment
                 {
@@ -365,12 +464,12 @@ public sealed class SmartSearchReindexTests : IDisposable
                     ModelVersion = "2",
                     ValueJson = "{}",
                     AtUnixMs = at.ToUnixTimeMilliseconds(),
-                    Vector = { SceneVector(at) },
+                    Vector = { SameVector ? Unit(4) : SceneVector(at) },
                     VectorModel = Model,
                     VectorModelVersion = "2",
                 });
             }
-            else if (!Empty)
+            else if (job.ObjectId.Length > 0 && !Empty)
             {
                 reply.Enrichments.Add(new WireEnrichment
                 {

@@ -1030,18 +1030,13 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
             UserName = user => services.GetRequiredService<AccountStore>().FindUser(user)?.Name,
-            // 1g Task 12 (D18): a module's reads are the rows of its results' kind; a module with scenes has them deleted in the range and
-            // its interval moments walked again.
+            // 1g Task 12 (D18): a module's reads are the rows of its results' kind; a module with scenes has its interval moments walked
+            // again (each answer replaces its slot's older interval scenes), and its scenes of an older model counted.
             KindOf = module => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
                 .FirstOrDefault(results => results.ModuleId == module)?.ReadKind,
             Walk = services.GetRequiredService<Tier2.SceneScheduler>().Walk,
-            ClearScenes = (module, camera, from, to) =>
-            {
-                foreach (AppearanceIngest scenes in services.GetRequiredService<IReadOnlyList<AppearanceIngest>>().Where(each => each.ModuleId == module))
-                {
-                    scenes.ClearScenes(camera, from, to);
-                }
-            },
+            SceneVersions = module => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
+                .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.Versions() ?? [],
         });
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),

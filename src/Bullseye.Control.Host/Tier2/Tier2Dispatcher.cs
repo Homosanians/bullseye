@@ -512,8 +512,9 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 _queue.Complete(job.Id);
-                // An empty answer leaves the object's rows unchanged, unless its module clears them on one (a re-index replaces).
-                bool unchanged = reply.Enrichments.Count == 0 && !(ResultsOf(job)?.EmptyReindexClears ?? false);
+                // Read again or unchanged by the module's word: an empty answer still clears an object of a module that replaces on one,
+                // and a scene moment whose answer wrote nothing keeps what it had.
+                bool unchanged = !(ResultsOf(job)?.ReadAgain(job, reply) ?? reply.Enrichments.Count > 0);
                 Reindex?.Settled(job, unchanged ? ReindexJobs.Unchanged : ReindexJobs.Done,
                     reply.Enrichments.Select(read => read.ModelVersion).FirstOrDefault(version => version.Length > 0));
                 break;

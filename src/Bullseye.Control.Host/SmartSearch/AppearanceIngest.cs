@@ -130,8 +130,25 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The module's reads are its attribute rows (D3), not rows of its tier-2 kind.</summary>
     public string? ReadKind => AttributeKind;
 
-    /// <summary>A re-index that found nothing clears the object's attributes and vectors (D18: re-index replaces).</summary>
-    public bool EmptyReindexClears => true;
+    /// <summary>
+    /// An object's answer replaced its rows even when it found nothing (D18: re-index replaces); a scene moment's only when it held a
+    /// scene vector. Either is let go, and counted unchanged, when made with masks the camera no longer has.
+    /// </summary>
+    public bool ReadAgain(Tier2QueuedJob job, Wire.Tier2Reply reply)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(reply);
+        if (MaskRevision?.Invoke(job.CameraId) is { } current && current != reply.MaskRevision)
+        {
+            return false;
+        }
+
+        return job.ObjectId is not null || SceneRead(reply) is not null;
+    }
+
+    /// <summary>A scene job's one scene enrichment with a vector; null when the answer holds none.</summary>
+    private static Wire.Enrichment? SceneRead(Wire.Tier2Reply reply) =>
+        reply.Enrichments.FirstOrDefault(read => read.Kind == SceneKind && read.Vector.Count > 0 && read.VectorModel.Length > 0);
 
     /// <summary>Whether the module is on for a camera, by camera and module id (the enqueuer's word). Without it, the module's switch alone.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
@@ -372,21 +389,22 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
-    /// Deletes the camera's scenes that start in [<paramref name="from"/>, <paramref name="to"/>) with their vectors, and the index drops
-    /// them (D18: a re-index walks them again, <see cref="ReindexJobs.ClearScenes"/>); returns how many. None without <see cref="Scenes"/>.
+    /// A walked moment's answer was written (D18): the camera's interval scenes made before the job was queued (before its run started)
+    /// that start in the moment's slot, [moment, moment + interval), go with their vectors, and the index drops them. Scenes of events,
+    /// motion or a picture change stay, with their event links.
     /// </summary>
-    public int ClearScenes(string cameraId, DateTimeOffset from, DateTimeOffset to)
+    private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job)
     {
-        ArgumentNullException.ThrowIfNull(cameraId);
-        if (Scenes is not { } scenes)
+        if (job.Moments.Count == 0 || IntervalOf(job.CameraId) is not { } interval || interval <= TimeSpan.Zero)
         {
-            return 0;
+            return;
         }
 
-        IReadOnlyList<string> gone = scenes.DeleteStartingIn(cameraId, from, to);
+        DateTimeOffset moment = job.Moments[0];
+        IReadOnlyList<string> gone = scenes.DeleteIntervalScenesIn(job.CameraId, moment, moment + interval, job.Enqueued);
         if (gone.Count == 0)
         {
-            return 0;
+            return;
         }
 
         try
@@ -399,25 +417,36 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         {
             ControlLog.VectorIndexNotRefreshed(_logger, error.GetType().Name);
         }
-
-        return gone.Count;
     }
+
+    /// <summary>The camera's settings, as the module reads them.</summary>
+    private EffectiveSettings SettingsOf(string cameraId) => _settings?.Resolve(cameraId).Settings ?? BuiltInDefaults.Settings;
+
+    /// <summary>The module's scene interval on the camera; null for a module without scenes.</summary>
+    private TimeSpan? IntervalOf(string cameraId) =>
+        _module.Scenes is { } block ? SceneScheduler.IntervalOf(block, SettingsOf(cameraId)) : null;
 
     /// <summary>
     /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
-    /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene
-    /// of the same model and version has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end
-    /// moves to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the
-    /// job's wall time and the revision of the masks its frame was masked with (the reply's); a scene of other masks is never extended. The scene's id is a digest of the job's, so a job tried again writes nothing twice.
+    /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene at or before the moment, of
+    /// the same model and version, ended no longer ago than the module's reach (<see cref="SceneScheduler.ExtendReachOf"/>: never across a
+    /// gap that was not read) and has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end moves
+    /// to this moment and nothing else is written; otherwise a new scene and its vector are written, with what made the job, the job's
+    /// wall time and the revision of the masks its frame was masked with (the reply's); a scene of other masks is never extended. The
+    /// scene's id is a digest of the job's, so a job tried again writes nothing twice.
+    /// <para>
+    /// A walked moment of a re-index (D18) extends only an interval scene its own run made (made after the job was queued), so it never
+    /// reaches into a slot still to be read; once written, it replaces the slot's older interval scenes (<see cref="ReplaceWalked"/>).
+    /// </para>
     /// </summary>
     private void Scene(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
-        if (Scenes is not { } scenes
-            || reply.Enrichments.FirstOrDefault(read => read.Kind == SceneKind && read.Vector.Count > 0 && read.VectorModel.Length > 0) is not { } read)
+        if (Scenes is not { } scenes || SceneRead(reply) is not { } read)
         {
             return;
         }
 
+        bool walked = job.Klass == Tier2Classes.Reindex;
         DateTimeOffset at = read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : job.Moments.Count > 0 ? job.Moments[0] : job.From;
         float[] vector = [.. read.Vector];
         string model = read.VectorModel, version = read.VectorModelVersion;
@@ -425,8 +454,10 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
-        // The latest scene at or before the moment: a re-index walks older hours (D18), whose scenes extend each other as the live ones do.
-        if (mayExtend && scenes.Latest(job.CameraId, model, version, at) is { } latest && latest.MaskRevision == reply.MaskRevision
+        TimeSpan reach = _module.Scenes is { } block ? SceneScheduler.ExtendReachOf(block, SettingsOf(job.CameraId)) : TimeSpan.Zero;
+        if (mayExtend && reach > TimeSpan.Zero && scenes.Latest(job.CameraId, model, version, at) is { } latest
+            && latest.To >= at - reach && latest.MaskRevision == reply.MaskRevision
+            && (!walked || (latest.Trigger == SceneTriggers.Interval && latest.Created >= job.Enqueued))
             && SceneExtendOf?.Invoke(model, version) is { } least
             && Embeddings?.ForOwner(SceneOwnerKind, latest.Id, VectorKind) is [{ } previous, ..]
             && SceneExtend.Extends(previous.Vector, vector, least))
@@ -436,26 +467,27 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
                 SceneOrigins?.Forget(job.Id);
                 SceneChanged?.Invoke(latest.Id);
             }
-
-            if (MasksChangedSince(job.CameraId, reply, out string masks))
+        }
+        else
+        {
+            var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
+                (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
+            if (scenes.Add(scene, vector))
             {
-                DropScenesOfOtherMasks(scenes, job.CameraId, masks);
+                SceneChanged?.Invoke(scene.Id);
             }
 
-            return;
+            SceneOrigins?.Forget(job.Id);
         }
 
-        var scene = new Scene(IdOf(job.Id, "scene"), job.CameraId, at, at, origin.Trigger, origin.EventId, reply.MaskRevision,
-            (long)Math.Round(Math.Max(0, reply.WallSeconds) * 1000), model, version, _time.GetUtcNow());
-        if (scenes.Add(scene, vector))
+        if (walked)
         {
-            SceneChanged?.Invoke(scene.Id);
+            ReplaceWalked(scenes, job);
         }
 
-        SceneOrigins?.Forget(job.Id);
-        if (MasksChangedSince(job.CameraId, reply, out string now))
+        if (MasksChangedSince(job.CameraId, reply, out string masks))
         {
-            DropScenesOfOtherMasks(scenes, job.CameraId, now);
+            DropScenesOfOtherMasks(scenes, job.CameraId, masks);
         }
     }
 

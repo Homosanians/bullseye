@@ -374,7 +374,7 @@ public sealed class ReindexTests : IDisposable
 
         public string ModuleId => Module;
 
-        public bool EmptyReindexClears => clears;
+        public bool ReadAgain(Tier2QueuedJob job, Tier2Reply reply) => clears || reply.Enrichments.Count > 0;
 
         public void Accept(Tier2QueuedJob job, Tier2Reply reply) => Accepted.Add((job.ObjectId, job.Klass));
     }

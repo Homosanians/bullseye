@@ -148,7 +148,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// The jobs the scheduler may choose from now: per camera, module and class, the one with the earliest enqueue time among those
-    /// queued or held whose not-before has come (SQLite takes the row's other columns from that row). The scheduler orders by class,
+    /// queued or held whose not-before has come, and of those the earliest window. The scheduler orders by class,
     /// module use and enqueue time, so within one group it would pick that job first anyway; later jobs of the group are offered once it
     /// has left the queue.
     /// </summary>
@@ -156,10 +156,15 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
+        // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
+        // moments are read in time order (1g Task 12), then the id.
         command.CommandText = """
-            SELECT id, camera_id, module, klass, min(enqueued_ms) FROM tier2_jobs
-            WHERE state IN ('queued', 'held') AND not_before_ms <= $now
-            GROUP BY camera_id, module, klass;
+            SELECT id, camera_id, module, klass, enqueued_ms FROM (
+                SELECT id, camera_id, module, klass, enqueued_ms,
+                    row_number() OVER (PARTITION BY camera_id, module, klass ORDER BY enqueued_ms, from_ms, id) AS n
+                FROM tier2_jobs
+                WHERE state IN ('queued', 'held') AND not_before_ms <= $now)
+            WHERE n = 1;
             """;
         command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
         using SqliteDataReader reader = command.ExecuteReader();

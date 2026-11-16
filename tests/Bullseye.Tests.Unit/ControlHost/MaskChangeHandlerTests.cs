@@ -211,7 +211,6 @@ public sealed class MaskChangeHandlerTests : IDisposable
             registry.All, _harness.Time)
         {
             Walk = scheduler.Walk,
-            ClearScenes = (_, camera, from, to) => _appearance.ClearScenes(camera, from, to),
         };
         using var handler = new MaskChangeHandler(_appearance, _harness.Database, _masks.Set, _harness.Time, _harness.Loggers)
         {

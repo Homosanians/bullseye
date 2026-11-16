@@ -18,10 +18,10 @@ public interface ITier2Results
     string? ReadKind => null;
 
     /// <summary>
-    /// Whether a re-index answer that found nothing still replaces the object's rows, clearing them (1g Task 12), so it is counted read
-    /// again; false when the object keeps its rows, counted unchanged.
+    /// Whether a done re-index job's answer, once <see cref="Accept"/> took it, replaced what the job's object or moment held, so it is
+    /// counted read again; false when it was left as it was, counted unchanged (1g Task 12). By default, whether the answer read anything.
     /// </summary>
-    bool EmptyReindexClears => false;
+    bool ReadAgain(Tier2QueuedJob job, Wire.Tier2Reply reply) => reply?.Enrichments.Count > 0;
 
     /// <summary>Stores a done job's answer.</summary>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The log could not be written: the job is tried again, its attempt counted.</exception>

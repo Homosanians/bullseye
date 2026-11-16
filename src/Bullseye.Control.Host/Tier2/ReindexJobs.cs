@@ -35,6 +35,12 @@ public sealed record ReindexRun(
     string RequestedBy,
     DateTimeOffset Requested);
 
+/// <summary>
+/// One camera's scenes of one hour (its start, UTC) whose vectors are of one model and version, and when the newest of them was made
+/// (1g D18): what <see cref="ReindexJobs.Stale"/> counts scenes by.
+/// </summary>
+public sealed record SceneVersionHour(string Camera, DateTimeOffset Hour, string Model, string ModelVersion, DateTimeOffset Made);
+
 /// <summary>One camera's hours holding a read of an older model than the module's newest: how many hours, and how many tracks in them.</summary>
 public sealed record ReindexStaleCamera(string Camera, int Hours, int Objects);
 
@@ -57,9 +63,10 @@ public sealed record ReindexStaleModel(string Module, string? Model, string? Mod
 /// <item>A done job replaces the object's rows of the module's kind (<see cref="EnrichmentStore.Replace"/>, by the module's results);
 /// a job whose footage is gone leaves them and is counted (<see cref="Settled"/>).</item>
 /// <item>Cancelling removes the run's jobs, the one running too: what that one reads is let go, so only finished objects are replaced.</item>
-/// <item>A module that declares scenes (1g D18): the run's scenes that start in the range are deleted (<see cref="ClearScenes"/>) and its
-/// interval moments walked again (<see cref="Walk"/>), one <c>reindex</c> job each with no object, on the cameras where the walk gives
-/// any; a camera it gives none keeps its scenes. A moment whose footage is gone is counted gone like an object.</item>
+/// <item>A module that declares scenes (1g D18): its interval moments in the range are walked again (<see cref="Walk"/>), one
+/// <c>reindex</c> job each with no object, read in time order. A moment's answer replaces the interval scenes made before the run in its
+/// slot (the module's results do it); a moment whose footage is gone, that failed or was cancelled keeps them, as an object keeps its
+/// rows. Scenes made by events, motion or a picture change are never replaced.</item>
 /// <item>A module's reads are the rows of its results' <see cref="ITier2Results.ReadKind"/> (its tier-2 kind when none) that a tier-2
 /// job wrote (<see cref="Tier2Tracks.Source"/>): what a track wrote itself, such as a direction, names no model of the module.</item>
 /// <item>A model change does not start a run by itself; <see cref="Stale"/> counts the hours holding an older version (owner).</item>
@@ -122,10 +129,10 @@ public sealed class ReindexJobs
     public Func<string, string?, DateTimeOffset, DateTimeOffset, IReadOnlyList<SceneMoment>>? Walk { get; init; }
 
     /// <summary>
-    /// Deletes a module's scenes of a camera that start in the range, with their vectors, before they are walked again: by module id,
-    /// camera, from and to. Without it, none are deleted.
+    /// A module's scene vectors by camera, hour, model and version, with when the newest of each was made, by module id (its scene
+    /// store's): <see cref="Stale"/> counts the hours holding scenes of an older model. Without it, none.
     /// </summary>
-    public Action<string, string, DateTimeOffset, DateTimeOffset>? ClearScenes { get; init; }
+    public Func<string, IReadOnlyList<SceneVersionHour>>? SceneVersions { get; init; }
 
     /// <summary>The name of whoever asked for a run, as it is shown: the user's name, their id when it is gone, or the system.</summary>
     public string RequesterName(ReindexRun run)
@@ -167,7 +174,7 @@ public sealed class ReindexJobs
             ? [.. walk(module, cameraId, from, to).Where(scene => ModuleOn?.Invoke(scene.Camera, module) ?? true)]
             : [];
         jobs.AddRange(scenes.Select(scene => new Tier2NewJob(null, scene.Camera, module, Tier2Classes.Reindex, scene.At, scene.At.AddMilliseconds(1), [scene.At], id)));
-        (_, string? version) = Newest(module, kind);
+        string? version = Newest(module, kind).Version ?? NewestScene(SceneVersions?.Invoke(module) ?? []).Version;
         var run = new ReindexRun(id, cameraId ?? ReadGrant.AnyCamera, module, from, to, version ?? string.Empty, jobs.Count == 0 ? Done : Queued, jobs.Count, 0, 0, 0, 0,
             requester.UserId ?? System, now);
 
@@ -175,12 +182,6 @@ public sealed class ReindexJobs
         // row is never there without its jobs, so nobody reading it in between finds it done with nothing left. A job settled before
         // the row is written counts on nothing; the run's total still says it was there.
         Issue(run, requester, reissue: false);
-        // The scenes walked again go before their jobs are queued, so none of the new ones is deleted.
-        foreach (string camera in scenes.Select(scene => scene.Camera).Distinct(StringComparer.Ordinal))
-        {
-            ClearScenes?.Invoke(module, camera, from, to);
-        }
-
         _queue.EnqueueAll(jobs);
         _control.Write((connection, transaction) =>
         {
@@ -214,8 +215,7 @@ public sealed class ReindexJobs
 
     /// <summary>
     /// Cancels a run: its jobs leave the queue, the running one too, whose answer is then let go. Objects already read stay replaced, the
-    /// rest keep their rows. Scenes were deleted when the run started: only the moments already read have scenes again, until another run
-    /// walks the rest. A finished run is returned as it is; null when there is none.
+    /// rest keep their rows, and the scene moments not read keep their scenes. A finished run is returned as it is; null when there is none.
     /// </summary>
     public ReindexRun? Cancel(string id)
     {
@@ -301,8 +301,9 @@ public sealed class ReindexJobs
     }
 
     /// <summary>
-    /// Per module with tier-2 work, the hours holding reads of a model other than its newest (D15: a model change does not re-index by
-    /// itself; the Intelligence page shows this count).
+    /// Per module with tier-2 work, the hours holding reads of a model other than its newest, and the hours holding scenes whose vector
+    /// is of another model than its newest scene's (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows
+    /// this count). The model named is its reads' newest, its scenes' when it has no reads.
     /// </summary>
     public IReadOnlyList<ReindexStaleModel> Stale()
     {
@@ -311,37 +312,56 @@ public sealed class ReindexJobs
         {
             string kind = KindOf?.Invoke(module.Id) ?? module.Tier2!.Kind;
             (string? model, string? version) = Newest(module.Id, kind);
-            if (model is null || version is null)
+            IReadOnlyList<SceneVersionHour> sceneHours = module.Scenes is not null ? SceneVersions?.Invoke(module.Id) ?? [] : [];
+            (string? sceneModel, string? sceneVersion) = NewestScene(sceneHours);
+            if ((model ?? sceneModel) is null)
             {
                 models.Add(new ReindexStaleModel(module.Id, null, null, 0, []));
                 continue;
             }
 
-            using SqliteConnection connection = _logs.Connect();
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT o.camera_id, count(DISTINCT o.start_ms / 3600000), count(DISTINCT o.id)
-                FROM enrichments e JOIN objects o ON o.id = e.object_id
-                WHERE e.module = $module AND e.kind = $kind AND e.source = $source AND (e.model <> $model OR e.model_version <> $version)
-                GROUP BY o.camera_id ORDER BY o.camera_id;
-                """;
-            command.Parameters.AddWithValue("$module", module.Id);
-            command.Parameters.AddWithValue("$kind", kind);
-            command.Parameters.AddWithValue("$model", model);
-            command.Parameters.AddWithValue("$version", version);
-            command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
-            using SqliteDataReader reader = command.ExecuteReader();
-            var cameras = new List<ReindexStaleCamera>();
-            while (reader.Read())
+            var hours = new SortedDictionary<string, (HashSet<long> Hours, int Objects)>(StringComparer.Ordinal);
+            (HashSet<long> Hours, int Objects) Of(string camera) =>
+                hours.TryGetValue(camera, out var held) ? held : hours[camera] = ([], 0);
+            if (model is not null && version is not null)
             {
-                cameras.Add(new ReindexStaleCamera(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2)));
+                using SqliteConnection connection = _logs.Connect();
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = """
+                    SELECT o.camera_id, o.start_ms / 3600000, count(DISTINCT o.id)
+                    FROM enrichments e JOIN objects o ON o.id = e.object_id
+                    WHERE e.module = $module AND e.kind = $kind AND e.source = $source AND (e.model <> $model OR e.model_version <> $version)
+                    GROUP BY o.camera_id, o.start_ms / 3600000;
+                    """;
+                command.Parameters.AddWithValue("$module", module.Id);
+                command.Parameters.AddWithValue("$kind", kind);
+                command.Parameters.AddWithValue("$model", model);
+                command.Parameters.AddWithValue("$version", version);
+                command.Parameters.AddWithValue("$source", Tier2Tracks.Source);
+                using SqliteDataReader reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    (HashSet<long> held, int objects) = Of(reader.GetString(0));
+                    held.Add(reader.GetInt64(1));
+                    hours[reader.GetString(0)] = (held, objects + reader.GetInt32(2));
+                }
             }
 
-            models.Add(new ReindexStaleModel(module.Id, model, version, cameras.Sum(camera => camera.Hours), cameras));
+            foreach (SceneVersionHour scene in sceneHours.Where(scene => scene.Model != sceneModel || scene.ModelVersion != sceneVersion))
+            {
+                Of(scene.Camera).Hours.Add(scene.Hour.ToUnixTimeMilliseconds() / 3_600_000);
+            }
+
+            List<ReindexStaleCamera> cameras = [.. hours.Select(each => new ReindexStaleCamera(each.Key, each.Value.Hours.Count, each.Value.Objects))];
+            models.Add(new ReindexStaleModel(module.Id, model ?? sceneModel, model is not null ? version : sceneVersion, cameras.Sum(camera => camera.Hours), cameras));
         }
 
         return models;
     }
+
+    /// <summary>The model and version of the newest scene vector made; none without scenes.</summary>
+    private static (string? Model, string? Version) NewestScene(IReadOnlyList<SceneVersionHour> scenes) =>
+        scenes.Count == 0 ? (null, null) : scenes.MaxBy(scene => scene.Made) is { } newest ? (newest.Model, newest.ModelVersion) : (null, null);
 
     /// <summary>
     /// Deletes the finished and cancelled runs asked for more than <paramref name="kept"/> ago (the event log's days: their tracks are
