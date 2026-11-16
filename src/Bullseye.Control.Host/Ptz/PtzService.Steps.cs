@@ -156,7 +156,10 @@ public sealed partial class PtzService
         /// <summary>Whether <paramref name="need"/> is left: a later stage that would not fit is left to the next click rather than cut.</summary>
         public bool Fits(TimeSpan need) => Left >= need;
 
-        /// <summary>"steps" while a checked step waits for its verdict, "pulse" while a pulse does; null otherwise.</summary>
+        /// <summary>
+        /// "landing" while a checked step is sent and not answered yet, "steps" while one that landed waits for its verdict, "pulse" while a pulse does; null
+        /// otherwise (before anything was sent).
+        /// </summary>
         public string? Pending { get; set; }
 
         public PtzStepsRecord Seen { get; set; } = new();
@@ -166,16 +169,17 @@ public sealed partial class PtzService
         /// <summary>Whether a move went to the camera: a chain cut after one says the camera took it.</summary>
         public bool Moved { get; set; }
 
-        /// <summary>How long this click's last step took to send (<see cref="PtzOptions.SendTimeout"/> when it was not answered); null before one.</summary>
+        /// <summary>How long this click's last step took to land (its answer); null before one.</summary>
         public TimeSpan? SendTook { get; set; }
     }
 
     /// <summary>
-    /// The chain itself, inside the caller's script (<paramref name="moved"/> is told each move), bounded by <paramref name="budget"/> (2026-11-16): a chain cut
-    /// by it answers what it saw instead of a 504, and a step it sent and had not judged yet counts as missed once, so that clicks on a slow camera still move on
-    /// to the pulses. <paramref name="always"/> checks every move whatever the record says, and starts from the steps: the self-test's check.
+    /// The chain itself, inside the caller's script (<paramref name="moved"/> is told each move, <paramref name="mayStillLand"/> a pulse it gave up on), bounded
+    /// by <paramref name="budget"/> (2026-11-16): a chain cut by it answers what it saw instead of a 504, and a step that landed and had not been judged yet counts
+    /// as missed once, so that clicks on a slow camera still move on to the pulses; a step still unanswered is no verdict. <paramref name="always"/> checks every
+    /// move whatever the record says, and starts from the steps: the self-test's check.
     /// </summary>
-    private async Task<PtzActionResult> ClickChainAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, double x, double y, double? zoomStep, bool always, TimeSpan budget, Action moved, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> ClickChainAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, double x, double y, double? zoomStep, bool always, TimeSpan budget, Action moved, Action<Task>? mayStillLand, CancellationToken cancellationToken)
     {
         var run = new ClickRun(budget > TimeSpan.Zero ? budget : TimeSpan.Zero);
         using var limit = new CancellationTokenSource(run.Left > TimeSpan.Zero ? run.Left : TimeSpan.Zero, TimeProvider.System);
@@ -183,7 +187,7 @@ public sealed partial class PtzService
         long begun = ResetsOf(camera.Id);
         try
         {
-            return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, () => { run.Moved = true; moved(); }, linked.Token).ConfigureAwait(false);
+            return await ClickChainCoreAsync(camera, caps, ptz, x, y, zoomStep, always, run, begun, () => { run.Moved = true; moved(); }, mayStillLand, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -191,14 +195,22 @@ public sealed partial class PtzService
         }
     }
 
-    /// <summary>What a chain cut by its budget answers and keeps: a step not yet judged is missed once (twice is ignored); a pulse not yet judged is no verdict.</summary>
+    /// <summary>
+    /// What a chain cut by its budget answers and keeps: a step that landed and was not judged yet is missed once (twice is ignored); one the camera has not
+    /// answered yet, and a pulse not yet judged, are no verdict.
+    /// </summary>
     private PtzActionResult ChainCut(string cameraId, PtzNode node, ClickRun run, long begun)
     {
         switch (run.Pending)
         {
+            case "landing":
+                // A slow answer alone is not a miss (2026-11-16 review): the step may still land and turn the camera.
+                return new PtzActionResult(true, false, "The camera has not answered the move yet, so it was not checked. It may still turn.", Method: run.Method);
+
             case "steps":
             {
-                // No evidence it turned in the time a click has: a miss, as a step seen not to turn is; one a click, as a step and its retry missing are.
+                // It landed and was not seen to turn in the time a click has: a miss, as a step seen not to turn is; one a click, as a step and its retry missing
+                // are.
                 PtzStepsRecord seen = run.Seen;
                 bool twice = seen.StepsMissed >= 1;
                 PtzStepsRecord kept = twice
@@ -222,7 +234,7 @@ public sealed partial class PtzService
 
     private const string PulseApproximate = "The camera turned for a moment toward the point: its steps do not turn it, so how far it goes is approximate.";
 
-    private async Task<PtzActionResult> ClickChainCoreAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, double x, double y, double? zoomStep, bool always, ClickRun run, long begun, Action moved, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> ClickChainCoreAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, double x, double y, double? zoomStep, bool always, ClickRun run, long begun, Action moved, Action<Task>? mayStillLand, CancellationToken cancellationToken)
     {
         string id = camera.Id;
         PtzNode node = ptz.Node;
@@ -252,20 +264,26 @@ public sealed partial class PtzService
             bool check = always || seen.Steps != PtzStepVerdict.Works || (seen.WorkingStep is { } known && known != kind);
             double expected = Math.Max(Math.Abs(x - 0.5), Math.Abs(0.5 - y));
             MoveCheck? before = check ? await BeginCheckAsync(id, ptz, caps, cancellationToken).ConfigureAwait(false) : null;
-            run.Pending = before is null ? null : "steps";
+            run.Pending = before is null ? null : "landing";
             long sendBegan = System.Diagnostics.Stopwatch.GetTimestamp();
-            (PtzActionResult result, bool answered) = await RealStepAsync(camera, caps, ptz, kind, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+            (PtzActionResult result, Task? late) = await RealStepAsync(camera, caps, ptz, kind, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
             run.Method = result.Method;
-            run.SendTook = answered ? System.Diagnostics.Stopwatch.GetElapsedTime(sendBegan) : options.SendTimeout;
             if (before is null)
             {
                 return result;
             }
 
-            (bool? turned, string by) = await TurnedAsync(id, ptz, before, StepWait(caps), expected, cancellationToken).ConfigureAwait(false);
+            // A step is judged once it landed (2026-11-16 review): a camera that answers late takes the move late, and a check before then would see nothing, or
+            // credit a retry with this step's turn. A step whose answer failed after it was given up on may or may not have landed: no verdict.
+            if (!await LandedAsync(late, cancellationToken).ConfigureAwait(false))
+            {
+                return result;
+            }
 
-            // A step the camera did not answer in time and that nothing saw turn is a miss (2026-11-16); one seen to turn works, however late it answered.
-            turned = Credible(turned, by, caps) ?? (answered ? null : false);
+            run.SendTook = System.Diagnostics.Stopwatch.GetElapsedTime(sendBegan);
+            run.Pending = "steps";
+            (bool? turned, string by) = await TurnedAsync(id, ptz, before, StepWait(caps), expected, cancellationToken).ConfigureAwait(false);
+            turned = Credible(turned, by, caps);
             if (turned is null)
             {
                 // Without a position that changes and without a picture that can tell, the box cannot see "not moved": the node is trusted, as before.
@@ -295,21 +313,29 @@ public sealed partial class PtzService
 
                 MoveCheck again = await BeginCheckAsync(id, ptz, caps, cancellationToken).ConfigureAwait(false);
                 PtzActionResult retried;
-                bool answeredAgain;
+                Task? lateAgain;
+                long againBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+                run.Pending = "landing";
                 try
                 {
-                    long againBegan = System.Diagnostics.Stopwatch.GetTimestamp();
-                    (retried, answeredAgain) = await RealStepAsync(camera, caps, ptz, other, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
+                    (retried, lateAgain) = await RealStepAsync(camera, caps, ptz, other, x, y, zoomStep, moved, cancellationToken).ConfigureAwait(false);
                     run.Method = retried.Method;
-                    run.SendTook = answeredAgain ? System.Diagnostics.Stopwatch.GetElapsedTime(againBegan) : options.SendTimeout;
                 }
                 catch (PtzProblemException refused) when (refused.Status == StatusCodes.Status422UnprocessableEntity)
                 {
+                    run.Pending = "steps";
                     break;
                 }
 
+                if (!await LandedAsync(lateAgain, cancellationToken).ConfigureAwait(false))
+                {
+                    return retried;
+                }
+
+                run.SendTook = System.Diagnostics.Stopwatch.GetElapsedTime(againBegan);
+                run.Pending = "steps";
                 (bool? turnedAgain, string againBy) = await TurnedAsync(id, ptz, again, StepWait(caps), expected, cancellationToken).ConfigureAwait(false);
-                turnedAgain = Credible(turnedAgain, againBy, caps) ?? (answeredAgain ? null : false);
+                turnedAgain = Credible(turnedAgain, againBy, caps);
                 if (turnedAgain == true)
                 {
                     Keep(id, seen with { Steps = PtzStepVerdict.Works, WorkingStep = other, StepsMissed = 0, SeenBy = againBy }, begun, "steps", againBy, "turned");
@@ -346,24 +372,26 @@ public sealed partial class PtzService
             return new PtzActionResult(true, true, "The point is the middle of the picture already.", Method: "pulse");
         }
 
-        if (route == PtzStepRoute.Steps && !run.Fits((run.SendTook ?? options.SendTimeout) + plan.Length))
+        const string Approximate = PulseApproximate;
+        bool checkPulse = always || seen.Pulses != PtzStepVerdict.Works;
+        TimeSpan pulseDelay = caps.Response?.ContinuousDelay ?? AutotrackFigures.CommandDelay;
+        TimeSpan pulseNeeds = (run.SendTook ?? options.SendTimeout) + plan.Length + (checkPulse ? pulseDelay + options.PictureLimit : TimeSpan.Zero);
+        if (route == PtzStepRoute.Steps && !run.Fits(pulseNeeds))
         {
-            // The steps took this click's time (a slow camera): the pulse is the next click's. Its send is reckoned as long as this click's steps took, and its
-            // stop is not counted: a pulse the budget cuts is still stopped (the click's script leaves room for it), and its check is then no verdict.
+            // The steps took this click's time (a slow camera): the pulse is the next click's. Its send is reckoned as long as this click's steps took to land,
+            // and its check as long as a picture may take; its stop is not counted: a pulse the budget cuts is still stopped, and its check is then no verdict.
             return new PtzActionResult(true, false, "The camera took the move but did not turn. The next click tries short turns instead.", Method: run.Method);
         }
 
-        const string Approximate = PulseApproximate;
-        bool checkPulse = always || seen.Pulses != PtzStepVerdict.Works;
         MoveCheck? start = checkPulse ? await BeginCheckAsync(id, ptz, caps, cancellationToken).ConfigureAwait(false) : null;
         run.Pending = "pulse";
         run.Method = "pulse";
-        await SendPulseAsync(id, ptz, plan, cancellationToken).ConfigureAwait(false);
+        await SendPulseAsync(id, ptz, plan, mayStillLand, cancellationToken).ConfigureAwait(false);
         moved();
         if (start is not null)
         {
             double expected = Math.Max(Math.Abs(plan.PanImageSpeed), Math.Abs(plan.TiltImageSpeed)) * plan.Length.TotalSeconds;
-            (bool? turned, string by) = await TurnedAsync(id, ptz, start, caps.Response?.ContinuousDelay ?? AutotrackFigures.CommandDelay, expected, cancellationToken).ConfigureAwait(false);
+            (bool? turned, string by) = await TurnedAsync(id, ptz, start, pulseDelay, expected, cancellationToken).ConfigureAwait(false);
 
             // "Nothing turns it" takes click to move and Follow away, so it needs strong evidence, twice: the picture, or a position the test found changes.
             turned = Credible(turned, by, caps);
@@ -411,10 +439,10 @@ public sealed partial class PtzService
     private static TimeSpan StepWait(PtzCapabilities caps) => caps.Response?.StepTime ?? AutotrackFigures.StepTime;
 
     /// <summary>
-    /// The camera's step of <paramref name="kind"/> to the point, inside the caller's script, and whether the camera answered it within
-    /// <see cref="PtzOptions.SendTimeout"/>: one that did not is given up on and counts as sent (it may be moving), as the camera loop's moves are.
+    /// The camera's step of <paramref name="kind"/> to the point, inside the caller's script, and the send still open when the camera did not answer it within
+    /// <see cref="PtzOptions.SendTimeout"/> (null when it did): one given up on counts as sent, and may still land.
     /// </summary>
-    private async Task<(PtzActionResult Result, bool Answered)> RealStepAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, PtzStepKind kind, double x, double y, double? zoomStep, Action moved, CancellationToken cancellationToken)
+    private async Task<(PtzActionResult Result, Task? Late)> RealStepAsync(CameraRecord camera, PtzCapabilities caps, IPtz ptz, PtzStepKind kind, double x, double y, double? zoomStep, Action moved, CancellationToken cancellationToken)
     {
         string cameraId = camera.Id;
         if (kind == PtzStepKind.Absolute)
@@ -429,7 +457,8 @@ public sealed partial class PtzService
             ?? throw PtzProblemException.Unsupported("This camera can't center on a point", "It has no relative move for pan and tilt.");
         (double centerPan, double centerTilt) = AxesOf(cameraId).Apply(plan.Pan, plan.Tilt);
         ControlLog.PtzStepSent(_logger, cameraId, "relative", centerPan, centerTilt, plan.Zoom, plan.Fov ? PtzMessages.PanTiltFovSpace : node.RelativePanTiltSpace ?? PtzMessages.PanTiltTranslationGeneric);
-        bool answered = await SendBoundedAsync(cameraId, "relative", token => ptz.RelativeMoveAsync(new PtzRelativeMove(centerPan, centerTilt, plan.Zoom, plan.Fov), token), cancellationToken).ConfigureAwait(false);
+        Task sending = StartSend(cameraId, token => ptz.RelativeMoveAsync(new PtzRelativeMove(centerPan, centerTilt, plan.Zoom, plan.Fov), token));
+        bool answered = await AnsweredInTimeAsync(cameraId, "relative", sending, cancellationToken).ConfigureAwait(false);
         moved();
         string how = plan.Fov
             ? "The move used the camera's field-of-view space."
@@ -441,33 +470,57 @@ public sealed partial class PtzService
             how += " This camera has no relative zoom, so the zoom step was left out.";
         }
 
-        return (new PtzActionResult(true, false, how, Method: plan.Method), answered);
+        return (new PtzActionResult(true, false, how, Method: plan.Method), answered ? null : sending);
     }
 
     /// <summary>
-    /// A move to the camera inside a script, waited for no longer than <see cref="PtzOptions.SendTimeout"/> (real time, as the click's checks): a camera that
-    /// holds its answer (the fence camera held a step's for seconds, 2026-11-16) is given up on and the move counts as sent, as the camera loop's are
-    /// (<see cref="PtzCameraActor"/>), and the session is kept. False when it did not answer in time.
+    /// A move sent to the camera inside a script, bounded by <see cref="PtzOptions.CallLimit"/> alone: the caller waits for its answer no longer than
+    /// <see cref="PtzOptions.SendTimeout"/> (<see cref="AnsweredInTimeAsync"/>), but the send itself is never cut short there, so that a camera that takes it
+    /// late (the fence camera answered a step 6 to 9 s late, 2026-11-16) is known to have landed it when it answers.
     /// </summary>
-    private async Task<bool> SendBoundedAsync(string cameraId, string kind, Func<CancellationToken, Task> send, CancellationToken cancellationToken)
+    private Task StartSend(string cameraId, Func<CancellationToken, Task> send)
     {
-        using var quiet = new CancellationTokenSource();
-        Task sending = CallAsync(cameraId, PtzOperation.Center, send, quiet.Token);
+        Task sending = CallAsync(cameraId, PtzOperation.Center, send, CancellationToken.None);
+        _ = sending.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return sending;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="sending"/> was answered within <see cref="PtzOptions.SendTimeout"/> (real time, as the click's checks): one that was not is given
+    /// up on and counts as sent, as the camera loop's moves are (<see cref="PtzCameraActor"/>). A refusal within it is thrown, as before.
+    /// </summary>
+    private async Task<bool> AnsweredInTimeAsync(string cameraId, string kind, Task sending, CancellationToken cancellationToken)
+    {
         try
         {
             await sending.WaitAsync(options.SendTimeout, TimeProvider.System, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        catch (TimeoutException)
         {
-            await quiet.CancelAsync().ConfigureAwait(false);
-            _ = sending.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            if (error is not TimeoutException)
-            {
-                throw;
-            }
-
             ControlLog.PtzMoveUnanswered(_logger, cameraId, kind, (long)options.SendTimeout.TotalMilliseconds);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Waits for a move given up on (<paramref name="late"/>; null: it was answered) to land: true once the camera answered it, false when its answer failed
+    /// (whether it landed is then unknown). The click's budget bounds the wait.
+    /// </summary>
+    private static async Task<bool> LandedAsync(Task? late, CancellationToken cancellationToken)
+    {
+        if (late is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            await late.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
             return false;
         }
     }
@@ -483,9 +536,11 @@ public sealed partial class PtzService
 
     /// <summary>
     /// One pulse inside the caller's script: the continuous move (the person's axis corrections applied, as for every move), the pulse's length, and a stop.
-    /// A script stopped under it (a person's move, a stop) ends it there: their command takes the camera, and the camera's own timeout bounds the move.
+    /// A script stopped under it (a person's move, a stop) ends it there: their command takes the camera, and the camera's own timeout bounds the move. A pulse
+    /// the camera takes late (2026-11-16 review) is timed from when it landed, and stopped then; one still unanswered when the script gives up is handed to the
+    /// camera loop (<paramref name="mayStillLand"/>), which stops the camera once more when it lands.
     /// </summary>
-    private async Task SendPulseAsync(string cameraId, IPtz ptz, PtzPulsePlan plan, CancellationToken cancellationToken)
+    private async Task SendPulseAsync(string cameraId, IPtz ptz, PtzPulsePlan plan, Action<Task>? mayStillLand, CancellationToken cancellationToken)
     {
         PtzNode node = ptz.Node;
         (double pan, double tilt) = AxesOf(cameraId).Apply(plan.Pan, plan.Tilt);
@@ -493,12 +548,26 @@ public sealed partial class PtzService
         double sentTilt = Scale(tilt, node.ContinuousTilt ?? node.ContinuousPan);
         ControlLog.PtzPulseSent(_logger, cameraId, sentPan, sentTilt, (long)plan.Length.TotalMilliseconds);
 
-        // The pulse's length counts from its send: a camera that holds the answer is moving meanwhile (2026-11-16), and its stop must not come late.
-        long sent = System.Diagnostics.Stopwatch.GetTimestamp();
-        await SendBoundedAsync(cameraId, "pulse", call => ptz.ContinuousMoveAsync(sentPan, sentTilt, 0, plan.Length, call), cancellationToken).ConfigureAwait(false);
+        long from = System.Diagnostics.Stopwatch.GetTimestamp();
+        Task sending = StartSend(cameraId, call => ptz.ContinuousMoveAsync(sentPan, sentTilt, 0, plan.Length, call));
         try
         {
-            TimeSpan left = plan.Length - System.Diagnostics.Stopwatch.GetElapsedTime(sent);
+            if (!await AnsweredInTimeAsync(cameraId, "pulse", sending, cancellationToken).ConfigureAwait(false))
+            {
+                // Not answered: the camera may not have taken it yet, and turns from when it does. A stop now would come before it.
+                try
+                {
+                    await sending.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    // Its answer failed: whether it landed is unknown; the stop below and the camera's own timeout end it.
+                }
+
+                from = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+
+            TimeSpan left = plan.Length - System.Diagnostics.Stopwatch.GetElapsedTime(from);
             if (left > TimeSpan.Zero)
             {
                 await options.Pause(left, cancellationToken).ConfigureAwait(false);
@@ -517,6 +586,11 @@ public sealed partial class PtzService
             catch (Exception failure) when (failure is PtzProblemException or OperationCanceledException)
             {
                 ControlLog.PtzStopFailed(_logger, cameraId, failure is PtzProblemException problem ? problem.Type : "no answer in time");
+            }
+
+            if (!sending.IsCompleted)
+            {
+                mayStillLand?.Invoke(sending);
             }
         }
     }
@@ -538,7 +612,7 @@ public sealed partial class PtzService
 
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken, yieldsToMoves: true).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, script.Token).ConfigureAwait(false);
-        await SendPulseAsync(cameraId, ptz, plan, script.Token).ConfigureAwait(false);
+        await SendPulseAsync(cameraId, ptz, plan, script.MayStillLand, script.Token).ConfigureAwait(false);
         script.Moved();
         return new PtzActionResult(true, false, "The camera turned for a moment.", Method: "pulse");
     }
@@ -679,9 +753,6 @@ public sealed partial class PtzService
     /// Whether the live picture turned since <paramref name="earlier"/>, after <paramref name="wait"/> more (real time: the picture comes from real frames);
     /// null when no newer picture came within <see cref="PtzOptions.PictureLimit"/> or the two cannot be compared.
     /// </summary>
-    /// <summary>How many polls the zoom curve measurement waits for a picture fresh enough (about three seconds on a real box).</summary>
-    private const int PictureTries = 10;
-
     private async Task<bool?> PictureVerdictAsync(string cameraId, PictureSample earlier, TimeSpan wait, CancellationToken cancellationToken, double? expectedShare = null)
     {
         if (wait > TimeSpan.Zero)

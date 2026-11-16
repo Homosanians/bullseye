@@ -114,7 +114,7 @@ public partial class PtzApiTests
     private static async Task<JsonElement> ClickAsync(StepRig rig, string camera = "gate", double x = 0.8, double y = 0.5, HttpStatusCode expected = HttpStatusCode.OK)
     {
         using HttpResponseMessage response = await rig.Client.PostAsJsonAsync($"api/v1/devices/{camera}/ptz/center", new { x, y });
-        Assert.Equal(expected, response.StatusCode);
+        Assert.True(expected == response.StatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return await JsonAsync(response);
     }
 

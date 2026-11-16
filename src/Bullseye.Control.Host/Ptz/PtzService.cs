@@ -524,6 +524,53 @@ public sealed partial class PtzService(
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         await LeaseAsync(cameraId, holder, priority, cancellationToken).ConfigureAwait(false);
+
+        // A click on a slow camera can outlast its lease (a manual one is 15 s, autotrack's 5 s): it is renewed while the click runs, so that the camera is not
+        // let go of under it (2026-11-16 review).
+        using var renewing = new CancellationTokenSource();
+        Task renewal = RenewWhileAsync(cameraId, holder, priority, renewing.Token);
+        try
+        {
+            return await CenterLeasedAsync(camera, caps, x, y, zoomStep, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await renewing.CancelAsync().ConfigureAwait(false);
+            await renewal.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>How often a lease of <paramref name="life"/> is renewed while a long command holds it: three times a life, so that one late renewal does not lose it.</summary>
+    public static TimeSpan LeaseRenewal(TimeSpan life) => life / 3;
+
+    /// <summary>Renews <paramref name="holder"/>'s lease every <see cref="LeaseRenewal"/> while it is still theirs, until <paramref name="stop"/>; never throws.</summary>
+    private async Task RenewWhileAsync(string cameraId, PtzHolder holder, int priority, CancellationToken stop)
+    {
+        TimeSpan life = holder.Kind == PtzHolderKind.Autotrack ? PtzLeases.AutotrackTimeToLive : PtzLeases.ManualTimeToLive;
+        int asked = holder.Kind == PtzHolderKind.Autotrack ? Math.Min(priority, PtzLeases.AutotrackPriority) : priority;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(LeaseRenewal(life), time, stop).ConfigureAwait(false);
+                if (leases.Current(cameraId)?.Holder != holder)
+                {
+                    // Someone took the camera meanwhile (their stop ends this click too): it is never taken back.
+                    return;
+                }
+
+                leases.TryAcquire(cameraId, holder, asked, life);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The click is over.
+        }
+    }
+
+    private async Task<PtzActionResult> CenterLeasedAsync(CameraRecord camera, PtzCapabilities caps, double x, double y, double? zoomStep, CancellationToken cancellationToken)
+    {
+        string cameraId = camera.Id;
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
         PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
@@ -544,14 +591,14 @@ public sealed partial class PtzService(
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         IPtz ptz = await OpenAsync(camera, PtzOperation.Center, script.Token).ConfigureAwait(false);
         TimeSpan budget = options.ClickBudget - System.Diagnostics.Stopwatch.GetElapsedTime(began);
-        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, script.Moved, script.Token).ConfigureAwait(false);
+        return await ClickChainAsync(camera, caps, ptz, x, y, zoomStep, always: false, budget, script.Moved, script.MayStillLand, script.Token).ConfigureAwait(false);
     }
 
     /// <summary>
     /// A click to move as an absolute move (the absolute mode): where the camera points now, plus the calibrated offset, in its absolute space; inside the
-    /// caller's script. Answered says whether the camera answered the move within <see cref="PtzOptions.SendTimeout"/>.
+    /// caller's script. Late is the send still open when the camera did not answer it within <see cref="PtzOptions.SendTimeout"/>.
     /// </summary>
-    private async Task<(PtzActionResult Result, bool Answered)> AbsoluteStepCoreAsync(string cameraId, IPtz ptz, double x, double y, Action moved, CancellationToken cancellationToken)
+    private async Task<(PtzActionResult Result, Task? Late)> AbsoluteStepCoreAsync(string cameraId, IPtz ptz, double x, double y, Action moved, CancellationToken cancellationToken)
     {
         PtzNode node = ptz.Node;
         PtzStatus? status = await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
@@ -566,9 +613,10 @@ public sealed partial class PtzService(
         PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel, panShare, tiltShare, ZoomCurve(cameraId))
             ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
         ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
-        bool answered = await SendBoundedAsync(cameraId, "absolute", call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call), cancellationToken).ConfigureAwait(false);
+        Task sending = StartSend(cameraId, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call));
+        bool answered = await AnsweredInTimeAsync(cameraId, "absolute", sending, cancellationToken).ConfigureAwait(false);
         moved();
-        return (new PtzActionResult(true, false, "The camera was sent to the position worked out from where it pointed; how far it goes varies by camera.", Position: target, Method: "absolute"), answered);
+        return (new PtzActionResult(true, false, "The camera was sent to the position worked out from where it pointed; how far it goes varies by camera.", Position: target, Method: "absolute"), answered ? null : sending);
     }
 
     /// <summary>The zoom as a share of its range, for a camera that reports where it points; null when it does not say.</summary>

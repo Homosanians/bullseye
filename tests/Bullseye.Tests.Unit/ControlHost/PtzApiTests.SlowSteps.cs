@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Ptz;
@@ -10,13 +9,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Click to move on a slow camera: a camera that holds a step's answer for seconds, whose position never changes and whose
-/// frame clock drifts from the box's. A click answers in its budget, never 504; a chain cut short still counts; a picture is judged fresh by newer frames.
+/// Click to move on a slow camera: a camera that takes a move seconds late, whose position never changes and whose frame
+/// clock drifts from the box's. A click answers in its budget, never 504; a move is judged once it landed, and a slow answer alone is no verdict; a pulse taken
+/// late is still stopped; a picture is judged fresh by newer frames.
 /// </summary>
 public partial class PtzApiTests
 {
-    /// <summary>The fast options with a short send bound and a click budget of <paramref name="budget"/> (the chain's own bounds run on real time).</summary>
-    private static PtzOptions SlowCameraOptions(TimeSpan budget, TimeSpan? send = null) => new()
+    /// <summary>The fast options with a short send bound, a short picture wait and a click budget of <paramref name="budget"/> (the chain's bounds run on real time).</summary>
+    private static PtzOptions SlowCameraOptions(TimeSpan budget, TimeSpan? callLimit = null) => new()
     {
         MinInterval = TimeSpan.Zero,
         MinMove = TimeSpan.Zero,
@@ -29,12 +29,17 @@ public partial class PtzApiTests
         IdleHomeTimer = false,
         ReadInterval = TimeSpan.Zero,
         SessionIdle = TimeSpan.FromSeconds(5),
-        SendTimeout = send ?? TimeSpan.FromMilliseconds(300),
+        SendTimeout = TimeSpan.FromMilliseconds(300),
+        PictureLimit = TimeSpan.FromSeconds(1),
         ClickBudget = budget,
+        CallLimit = callLimit ?? TimeSpan.FromSeconds(9),
     };
 
-    /// <summary>The fence camera: one step listed (no field-of-view space, no absolute counted), a position that never changes, a step it does not turn on.</summary>
-    private static readonly SimulatedPtz Fence = new() { FovTranslation = false, IgnoresRelativeMove = true, FrozenPosition = true, MoveReplyDelay = TimeSpan.FromSeconds(8) };
+    /// <summary>
+    /// The fence camera: one step listed (no field-of-view space, no absolute counted), a position that never changes, a step it does not turn on, and moves
+    /// that land <paramref name="late"/>.
+    /// </summary>
+    private static SimulatedPtz Fence(TimeSpan late) => new() { FovTranslation = false, IgnoresRelativeMove = true, FrozenPosition = true, MoveReplyDelay = late, MovesLandLate = true };
 
     private static readonly PtzCapabilities PictureOnly = new() { CanMove = true, CanReportPosition = false };
 
@@ -47,35 +52,124 @@ public partial class PtzApiTests
 
     private static PtzStepsRecord? Steps(StepRig rig) => rig.Host.Services.GetRequiredService<PtzStore>().Capabilities("gate")?.Steps;
 
-    [Fact]
-    public async Task A_camera_that_holds_its_step_answer_gets_a_quick_honest_answer_and_later_clicks_reach_the_pulses()
+    private static async Task UntilStillAsync(StepRig rig, TimeSpan within)
     {
-        await using StepRig rig = await StepRigAsync(Fence, picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(3.5)));
+        var clock = Stopwatch.StartNew();
+        while (rig.Responder.PtzMoving && clock.Elapsed < within)
+        {
+            await Task.Delay(20);
+        }
+    }
+
+    [Fact]
+    public async Task A_camera_that_takes_its_steps_late_is_judged_once_they_landed_and_later_clicks_reach_the_pulses()
+    {
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(1)), picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(5)));
 
         (JsonElement first, TimeSpan firstTook) = await TimedClickAsync(rig);
         PtzStepsRecord? afterFirst = Steps(rig);
-        (JsonElement second, TimeSpan secondTook) = await TimedClickAsync(rig);
+        await ClickAsync(rig);
         PtzStepsRecord? afterSecond = Steps(rig);
+        await ClickAsync(rig);
         rig.Forget();
-        (JsonElement third, TimeSpan thirdTook) = await TimedClickAsync(rig);
+        JsonElement last = await ClickAsync(rig);
         JsonElement caps = await CapsAsync(rig);
 
-        // Never the eight seconds the camera holds its answer for, and never a 504 (ClickAsync wants a 200).
+        // Answered in its budget, never a 504 (ClickAsync wants a 200); the step seen not to turn once it landed is missed once, then ignored.
         Assert.True(firstTook < TimeSpan.FromSeconds(6), $"the first click took {firstTook}");
-        Assert.True(secondTook < TimeSpan.FromSeconds(6), $"the second click took {secondTook}");
-        Assert.True(thirdTook < TimeSpan.FromSeconds(6), $"the third click took {thirdTook}");
         Assert.False(first.GetProperty("verified").GetBoolean());
         Assert.Equal(1, afterFirst?.StepsMissed);
         Assert.Equal(PtzStepVerdict.Ignored, afterSecond?.Steps);
-
-        // The second miss confirms it, and what is left of the click goes to a pulse (its send held too, and given up on).
-        Assert.Equal("pulse", second.GetProperty("method").GetString());
-        Assert.False(second.GetProperty("verified").GetBoolean());
-        Assert.Equal("pulse", third.GetProperty("method").GetString());
+        Assert.Equal("pulse", last.GetProperty("method").GetString());
         Assert.Equal(0, rig.Count("RelativeMove"));
-        Assert.Equal(1, rig.Count("ContinuousMove"));
         Assert.Equal("works", caps.GetProperty("steps").GetProperty("pulses").GetString());
         Assert.Equal("pulses", caps.GetProperty("steps").GetProperty("route").GetString());
+    }
+
+    [Fact]
+    public async Task A_step_still_unanswered_when_the_budget_ends_is_no_verdict_and_the_click_answers_quickly()
+    {
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(8)), picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(1.5)));
+
+        (JsonElement first, TimeSpan took) = await TimedClickAsync(rig);
+
+        // A slow answer alone is not a miss: the step may still land and turn the camera. Nothing is pulsed on top of it.
+        Assert.True(took < TimeSpan.FromSeconds(4), $"the click took {took}");
+        Assert.True(first.GetProperty("ok").GetBoolean());
+        Assert.False(first.GetProperty("verified").GetBoolean());
+        Assert.Equal(0, Steps(rig)?.StepsMissed ?? 0);
+        Assert.NotEqual(PtzStepVerdict.Ignored, Steps(rig)?.Steps ?? PtzStepVerdict.Unknown);
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+    }
+
+    [Fact]
+    public async Task A_step_answered_late_that_nothing_can_check_is_no_miss()
+    {
+        // No picture and a position that never changes: nothing can tell whether it turned, however late it answered.
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(1)), tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(5)));
+
+        JsonElement first = await ClickAsync(rig);
+        await ClickAsync(rig);
+
+        Assert.Equal("proportional", first.GetProperty("method").GetString());
+        Assert.Equal(0, Steps(rig)?.StepsMissed ?? 0);
+        Assert.Equal(PtzStepVerdict.Unknown, Steps(rig)?.Steps ?? PtzStepVerdict.Unknown);
+        Assert.Equal(0, rig.Count("ContinuousMove"));
+    }
+
+    [Fact]
+    public async Task A_step_that_lands_late_is_credited_to_itself_and_not_to_a_retry()
+    {
+        // Its position is read for 0.6 s, well before the step lands at 1.5 s: a retry sent then would be credited with the first step's turn.
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { MoveReplyDelay = TimeSpan.FromSeconds(1.5), MovesLandLate = true },
+            tested: Reports,
+            options: SlowCameraOptions(TimeSpan.FromSeconds(6)));
+
+        JsonElement first = await ClickAsync(rig);
+
+        Assert.Equal("fov", first.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        Assert.Equal(PtzStepVerdict.Works, Steps(rig)?.Steps);
+        Assert.Equal(PtzStepKind.Fov, Steps(rig)?.WorkingStep);
+    }
+
+    [Fact]
+    public async Task A_pulse_the_camera_takes_late_is_stopped_after_it_landed()
+    {
+        // Continuous moves only, taken a second late, and a camera that never ends one by itself: a stop sent before the pulse landed would leave it turning.
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false, MoveReplyDelay = TimeSpan.FromSeconds(1), MovesLandLate = true, IgnoresMoveTimeout = true },
+            options: SlowCameraOptions(TimeSpan.FromSeconds(5)));
+
+        JsonElement first = await ClickAsync(rig);
+        await UntilStillAsync(rig, TimeSpan.FromSeconds(3));
+
+        Assert.Equal("pulse", first.GetProperty("method").GetString());
+        Assert.Equal(1, rig.Responder.LateMovesLanded);
+        Assert.False(rig.Responder.PtzMoving, "the camera was left turning");
+    }
+
+    [Fact]
+    public async Task A_pulse_still_unanswered_when_the_budget_ends_is_stopped_by_the_camera_loop_once_it_lands()
+    {
+        await using StepRig rig = await StepRigAsync(
+            new SimulatedPtz { NoRelativeMove = true, SupportsAbsolute = false, MoveReplyDelay = TimeSpan.FromSeconds(1.5), MovesLandLate = true, IgnoresMoveTimeout = true },
+            options: SlowCameraOptions(TimeSpan.FromSeconds(0.8)));
+
+        JsonElement first = await ClickAsync(rig);
+        int landedWhenAnswered = rig.Responder.LateMovesLanded;
+        for (int i = 0; i < 150 && rig.Responder.LateMovesLanded == 0; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        await UntilStillAsync(rig, TimeSpan.FromSeconds(3));
+
+        Assert.True(first.GetProperty("ok").GetBoolean());
+        Assert.Equal(0, landedWhenAnswered);
+        Assert.Equal(1, rig.Responder.LateMovesLanded);
+        Assert.False(rig.Responder.PtzMoving, "the camera was left turning");
     }
 
     [Fact]
@@ -108,7 +202,7 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_click_cut_by_its_budget_counts_as_a_miss_and_answers_honestly()
+    public async Task A_click_cut_by_its_budget_after_its_step_landed_counts_as_a_miss_and_answers_honestly()
     {
         // A position that holds still is read for 40 polls: far longer than this budget.
         await using StepRig rig = await StepRigAsync(new SimulatedPtz { IgnoresRelativeMove = true }, tested: Reports, options: SlowCameraOptions(TimeSpan.FromMilliseconds(250)));
@@ -125,13 +219,44 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public void A_camera_call_and_a_click_fit_inside_their_limits()
+    public void A_camera_call_an_opening_and_a_click_fit_inside_their_limits()
     {
         var options = new PtzOptions();
 
+        // A single call is under a script; an opening (a clock read, a login and the node) has longer, and a click's budget counts its opening too.
         Assert.True(options.CallLimit < options.ScriptLimit, "a camera call outlasts a script");
+        Assert.True(options.OpenLimit > options.CallLimit);
         Assert.True(options.ClickBudget + options.StopSendTimeout < options.ClickScriptLimit, "a click's chain and its last stop outlast its script");
-        Assert.True(options.ClickScriptLimit < PtzLeases.ManualTimeToLive, "a click outlasts the lease it moves under");
+        Assert.True(options.OpenLimit <= options.ClickBudget, "a click's opening outlasts its budget");
         Assert.True(options.SendTimeout < options.ClickBudget);
+
+        // The lease is renewed while a click runs, often enough for autotrack's short one.
+        Assert.True(PtzService.LeaseRenewal(PtzLeases.AutotrackTimeToLive) * 2 < PtzLeases.AutotrackTimeToLive);
+        Assert.True(PtzService.LeaseRenewal(PtzLeases.ManualTimeToLive) * 2 < PtzLeases.ManualTimeToLive);
+    }
+
+    [Fact]
+    public async Task A_click_that_outlasts_the_manual_lease_keeps_it()
+    {
+        await using StepRig rig = await StepRigAsync(Fence(TimeSpan.FromSeconds(1)), picture: true, tested: PictureOnly, options: SlowCameraOptions(TimeSpan.FromSeconds(5), callLimit: TimeSpan.FromMinutes(1)));
+
+        // The host clock jumps past the lease here; a camera call bounded on it would run out with it, which a real one, on real time, would not.
+        Task<JsonElement> clicking = ClickAsync(rig);
+        for (int i = 0; i < 200 && rig.Count("RelativeMove") == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        // The lease runs on the host's clock: past its life in small steps while the click waits for its step to land.
+        for (int i = 0; i < 16; i++)
+        {
+            rig.Host.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(20);
+        }
+
+        PtzLease? held = rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate");
+        await clicking;
+
+        Assert.NotNull(held);
     }
 }
