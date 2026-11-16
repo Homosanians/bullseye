@@ -30083,7 +30083,8 @@
       "SmartSearchVocabularyModel": {
         "required": [
           "version",
-          "items"
+          "items",
+          "attributeStrong"
         ],
         "type": "object",
         "properties": {
@@ -30100,6 +30101,14 @@
             "items": {
               "$ref": "#/components/schemas/SmartSearchVocabularyEntryModel"
             }
+          },
+          "attributeStrong": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },

@@ -5,6 +5,7 @@ import type { EventExplain, FilterSubscription, SavedFilter } from '../api/types
 import { Button } from '../components/Button';
 import { Collapsible } from '../components/Collapsible';
 import { Icon } from '../components/Icon';
+import { useModuleConditionWords } from '../modules/conditions';
 import { explainPanel, type ExplainMark, type ExplainRow } from './explainWords';
 import { refusalWords } from './problems';
 import { FactList, FactRow, type FactTone } from '../components/FactRow';
@@ -90,6 +91,7 @@ export function ResultFilterActions({
   const [openOf, setOpenOf] = useState<string | null>(null);
   const open = openOf === key;
   const [read, setRead] = useState<Read | null>(null);
+  const moduleWords = useModuleConditionWords();
   useEffect(() => {
     if (!open) return;
     const aborted = new AbortController();
@@ -114,7 +116,11 @@ export function ResultFilterActions({
     Date.parse(subscription.pausedUntil) > shownAt;
   const panel =
     answered !== null && answered.explain !== null
-      ? explainPanel(answered.explain, { camera: cameraName, zone: () => 'its zone' })
+      ? explainPanel(answered.explain, {
+          camera: cameraName,
+          zone: () => 'its zone',
+          conditions: moduleWords,
+        })
       : null;
 
   const pause = (held: FilterSubscription) => {

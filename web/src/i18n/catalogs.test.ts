@@ -53,6 +53,20 @@ const webCode = filesUnder(
     !path.includes(`${sep}test${sep}`),
 );
 const serverCode = filesUnder(join(REPO, 'src'), (path) => path.endsWith('.cs'));
+/** The modules' manifests: a figure's `label` is a key of the module's own catalog. */
+const manifests = filesUnder(join(WEB_SRC, 'modules'), (path) => path.endsWith('manifest.json'));
+
+/**
+ * The namespace a key written without one belongs to: a module's file (`modules/<id>/`) uses its
+ * own catalog (a namespace per module, named by its id) where it has the key, else
+ * the core's, as every other file does.
+ */
+function namespaceOf(file: string, key: string, has: (named: string) => boolean): string {
+  const [area, module, ...rest] = relative(WEB_SRC, file).split(sep);
+  return area === 'modules' && module !== undefined && rest.length > 0 && has(`${module}:${key}`)
+    ? module
+    : 'core';
+}
 const where = (file: string) => relative(REPO, file).split(sep).join('/');
 
 test('the generated English types are the English catalogs (npm run i18n:sync)', async () => {
@@ -122,7 +136,9 @@ describe('keys in code', () => {
           );
           continue;
         }
-        const named = key.includes(':') ? key : `core:${key}`;
+        const named = key.includes(':')
+          ? key
+          : `${namespaceOf(file, key, (one) => englishKeys.has(one))}:${key}`;
         if (!englishKeys.has(named)) problems.push(`${where(file)}: ${named} is not in English`);
       }
     }
@@ -130,7 +146,9 @@ describe('keys in code', () => {
   });
 
   test('every English key is used by the web app or the server: no dead keys', () => {
-    const code = [...webCode, ...serverCode].map((file) => readFileSync(file, 'utf8')).join('\n');
+    const code = [...webCode, ...serverCode, ...manifests]
+      .map((file) => readFileSync(file, 'utf8'))
+      .join('\n');
     const dead = [...englishKeys].filter((named) => {
       const key = named.slice(named.indexOf(':') + 1);
       return (

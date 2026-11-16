@@ -26,12 +26,12 @@ export function SceneCard({
   selected: boolean;
   onOpen: (hit: EventHit) => void;
 }) {
-  const { t } = useTranslation('core');
+  const { t } = useTranslation('smart_search');
   const reason = (
     <>
-      <Badge tone="neutral">{t('rankedSearch.scene')}</Badge>
+      <Badge tone="neutral">{t('search.scene')}</Badge>
       <span>
-        {t('rankedSearch.span', { from: formatClock(item.from), to: formatClock(item.to) })}
+        {t('search.span', { from: formatClock(item.from), to: formatClock(item.to) })}
       </span>
       <ReasonLine item={item} />
     </>

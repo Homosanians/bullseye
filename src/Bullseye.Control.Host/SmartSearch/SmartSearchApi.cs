@@ -76,8 +76,11 @@ public sealed record SmartSearchValueModel(string Value, string Word);
 /// <summary>An attribute of the vocabulary: its word, the labels it is said of, and its values.</summary>
 public sealed record SmartSearchVocabularyEntryModel(string Attribute, string Word, IReadOnlyList<string> Labels, IReadOnlyList<SmartSearchValueModel> Values);
 
-/// <summary>The vocabulary (D5), by its version.</summary>
-public sealed record SmartSearchVocabularyModel(int Version, IReadOnlyList<SmartSearchVocabularyEntryModel> Items);
+/// <summary>
+/// The vocabulary (1g D5) and <c>AttributeStrong</c>, the probability from which an attribute's value reads "strong" (D13): what a filter's
+/// "strong only" appearance asks as its least confidence. Add-only.
+/// </summary>
+public sealed record SmartSearchVocabularyModel(int Version, IReadOnlyList<SmartSearchVocabularyEntryModel> Items, double AttributeStrong);
 
 /// <summary>The search's caps, when a host sets its own (tests); <see cref="SmartSearchApi.MaxAdmitted"/> otherwise.</summary>
 public sealed record SmartSearchCaps(int Admitted);
@@ -201,7 +204,8 @@ public static class SmartSearchApi
                 AttributeWords.GetValueOrDefault(entry.Attribute) ?? Plain(entry.Attribute),
                 entry.Labels.Contains(Vocabulary.EveryLabel) ? module.Tier2?.Labels ?? [] : entry.Labels,
                 [.. entry.Values.Select(value => new SmartSearchValueModel(value, Plain(value)))])),
-        ]);
+        ],
+        StrengthWords.AttributeStrong);
 
     private static string Plain(string key) => key.Replace('_', ' ');
 

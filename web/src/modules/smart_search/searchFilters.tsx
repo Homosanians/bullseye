@@ -23,7 +23,7 @@ function withDescribe(value: ModuleSearch, describe: string): ModuleSearch {
  * as the box takes.
  */
 function Describe({ value, onChange }: SearchFilterProps) {
-  const { t } = useTranslation('core');
+  const { t } = useTranslation('smart_search');
   const asked = value.describe ?? '';
   const [typed, setTyped] = useState(asked);
   // Another address (a link, Back, Clear filters) puts its sentence in the field.
@@ -38,7 +38,7 @@ function Describe({ value, onChange }: SearchFilterProps) {
   };
   return (
     <Collapsible
-      title={t('rankedSearch.describeTitle')}
+      title={t('search.describeTitle')}
       defaultOpen
       className={searchStyles.filterGroup}
     >
@@ -51,8 +51,8 @@ function Describe({ value, onChange }: SearchFilterProps) {
         }}
       >
         <SearchField
-          label={t('rankedSearch.describe')}
-          placeholder={t('rankedSearch.describe')}
+          label={t('search.describe')}
+          placeholder={t('search.describe')}
           className={styles.describeField}
           maxLength={SMART_SEARCH_TEXT_MAX}
           value={typed}
@@ -64,7 +64,7 @@ function Describe({ value, onChange }: SearchFilterProps) {
             ask(typed);
           }}
         />
-        <InfoTip about={t('rankedSearch.describe')}>{t('rankedSearch.describeHint')}</InfoTip>
+        <InfoTip about={t('search.describe')}>{t('search.describeHint')}</InfoTip>
       </form>
     </Collapsible>
   );

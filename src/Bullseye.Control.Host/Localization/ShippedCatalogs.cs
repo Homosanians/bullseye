@@ -103,6 +103,6 @@ public sealed partial class ShippedCatalogs : ICatalogLayer
         }
     }
 
-    [GeneratedRegex(@"^(?<locale>[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)/(?<ns>[a-z][a-z0-9-]{0,63})\.json$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<locale>[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)/(?<ns>[a-z][a-z0-9_-]{0,63})\.json$", RegexOptions.CultureInvariant)]
     private static partial Regex CatalogPath();
 }

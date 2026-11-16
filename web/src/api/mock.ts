@@ -59,6 +59,7 @@ import {
   type DeviceStream,
   type DiscoveredCamera,
   type FieldError,
+  type FilterCondition,
   type HealthAlert,
   type Permission,
   type PortTried,
@@ -665,6 +666,8 @@ export function createMockControlPlane(
   const quirks = new Map<string, 'refused' | 'slow' | 'nokeyframe'>();
   /** A module's switch refused while it is not available yet: the modules' word, once they exist below. */
   let unavailableSwitch: (path: string, value: unknown) => string | null = () => null;
+  // Made below with the modules: a module's refusals of its own filter conditions.
+  let conditionErrors: (condition: FilterCondition) => FieldError[] = () => [];
   /** The global layer and one per camera. A path that is absent inherits; a null is "unset here". */
   const settingsStore = createMockSettings(
     (id) => devices.some((device) => device.id === id),
@@ -812,6 +815,7 @@ export function createMockControlPlane(
     zoneName: (zoneId) => phase1d.zoneName(zoneId),
     cameraName: (cameraId) => findDevice(cameraId)?.name,
     waitingForReturn: mockWaitingForReturn,
+    conditionErrors: (condition) => conditionErrors(condition),
     // As the box's follow rule check (1k D13): the camera's own words first.
     followRefusal: (cameraId) => {
       const name = findDevice(cameraId)?.name ?? cameraId;
@@ -1282,6 +1286,7 @@ export function createMockControlPlane(
     },
   });
   unavailableSwitch = (path, value) => phase1f.unavailableSwitch(path, value);
+  conditionErrors = (condition) => phase1f.conditionErrors(condition);
 
   /** The analysis replay: its canned trace plays on the replay's socket (src/video/mockLive.ts). */
   const replay = createMockReplay({

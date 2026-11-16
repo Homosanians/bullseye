@@ -237,17 +237,26 @@ export interface ExplainPanel {
 export function explainPanel(explain: EventExplain, names: SummaryNames): ExplainPanel {
   const all = explain.filter.conditions?.all ?? [];
   const conditions = explain.conditions.map((line): ExplainRow => {
-    const words = conditionWords(all[line.index], names);
+    const condition = all[line.index];
+    const mark = line.state === 'matched' ? 'matched' : 'not_matched';
+    // A module's kind in its module's words: the value the event had, its word and score ("red,
+    // strong 0.91"), never a percentage (1g D13).
+    const own = condition === undefined ? undefined : names.conditions?.[condition.kind];
+    if (own !== undefined && condition !== undefined && line.state !== 'counted_at_the_time')
+      return { mark, ...own.explain(condition, line) };
+    const words = conditionWords(condition, names);
     const seen =
-      line.score !== undefined
-        ? percent(line.score)
-        : line.zonesEntered !== undefined && line.zonesEntered.length > 0
-          ? line.zonesEntered.join(', ')
-          : '';
+      line.word !== undefined || line.value !== undefined
+        ? ''
+        : line.score !== undefined
+          ? percent(line.score)
+          : line.zonesEntered !== undefined && line.zonesEntered.length > 0
+            ? line.zonesEntered.join(', ')
+            : '';
     if (line.state === 'counted_at_the_time')
       return { mark: 'counted', label: words.label, value: 'Counted at the time' };
     return {
-      mark: line.state === 'matched' ? 'matched' : 'not_matched',
+      mark,
       label: words.label,
       value: [words.value, seen].filter((part) => part !== '').join(', '),
     };

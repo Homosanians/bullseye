@@ -56,7 +56,8 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   any_of: 'Any of these groups',
   list_match: 'On a list',
   text_match: 'Read text',
-  attribute: 'Colour or way',
+  // A module's kinds: its own words name them where it is installed (`modules/conditions.ts`).
+  attribute: 'Appearance',
   describes: 'Described as',
 };
 
@@ -212,13 +213,30 @@ export function newFact(kind: FactKind): FactCondition {
   }
 }
 
+/** The kinds the core's own fields and cards draw; any other is a module's. */
+const CORE_KINDS: ReadonlySet<string> = new Set<FilterCondition['kind']>([
+  'camera',
+  'zone',
+  'label',
+  'source',
+  'kind',
+  'time',
+  'counted',
+  'any_of',
+  ...FACT_KINDS,
+]);
+
 /**
  * The conditions the editor shows only as kept: an OR group, the built-in rule's `counted`, a
- * second condition of a kind the fields show once, and what an older filter holds that could not
- * be moved into the cameras without changing its events (a zone condition, "moving" over zones or
- * beside the cameras' own group: `convertLegacy`).
+ * second condition of a kind the fields show once, what an older filter holds that could not be
+ * moved into the cameras without changing its events (a zone condition, "moving" over zones or
+ * beside the cameras' own group: `convertLegacy`), and a module's kind no module that is on draws
+ * (`drawn`, `modules/conditions.ts`). A module's kind that is drawn is a card each, any number.
  */
-export function keptAsIs(all: readonly FilterCondition[]): number[] {
+export function keptAsIs(
+  all: readonly FilterCondition[],
+  drawn: ReadonlySet<string> = new Set(),
+): number[] {
   const seen = new Set<string>();
   const kept: number[] = [];
   all.forEach((condition, index) => {
@@ -230,14 +248,12 @@ export function keptAsIs(all: readonly FilterCondition[]): number[] {
       else kept.push(index);
       return;
     }
-    // A module's conditions (a list, a read's text) have no card here yet: kept as they are.
-    if (
-      condition.kind === 'zone' ||
-      condition.kind === 'any_of' ||
-      condition.kind === 'counted' ||
-      condition.kind === 'list_match' ||
-      condition.kind === 'text_match'
-    ) {
+    // A module's condition is its card while its module draws it, else kept as it is.
+    if (!CORE_KINDS.has(condition.kind)) {
+      if (!drawn.has(condition.kind)) kept.push(index);
+      return;
+    }
+    if (condition.kind === 'zone' || condition.kind === 'any_of' || condition.kind === 'counted') {
       kept.push(index);
       return;
     }
@@ -306,6 +322,19 @@ export function withSearch(
 export type ErrorPlace = 'name' | 'visibility' | 'conditions' | number;
 
 /** The 422's errors by where they are shown; a condition's own (`conditions.all[3].seconds`) at that condition. */
+/** The first 422 at each condition, with its field inside the condition (`text`; empty for the whole). */
+export function conditionFieldErrors(
+  errors: readonly FieldError[],
+): Map<number, { field: string; message: string }> {
+  const placed = new Map<number, { field: string; message: string }>();
+  for (const error of errors) {
+    const at = /^conditions\.all\[(\d+)\](?:\.(.+))?$/.exec(error.path);
+    if (at && !placed.has(Number(at[1])))
+      placed.set(Number(at[1]), { field: at[2] ?? '', message: error.message });
+  }
+  return placed;
+}
+
 export function errorsByPlace(errors: readonly FieldError[]): Map<ErrorPlace, string> {
   const placed = new Map<ErrorPlace, string>();
   for (const error of errors) {

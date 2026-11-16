@@ -8,7 +8,7 @@
  * - Faces, stuck since 12 minutes ago;
  * - Vehicle colours, loaded (its models in memory, no job now);
  * - Sounds, failed (cut off after failures);
- * - Text search, idle (nothing loaded), with a figure it has not reported yet.
+ * - Smart search, idle (nothing loaded), with its own figures, labelled by keys of its catalog, one not reported yet.
  */
 import type { AiLoad, AiLoadSource, MetricsSeries } from './types';
 
@@ -205,9 +205,9 @@ function rows(now: number): MockRow[] {
       base: 0,
       source: {
         ...NOTHING,
-        id: 'text_search',
+        id: 'smart_search',
         kind: 'module',
-        name: 'Text search',
+        name: 'Smart search',
         state: 'idle',
         cpuSecondsPerMinute: 0,
         acceleratorSecondsPerMinute: 0,
@@ -219,7 +219,20 @@ function rows(now: number): MockRow[] {
         queue: 0,
         restarts: 0,
         figures: [
-          { id: 'indexed', label: 'load.indexed', unit: 'count', kind: 'gauge', value: null },
+          {
+            id: 'object_jobs',
+            label: 'metrics.objectJobs',
+            unit: 'count',
+            kind: 'counter',
+            value: 0,
+          },
+          {
+            id: 'index_rows',
+            label: 'metrics.indexRows',
+            unit: 'count',
+            kind: 'gauge',
+            value: null,
+          },
         ],
       },
     },

@@ -10,7 +10,7 @@ import styles from './smart_search.module.css';
  * never a 0, and its reasons, if any, are behind the (i).
  */
 export function ReasonLine({ item }: { item: SmartSearchItem }) {
-  const { t } = useTranslation('core');
+  const { t } = useTranslation('smart_search');
   const reasons = reasonsInOrder(item);
   const ranked = isRanked(item) && reasons.length > 0;
   const [first, ...rest] = reasons;
@@ -18,10 +18,10 @@ export function ReasonLine({ item }: { item: SmartSearchItem }) {
   return (
     <>
       <span className={styles.reasonText}>
-        {ranked && first !== undefined ? reasonWords(t, first) : t('rankedSearch.unranked')}
+        {ranked && first !== undefined ? reasonWords(t, first) : t('search.unranked')}
       </span>
       {behind.length > 0 && (
-        <InfoTip about={t('rankedSearch.moreReasons')}>
+        <InfoTip about={t('search.moreReasons')}>
           <ul className={styles.reasonList}>
             {behind.map((reason) => (
               <li key={`${reason.kind}:${reason.label}`}>{reasonWords(t, reason)}</li>

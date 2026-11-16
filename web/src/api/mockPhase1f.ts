@@ -32,6 +32,7 @@ import {
   PROBLEM_VALIDATION,
   type ApiRoutes,
   type FieldError,
+  type FilterCondition,
   type ModuleDataDependent,
   type ModuleInfo,
   type PlateList,
@@ -121,6 +122,8 @@ export interface Phase1f {
   moduleSearch(): MockModuleSearch | null;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
   unavailableSwitch(path: string, value: unknown): string | null;
+  /** A module's refusals of one of its own filter conditions, at paths inside it; none for another kind. */
+  conditionErrors(condition: FilterCondition): FieldError[];
 }
 
 /** A module's manifest (`module.schema.json`), the fields `GET modules` lists. */
@@ -843,5 +846,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     };
   };
 
-  return { handlers, unavailableSwitch, moduleSearch };
+  /** The modules' refusals of their own filter conditions (Smart search's sentence). */
+  const conditionErrors = (condition: FilterCondition): FieldError[] =>
+    smartSearch.conditionErrors(condition);
+
+  return { handlers, unavailableSwitch, moduleSearch, conditionErrors };
 }

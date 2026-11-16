@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import type {
   EventHit,
   SavedFilter,
@@ -7,6 +6,7 @@ import type {
   FilterCondition,
 } from '../../api/types';
 import manifest from './manifest.json';
+import { attributeName, strengthWord, valueName, type SmartSearchT } from './words';
 
 /*
  * The words of a ranked result (1g D13, Task 13): why it is there, as a word and a score ("Top
@@ -18,19 +18,17 @@ import manifest from './manifest.json';
 /** A score as the result says it: two decimals, the scale the model's bands are in. */
 export const scoreText = (score: number) => score.toFixed(2);
 
-/** One reason in words. */
-export function reasonWords(t: TFunction, reason: SmartSearchReason): string {
-  const strength = t('rankedSearch.strength', { strength: reason.word });
+/** One reason in words; an attribute or value this app has no words for is said as a condition matched. */
+export function reasonWords(t: SmartSearchT, reason: SmartSearchReason): string {
+  const strength = strengthWord(t, reason.word);
   const score = scoreText(reason.score);
-  if (reason.kind === 'describes') return t('rankedSearch.reasonDescribes', { strength, score });
+  if (reason.kind === 'describes') return t('search.reasonDescribes', { strength, score });
   const at = reason.label.indexOf(':');
-  if (at <= 0) return t('rankedSearch.reasonOther', { strength, score });
-  return t('rankedSearch.reasonAttribute', {
-    attribute: t('rankedSearch.attribute', { attribute: reason.label.slice(0, at) }),
-    value: t('rankedSearch.value', { value: reason.label.slice(at + 1) }),
-    strength,
-    score,
-  });
+  const attribute = at <= 0 ? null : reason.label.slice(0, at);
+  const name = attribute === null ? null : attributeName(t, attribute);
+  const value = attribute === null ? null : valueName(t, attribute, reason.label.slice(at + 1));
+  if (name === null || value === null) return t('search.reasonOther', { strength, score });
+  return t('search.reasonAttribute', { attribute: name, value, strength, score });
 }
 
 /** The reasons, surest first: the first is the result's line, the rest behind its (i). */

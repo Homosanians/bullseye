@@ -472,6 +472,8 @@ public sealed class SmartSearchApiTests
             Assert.StartsWith("api/v1/devices/gate/footage/still?at=", still.GetProperty("stillUrl").GetString(), StringComparison.Ordinal);
             Assert.Contains(words.GetProperty("items").EnumerateArray(), entry => entry.GetProperty("attribute").GetString() == "upper_color"
                 && entry.GetProperty("values").GetArrayLength() == 12);
+            // The probability from which an attribute reads strong, in one place: the web's Strong asks it.
+            Assert.Equal(StrengthWords.AttributeStrong, words.GetProperty("attributeStrong").GetDouble());
             Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"api/v1/smart-search/objects/{objects[1]}")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"api/v1/smart-search/scenes/{hiddenScene}")).StatusCode);
         }

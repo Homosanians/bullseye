@@ -58,10 +58,11 @@ test('the menu has Modules before System, and the table lists the modules the bo
   expect(within(table).getByRole('button', { name: 'Smart search' })).toBeInTheDocument();
   expect(within(table).getAllByText('Free')).toHaveLength(4);
   expect(await within(table).findByText('1 camera')).toBeInTheDocument();
-  // Plates are off, whatever models the library has (1f Q7 is of a module on); faces, with no model
-  // in the catalogue at all, are not available yet, and neither is Smart search.
-  expect(within(table).getAllByText('Off')).toHaveLength(1);
-  expect(within(table).getAllByText('Coming later')).toHaveLength(2);
+  // Plates and Smart search are off, whatever models the library has (1f Q7 is of a module on; Smart
+  // search's are catalogued, to upload); faces, with no model in the catalogue at all, are not
+  // available yet.
+  expect(within(table).getAllByText('Off')).toHaveLength(2);
+  expect(within(table).getAllByText('Coming later')).toHaveLength(1);
 });
 
 test('a module the catalogue has no models for is coming later: its switch cannot be turned on, and nothing leads to a download', async () => {

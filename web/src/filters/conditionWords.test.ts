@@ -63,11 +63,21 @@ test('a zone is said by its name and its camera, never its id', () => {
   ).toBe('Zones: Walkway on Fence');
 });
 
-test('an attribute condition names the attribute as well as its values (1g)', () => {
-  expect(conditionWords({ kind: 'attribute', attribute: 'upper_color', values: ['red'] })).toBe(
-    'Top colour: red',
-  );
+test("a module's condition is said in its module's words, and by its kind's name without them, never a code (1g)", () => {
+  const attribute: FilterCondition = {
+    kind: 'attribute',
+    attribute: 'upper_color',
+    values: ['red'],
+  };
+  expect(conditionWords(attribute)).toBe('Appearance');
   expect(
-    conditionWords({ kind: 'attribute', attribute: 'lower_color', values: ['blue', 'grey'] }),
-  ).toBe('Bottom colour: blue or grey');
+    conditionWords(attribute, undefined, undefined, {
+      attribute: {
+        name: 'Appearance',
+        line: () => 'Top colour: red',
+        summary: () => 'top colour red',
+        explain: () => ({ label: 'Top colour: red', value: '' }),
+      },
+    }),
+  ).toBe('Top colour: red');
 });

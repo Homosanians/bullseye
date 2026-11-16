@@ -1,9 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
+import { aiLoadOf } from '../../api/mockAiLoad';
+import { AiLoadView } from '../../screens/system/AiLoad';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../../screens/Settings';
 import { CATALOG } from '../../screens/settings/search/catalog';
@@ -26,13 +29,11 @@ function Routed() {
 }
 
 /** The Settings page on the demo box with the module's models; `on` switches it on everywhere. */
-async function renderPage({ on }: { on: boolean }) {
+async function renderPage({ on, gate }: { on: boolean; gate?: Record<string, number> }) {
   const box = createMockControlPlane(Date.now(), { modelsFor: ['smart_search'] });
-  if (on) {
-    await createApiClient({ fetch: box.fetch }).updateSettings({
-      values: { 'analysis.smart_search': true },
-    });
-  }
+  const api = createApiClient({ fetch: box.fetch });
+  if (on) await api.updateSettings({ values: { 'analysis.smart_search': true } });
+  if (gate) await api.updateCameraSettings('gate', { values: gate });
   render(
     <ApiContext value={createApiClient({ fetch: box.fetch })}>
       <AsAdmin>
@@ -62,4 +63,55 @@ test('smart search rows appear only while the module is on', async () => {
 
 test('the core search catalogue names no smart search setting: the module brings its own', () => {
   expect(CATALOG.filter((entry) => entry.key.includes('smart_search'))).toEqual([]);
+});
+
+test('the scene interval row shows its per-camera override', async () => {
+  await renderPage({ on: true, gate: { 'smart_search.scene_interval': 600 } });
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras/gate';
+  const panel = await screen
+    .findByRole('dialog', { name: 'Gate' })
+    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const group = await within(panel).findByRole('region', { name: 'Detection' });
+  const interval = await within(group).findByRole('spinbutton', {
+    name: 'Describe the whole picture every',
+  });
+  // Gate's own 10 min, with the way back to everyone's 5 min beside it.
+  expect(interval).toHaveValue(10);
+  expect(
+    within(group).getByRole('button', {
+      name: /^Use the global value for Describe the whole picture every/,
+    }),
+  ).toBeInTheDocument();
+});
+
+test("the module's models are cards on Intelligence, each with what it does and its licence", async () => {
+  await renderPage({ on: true });
+  for (const [name, does] of [
+    ['siglip2-b16-224-image', 'Describes people, vehicles and whole pictures for Smart search'],
+    ['siglip2-b16-224-text', 'Reads the sentences Smart search is asked'],
+  ] as const) {
+    const card = await screen.findByRole('region', { name });
+    await waitFor(() => {
+      expect(within(card).getByText(does)).toBeInTheDocument();
+    });
+    expect(within(card).getByText('Apache-2.0 (to verify)')).toBeInTheDocument();
+  }
+});
+
+test("the AI load row's own figures read in the module's words", async () => {
+  render(
+    <ApiContext value={createApiClient({ fetch: createMockControlPlane(Date.now()).fetch })}>
+      <AiLoadView data={aiLoadOf(Date.now())} error={null} layout="wide" />
+    </ApiContext>,
+  );
+  const table = screen.getByRole('table', { name: 'AI load' });
+  const row = within(table).getByText('Smart search').closest('tr') as HTMLElement;
+  await userEvent
+    .setup({ pointerEventsCheck: 0 })
+    .click(within(row).getByRole('button', { expanded: false }));
+  expect(await screen.findByText('Descriptions in memory', { selector: 'dt' })).toBeInTheDocument();
+  expect(screen.getByText('Objects described', { selector: 'dt' })).toBeInTheDocument();
+  expect(screen.queryByText('index_rows')).toBeNull();
 });

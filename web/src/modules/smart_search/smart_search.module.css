@@ -19,6 +19,19 @@
   border-top: 1px solid var(--color-border);
 }
 
+/* An appearance's values: a row of toggle chips that wraps, as the Objects card's. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+/* A sentence takes the width of its row: it is words, not a short value. */
+.sentence {
+  align-self: stretch;
+}
+
 /* ---------- Search's description and ranked results (1g Task 13) ---------- */
 
 /* The description field and its (i), on one line in the filter column. */

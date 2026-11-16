@@ -47,7 +47,7 @@ export function RankedResults({
   onOpen,
   onShown,
 }: RankedResultsProps) {
-  const { t } = useTranslation('core');
+  const { t } = useTranslation('smart_search');
   const api = useApi();
   const request = useMemo<SmartSearchRequest>(
     () => ({
@@ -98,7 +98,7 @@ export function RankedResults({
     return (
       <div className={searchStyles.state}>
         <ErrorAlert className={searchStyles.stateError}>
-          {t('rankedSearch.failed', { reason: describeError(read.error).title })}
+          {t('search.failed', { reason: describeError(read.error).title })}
         </ErrorAlert>
         <Button
           className={searchStyles.touch}
@@ -106,7 +106,7 @@ export function RankedResults({
             setAttempt((last) => last + 1);
           }}
         >
-          {t('rankedSearch.tryAgain')}
+          {t('search.tryAgain')}
         </Button>
       </div>
     );
@@ -122,13 +122,13 @@ export function RankedResults({
   return (
     <div className={styles.ranked}>
       {chips.length > 0 && (
-        <ul className={styles.rankedChips} aria-label={t('rankedSearch.chips')}>
+        <ul className={styles.rankedChips} aria-label={t('search.chips')}>
           {chips.map((chip) => (
             <li key={`${chip.kind}:${chip.phrase}`}>
               <Chip
                 label={
                   chip.kind === 'camera' && chip.id !== null
-                    ? t('rankedSearch.chipCamera', { name: cameraName(chip.id) })
+                    ? t('search.chipCamera', { name: cameraName(chip.id) })
                     : chip.phrase
                 }
                 onRemove={() => {
@@ -142,23 +142,23 @@ export function RankedResults({
       {answer.textNotRead !== null && (
         <div role="status">
           <Callout tone="warning">
-            {t('rankedSearch.notRead', { why: answer.textNotRead })}
+            {t('search.notRead', { why: answer.textNotRead })}
           </Callout>
         </div>
       )}
       <p className={searchStyles.count}>
-        {t('rankedSearch.count', { count: answer.items.length })}
+        {t('search.count', { count: answer.items.length })}
         {answer.items.length > 0 && (
           <span className={styles.rankedOrder}>
-            {ranked ? t('rankedSearch.bestFirst') : t('rankedSearch.newestFirst')}
+            {ranked ? t('search.bestFirst') : t('search.newestFirst')}
           </span>
         )}
       </p>
       {answer.items.length === 0 ? (
         <div className={searchStyles.state}>
           <Icon icon={SearchIcon} className={searchStyles.stateIcon} />
-          <p className={searchStyles.stateTitle}>{t('rankedSearch.none')}</p>
-          <p className={searchStyles.stateText}>{t('rankedSearch.noneHint')}</p>
+          <p className={searchStyles.stateTitle}>{t('search.none')}</p>
+          <p className={searchStyles.stateText}>{t('search.noneHint')}</p>
         </div>
       ) : (
         <ul className={view === 'grid' ? searchStyles.grid : searchStyles.rows}>
@@ -196,12 +196,12 @@ export function RankedResults({
         </ul>
       )}
       {answer.notSearched.length > 0 && (
-        <section className={styles.notSearched} aria-label={t('rankedSearch.notSearchedTitle')}>
-          <h3 className={styles.notSearchedTitle}>{t('rankedSearch.notSearchedTitle')}</h3>
+        <section className={styles.notSearched} aria-label={t('search.notSearchedTitle')}>
+          <h3 className={styles.notSearchedTitle}>{t('search.notSearchedTitle')}</h3>
           <ul className={styles.notSearchedList}>
             {answer.notSearched.map((span) => (
               <li key={`${span.cameraId}:${span.why}:${span.from}`}>
-                {t('rankedSearch.notSearched', {
+                {t('search.notSearched', {
                   camera: cameraName(span.cameraId),
                   from: formatDateTime(span.from),
                   to: formatDateTime(span.to),
