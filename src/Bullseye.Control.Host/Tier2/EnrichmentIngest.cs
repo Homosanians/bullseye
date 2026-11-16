@@ -26,7 +26,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
 /// reads better (higher confidence). For a module that pools its frames (<see cref="ModuleTier2.ConsensusKey"/>) the event takes a job's
 /// consensus read over its surer voted one, which is kept as the raw record and drives nothing; of two consensus reads one not low wins,
-/// then the one of more frames, a tie to the later. A read whose value says it fitted no format (<see cref="ModuleTier2.Unfitted"/>) is
+/// then the one of more frames, a tie to the later. A read whose value says it fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/> true) is
 /// low whatever its confidence. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
@@ -353,7 +353,7 @@ public sealed class EnrichmentIngest : ITier2Results
         }
 
         // A read that fitted no format is low at its own confidence: it is kept and searchable, and never alerts.
-        low |= ModuleTier2.Unfitted(value);
+        low |= _tier2.Unfitted(value);
         value["low"] = low;
         return (text, value.ToJsonString(), low);
     }

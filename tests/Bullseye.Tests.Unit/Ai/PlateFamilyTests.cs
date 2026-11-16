@@ -90,10 +90,10 @@ public sealed class PlateFamilyTests
         Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
         Tier2Conclusion conclusion = Voted(models.Conclude([read]));
 
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", read.ValueJson);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", read.ValueJson);
         // Its own confidence, not held down: the ingest marks it low by its format (unknown), whatever the setting.
         Assert.Equal(0.95, read.Confidence, 6);
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", conclusion.ValueJson);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", conclusion.ValueJson);
         Assert.Equal(0.95, conclusion.Confidence, 6);
     }
 
@@ -204,7 +204,7 @@ public sealed class PlateFamilyTests
         Assert.Empty(models.Run(Frame(minHeight: "24"), default));
         Tier2Finding kept = Assert.Single(models.Run(Frame(minHeight: "24"), default));
 
-        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", kept.ValueJson);
+        Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", kept.ValueJson);
     }
 
     [Fact]

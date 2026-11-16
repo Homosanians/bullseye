@@ -167,9 +167,9 @@ public sealed class PlateReaderChoiceTests
     [Fact]
     public void A_fixed_slot_read_names_no_reader_and_a_calibrated_one_names_its_reader_only()
     {
-        Assert.Equal("""{"text":"A12","format":"unknown"}""", PlateTier2Family.ValueJson("A12", null));
+        Assert.Equal("""{"text":"A12","format":"unknown","unfitted":true}""", PlateTier2Family.ValueJson("A12", null));
         Assert.Equal(
-            """{"text":"A12","format":"unknown","reader":"r","readerVersion":"2"}""",
+            """{"text":"A12","format":"unknown","unfitted":true,"reader":"r","readerVersion":"2"}""",
             PlateTier2Family.ValueJson("A12", null, new PlateDecider("r", "2", Calibrated: true)));
     }
 

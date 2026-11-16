@@ -832,6 +832,7 @@ public sealed class PlateIngestTests : IDisposable
         {
             var value = System.Text.Json.Nodes.JsonNode.Parse(read.ValueJson)!.AsObject();
             value["format"] = "unknown";
+            value["unfitted"] = true;
             read.ValueJson = value.ToJsonString();
         }
 
@@ -847,6 +848,26 @@ public sealed class PlateIngestTests : IDisposable
         _jobs.Complete(first.Id);
         Apply(Car("ended", end: B.AddSeconds(8)));
         Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public void A_module_that_declares_no_unfitted_key_keeps_every_read_by_its_confidence_alone()
+    {
+        Assert.Equal("unfitted", ModuleRegistry.Builtin().Find("plates")!.Tier2!.UnfittedKey);
+
+        // The core reads only the key a manifest declares: without one, a value's own "unfitted" or "format" means nothing to it.
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = ModuleRegistry.Builtin().Find("plates")!;
+        var other = new EnrichmentIngest(plates with { Tier2 = plates.Tier2! with { UnfittedKey = null } }, _enrichments, _crops, _objects,
+            _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers);
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Reply(job, (Plate, 0.95));
+        reply.Enrichments[0].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = Plate, ["format"] = "unknown", ["unfitted"] = true });
+
+        other.Accept(job, reply);
+
+        Assert.False(JsonDocument.Parse(Assert.Single(_enrichments.ForObject(job.ObjectId!, "plates")).Value).RootElement.GetProperty("low").GetBoolean());
+        Assert.False(Assert.Single(PlateEvents()).Data.ContainsKey(EnrichmentIngest.LowData));
+        Assert.False((plates.Tier2 with { UnfittedKey = null }).Unfitted(reply.Enrichments[0].ValueJson));
     }
 
     [Fact]
@@ -867,7 +888,7 @@ public sealed class PlateIngestTests : IDisposable
 
         Tier2QueuedJob unknown = Next();
         Tier2Reply unfitted = Pooled(unknown, ("QX7KZ92", 0.99, 9));
-        unfitted.Enrichments[0].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = "QX7KZ92", ["format"] = "unknown", ["consensus"] = 9 });
+        unfitted.Enrichments[0].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = "QX7KZ92", ["format"] = "unknown", ["unfitted"] = true, ["consensus"] = 9 });
         _plates.Accept(unknown, unfitted);
         Assert.Equal(Plate, Held());
 

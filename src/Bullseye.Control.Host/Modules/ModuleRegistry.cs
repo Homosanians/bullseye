@@ -247,6 +247,7 @@ public sealed partial class ModuleRegistry
                     {
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
                         ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
+                        UnfittedKey = tier2.TryGetProperty("unfittedKey", out JsonElement unfitted) ? unfitted.GetString() : null,
                     }
                     : null,
                 Scenes = root.TryGetProperty("scenes", out JsonElement scenes)

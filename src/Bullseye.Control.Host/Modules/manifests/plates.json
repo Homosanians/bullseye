@@ -34,7 +34,8 @@
     "moments": 3,
     "cropCapMiB": 512,
     "calibratedKey": "calibrated",
-    "consensusKey": "consensus"
+    "consensusKey": "consensus",
+    "unfittedKey": "unfitted"
   },
   "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },
   "userAccess": {

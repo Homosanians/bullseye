@@ -23,7 +23,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// moment, so a car parked for hours never asks for (nor is granted) its whole stay. A module that pools its frames
 /// (<see cref="ModuleTier2.ConsensusKey"/>; plates since 2026-11-16) counts only its consensus reads against the setting, and gets one job
 /// of the moments within <see cref="Tier2Tracks.PooledSpan"/> of the earliest, the moments farther off each a job of its own as before.
-/// A read that fitted no format (<see cref="ModuleTier2.Unfitted(string)"/>) never skips the second pass.</item>
+/// A read that fitted no format (its manifest's <see cref="ModuleTier2.UnfittedKey"/>) never skips the second pass.</item>
 /// </list>
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
 /// order the changes came (<see cref="ProcessPending"/>, run by the service loop).
@@ -244,7 +244,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
         // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
         if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Source == Tier2Tracks.Source && read.Confidence >= least
-            && !ModuleTier2.Unfitted(read.Value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(read.Value) > 0)))
+            && !tier2.Unfitted(read.Value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(read.Value) > 0)))
         {
             return;
         }

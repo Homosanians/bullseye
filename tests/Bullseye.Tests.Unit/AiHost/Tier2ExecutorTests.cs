@@ -133,8 +133,8 @@ public sealed class Tier2ExecutorTests : IDisposable
         // The vote, kept as the raw record, then the consensus of the three frames.
         Assert.Equal(2, reply.Enrichments.Count);
         Enrichment read = reply.Enrichments[0];
-        Assert.Equal("""{"text":"AB12CD3","format":"unknown"}""", read.ValueJson);
-        Assert.EndsWith(""","format":"unknown","consensus":3}""", reply.Enrichments[1].ValueJson, StringComparison.Ordinal);
+        Assert.Equal("""{"text":"AB12CD3","format":"unknown","unfitted":true}""", read.ValueJson);
+        Assert.EndsWith(""","format":"unknown","unfitted":true,"consensus":3}""", reply.Enrichments[1].ValueJson, StringComparison.Ordinal);
         Assert.Equal("fake-plate-detect+fake-plate-ocr", read.Model);
         Assert.Equal(T0.AddMilliseconds(1000).ToUnixTimeMilliseconds(), read.AtUnixMs);
         Assert.False(read.CropJpeg.IsEmpty);

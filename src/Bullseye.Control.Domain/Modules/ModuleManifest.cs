@@ -255,22 +255,22 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public string? ConsensusKey { get; init; }
 
-    /// <summary>The key of a read's value naming the format its text was fitted to, and the format of a read that fitted none.</summary>
-    public const string FormatKey = "format", UnfittedFormat = "unknown";
-
     /// <summary>
-    /// Whether a read fitted no format (its <see cref="FormatKey"/> is <see cref="UnfittedFormat"/>): such a read is low whatever its
-    /// confidence (kept and searchable, never alerting, never skipping the second pass). A value without the key fitted one, or has none.
+    /// The key of its reads' value that is true for a read that fitted none of its formats (optional): such a read is low whatever its
+    /// confidence (kept and searchable, never alerting, never skipping the second pass). Null: no read of the module is held so.
     /// </summary>
-    public static bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
-        value is not null && value[FormatKey] is System.Text.Json.Nodes.JsonValue format && format.TryGetValue(out string? id) && id == UnfittedFormat;
+    public string? UnfittedKey { get; init; }
+
+    /// <summary>Whether a read's value says it fitted no format: the module's <see cref="UnfittedKey"/> is true in it; false without the key.</summary>
+    public bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
+        UnfittedKey is { } key && value is not null && value[key] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue(out bool unfitted) && unfitted;
 
     /// <summary>Whether the read of <paramref name="value"/> fitted no format (<see cref="Unfitted(System.Text.Json.Nodes.JsonObject)"/>).</summary>
-    public static bool Unfitted(string? value)
+    public bool Unfitted(string? value)
     {
         try
         {
-            return !string.IsNullOrEmpty(value) && System.Text.Json.Nodes.JsonNode.Parse(value) is System.Text.Json.Nodes.JsonObject read && Unfitted(read);
+            return UnfittedKey is not null && !string.IsNullOrEmpty(value) && System.Text.Json.Nodes.JsonNode.Parse(value) is System.Text.Json.Nodes.JsonObject read && Unfitted(read);
         }
         catch (System.Text.Json.JsonException)
         {

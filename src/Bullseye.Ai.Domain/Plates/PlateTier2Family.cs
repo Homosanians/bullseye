@@ -10,7 +10,7 @@ namespace Bullseye.Ai.Domain.Plates;
 /// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
-/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"format": "unknown"</c> has the ingest mark it low, so it is
+/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
 /// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
@@ -155,6 +155,11 @@ public sealed class PlateTier2Family : ITier2Family
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = new Dictionary<string, object>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
+        if (format is null)
+        {
+            value[PlateModule.UnfittedKey] = true;
+        }
+
         if (format is { Country.Length: > 0 })
         {
             value["country"] = format.Country;
