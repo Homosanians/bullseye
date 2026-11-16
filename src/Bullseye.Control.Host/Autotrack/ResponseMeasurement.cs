@@ -546,7 +546,7 @@ public sealed partial class PtzService
 
         try
         {
-            using var bounded = new CancellationTokenSource(options.CallLimit, time);
+            using var bounded = new CancellationTokenSource(options.OpenLimit, time);
             using PtzScriptHandle script = await ScriptAsync(camera.Id, bounded.Token, yieldsToMoves: true).ConfigureAwait(false);
             IPtz ptz = await OpenAsync(camera, PtzOperation.Move, script.Token).ConfigureAwait(false);
             await TurnBackAsync(camera.Id, ptz, start, script.Token).ConfigureAwait(false);

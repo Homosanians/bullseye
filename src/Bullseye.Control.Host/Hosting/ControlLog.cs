@@ -247,6 +247,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ pulse for device {Id}: pan {Pan} tilt {Tilt} for {Milliseconds} ms")]
     public static partial void PtzPulseSent(ILogger logger, string id, double pan, double tilt, long milliseconds);
 
+    // 2026-11-16: a camera that holds a click's move for seconds (the fence camera) is given up on and the move counts as sent.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move of device {Id} not answered in {Milliseconds} ms: counted as sent")]
+    public static partial void PtzMoveUnanswered(ILogger logger, string id, string kind, long milliseconds);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move of device {Id} checked by its {SeenBy}: {Verdict}")]
     public static partial void PtzStepChecked(ILogger logger, string id, string kind, string seenBy, string verdict);
 

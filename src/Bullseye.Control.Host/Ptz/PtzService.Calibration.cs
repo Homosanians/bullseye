@@ -257,7 +257,7 @@ public sealed partial class PtzService
         if (session.Moved && (current is null ? !Forgotten(session, time.GetUtcNow()) : current.Holder == holder))
         {
             CameraRecord camera = Camera(cameraId);
-            using var bounded = new CancellationTokenSource(options.CallLimit, time);
+            using var bounded = new CancellationTokenSource(options.OpenLimit, time);
             await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, bounded.Token).ConfigureAwait(false);
             await ReturnToCalibrationStartAsync(camera, session, bounded.Token).ConfigureAwait(false);
         }
@@ -363,7 +363,7 @@ public sealed partial class PtzService
         PtzHolder box = PtzHolder.System("calibration-return");
         try
         {
-            using var bounded = new CancellationTokenSource(options.CallLimit, time);
+            using var bounded = new CancellationTokenSource(options.OpenLimit, time);
             await LeaseAsync(cameraId, box, PtzLeases.SystemPriority, bounded.Token).ConfigureAwait(false);
             await ReturnToCalibrationStartAsync(Camera(cameraId), session, bounded.Token).ConfigureAwait(false);
             ControlLog.PtzCalibrationReturned(_logger, cameraId, "put back");

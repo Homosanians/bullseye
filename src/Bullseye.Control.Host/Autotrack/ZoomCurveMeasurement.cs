@@ -284,7 +284,7 @@ public sealed partial class PtzService
 
         double read = at.Zoom is { } reported ? Math.Clamp((reported - zoomRange.Min) / zoomRange.Width, 0, 1) : level;
         await options.Pause(options.ResponseFocusWait, token).ConfigureAwait(false);
-        PictureSample? before = await FreshPictureAsync(cameraId, null, time.GetUtcNow(), token).ConfigureAwait(false);
+        PictureSample? before = await FreshPictureAsync(cameraId, null, token).ConfigureAwait(false);
         if (before is null)
         {
             return ZoomShot.Failed("no new frame of the live picture came");
@@ -333,7 +333,7 @@ public sealed partial class PtzService
         PtzStatus? turned = await SettleAsync(cameraId, ptz, token, new PtzPoint(target, tilt, null), (Math.Max(Math.Abs(sent) * 0.1, 1e-6), double.MaxValue)).ConfigureAwait(false);
         double moved = turned?.Position?.Pan is { } to ? Unwrapped(to - from, panRange.Width) : 0;
         await options.Pause(options.ResponsePictureLag, token).ConfigureAwait(false);
-        PictureSample? after = await FreshPictureAsync(cameraId, before, time.GetUtcNow(), token).ConfigureAwait(false);
+        PictureSample? after = await FreshPictureAsync(cameraId, before, token).ConfigureAwait(false);
         if (after is null)
         {
             return ZoomTake.Failed("no new frame of the live picture came");
@@ -355,20 +355,33 @@ public sealed partial class PtzService
     }
 
     /// <summary>
-    /// A frame of the camera's live picture taken at or after <paramref name="notBefore"/> and newer than <paramref name="earlier"/>: a few tries, a poll
-    /// apart; null when none came. Both times are the box's: the frames are stamped on its clock (the media timeline), which is this host's
-    /// <see cref="TimeProvider"/> (the system clock on a box).
+    /// A frame of the camera's live picture newer than the one there when this is called and than <paramref name="earlier"/>, within
+    /// <see cref="PtzOptions.PictureLimit"/>; null when none came. Newer by the frames' own order, never against this host's clock (2026-11-16): a frame's time
+    /// is the camera's clock corrected by its offset (the AI host sends the frame's own time, not when it decoded it), and a camera whose clock drifts seconds
+    /// from the box's never looked fresh behind, or passed an old frame as fresh ahead.
     /// </summary>
-    private async Task<PictureSample?> FreshPictureAsync(string cameraId, PictureSample? earlier, DateTimeOffset notBefore, CancellationToken token)
+    private async Task<PictureSample?> FreshPictureAsync(string cameraId, PictureSample? earlier, CancellationToken token)
     {
-        for (int attempt = 0; attempt < PictureTries; attempt++)
+        long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+        PictureSample? mark = await PictureAsync(cameraId, token).ConfigureAwait(false);
+        while (System.Diagnostics.Stopwatch.GetElapsedTime(begun) < options.PictureLimit)
         {
-            if (await PictureAsync(cameraId, token).ConfigureAwait(false) is { } picture && picture.At >= notBefore && (earlier is null || picture.At > earlier.At))
+            await options.Pause(options.VerifyPoll, token).ConfigureAwait(false);
+            if (await PictureAsync(cameraId, token).ConfigureAwait(false) is not { } picture)
+            {
+                continue;
+            }
+
+            if (mark is null || (earlier is not null && picture.At <= earlier.At))
+            {
+                mark ??= picture;
+                continue;
+            }
+
+            if (picture.At > mark.At)
             {
                 return picture;
             }
-
-            await options.Pause(options.VerifyPoll, token).ConfigureAwait(false);
         }
 
         return null;

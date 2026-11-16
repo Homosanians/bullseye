@@ -87,6 +87,15 @@ public sealed record SimulatedPtz
     /// <summary>How long the camera takes to answer a ContinuousMove, RelativeMove or AbsoluteMove: it moves at once and answers late, as a busy camera does. Zero answers at once.</summary>
     public TimeSpan MoveReplyDelay { get; init; }
 
+    /// <summary>
+    /// True: a move with a <see cref="MoveReplyDelay"/> lands only after it, and is then answered: a caller that gave up first still has it land late, after
+    /// anything it sent meanwhile (the fence camera, 2026-11-16).
+    /// </summary>
+    public bool MovesLandLate { get; init; }
+
+    /// <summary>True: a ContinuousMove goes on until a stop, whatever its Timeout says, so that a stop that came too early shows.</summary>
+    public bool IgnoresMoveTimeout { get; init; }
+
     /// <summary>The range of the field-of-view translation space, ±this (ONVIF leaves it to the camera; most list 100, some 1).</summary>
     public double FovRange { get; init; } = 100;
 
