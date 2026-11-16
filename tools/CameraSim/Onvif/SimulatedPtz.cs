@@ -93,6 +93,12 @@ public sealed record SimulatedPtz
     /// </summary>
     public bool MovesLandLate { get; init; }
 
+    /// <summary>
+    /// True: a RelativeMove is taken (or ignored, with <see cref="IgnoresRelativeMove"/>) and never answered, until its caller gives up: the owner's fence
+    /// camera on its generic space (2026-11-16).
+    /// </summary>
+    public bool NeverAnswersRelativeMove { get; init; }
+
     /// <summary>True: a ContinuousMove goes on until a stop, whatever its Timeout says, so that a stop that came too early shows.</summary>
     public bool IgnoresMoveTimeout { get; init; }
 
