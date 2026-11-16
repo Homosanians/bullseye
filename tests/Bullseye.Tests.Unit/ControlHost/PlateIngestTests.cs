@@ -731,7 +731,22 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_later_consensus_of_as_many_frames_or_more_rewrites_the_event_and_one_of_fewer_does_not()
+    public void A_later_pooled_consensus_rewrites_the_event_though_of_fewer_frames_and_sure_where_the_first_was_low()
+    {
+        // A long first window gave twelve frames and a low consensus; the second pass, its replay capped, pooled nine and read surely.
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Pooled(first, ("QX7KZ9", 0.97, 0), ("QX7KZ9", 0.5, 12)));
+        Tier2QueuedJob second = _jobs.Enqueue(first.ObjectId, Camera, "plates", Tier2Classes.Detection, B, B.AddSeconds(4), [B, B.AddSeconds(4)]);
+
+        _plates.Accept(second, Pooled(second, (Plate, 0.9, 9)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(Plate, plate.Data[EnrichmentIngest.TextData]);
+        Assert.False(plate.Data.ContainsKey(EnrichmentIngest.LowData));
+    }
+
+    [Fact]
+    public void A_later_pooled_consensus_rewrites_the_event_and_a_lone_frame_or_a_voted_read_does_not()
     {
         Tier2QueuedJob first = ConfirmedCar();
         _plates.Accept(first, Pooled(first, ("QX7KZ9", 0.97, 0), ("QX7KZ9", 0.9, 4)));

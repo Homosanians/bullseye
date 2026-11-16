@@ -25,8 +25,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
 /// reads better (higher confidence). For a module that pools its frames (<see cref="ModuleTier2.ConsensusKey"/>) the event takes a job's
-/// consensus read over its surer voted one, which is kept as the raw record and drives nothing, and a later consensus of at least as many
-/// frames is the better read. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
+/// consensus read over its surer voted one, which is kept as the raw record and drives nothing, and a later consensus is the better read
+/// unless it is of one frame and the held one of more. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
@@ -206,8 +206,9 @@ public sealed class EnrichmentIngest : ITier2Results
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
     /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody. Better is, for a module that pools its frames,
-    /// a consensus read of at least as many frames as the held one's (<paramref name="frames"/>; a lone frame never outranks a pooled read,
-    /// however sure), any consensus read over a read that is none; else the surer read.
+    /// the later consensus read (the spike's S3: the second pass pools the first window's frames with its own), unless it is of one frame
+    /// (<paramref name="frames"/>) and the held one of more: a lone frame never outranks a pooled read, however sure. A consensus read is
+    /// better than a read that is none and never worse; else the surer read.
     /// </summary>
     private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
     {
@@ -277,7 +278,7 @@ public sealed class EnrichmentIngest : ITier2Results
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
         int heldFrames = reindex ? 0 : HeldFrames(held, row.Id);
-        bool better = frames > 0 || heldFrames > 0 ? frames > 0 && frames >= heldFrames : (read.Confidence ?? 0) > heldConfidence;
+        bool better = frames > 0 || heldFrames > 0 ? frames > 0 && !(frames == 1 && heldFrames > 1) : (read.Confidence ?? 0) > heldConfidence;
         if (reindex || better)
         {
             // The better text is matched again: its lists replace the held ones.
