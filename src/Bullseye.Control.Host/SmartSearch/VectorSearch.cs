@@ -87,6 +87,30 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
         return Rescore(query, q, ranking.Top());
     }
 
+    /// <summary>
+    /// The models and versions the module's vectors are of, held in the index (built now if it is not); none while the module is off. Rows
+    /// older than the resident cap are not looked at: a version held only there is not named.
+    /// </summary>
+    public IReadOnlyList<(string Model, string ModelVersion)> Pairs() => Index()?.Pairs() ?? [];
+
+    /// <summary>The camera hours of the vectors of one model and version in the index (<see cref="QuantizedVectorIndex.Hours"/>); none while the module is off.</summary>
+    public IReadOnlySet<(string Camera, long HourMs)> Hours(string model, string modelVersion, IReadOnlyCollection<string>? cameras, DateTimeOffset from, DateTimeOffset to) =>
+        Index()?.Hours(model, modelVersion, cameras, from, to) ?? new HashSet<(string, long)>();
+
+    private QuantizedVectorIndex? Index()
+    {
+        lock (_gate)
+        {
+            if (!moduleOn())
+            {
+                Drop();
+                return null;
+            }
+
+            return _index ??= Build();
+        }
+    }
+
     /// <summary>How many candidates beyond k are scored again in float, at least.</summary>
     public const int RescoreMargin = 10;
 

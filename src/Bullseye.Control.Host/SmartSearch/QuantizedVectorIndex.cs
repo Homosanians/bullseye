@@ -305,6 +305,59 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
         }
     }
 
+    /// <summary>The models and versions of the rows held, those with a live row only, in name order.</summary>
+    public IReadOnlyList<(string Model, string ModelVersion)> Pairs()
+    {
+        lock (_gate)
+        {
+            return [.. _segments.Where(segment => segment.Value.Chunks.Any(chunk => chunk.Live > 0)).Select(segment => segment.Key)
+                .OrderBy(pair => pair.Model, StringComparer.Ordinal).ThenBy(pair => pair.Version, StringComparer.Ordinal)];
+        }
+    }
+
+    /// <summary>
+    /// The hours (each by its start, in unix milliseconds) of the cameras whose rows of one model and version meet [<paramref name="from"/>,
+    /// <paramref name="to"/>]: a scene's every hour it spans, an object's crop the hour of its moment. What a search names as not searched.
+    /// </summary>
+    public IReadOnlySet<(string Camera, long HourMs)> Hours(string model, string modelVersion, IReadOnlyCollection<string>? cameras, DateTimeOffset from, DateTimeOffset to)
+    {
+        const long Hour = 3_600_000;
+        long fromMs = from.ToUnixTimeMilliseconds(), toMs = to.ToUnixTimeMilliseconds();
+        HashSet<string>? asked = cameras is null ? null : new HashSet<string>(cameras, StringComparer.Ordinal);
+        var hours = new HashSet<(string, long)>();
+        lock (_gate)
+        {
+            if (!_segments.TryGetValue((model, modelVersion), out Segment? segment))
+            {
+                return hours;
+            }
+
+            foreach (Chunk chunk in segment.Chunks)
+            {
+                if (chunk.Live == 0 || chunk.MaxTo < fromMs || chunk.MinFrom > toMs)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < chunk.Count; i++)
+                {
+                    if (chunk.Dead[i] || chunk.To[i] < fromMs || chunk.From[i] > toMs || (asked is not null && !asked.Contains(chunk.Camera[i])))
+                    {
+                        continue;
+                    }
+
+                    long first = Math.Max(chunk.From[i], fromMs), last = Math.Min(chunk.To[i], toMs);
+                    for (long hour = first - (first % Hour); hour <= last; hour += Hour)
+                    {
+                        hours.Add((chunk.Camera[i], hour));
+                    }
+                }
+            }
+        }
+
+        return hours;
+    }
+
     /// <summary>Whether a vector is all zeros: a query of it is close to nothing.</summary>
     internal static bool IsZero(float[] vector) => Array.TrueForAll(vector, value => value == 0f);
 

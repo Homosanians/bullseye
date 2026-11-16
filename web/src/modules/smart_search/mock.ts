@@ -64,6 +64,8 @@ export interface SmartSearchMock {
 /** The longest sentence the mock's encoder reads; a longer one is refused. */
 const TEXT_MAX = 200;
 const DEFAULT_LIMIT = 50;
+/** The most objects the other conditions admit to one search; older ones are named \	oo_many\. */
+const ADMITTED_MAX = 10_000;
 /** The made-up model's score bands (D13): a sentence's cosine at `good` or above matches. */
 const BANDS = { good: 0.24, strong: 0.3 };
 /** An attribute's word from its probability (D13); `good` from the placeholder minimum confidence. */
@@ -322,7 +324,17 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
           reasons,
         };
       })
-      .filter((item) => !read || item.score >= BANDS.good);
+      .filter((item) => !read || (item.score ?? 0) >= BANDS.good);
+    // Past the cap only the newest are ranked; each camera's older hours are named, not dropped.
+    if (objectItems.length > ADMITTED_MAX) {
+      const kept = [...objectItems]
+        .sort((a, b) => b.from.localeCompare(a.from))
+        .slice(0, ADMITTED_MAX);
+      const before = kept[kept.length - 1]?.from ?? span.to;
+      for (const camera of new Set(objectItems.map((item) => item.cameraId))) {
+        notSearched.push({ cameraId: camera, from: span.from, to: before, why: 'too_many' });
+      }
+    }
     // Scenes join only for a sentence: they have no attributes (D15).
     const sceneItems: SmartSearchItem[] = read
       ? scenes
@@ -354,7 +366,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       text !== '' && !read && !others
         ? []
         : [...objectItems, ...sceneItems]
-            .sort((a, b) => b.score - a.score || b.from.localeCompare(a.from))
+            .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || b.from.localeCompare(a.from))
             .slice(0, limit);
     return ok({ items, notSearched, textNotRead });
   };
