@@ -26,8 +26,9 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 /// within <see cref="TieMargin"/> of the least gap wins over one later in the admin's order.</item>
 /// <item>A read whose best gap is above <see cref="Gate"/> fits no format: it is kept as the reader's own read, of unknown format.</item>
 /// </list>
-/// The read's confidence is, as before, its lowest character's probability (folded), so <c>plates.min_confidence</c> keeps its
-/// calibration. Pure.
+/// The read's confidence is its lowest character's probability (folded) and the pad's right after its last character
+/// (<see cref="PlateRead.Confidence"/>; the end slot counts since the plate consensus spike, so <c>plates.min_confidence</c> wants
+/// recalibrating on it). Pure.
 /// </summary>
 public static partial class PlateDecoder
 {

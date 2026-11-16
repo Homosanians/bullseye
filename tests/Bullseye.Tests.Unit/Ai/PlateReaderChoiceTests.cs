@@ -123,7 +123,7 @@ public sealed class PlateReaderChoiceTests
             Assert.Contains("\"format\":\"ru-car\"", before.ValueJson, StringComparison.Ordinal);
             Assert.Equal(before.ValueJson, after.ValueJson);
             Assert.Equal(before.Confidence, after.Confidence);
-            Assert.Equal(before.ValueJson, Assert.Single(installed.Conclude([after])).ValueJson);
+            Assert.Equal(before.ValueJson, PlateFamilyTests.Voted(installed.Conclude([after])).ValueJson);
         }
 
         // Every generated plate fitted; only the reads no format fitted are put to the Cyrillic reader, and only when a format needs it.
@@ -156,7 +156,7 @@ public sealed class PlateReaderChoiceTests
         Assert.Equal(0.9, finding.Confidence, 2);
 
         Assert.Equal(1, mongolian.Reads);
-        Tier2Conclusion concluded = Assert.Single(models.Conclude([finding, finding]));
+        Tier2Conclusion concluded = PlateFamilyTests.Voted(models.Conclude([finding, finding]));
         Assert.Equal(finding.ValueJson, concluded.ValueJson);
         Assert.Equal(finding.Confidence, concluded.Confidence, 6);
         // The job's model stays the finder's and the fixed-slot reader's, so installing the Cyrillic reader makes no Russian read stale.

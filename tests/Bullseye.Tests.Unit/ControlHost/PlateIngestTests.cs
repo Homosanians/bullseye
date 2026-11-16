@@ -226,8 +226,9 @@ public sealed class PlateIngestTests : IDisposable
 
         Apply(Car("ended", end: B.AddSeconds(8)));
 
+        // One job: the best moment, pooled with the first window's frames replayed.
         Tier2QueuedJob second = Assert.Single(Jobs());
-        Assert.Equal([B.AddSeconds(1)], second.Moments);
+        Assert.Contains(B.AddSeconds(1), second.Moments);
         Assert.Equal(first.ObjectId, second.ObjectId);
     }
 
@@ -252,25 +253,9 @@ public sealed class PlateIngestTests : IDisposable
         ]));
         Apply(ended);
 
-        Tier2QueuedJob[] second = Jobs();
-        Assert.Equal([B.AddMilliseconds(After + 1000), B.AddMilliseconds(After + 3000), B.AddMilliseconds(After + 4000)], second.Select(job => job.Moments[0]).Order());
-    }
-
-    [Fact]
-    public void Each_best_moment_is_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
-    {
-        Tier2QueuedJob first = ConfirmedCar();
-        _jobs.Complete(first.Id);
-        TrackChange later = Car("updated");
-        later.BestFrameAtUnixMs = B.AddMinutes(25).ToUnixTimeMilliseconds();
-        Apply(later);
-
-        Apply(Car("ended", end: B.AddMinutes(29)));
-
-        Tier2QueuedJob[] second = Jobs();
-        Assert.Equal(2, second.Length);
-        Assert.All(second, job => Assert.Equal(job.Moments[0] + TimeSpan.FromMilliseconds(1), job.To));
-        Assert.Equal([B.AddSeconds(1), B.AddMinutes(25)], second.Select(job => job.From).Order());
+        // Within half a minute of the first window: one job, pooled with its replayed frames.
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        Assert.Equal([B.AddMilliseconds(After + 1000), B.AddMilliseconds(After + 3000), B.AddMilliseconds(After + 4000)], second.Moments.Where(moment => moment > first.To));
     }
 
     [Fact]
@@ -322,7 +307,7 @@ public sealed class PlateIngestTests : IDisposable
     public void An_ended_car_with_a_good_read_gets_no_second_pass()
     {
         Tier2QueuedJob first = ConfirmedCar();
-        _plates.Accept(first, Reply(first, (Plate, 0.95)));
+        _plates.Accept(first, Pooled(first, (Plate, 0.95, 0), (Plate, 0.95, 4)));
         _jobs.Complete(first.Id);
 
         Apply(Car("ended", end: B.AddSeconds(8)));
@@ -591,7 +576,7 @@ public sealed class PlateIngestTests : IDisposable
         await dispatcher.IdleAsync();
 
         Tier2Job wire = Assert.Single(sent);
-        Assert.Equal([B.AddSeconds(1).ToUnixTimeMilliseconds()], wire.MomentsUnixMs);
+        Assert.Contains(B.AddSeconds(1).ToUnixTimeMilliseconds(), wire.MomentsUnixMs);
         Assert.Equal(path, wire.BoxPath.ToByteArray());
         Assert.Equal(B.ToUnixTimeMilliseconds(), wire.PathStartUnixMs);
         Assert.Equal((640f, 360f), (wire.SubWidth, wire.SubHeight));
@@ -667,6 +652,162 @@ public sealed class PlateIngestTests : IDisposable
 
         // Not the best frame (B + 1 s), which a window kept would have fallen back to.
         Assert.Equal([B.AddSeconds(2)], Jobs().Select(job => job.Moments[0]));
+    }
+
+    /// <summary>
+    /// A job's reads as the plate module sends them since its consensus (2026-11-16): each a text, a confidence and how many frames were
+    /// pooled into it (0 for the voted read, the raw record).
+    /// </summary>
+    private static Tier2Reply Pooled(Tier2QueuedJob job, params (string Text, double Confidence, int Frames)[] reads)
+    {
+        Tier2Reply reply = Reply(job, [.. reads.Select(read => (read.Text, read.Confidence))]);
+        for (int i = 0; i < reads.Length; i++)
+        {
+            if (reads[i].Frames > 0)
+            {
+                reply.Enrichments[i].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = reads[i].Text, ["consensus"] = reads[i].Frames });
+            }
+        }
+
+        return reply;
+    }
+
+    [Fact]
+    public void The_event_follows_the_consensus_read_and_the_surer_voted_read_is_kept_as_the_raw_record()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Pooled(job, ("QX7KZ9", 0.97, 0), (Plate, 0.8, 3)));
+
+        IReadOnlyList<StoredEnrichment> reads = _enrichments.ForObject(job.ObjectId!, "plates");
+        Assert.Equal(2, reads.Count);
+        StoredEnrichment consensus = reads.Single(read => read.Confidence < 0.9);
+        StoredEnrichment voted = reads.Single(read => read.Confidence > 0.9);
+        Assert.Equal(EnrichmentText.Fold("QX7KZ9"), voted.SearchKey);
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(Plate, plate.Data[EnrichmentIngest.TextData]);
+        Assert.Equal(consensus.Id, plate.Data[EnrichmentIngest.EnrichmentData]);
+        Assert.Equal("0.800", plate.Data[EnrichmentIngest.ConfidenceData]);
+
+        // The context picture goes with the read the event names.
+        Assert.NotNull(_crops.PathOf(EnrichmentCropStore.ContextOf(consensus.CropRef!)));
+        Assert.Null(_crops.PathOf(EnrichmentCropStore.ContextOf(voted.CropRef!)));
+    }
+
+    [Fact]
+    public void A_consensus_read_below_min_confidence_never_alerts_though_the_voted_read_was_sure()
+    {
+        // The vote dropped a digit and was sure; the consensus read the whole plate below the bar (plates.min_confidence, 0.6 by default).
+        (string wrong, _) = Listed("QX7KZ9");
+        (string right, _) = Listed(Plate, "Watched");
+        Tier2QueuedJob job = ConfirmedCar();
+
+        _plates.Accept(job, Pooled(job, ("QX7KZ9", 0.97, 0), (Plate, 0.55, 3)));
+
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal(Plate, plate.Data[EnrichmentIngest.TextData]);
+        Assert.Equal("true", plate.Data[EnrichmentIngest.LowData]);
+        Assert.Equal([right], ListMatchCondition.Matched(plate.Data));
+        Assert.DoesNotContain(wrong, ListMatchCondition.Matched(plate.Data));
+    }
+
+    [Fact]
+    public void The_consensus_read_is_the_one_the_module_s_manifest_names()
+    {
+        Assert.Equal("consensus", ModuleRegistry.Builtin().Find("plates")!.Tier2!.ConsensusKey);
+
+        // Another module's key: the ingest looks for the manifest's, never a name of its own.
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = ModuleRegistry.Builtin().Find("plates")!;
+        var other = new EnrichmentIngest(plates with { Tier2 = plates.Tier2! with { ConsensusKey = "pooled" } }, _enrichments, _crops, _objects,
+            _harness.Events, _harness.Open, _settings, _harness.Time, _harness.Loggers);
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Reply(job, ("QX7KZ9", 0.97), (Plate, 0.7));
+        reply.Enrichments[1].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = Plate, ["pooled"] = 2 });
+
+        other.Accept(job, reply);
+
+        Assert.Equal(Plate, Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData]);
+    }
+
+    [Fact]
+    public void A_later_consensus_of_as_many_frames_or_more_rewrites_the_event_and_one_of_fewer_does_not()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Pooled(first, ("QX7KZ9", 0.97, 0), ("QX7KZ9", 0.9, 4)));
+
+        // A pass that pooled the first window's frames with its own: less sure, but of more frames, so it is the better read.
+        Tier2QueuedJob second = _jobs.Enqueue(first.ObjectId, Camera, "plates", Tier2Classes.Detection, B, B.AddSeconds(3), [B, B.AddSeconds(3)]);
+        _plates.Accept(second, Pooled(second, (Plate, 0.7, 5)));
+        Assert.Equal(Plate, Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData]);
+
+        // A lone frame, however sure, does not outrank it; nor does a voted read.
+        Tier2QueuedJob lone = _jobs.Enqueue(first.ObjectId, Camera, "plates", Tier2Classes.Detection, B.AddMinutes(5), B.AddMinutes(5).AddMilliseconds(1));
+        _plates.Accept(lone, Pooled(lone, ("QX7KZ0", 0.99, 1), ("QX7KZ0", 0.99, 0)));
+        Assert.Equal(Plate, Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData]);
+    }
+
+    [Fact]
+    public void A_sure_voted_read_alone_no_longer_skips_the_second_pass_and_a_sure_consensus_does()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Pooled(first, (Plate, 0.95, 0), (Plate, 0.5, 3)));
+        _jobs.Complete(first.Id);
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Assert.Single(Jobs());
+
+        Apply(Car("confirmed", track: 2));
+        Tier2QueuedJob other = Assert.Single(Jobs());
+        _plates.Accept(other, Pooled(other, (Plate, 0.5, 0), (Plate, 0.95, 3)));
+        _jobs.Complete(other.Id);
+        Apply(Car("ended", end: B.AddSeconds(8), track: 2));
+        Assert.Empty(Jobs());
+    }
+
+    [Fact]
+    public void The_second_pass_is_one_job_pooling_the_first_window_s_frames_with_its_moments()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+
+        Apply(Car("ended", end: B.AddSeconds(8)));
+
+        Tier2QueuedJob second = Assert.Single(Jobs());
+        IReadOnlyList<DateTimeOffset> replayed = Tier2Tracks.Replay(first.From, first.To);
+        Assert.Equal(Tier2Tracks.PooledFirstMoments, replayed.Count);
+        Assert.All(replayed, moment => Assert.InRange(moment, first.From, first.To));
+        Assert.Equal([.. replayed.Append(B.AddSeconds(1)).Distinct().Order()], second.Moments);
+        Assert.Equal(second.Moments[0], second.From);
+        Assert.Equal(second.Moments[^1].AddMilliseconds(1), second.To);
+    }
+
+    [Fact]
+    public void A_short_first_window_is_replayed_every_half_second()
+    {
+        IReadOnlyList<DateTimeOffset> replayed = Tier2Tracks.Replay(B, B.AddSeconds(2));
+
+        Assert.Equal([B, B.AddMilliseconds(500), B.AddSeconds(1), B.AddMilliseconds(1500), B.AddSeconds(2)], replayed);
+    }
+
+    [Fact]
+    public void A_moment_far_from_the_first_window_stays_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(20));
+        TrackChange later = Car("updated");
+        later.BestFrameAtUnixMs = B.AddMinutes(45).ToUnixTimeMilliseconds();
+        Apply(later);
+
+        Apply(Car("ended", end: B.AddMinutes(49)));
+
+        Tier2QueuedJob[] second = Jobs();
+        Assert.Equal(2, second.Length);
+        Tier2QueuedJob alone = second.Single(job => job.Moments.Count == 1);
+        Assert.Equal(B.AddMinutes(45), alone.From);
+        Assert.Equal(alone.Moments[0] + TimeSpan.FromMilliseconds(1), alone.To);
+        Assert.Contains(B.AddSeconds(1), second.Single(job => job.Moments.Count > 1).Moments);
     }
 
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner

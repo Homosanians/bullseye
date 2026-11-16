@@ -24,7 +24,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// and its folded form is the search key (<see cref="EnrichmentText"/>). Its crop is a file of the crop store; the job's best read also
 /// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
-/// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
+/// reads better (higher confidence). For a module that pools its frames (<see cref="ModuleTier2.ConsensusKey"/>) the event takes a job's
+/// consensus read over its surer voted one, which is kept as the raw record and drives nothing, and a later consensus of at least as many
+/// frames is the better read. Its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
 /// <c>low</c> when low. A read whose value's <see cref="ModuleTier2.CalibratedKey"/> (the module's manifest names it) is false, its reader
@@ -132,10 +134,12 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
+        // The job's consensus read when it sent one (the most frames, a tie to the later), else its surest.
+        int[] frames = [.. reads.Select(read => _tier2.ConsensusOf(read.Value))];
         int best = 0;
         for (int i = 1; i < reads.Count; i++)
         {
-            if (reads[i].Wire.Confidence > reads[best].Wire.Confidence)
+            if (frames.Any(count => count > 0) ? frames[i] >= frames[best] && frames[i] > 0 : reads[i].Wire.Confidence > reads[best].Wire.Confidence)
             {
                 best = i;
             }
@@ -177,7 +181,7 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value));
+        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value), frames[best]);
     }
 
     /// <summary>Whether a read's value says its reader is not calibrated: the module's <see cref="ModuleTier2.CalibratedKey"/> is false in it.</summary>
@@ -201,17 +205,25 @@ public sealed class EnrichmentIngest : ITier2Results
     /// <summary>
     /// Makes the track's event, or rewrites it when this read is better than the one it holds: the read and the write under one lock, so
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
-    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody.
+    /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody. Better is, for a module that pools its frames,
+    /// a consensus read of at least as many frames as the held one's (<paramref name="frames"/>; a lone frame never outranks a pooled read,
+    /// however sure), any consensus read over a read that is none; else the surer read.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, reindex, uncalibrated);
+            EventLocked(row, read, text, low, reindex, uncalibrated, frames);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
+    /// <summary>How many frames the read an event names pooled (0 for none, or a read gone).</summary>
+    private int HeldFrames(BoxEvent held, string objectId) =>
+        _tier2.ConsensusKey is null || !held.Data.TryGetValue(EnrichmentData, out string? id)
+            ? 0
+            : _enrichments.ForObject(objectId, _module.Id).FirstOrDefault(each => each.Id == id) is { } read ? _tier2.ConsensusOf(read.Value) : 0;
+
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated, int frames)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -264,7 +276,9 @@ public sealed class EnrichmentIngest : ITier2Results
 
         double heldConfidence = held.Data.TryGetValue(ConfidenceData, out string? value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-        if (reindex || (read.Confidence ?? 0) > heldConfidence)
+        int heldFrames = reindex ? 0 : HeldFrames(held, row.Id);
+        bool better = frames > 0 || heldFrames > 0 ? frames > 0 && frames >= heldFrames : (read.Confidence ?? 0) > heldConfidence;
+        if (reindex || better)
         {
             // The better text is matched again: its lists replace the held ones.
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end });

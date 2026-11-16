@@ -24,14 +24,17 @@ public sealed class PlateVoteTests
     }
 
     [Fact]
-    public void The_text_confidence_is_the_lowest_character_confidence()
+    public void The_text_confidence_is_the_lowest_of_its_characters_and_of_the_pad_that_ends_it()
     {
-        PlateSlot[] slots = [new('A', 0.99), new('B', 0.62), new('1', 0.97), new('_', 0.2)];
+        PlateSlot[] slots = [new('A', 0.99), new('B', 0.62), new('1', 0.97), new('_', 0.9), new('_', 0.2)];
 
         var read = new PlateRead(slots, '_');
 
         Assert.Equal("AB1", read.Text);
         Assert.Equal(0.62, read.Confidence, 6);
+
+        // The end is doubtful (a character may have been dropped there): so is the read. Pads past it count for nothing.
+        Assert.Equal(0.3, new PlateRead([new('A', 0.99), new('B', 0.62), new('_', 0.3), new('_', 0.1)], '_').Confidence, 6);
     }
 
     [Fact]

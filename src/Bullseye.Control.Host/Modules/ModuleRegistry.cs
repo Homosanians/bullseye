@@ -246,6 +246,7 @@ public sealed partial class ModuleRegistry
                         tier2.GetProperty("text").GetBoolean(), tier2.GetProperty("moments").GetInt32(), tier2.GetProperty("cropCapMiB").GetInt32())
                     {
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
+                        ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
                     }
                     : null,
                 Scenes = root.TryGetProperty("scenes", out JsonElement scenes)

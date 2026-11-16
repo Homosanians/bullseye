@@ -47,7 +47,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
         Assert.Equal(2, conclusion.Finding);
@@ -88,7 +88,7 @@ public sealed class PlateFamilyTests
         using ITier2Models models = family.Load(default);
 
         Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude([read]));
+        Tier2Conclusion conclusion = Voted(models.Conclude([read]));
 
         Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", read.ValueJson);
         Assert.Equal(PlateTier2Family.UnknownFormatConfidence, read.Confidence);
@@ -108,7 +108,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", conclusion.ValueJson);
         Assert.Equal(1, conclusion.Finding);
@@ -126,7 +126,7 @@ public sealed class PlateFamilyTests
             found.AddRange(models.Run(Frame(minHeight: "24", formats: """["zz-car", "zy-car"]"""), default));
         }
 
-        Tier2Conclusion conclusion = Assert.Single(models.Conclude(found));
+        Tier2Conclusion conclusion = Voted(models.Conclude(found));
 
         Assert.Equal("""{"text":"12QW","format":"zy-car","country":"ZY"}""", conclusion.ValueJson);
         Assert.Equal(0, conclusion.Finding);
@@ -272,6 +272,15 @@ public sealed class PlateFamilyTests
         Assert.Equal(2, boxes.Count);
         Assert.Equal(new PixelRect(300, 400, 100, 40), boxes[0].Rect);
         Assert.Equal(new PixelRect(120, 240, 100, 30), boxes[1].Rect);
+    }
+
+    /// <summary>A job's voted read, the raw record, which comes first; the consensus follows it (<see cref="PlateConsensusFamilyTests"/>).</summary>
+    internal static Tier2Conclusion Voted(IReadOnlyList<Tier2Conclusion> concluded)
+    {
+        Assert.Equal(2, concluded.Count);
+        Assert.DoesNotContain($"\"{PlateModule.ConsensusKey}\"", concluded[0].ValueJson, StringComparison.Ordinal);
+        Assert.Contains($"\"{PlateModule.ConsensusKey}\":", concluded[1].ValueJson, StringComparison.Ordinal);
+        return concluded[0];
     }
 
     private static Tier2Frame Frame(string minHeight, string? formats = null)

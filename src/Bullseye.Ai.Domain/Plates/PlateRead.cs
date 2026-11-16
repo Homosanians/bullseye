@@ -5,16 +5,43 @@ public readonly record struct PlateSlot(char Character, double Confidence);
 
 /// <summary>
 /// One read of one plate (D19): the reader's fixed slots, each with its character and confidence, the pad marking an empty slot.
-/// <see cref="Text"/> is the characters without the pad; <see cref="Confidence"/> the lowest of their confidences, so one doubtful
-/// character makes the whole read doubtful.
+/// <see cref="Text"/> is the characters without the pad; <see cref="Confidence"/> the lowest of their confidences and of the slot right
+/// after the last of them, so one doubtful character makes the whole read doubtful, and so does a doubtful end.
 /// </summary>
 public sealed record PlateRead(IReadOnlyList<PlateSlot> Slots, char Pad)
 {
     /// <summary>The characters of the slots that are not the pad, in order.</summary>
     public string Text => string.Concat(Slots.Where(slot => slot.Character != Pad).Select(slot => slot.Character));
 
-    /// <summary>The lowest confidence of a character that is not the pad; 0 when there is none.</summary>
-    public double Confidence => Slots.Where(slot => slot.Character != Pad).Select(slot => slot.Confidence).DefaultIfEmpty(0).Min();
+    /// <summary>
+    /// The lowest confidence of a character that is not the pad, and of the slot right after the last of them (the pad that ends the read),
+    /// when there is one; 0 when there is no character. The end counts since the plate consensus spike (2026-11-16): a read that dropped
+    /// its region's last digit holds the pad there at 0.6 to 1.0 while each of its characters is sure, and counting it cut the sure-wrong
+    /// reads of its invented set by 27 %. A CTC read and a voted read pad at 1, so theirs is their characters' alone.
+    /// </summary>
+    public double Confidence
+    {
+        get
+        {
+            int last = -1;
+            double least = double.PositiveInfinity;
+            for (int i = 0; i < Slots.Count; i++)
+            {
+                if (Slots[i].Character != Pad)
+                {
+                    last = i;
+                    least = Math.Min(least, Slots[i].Confidence);
+                }
+            }
+
+            if (last < 0)
+            {
+                return 0;
+            }
+
+            return last + 1 < Slots.Count ? Math.Min(least, Slots[last + 1].Confidence) : least;
+        }
+    }
 }
 
 /// <summary>

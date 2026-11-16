@@ -248,6 +248,32 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public string? CalibratedKey { get; init; }
 
+    /// <summary>
+    /// The key of its reads' value that holds how many frames a consensus read pooled (optional): a job's read with it above 0 is the one
+    /// the track's event, its lists and its alerts follow, the job's other reads kept as the raw record; the second pass is skipped only on
+    /// such a read, and pools the first pass's frames with its own. Null: the module's reads are not pooled, and the surest read leads.
+    /// </summary>
+    public string? ConsensusKey { get; init; }
+
+    /// <summary>How many frames the read of <paramref name="value"/> pooled (its <see cref="ConsensusKey"/>); 0 for none, or no key.</summary>
+    public int ConsensusOf(string? value)
+    {
+        if (ConsensusKey is not { } key || string.IsNullOrEmpty(value))
+        {
+            return 0;
+        }
+
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(value) is System.Text.Json.Nodes.JsonObject read && read[key] is System.Text.Json.Nodes.JsonValue frames
+                && frames.TryGetValue(out int count) && count > 0 ? count : 0;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return 0;
+        }
+    }
+
     /// <summary>The source and kind of <see cref="Event"/>.</summary>
     public (string Source, string Kind) EventParts =>
         Event.IndexOf('.', StringComparison.Ordinal) is int dot and > 0 ? (Event[..dot], Event[(dot + 1)..]) : (Event, string.Empty);

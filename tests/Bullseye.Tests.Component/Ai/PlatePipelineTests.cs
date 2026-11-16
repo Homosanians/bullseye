@@ -60,8 +60,9 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
             var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
             IReadOnlyList<Tier2Finding> found = models.Run(new Tier2Frame(frame, area, frame.At), default);
             IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
-            string text = concluded is [{ } read] ? Text(read.ValueJson) : string.Empty;
-            if (concluded is [{ } kept])
+            // The vote first (the raw record); of one frame the consensus reads the same.
+            string text = concluded is [{ } read, ..] ? Text(read.ValueJson) : string.Empty;
+            if (concluded is [{ } kept, ..])
             {
                 reads.Add((kept.Confidence, text == sample.Text));
             }
