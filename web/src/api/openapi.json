@@ -24445,6 +24445,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "word": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

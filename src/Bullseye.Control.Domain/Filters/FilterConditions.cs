@@ -44,6 +44,12 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         _ => true,
     });
 
+    /// <summary>
+    /// Whether some AND group of the filter reads a module's read (its attributes, a sentence, its text or lists; 1g D4): such a filter is
+    /// about a read event and binds it to its object, so it is told of the read, once, when it first passes.
+    /// </summary>
+    public bool ReadsARead => LiveFilters.Groups(All).Any(FilterGroup.Binds);
+
     /// <summary>The query form over the events alias <paramref name="e"/> ("1" when it asks nothing).</summary>
     public string Sql(FilterSqlWriter sql, FilterContext context, string e = "e")
     {
@@ -55,14 +61,17 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     /// <summary>
     /// The limits (R10): at most <see cref="FilterLimits.MaxConditions"/> conditions, those in OR groups counted; no OR group inside another,
     /// and none empty; at most <see cref="AlertRuleRules.MaxEntries"/> entries in each list, none empty or padded with spaces; a zone named by
-    /// its name or by its id; a least confidence from 0 to 1. Problems name the condition by its place: <c>conditions[2].include</c>.
+    /// its name or by its id; a least confidence from 0 to 1; an attribute and values the vocabulary names; a sentence of 1 to
+    /// <see cref="DescribesCondition.MaxLength"/> characters at a strength word, and, given <paramref name="textRead"/>, one the box has read
+    /// (a sentence never read passes nothing, 1g D14). Problems name the condition by its place: <c>conditions[2].include</c>.
     /// </summary>
-    public static IReadOnlyList<RuleProblem> Check(FilterConditions conditions)
+    /// <param name="textRead">Whether the box keeps a vector of a sentence; null: not asked (a sentence is then judged by its words alone).</param>
+    public static IReadOnlyList<RuleProblem> Check(FilterConditions conditions, Func<string, bool>? textRead = null)
     {
         ArgumentNullException.ThrowIfNull(conditions);
         var problems = new List<RuleProblem>();
         int count = 0;
-        CheckGroup(conditions.All, "conditions", nested: false, problems, ref count);
+        CheckGroup(conditions.All, "conditions", nested: false, problems, ref count, textRead);
         if (count > FilterLimits.MaxConditions)
         {
             problems.Add(new RuleProblem("conditions", Invariant($"At most {FilterLimits.MaxConditions} conditions.")));
@@ -110,7 +119,8 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         }
     }
 
-    private static void CheckGroup(IReadOnlyList<FilterCondition> group, string path, bool nested, List<RuleProblem> problems, ref int count)
+    private static void CheckGroup(IReadOnlyList<FilterCondition> group, string path, bool nested, List<RuleProblem> problems, ref int count,
+        Func<string, bool>? textRead)
     {
         for (int i = 0; i < group.Count; i++)
         {
@@ -207,6 +217,25 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
 
                     break;
+                case AttributeCondition attribute:
+                    CheckAttribute(attribute, at, problems);
+                    break;
+                case DescribesCondition describes:
+                    if (describes.Text.Trim().Length == 0 || describes.Text.Length > DescribesCondition.MaxLength)
+                    {
+                        problems.Add(new RuleProblem(at + ".text", Invariant($"Describe what to find in 1 to {DescribesCondition.MaxLength} characters.")));
+                    }
+                    else if (textRead is not null && !textRead(describes.Text))
+                    {
+                        problems.Add(new RuleProblem(at + ".text", "This sentence has not been read: the AI worker is away. Try again once it is back."));
+                    }
+
+                    if (describes.Strength is not (SmartSearch.StrengthWords.Good or SmartSearch.StrengthWords.Strong))
+                    {
+                        problems.Add(new RuleProblem(at + ".strength", "Give good or strong."));
+                    }
+
+                    break;
                 case AnyOfCondition anyOf when nested:
                     problems.Add(new RuleProblem(at, "An OR group cannot hold another."));
                     break;
@@ -225,11 +254,34 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                             problems.Add(new RuleProblem(groupPath, "Give at least one condition."));
                         }
 
-                        CheckGroup(anyOf.Groups[g], groupPath, nested: true, problems, ref count);
+                        CheckGroup(anyOf.Groups[g], groupPath, nested: true, problems, ref count, textRead);
                     }
 
                     break;
             }
+        }
+    }
+
+    /// <summary>An attribute the vocabulary names (1g D5), 1 to <see cref="AlertRuleRules.MaxEntries"/> of its values, a least confidence from 0 to 1.</summary>
+    private static void CheckAttribute(AttributeCondition attribute, string at, List<RuleProblem> problems)
+    {
+        SmartSearch.VocabularyEntry[] entries = [.. SmartSearch.Vocabulary.All.Where(entry => entry.Attribute == attribute.Attribute)];
+        if (entries.Length == 0)
+        {
+            problems.Add(new RuleProblem(at + ".attribute", "Give an attribute the box can tell apart."));
+        }
+        else if (attribute.Values.Count is 0 or > AlertRuleRules.MaxEntries)
+        {
+            problems.Add(new RuleProblem(at + ".values", Invariant($"Give 1 to {AlertRuleRules.MaxEntries} values.")));
+        }
+        else if (attribute.Values.Any(value => !entries.Any(entry => entry.Values.Contains(value, StringComparer.Ordinal))))
+        {
+            problems.Add(new RuleProblem(at + ".values", "Pick only values the box can tell apart for this."));
+        }
+
+        if (attribute.MinConfidence is { } min && (double.IsNaN(min) || min < 0 || min > 1))
+        {
+            problems.Add(new RuleProblem(at + ".minConfidence", "Give a confidence from 0 to 1."));
         }
     }
 
@@ -371,6 +423,25 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     break;
                 case TextMatchCondition textMatch:
                     json.WriteString("text", textMatch.Text);
+                    break;
+                case AttributeCondition attribute:
+                    json.WriteString("attribute", attribute.Attribute);
+                    json.WriteStartArray("values");
+                    foreach (string value in attribute.Values)
+                    {
+                        json.WriteStringValue(value);
+                    }
+
+                    json.WriteEndArray();
+                    if (attribute.MinConfidence is { } least)
+                    {
+                        json.WriteNumber("minConfidence", least);
+                    }
+
+                    break;
+                case DescribesCondition describes:
+                    json.WriteString("text", describes.Text);
+                    json.WriteString("strength", describes.Strength);
                     break;
                 case AnyOfCondition anyOf:
                     json.WriteStartArray("groups");
@@ -527,6 +598,16 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                 return item.TryGetProperty("text", out JsonElement text) && text.ValueKind == JsonValueKind.String
                     ? new TextMatchCondition(text.GetString()!)
                     : null;
+            case AttributeCondition.Name:
+                string? attributeName = ReadText(item, "attribute", out bool attributeOk);
+                return attributeOk && attributeName is not null && item.TryGetProperty("values", out _) && ReadStrings(item, "values") is { } values
+                    && ReadMinConfidence(item, out double? attributeMin)
+                    ? new AttributeCondition(attributeName, values, attributeMin)
+                    : null;
+            case DescribesCondition.Name:
+                string? sentence = ReadText(item, "text", out bool sentenceOk);
+                string? strength = ReadText(item, "strength", out bool strengthOk);
+                return sentenceOk && strengthOk && sentence is not null && strength is not null ? new DescribesCondition(sentence, strength) : null;
             case AnyOfCondition.Name:
                 if (!item.TryGetProperty("groups", out JsonElement groups) || groups.ValueKind != JsonValueKind.Array)
                 {
@@ -573,6 +654,24 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         }
 
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double number) || number is < 0 or > 1)
+        {
+            return false;
+        }
+
+        min = number;
+        return true;
+    }
+
+    /// <summary>An optional least confidence: missing or null is none; anything but a number is unreadable (its range is <see cref="Check"/>'s).</summary>
+    private static bool ReadMinConfidence(JsonElement item, out double? min)
+    {
+        min = null;
+        if (!item.TryGetProperty("minConfidence", out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double number))
         {
             return false;
         }

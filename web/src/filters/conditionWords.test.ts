@@ -62,3 +62,12 @@ test('a zone is said by its name and its camera, never its id', () => {
     ),
   ).toBe('Zones: Walkway on Fence');
 });
+
+test('an attribute condition names the attribute as well as its values (1g)', () => {
+  expect(conditionWords({ kind: 'attribute', attribute: 'upper_color', values: ['red'] })).toBe(
+    'Top colour: red',
+  );
+  expect(
+    conditionWords({ kind: 'attribute', attribute: 'lower_color', values: ['blue', 'grey'] }),
+  ).toBe('Bottom colour: blue or grey');
+});

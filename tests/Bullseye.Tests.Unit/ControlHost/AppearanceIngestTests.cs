@@ -258,7 +258,8 @@ public sealed class AppearanceIngestTests : IDisposable
 
         Assert.Empty(AttributeRows(job.ObjectId!));
         Assert.Single(_embeddings.ForOwner("object", job.ObjectId!));
-        Assert.Empty(AppearanceEvents());
+        // Its one kept vector makes an event that names nothing (1g Task 9).
+        Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
     }
 
     [Fact]
@@ -312,14 +313,15 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_job_with_nothing_at_min_confidence_writes_no_event()
+    public void A_job_with_nothing_at_min_confidence_writes_an_event_naming_nothing_for_its_vectors()
     {
         Tier2QueuedJob job = ConfirmedPerson();
 
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.4))));
 
+        // 1g Task 9: the track's crops are a read a sentence can match, so its event is written though it names no value.
         Assert.Single(AttributeRows(job.ObjectId!));
-        Assert.Empty(AppearanceEvents());
+        Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
     }
 
     [Fact]
@@ -349,10 +351,21 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_track_whose_jobs_all_fell_short_gets_no_event_though_its_direction_is_written()
+    public void A_track_whose_jobs_all_fell_short_gets_an_event_naming_no_direction_alone()
     {
         Tier2QueuedJob job = ConfirmedPerson();
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.3))));
+
+        Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
+
+        Assert.Contains(AttributeRows(job.ObjectId!), row => row.SearchKey == "direction:towards");
+        Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
+    }
+
+    [Fact]
+    public void A_track_with_only_its_direction_gets_no_event()
+    {
+        Tier2QueuedJob job = ConfirmedPerson();
 
         Apply(Person("ended", end: B.AddSeconds(4), box: SmartSearchDirectionTests.Towards()));
 

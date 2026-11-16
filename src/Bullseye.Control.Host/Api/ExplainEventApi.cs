@@ -13,14 +13,16 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// One condition of the filter as re-checked against the event: its place in <c>filter.conditions.all</c>, its kind, and <c>matched</c>,
 /// <c>not_matched</c> or <c>counted_at_the_time</c> (a stateful condition: not re-checked). A label's line has the object's score; a zone's,
-/// the names of the zones the object entered.
+/// the names of the zones the object entered; an attribute's, the event's value, its probability and word; a sentence's, the best score and word (1g D13).
 /// </summary>
 public sealed record ExplainConditionModel(
     int Index,
     string Kind,
     string State,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Score,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? ZonesEntered);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? ZonesEntered,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Value = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Word = null);
 
 /// <summary>
 /// One notice of the event from the notice log: when, whose (<c>mine</c>; the user's name), by which filter at which revision (its name now;
@@ -115,7 +117,7 @@ public static class ExplainEventApi
             return notViewed;
         }
 
-        (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings);
+        (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
         IReadOnlyList<ConditionExplained> lines = stored.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];
         Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);
 
@@ -146,7 +148,7 @@ public static class ExplainEventApi
             stored.Revision,
             stored.Updated > e.StartUtc || noticed.Any(row => row.FilterId == stored.Id && row.FilterRevision != stored.Revision),
             [.. lines.Select(line => new ExplainConditionModel(line.Index, line.Kind, StateName(line.State), line.Score,
-                line.ZonesEntered is { } entered ? [.. entered.Select(zone => zoneNames.GetValueOrDefault(zone, "A removed zone"))] : null))],
+                line.ZonesEntered is { } entered ? [.. entered.Select(zone => zoneNames.GetValueOrDefault(zone, "A removed zone"))] : null, line.Value, line.Word))],
             noticed,
             verdict.Critical.Contains(stored.Id, StringComparer.Ordinal) ? "critical" : "normal",
             verdict.Verdict.KeepsFootage));

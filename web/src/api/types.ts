@@ -2949,8 +2949,11 @@ export interface ApiRoutes {
   /**
    * Phase 1g (D15): the ranked answer of Smart search. Only the cameras whose recordings the
    * caller may see; 422 `PROBLEM_VALIDATION` without a `filter`, `text` or other query word, or
-   * with `limit` above `SMART_SEARCH_LIMIT_MAX`. A sentence the worker could not read is answered,
-   * not refused: `textNotRead` says why, and the items are the filter's other conditions alone.
+   * with `limit` above `SMART_SEARCH_LIMIT_MAX`. A request's own `text` the worker could not read
+   * is answered, not refused: `textNotRead` says why, and the items are what the rest of the
+   * request finds (the saved filter and the other query words) without the sentence. A saved
+   * filter's own `describes` condition is never dropped this way: with no kept vector it matches
+   * nothing, here as in the feed and its notices (D14).
    */
   'POST smart-search/search': Route<SmartSearchRequest, SmartSearchAnswer>;
   /** Phase 1g: what Smart search knows of one tracked object, for a result's details. 404 outside the caller's cameras. */
@@ -3944,7 +3947,17 @@ type FilterConditionBody =
   // A module's (1f Tasks 14 and 18), accepted only while a module that adds it is on: a read on
   // any of its lists, and a read's text (`?` one character, `*` any run).
   | { kind: 'list_match'; lists: string[] }
-  | { kind: 'text_match'; text: string };
+  | { kind: 'text_match'; text: string }
+  // A module's (1g D14), on its read of an object's look (one event per track), accepted only
+  // while a module that adds it is on. Label and zone conditions in the same group bind to the
+  // read's object. `attribute`: one of the vocabulary's values (`GET smart-search/vocabulary`) at
+  // the camera's least confidence, or at `minConfidence` when higher (it only raises it).
+  // `describes`: the object's best crop looks like `text` (1 to `SMART_SEARCH_TEXT_MAX`
+  // characters) at the model's band for `strength`. A sentence the box has not read is refused on
+  // save (422 at its `text`), and one no longer kept matches nothing: a saved filter never falls
+  // back to its other conditions (that is only the ranked search's own `text`, `textNotRead`).
+  | { kind: 'attribute'; attribute: string; values: string[]; minConfidence?: number }
+  | { kind: 'describes'; text: string; strength: SmartSearchWord };
 /** The conditions joined by AND; none is every event. */
 export interface FilterConditions {
   version: number;
@@ -4028,12 +4041,19 @@ export interface FilterPreview {
 /** What re-checking one condition against a stored event says: a stateful one is counted at the time, never re-checked. */
 export const EXPLAIN_STATES = ['matched', 'not_matched', 'counted_at_the_time'] as const;
 export type ExplainState = (typeof EXPLAIN_STATES)[number];
-/** One condition of `filter.conditions.all` (at `index`) re-checked; a label's has the object's score, a zone's the zones it entered. */
+/**
+ * One condition of `filter.conditions.all` (at `index`) re-checked; a label's has the object's
+ * score, a zone's the zones it entered. 1g: an `attribute`'s has the event's `value` of it, its
+ * probability as `score` and its `word`; a `describes`'s the best `score` and its `word` (none
+ * below good).
+ */
 export interface ExplainCondition {
   index: number;
   kind: string;
   state: ExplainState;
   score?: number;
+  value?: string;
+  word?: SmartSearchWord;
   zonesEntered?: string[];
 }
 /** A notice of the event from the notice log: mine, or (an admin) someone else's; `filterName` null when the filter is gone. */
@@ -5268,6 +5288,8 @@ export interface ReplayTraceMessage {
 
 /** The most items one ranked answer holds (D15). */
 export const SMART_SEARCH_LIMIT_MAX = 100;
+/** The longest sentence a `describes` condition or a ranked search's `text` holds (D14). */
+export const SMART_SEARCH_TEXT_MAX = 200;
 /** How sure a reason is, in words (D13): `strong` at 0.8 and above, `good` at `smart_search.min_confidence`. */
 export const SMART_SEARCH_WORDS = ['good', 'strong'] as const;
 export type SmartSearchWord = (typeof SMART_SEARCH_WORDS)[number];

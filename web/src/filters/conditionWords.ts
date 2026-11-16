@@ -81,7 +81,26 @@ export function conditionWords(
       return `${head} (${String(condition.lists.length)})`;
     case 'text_match':
       return `${head}: ${condition.text}`;
+    // 1g: the editor's own words for these are Task 14's; a read-only list stays whole meanwhile.
+    case 'attribute':
+      return attributeWords(condition.attribute, condition.values);
+    case 'describes':
+      return `${head}: ${condition.text}`;
   }
+}
+
+/** An attribute's own name in words; the vocabulary's words come with Task 14. */
+const ATTRIBUTE_WORDS: Record<string, string> = {
+  upper_color: 'Top colour',
+  lower_color: 'Bottom colour',
+  color: 'Colour',
+  direction: 'Direction',
+};
+
+/** "Top colour: red or blue": the attribute named, then its values. */
+export function attributeWords(attribute: string, values: readonly string[]): string {
+  const name = ATTRIBUTE_WORDS[attribute] ?? attribute.replaceAll('_', ' ');
+  return `${name}: ${orWords(values.map((value) => value.replaceAll('_', ' ')))}`;
 }
 
 /** "a, b or c". */
@@ -156,6 +175,10 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return ['on a list'];
       case 'text_match':
         return [`read as ${condition.text}`];
+      case 'attribute':
+        return [attributeWords(condition.attribute, condition.values).toLowerCase()];
+      case 'describes':
+        return [`described as ${condition.text}`];
       case 'any_of':
         return [
           isPlacesGroup(condition)

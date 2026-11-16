@@ -533,7 +533,7 @@ public static class FiltersApi
             return (null, notViewed);
         }
 
-        return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), "sf", "$sf"), null);
+        return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), "sf", "$sf"), null);
     }
 
     internal static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
@@ -607,7 +607,7 @@ public static class FiltersApi
         }
 
         Principal viewer = context.Principal()!;
-        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private);
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private, TextReadOf(context));
         // A module's conditions need its feature at view (permissions layer 1).
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
         {
@@ -674,7 +674,7 @@ public static class FiltersApi
             return owned;
         }
 
-        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility);
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context));
         // Conditions left out keep the stored ones (E2 review, add-only): a rename never turns a filter into every event.
         bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
         if (keepConditions)
@@ -823,7 +823,7 @@ public static class FiltersApi
         IReadOnlyList<FilterPreviewRow> rows;
         try
         {
-            (count, capped, rows) = query.Preview(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), time.GetUtcNow() - PreviewWindow,
+            (count, capped, rows) = query.Preview(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices)), time.GetUtcNow() - PreviewWindow,
                 RulePreview.MaxObjects, RulePreview.MaxRows, aborted);
         }
         catch (Exception stopped) when (aborted.IsCancellationRequested && stopped is SqliteException or OperationCanceledException)
@@ -985,7 +985,7 @@ public static class FiltersApi
         try
         {
             FilterReader reader = ReaderOf(viewer, cameras);
-            FilterContext box = FilterEvents.Box(cameras, zones, settings);
+            FilterContext box = FilterEvents.Box(cameras, zones, settings, SmartSearch.FilterVectors.From(context.RequestServices));
             DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
             List<FilterSummaryModel> rows = [];
             foreach (Filter filter in listed)
@@ -1362,8 +1362,16 @@ public static class FiltersApi
         return Results.Ok(new NoticeLogPageModel(items, more && items.Length > 0 ? items[^1].Id : null));
     }
 
+    /// <summary>
+    /// Whether the box keeps a vector of a <c>describes</c> sentence (1g D14): a filter written with one never read is refused, since it would
+    /// pass nothing. Without a module that reads sentences, none is read.
+    /// </summary>
+    private static Func<string, bool> TextReadOf(HttpContext context) =>
+        SmartSearch.FilterVectors.From(context.RequestServices) is { } vectors ? vectors.IsRead : _ => false;
+
     /// <summary>The filter as sent: its name, visibility (left out: <paramref name="visibility"/>) and conditions, with every problem at its field.</summary>
-    private static (string? Name, FilterVisibility? Visibility, FilterConditions? Conditions, List<FieldError> Errors) Draft(FilterRequest request, FilterVisibility visibility)
+    private static (string? Name, FilterVisibility? Visibility, FilterConditions? Conditions, List<FieldError> Errors) Draft(FilterRequest request, FilterVisibility visibility,
+        Func<string, bool>? textRead = null)
     {
         var errors = new List<FieldError>();
         string? name = request.Name;
@@ -1394,7 +1402,7 @@ public static class FiltersApi
             }
             else
             {
-                errors.AddRange(FilterConditions.Check(conditions).Select(found => new FieldError(
+                errors.AddRange(FilterConditions.Check(conditions, textRead).Select(found => new FieldError(
                     found.Path.StartsWith("conditions[", StringComparison.Ordinal) ? "conditions.all" + found.Path["conditions".Length..] : found.Path, found.Message)));
             }
         }

@@ -16,13 +16,19 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     /// <summary>
     /// The filter condition kinds a module may contribute (1f Task 14): a condition of one of these is offered, and accepted in a filter that
     /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists; <c>text_match</c>
-    /// (1f Task 18) its tier-2 reads with text.
+    /// (1f Task 18) its tier-2 reads with text; <c>attribute</c> (1g D14) its tier-2 reads of an object's look; <c>describes</c> a text model
+    /// to read a sentence with.
     /// </summary>
     public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Filters.ListMatchCondition.Name,
         Filters.TextMatchCondition.Name,
+        Filters.AttributeCondition.Name,
+        Filters.DescribesCondition.Name,
     };
+
+    /// <summary>The model task a module must name (its manifest's <c>models</c>) to contribute <c>describes</c>: a sentence is read by it.</summary>
+    public const string TextModelTask = "text_embed";
 
     /// <summary>The filter condition kinds the module adds (schema 2): its lists' <c>list_match</c>, its reads' <c>text_match</c>. Empty for most modules.</summary>
     public IReadOnlyList<string> FilterConditions { get; init; } = [];
@@ -143,6 +149,14 @@ public static class ModuleContributionRules
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })
             {
                 yield return $"{who} contributes the filter condition {kind} but reads no text, so it has none to match.";
+            }
+            else if (kind == Filters.AttributeCondition.Name && manifest.Tier2 is null)
+            {
+                yield return $"{who} contributes the filter condition {kind} but declares no tier-2 work, so it reads no attributes.";
+            }
+            else if (kind == Filters.DescribesCondition.Name && (manifest.Tier2 is null || !manifest.Models.Contains(ModuleContributions.TextModelTask, StringComparer.Ordinal)))
+            {
+                yield return $"{who} contributes the filter condition {kind} but names no {ModuleContributions.TextModelTask} model or no tier-2 work, so it reads no sentence.";
             }
         }
     }
