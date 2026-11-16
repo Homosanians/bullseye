@@ -15,7 +15,14 @@ namespace Bullseye.Control.Host.Library;
 /// <param name="BuiltIn">The image ships its file: it is never downloaded, sent or removed.</param>
 public sealed record CatalogueModel(
     string Name, string Version, string Task, string Family, string? File, string? Sha256, long Size, Uri? Source,
-    string Licence, string? LicenceUrl, string TrainingData, bool BuiltIn, JsonObject Entry);
+    string Licence, string? LicenceUrl, string TrainingData, bool BuiltIn, JsonObject Entry)
+{
+    /// <summary>
+    /// The entry's <c>optional</c>: a model that adds to its task but cannot do it alone (a plate reader of another script beside the
+    /// fixed-slot one), so its presence never makes the task's module ready.
+    /// </summary>
+    public bool Optional => Entry["optional"] is JsonValue value && value.TryGetValue(out bool optional) && optional;
+}
 
 /// <summary>
 /// The catalogue of the model library (1d Task 18b): <c>src/Bullseye.Ai.Inference/models.json</c>, the same file the AI host's

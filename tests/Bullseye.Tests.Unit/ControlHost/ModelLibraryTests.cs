@@ -635,9 +635,11 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Single(catalogue.Models, model => model.BuiltIn);
         Assert.Equal("plate_detect", catalogue.Find("oim-v9t-384")!.Task);
         Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v2")!.Task);
-        // The full-Cyrillic reader is our own export, upload only until its Hugging Face copy is published.
+        // The full-Cyrillic reader is our own export on Hugging Face; it reads beside cct-xs-v2, never alone.
         Assert.Equal("plate_ocr", catalogue.Find("easyocr-cyrillic-g2")!.Task);
-        Assert.Null(catalogue.Find("easyocr-cyrillic-g2")!.Source);
+        Assert.Equal("huggingface.co", catalogue.Find("easyocr-cyrillic-g2")!.Source!.Host);
+        Assert.True(catalogue.Find("easyocr-cyrillic-g2")!.Optional);
+        Assert.False(catalogue.Find("fpo-cct-xs-v2")!.Optional);
         Assert.All(catalogue.Models, model => Assert.True(model.Size > 0));
         Assert.All(catalogue.Models.Where(model => model.Source is not null), model => Assert.Equal(Uri.UriSchemeHttps, model.Source!.Scheme));
     }
@@ -660,6 +662,36 @@ public sealed class ModelLibraryTests : IDisposable
                 modelsPresent: module => Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, module)),
             module => module.Id == "plates");
         Assert.Equal(Bullseye.Control.Host.Modules.ModulesApi.StateNeedsModels, state.State);
+    }
+
+    [Fact]
+    public void An_optional_reader_alone_never_makes_its_module_ready()
+    {
+        // Only the Cyrillic reader is in the library beside the finder: the fixed-slot reader is missing, so the module still needs models.
+        byte[] finder = [1, 2, 3], cyrillic = [4, 5, 6], slots = [7, 8, 9];
+        string json = $$"""
+            { "models": [
+              { "name": "plate-finder", "version": "1", "task": "plate_detect", "family": "plate-yolo-e2e", "file": "finder.onnx", "sha256": "{{Sha(finder)}}", "size": 3 },
+              { "name": "slots", "version": "1", "task": "plate_ocr", "family": "plate-ocr-slots", "file": "slots.onnx", "sha256": "{{Sha(slots)}}", "size": 3 },
+              { "name": "cyrillic", "version": "1", "task": "plate_ocr", "family": "plate-ocr-ctc", "file": "cyrillic.onnx", "sha256": "{{Sha(cyrillic)}}", "size": 3, "optional": true }
+            ] }
+            """;
+        Directory.CreateDirectory(_directory);
+        File.WriteAllBytes(Path.Combine(_directory, "finder.onnx"), finder);
+        File.WriteAllBytes(Path.Combine(_directory, "cyrillic.onnx"), cyrillic);
+        Bullseye.Control.Domain.Modules.ModuleManifest plates = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("plates")!;
+
+        using (var library = new ModelLibrary(_directory, new ModelCatalogue(json)))
+        {
+            Assert.True(library.Find("cyrillic")!.Present);
+            Assert.False(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
+        }
+
+        File.WriteAllBytes(Path.Combine(_directory, "slots.onnx"), slots);
+        using (var library = new ModelLibrary(_directory, new ModelCatalogue(json)))
+        {
+            Assert.True(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, plates));
+        }
     }
 
     [Fact]

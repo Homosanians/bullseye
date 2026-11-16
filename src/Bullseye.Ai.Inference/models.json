@@ -229,7 +229,9 @@
     // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the spike's 300 invented full-Cyrillic plates: 100 %
     // format-constrained, 295 through the gate of 0.1 with none wrong, and none of 300 invented Latin plates kept; 18 ms on the build PC,
     // one thread. EasyOCR's gen-2 cyrillic recogniser (cyrillic_g2.pth), our ONNX export (grey 64 x W, dynamic width, softmax added, its
-    // adaptive pooling written as the equal mean): upload only until its Hugging Face copy is published. Its alphabet is EasyOCR's
+    // adaptive pooling written as the equal mean), published on Hugging Face pinned to a revision. "optional": it reads
+    // beside cct-xs-v2, never alone, so the plates module is not ready on it alone. The gate of 0.1 is the spike's, on invented plates, and
+    // is NOT calibrated for real plates: on the fixtures' stroke-font plates 4 of 97 reads it let through were wrong (2026-11-16). Its alphabet is EasyOCR's
     // character list for the model, unmasked (the spike's ru+en mask lacked Ө and Ү; without it the same 295 of 300 were kept, none
     // wrong). Its licence: deploy/licenses/models/easyocr-cyrillic-g2/MODEL.md.
     {
@@ -240,7 +242,8 @@
       "file": "easyocr-cyrillic-g2.onnx",
       "sha256": "ec6f003cc09e894095da52718feb9e5c7d2626facbc5643d8d93cbe17937f73b",
       "size": 15251318,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-easyocr-cyrillic-g2/resolve/c8db73844c505ec2d45fade9db51a205bc570e9a/easyocr-cyrillic-g2.onnx",
+      "optional": true,
       "inputWidth": 512,
       "inputHeight": 64,
       "resize": "height",
