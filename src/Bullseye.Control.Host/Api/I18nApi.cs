@@ -51,7 +51,7 @@ public static partial class I18nApi
     [GeneratedRegex(@"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$", RegexOptions.CultureInvariant)]
     private static partial Regex Locale();
 
-    /// <summary>A namespace: <c>core</c>, or a module's, which is its id (<c>smart_search</c>).</summary>
+    /// <summary>A namespace: <c>core</c>, or a module's, which is its id and may hold an underscore.</summary>
     [GeneratedRegex(@"^[a-z][a-z0-9_-]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex Namespace();
 }
