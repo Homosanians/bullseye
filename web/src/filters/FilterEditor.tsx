@@ -1,5 +1,5 @@
 import { Lock, Shapes, Users } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -38,6 +38,7 @@ import {
   ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
+  conditionFieldErrors,
   errorsByPlace,
   hiddenWords,
   isFact,
@@ -56,6 +57,7 @@ import {
   type FactKind,
 } from './filterDraft';
 import { DETECTOR_SOURCE } from '../events/eventKinds';
+import { useModuleConditionWords, useModuleConditions } from '../modules/conditions';
 import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
 import { sameObjectHint } from './conditionWords';
@@ -164,6 +166,9 @@ export interface FilterEditorProps {
   onDeleted: () => void;
 }
 
+/** "Add condition"'s value for a module's kind: the prefix, then the kind. */
+const MODULE_KIND = 'module:';
+
 /** The list conditions "Add condition" can show as their own cards. */
 type ListKind = 'source' | 'kind';
 
@@ -236,6 +241,10 @@ export function FilterEditor({
   const name = current?.name ?? filter.name;
   const visibility = current?.visibility ?? filter.visibility;
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
+  // The same 422s with their field inside each condition: a module's card says each at its row.
+  const [fieldErrors, setFieldErrors] = useState<ReturnType<typeof conditionFieldErrors>>(
+    new Map(),
+  );
   // A refused save or delete is a mark on its button, never a red line (README rule 23).
   const refusals = useSaveFailures();
   // A delete the box refused: the link goes, so it is never offered again for a filter I may not delete.
@@ -288,7 +297,12 @@ export function FilterEditor({
   const objectsOnly = all.some((condition) => condition.kind === 'label');
   const leastScore = leastScoreOf(all);
   const time = timeOf(all);
-  const kept = keptAsIs(all);
+  // The modules' kinds (1g Task 14): each its module's card while it is on, kept as it is otherwise.
+  const moduleConditions = useModuleConditions();
+  const moduleWords = useModuleConditionWords();
+  const drawnKinds = new Map(moduleConditions.map((placed) => [placed.kind, placed.spec]));
+  const kindName = (kind: FilterCondition['kind']) => moduleWords[kind]?.name ?? KIND_WORDS[kind];
+  const kept = keptAsIs(all, new Set(drawnKinds.keys()));
   const read = placesOf(all);
   const places =
     placesHeld !== null && placesHeld.base === JSON.stringify(all)
@@ -319,6 +333,7 @@ export function FilterEditor({
     const fields = fieldErrorsOf(failure);
     if (fields.length > 0) {
       setErrors(errorsByPlace(fields));
+      setFieldErrors(conditionFieldErrors(fields));
       refusals.fail(control, 'The filter', 'Some fields need a change.');
       return;
     }
@@ -334,6 +349,7 @@ export function FilterEditor({
   const save = async () => {
     setBusy(true);
     setErrors(new Map());
+    setFieldErrors(new Map());
     refusals.succeed('save');
     setInUse(false);
     try {
@@ -388,6 +404,7 @@ export function FilterEditor({
     setListsShown({ key: savedKey, kinds: new Set() });
     setPlacesHeld(null);
     setErrors(new Map());
+    setFieldErrors(new Map());
     then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
@@ -577,9 +594,18 @@ export function FilterEditor({
       label: KIND_WORDS[kind],
     })),
     ...(time === null ? [{ value: 'time', label: 'Schedule' }] : []),
+    // A module's kinds may be added again (a top colour and a bottom colour).
+    ...moduleConditions.map((placed) => ({
+      value: `${MODULE_KIND}${placed.kind}`,
+      label: kindName(placed.kind as FilterCondition['kind']),
+    })),
   ];
   const add = (value: string) => {
-    if (value === 'source' || value === 'kind') showList(value, true);
+    const moduleKind = value.startsWith(MODULE_KIND)
+      ? drawnKinds.get(value.slice(MODULE_KIND.length))
+      : undefined;
+    if (moduleKind !== undefined) set([...all, moduleKind.create()]);
+    else if (value === 'source' || value === 'kind') showList(value, true);
     else if (value === 'time') set(withTime(all, [...ALL_WEEK]));
     else set([...all, newFact(value as FactKind)]);
   };
@@ -720,6 +746,28 @@ export function FilterEditor({
       {all.map((condition, index) =>
         isFact(condition) && condition.kind !== 'moving' ? factGroup(condition, index) : null,
       )}
+      {/* A module's cards draw in its own words, read as its catalog arrives. */}
+      <Suspense fallback={null}>
+        {all.map((condition, index) => {
+          const spec = drawnKinds.get(condition.kind);
+          if (spec === undefined) return null;
+          const { Card } = spec;
+          return (
+            <Card
+              key={`module-${String(index)}`}
+              condition={condition}
+              writable={writable}
+              onChange={(next) => {
+                set(all.map((one, at) => (at === index ? next : one)));
+              }}
+              action={removeButton(kindName(condition.kind), () => {
+                removeCondition(index);
+              })}
+              error={fieldErrors.get(index)}
+            />
+          );
+        })}
+      </Suspense>
       {time !== null && (
         <SettingGroup
           title="Schedule"
@@ -748,7 +796,7 @@ export function FilterEditor({
       {kept.length > 0 && (
         <SettingNote>
           Kept as it is, saved unchanged:{' '}
-          {kept.map((index) => KIND_WORDS[(all[index] as FilterCondition).kind]).join(', ')}
+          {kept.map((index) => kindName((all[index] as FilterCondition).kind)).join(', ')}
         </SettingNote>
       )}
       {errors.get('conditions') !== undefined && (

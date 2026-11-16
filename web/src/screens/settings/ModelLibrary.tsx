@@ -37,7 +37,8 @@ import { MODULES_CHANGED, useModules, modulesOn } from '../../modules/useModules
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { DETECTION } from '../../modules/detection/detection';
-import { moduleTaskWords } from '../../modules/modelTasks';
+import { moduleTaskKey, moduleTaskWords } from '../../modules/modelTasks';
+import { useModuleWords } from '../../modules/moduleWords';
 import { MODEL_LABEL, MODEL_PATH } from './DetectionSettings';
 import { choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
@@ -105,9 +106,18 @@ function reasonWords(t: T, reason: string | undefined): string | null {
 }
 
 /** What a model does: the detector's in the core's words, a module's in its module's. */
-function taskWords(t: T, task: string): string {
+function taskWords(
+  t: T,
+  task: string,
+  own: (module: string, key: string) => string | null,
+): string {
   if (task === 'detect') return t('modelLibrary.taskDetect');
-  return moduleTaskWords(task) ?? t('modelLibrary.taskOther');
+  const at = moduleTaskKey(task);
+  return (
+    (at === null ? null : own(at.module, at.key)) ??
+    moduleTaskWords(task) ??
+    t('modelLibrary.taskOther')
+  );
 }
 
 function formatWords(t: T, family: string): string {
@@ -247,6 +257,7 @@ function ModelTile({
   const { t } = useTranslation('core');
   const api = useApi();
   const failures = useSaveFailures();
+  const own = useModuleWords(model.module === null ? [] : [model.module]);
   // What the card waits for: an action's answer, then the library's next read showing its state, so
   // a button never flickers back between the two (Install, then Installing).
   const [busy, setBusy] = useState<{ key: string; from: ModelCard['state'] } | null>(null);
@@ -309,7 +320,7 @@ function ModelTile({
   return (
     <Card title={model.name} status={stateBadge(t, model)} className={styles.tile}>
       <p className={styles.task}>
-        {taskWords(t, model.task)}
+        {taskWords(t, model.task, own)}
         {model.custom ? `, ${formatWords(t, model.family)}` : ''}
       </p>
       <KeyValueList items={facts} />

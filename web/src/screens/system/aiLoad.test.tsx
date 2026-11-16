@@ -42,7 +42,7 @@ test('every state reads as a dot and a word, idle apart from active at a glance'
   expect(within(rowOf('Faces')).getByText('Stuck')).toBeInTheDocument();
   expect(within(rowOf('Vehicle colours')).getByText('Loaded')).toBeInTheDocument();
   expect(within(rowOf('Sounds')).getByText('Failed')).toBeInTheDocument();
-  expect(within(rowOf('Text search')).getByText('Idle')).toBeInTheDocument();
+  expect(within(rowOf('Smart search')).getByText('Idle')).toBeInTheDocument();
 
   const tones = Object.fromEntries(
     aiLoadOf(NOW).sources.map((source) => [source.id, stateTone(source)]),
@@ -53,7 +53,7 @@ test('every state reads as a dot and a word, idle apart from active at a glance'
     people: 'danger',
     colours: 'info',
     sounds: 'danger',
-    text_search: 'neutral',
+    smart_search: 'neutral',
   });
 });
 

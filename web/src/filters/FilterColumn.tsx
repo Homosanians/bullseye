@@ -17,6 +17,7 @@ import { Icon } from '../components/Icon';
 import { SortableList } from '../components/SortableList';
 import { type FeedChoice } from '../feed/feedChoice';
 import { choiceOf } from '../feed/FeedPicker';
+import { useModuleConditionWords } from '../modules/conditions';
 import { conditionWords } from './conditionWords';
 import { filterSections, OTHER_GROUP, SYSTEM_GROUP, type FilterSection } from './filterGroups';
 import { placesInOrder, placesWith, type Filters } from './useFilters';
@@ -74,6 +75,7 @@ export function FilterColumn({
   const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
   const summary = useFilterSummary(filters);
+  const moduleWords = useModuleConditionWords();
   const pinnedIds = new Set(filters.places.filter((one) => one.pinned).map((one) => one.filterId));
   const hiddenIds = new Set(lists.hidden.map((filter) => filter.id));
   // Edit list shows the hidden ones too, greyed, each in its group.
@@ -307,7 +309,9 @@ export function FilterColumn({
                       <li>Every event</li>
                     ) : (
                       (filter.conditions?.all ?? []).map((condition, index) => (
-                        <li key={index}>{conditionWords(condition, cameraName)}</li>
+                        <li key={index}>
+                          {conditionWords(condition, cameraName, undefined, moduleWords)}
+                        </li>
                       ))
                     )}
                   </ul>

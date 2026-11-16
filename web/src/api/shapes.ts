@@ -3161,4 +3161,5 @@ export const isSmartSearchVocabulary = (value: unknown): value is SmartSearchVoc
   isRecord(value) &&
   isNumber(value.version) &&
   Array.isArray(value.items) &&
-  value.items.every(isSmartSearchVocabularyEntry);
+  value.items.every(isSmartSearchVocabularyEntry) &&
+  isNumber(value.attributeStrong);

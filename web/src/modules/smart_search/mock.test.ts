@@ -28,7 +28,8 @@ const smartSearch = async (api: ReturnType<typeof createApiClient>) =>
 
 test('?modules=smart_search turns it on in the demo', async () => {
   const off = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
-  expect(await smartSearch(off)).toMatchObject({ on: false, state: 'unavailable' });
+  // Its models are in the catalogue (to upload, as on the box), so it is off, not unavailable.
+  expect(await smartSearch(off)).toMatchObject({ on: false });
 
   expect(await smartSearch(await on())).toMatchObject({ on: true, state: 'on' });
 });
@@ -101,8 +102,16 @@ test("an object's attributes carry their words, and the vocabulary its values", 
     expect.objectContaining({ attribute: 'lower_color', value: 'black', word: 'good' }),
   );
   const vocabulary = await api.getSmartSearchVocabulary();
-  expect(vocabulary.items.find((entry) => entry.attribute === 'bag')?.values).toContainEqual({
-    value: 'shoulder_bag',
-    word: 'shoulder bag',
+  // Only what the box ships (`attributes.json`), and the probability Strong asks.
+  expect(vocabulary.items.map((entry) => entry.attribute)).toEqual([
+    'upper_color',
+    'lower_color',
+    'color',
+    'direction',
+  ]);
+  expect(vocabulary.items.find((entry) => entry.attribute === 'direction')?.values).toContainEqual({
+    value: 'towards',
+    word: 'towards',
   });
+  expect(vocabulary.attributeStrong).toBe(0.8);
 });

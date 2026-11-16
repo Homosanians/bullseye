@@ -14,20 +14,25 @@ export const webRoot = resolve(import.meta.dirname, '..');
 export const localesRoot = resolve(webRoot, '..', 'locales');
 export const generatedFile = join(webRoot, 'src', 'i18n', 'generated', 'english.ts');
 
-/** A locale folder or namespace file name: letters, digits and dashes, nothing that walks a path. */
-const NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+/**
+ * The names the server serves (`ShippedCatalogs`, `I18nApi`), so a catalog the app reads is one the
+ * box has: a locale folder is a language tag (`en`, `pt-BR`), a namespace file `core` or a module's
+ * id, which may hold an underscore; nothing that walks a path.
+ */
+const LOCALE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+const NAMESPACE = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /** Every catalog under `locales/`: `{ [lang]: { [ns]: nested messages } }`, in name order. */
 export function readCatalogs(root = localesRoot) {
   const catalogs = {};
   if (!existsSync(root)) return catalogs;
   for (const lang of readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && NAME.test(entry.name))
+    .filter((entry) => entry.isDirectory() && LOCALE.test(entry.name))
     .map((entry) => entry.name)
     .sort()) {
     catalogs[lang] = {};
     for (const file of readdirSync(join(root, lang))
-      .filter((name) => name.endsWith('.json') && NAME.test(name.slice(0, -5)))
+      .filter((name) => name.endsWith('.json') && NAMESPACE.test(name.slice(0, -5)))
       .sort()) {
       catalogs[lang][file.slice(0, -5)] = JSON.parse(readFileSync(join(root, lang, file), 'utf8'));
     }

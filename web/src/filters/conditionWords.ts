@@ -1,5 +1,6 @@
 import type { FilterCondition, FilterZonePick } from '../api/types';
 import { kindLabel } from '../events/eventWords';
+import type { ModuleConditionWords } from '../modules/conditions';
 import { COUNTED_FROM_CREATION, KIND_WORDS, hiddenWords, isFact } from './filterDraft';
 import { isPlacesGroup, placesOf, placesSummary } from './places';
 
@@ -34,11 +35,16 @@ export function conditionWords(
   cameraName: (id: string) => string = (id) => id,
   /** A zone's name with its camera's, by the zone's id; "a zone" where it is not known. */
   zoneName: (id: string) => string = () => 'a zone',
+  /** The modules' words for their own kinds (`modules/conditions.ts`). */
+  modules: ModuleConditionWords = {},
 ): string {
   const zoneWords = zoneWordsOf(zoneName);
   const head = KIND_WORDS[condition.kind];
   const hidden = hiddenWords(condition);
   const tail = `${hidden === null ? '' : ` (${hidden})`}${isFact(condition) ? ` ${COUNTED_FROM_CREATION}` : ''}`;
+  // A module's kind in its module's words; without them, its kind's name, never a code.
+  const own = modules[condition.kind];
+  if (own !== undefined) return `${own.line(condition)}${tail}`;
   switch (condition.kind) {
     case 'camera':
       return `${head}: ${listWords(condition.include, condition.leaveOut, cameraName)}${tail}`;
@@ -81,26 +87,11 @@ export function conditionWords(
       return `${head} (${String(condition.lists.length)})`;
     case 'text_match':
       return `${head}: ${condition.text}`;
-    // 1g: the editor's own words for these are Task 14's; a read-only list stays whole meanwhile.
     case 'attribute':
-      return attributeWords(condition.attribute, condition.values);
+      return head;
     case 'describes':
       return `${head}: ${condition.text}`;
   }
-}
-
-/** An attribute's own name in words; the vocabulary's words come with Task 14. */
-const ATTRIBUTE_WORDS: Record<string, string> = {
-  upper_color: 'Top colour',
-  lower_color: 'Bottom colour',
-  color: 'Colour',
-  direction: 'Direction',
-};
-
-/** "Top colour: red or blue": the attribute named, then its values. */
-export function attributeWords(attribute: string, values: readonly string[]): string {
-  const name = ATTRIBUTE_WORDS[attribute] ?? attribute.replaceAll('_', ' ');
-  return `${name}: ${orWords(values.map((value) => value.replaceAll('_', ' ')))}`;
 }
 
 /** "a, b or c". */
@@ -113,6 +104,8 @@ export interface SummaryNames {
   camera: (id: string) => string;
   /** A zone's name by its id (a zone named by name is its own name). */
   zone: (id: string) => string;
+  /** The modules' words for their own kinds (`modules/conditions.ts`); none, their kinds' names. */
+  conditions?: ModuleConditionWords;
 }
 
 const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
@@ -127,6 +120,8 @@ const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
 export function filterSummary(all: readonly FilterCondition[], names: SummaryNames): string {
   const not = (words: readonly string[]) => (words.length === 0 ? '' : `not ${orWords(words)}`);
   const parts = all.flatMap((condition): string[] => {
+    const own = names.conditions?.[condition.kind];
+    if (own !== undefined) return [own.summary(condition)];
     switch (condition.kind) {
       case 'camera':
         return [
@@ -176,7 +171,7 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
       case 'text_match':
         return [`read as ${condition.text}`];
       case 'attribute':
-        return [attributeWords(condition.attribute, condition.values).toLowerCase()];
+        return [KIND_WORDS.attribute.toLowerCase()];
       case 'describes':
         return [`described as ${condition.text}`];
       case 'any_of':

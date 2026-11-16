@@ -5431,4 +5431,6 @@ export interface SmartSearchVocabularyEntry {
 export interface SmartSearchVocabulary {
   version: number;
   items: SmartSearchVocabularyEntry[];
+  /** The probability from which an attribute's value reads strong (D13): what an appearance's Strong asks as its least confidence. */
+  attributeStrong: number;
 }

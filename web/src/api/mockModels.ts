@@ -105,6 +105,27 @@ function catalogue(): ModelCard[] {
       licence: 'MIT',
       downloadable: true,
     }),
+    // Smart search's pair (1g Task 4), as `models.json` lists them: our own exports, upload only.
+    card({
+      name: 'siglip2-b16-224-image',
+      version: '2026-11-16-6233b0d8',
+      task: 'image_embed',
+      family: 'embed-image',
+      size: 372_034_870,
+      licence: 'Apache-2.0 (to verify)',
+      licenceUrl: 'https://huggingface.co/google/siglip2-base-patch16-224',
+      trainingData: 'WebLI (multilingual), per its model card (to verify)',
+    }),
+    card({
+      name: 'siglip2-b16-224-text',
+      version: '2026-11-16-6233b0d8',
+      task: 'text_embed',
+      family: 'embed-text',
+      size: 532_403_957,
+      licence: 'Apache-2.0 (to verify)',
+      licenceUrl: 'https://huggingface.co/google/siglip2-base-patch16-224',
+      trainingData: 'WebLI (multilingual), per its model card (to verify)',
+    }),
   ];
 }
 

@@ -17,7 +17,9 @@ import {
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   SMART_SEARCH_LIMIT_MAX,
+  SMART_SEARCH_TEXT_MAX,
   type ApiRoutes,
+  type FilterCondition,
   type FieldError,
   type PHASE_1G_ROUTES,
   type ProblemDetails,
@@ -55,6 +57,8 @@ export interface SmartSearchMock {
   handlers: SmartSearchHandlers;
   /** `DELETE modules/smart_search/data`: everything the module made goes. */
   deleteAll(): void;
+  /** Its refusals of a saved filter's `attribute` or `describes` condition, as `FilterConditions.Check`'s. */
+  conditionErrors(condition: FilterCondition): FieldError[];
 }
 
 /** The longest sentence the mock's encoder reads; a longer one is refused. */
@@ -100,7 +104,7 @@ interface StoredScene {
   words: string[];
 }
 
-/** The D5 vocabulary as the mock ships it, with English words. */
+/** The vocabulary as the box ships it (`attributes.json`, D5 trimmed by Task 1), with English words. */
 const COLOURS = [
   'black',
   'white',
@@ -130,17 +134,7 @@ const entry = (
 const VOCABULARY: SmartSearchVocabularyEntry[] = [
   entry('upper_color', 'Top colour', ['person'], COLOURS),
   entry('lower_color', 'Bottom colour', ['person'], COLOURS),
-  entry('upper_type', 'Top', ['person'], ['short_sleeve', 'long_sleeve', 'jacket_coat', 'dress']),
-  entry('lower_type', 'Bottom', ['person'], ['trousers', 'shorts', 'skirt']),
-  entry('bag', 'Bag', ['person'], ['backpack', 'handbag', 'shoulder_bag', 'none']),
-  entry('hat', 'Hat', ['person'], ['yes', 'no']),
   entry('color', 'Colour', ['vehicle'], COLOURS),
-  entry(
-    'type',
-    'Type',
-    ['vehicle'],
-    ['car', 'suv', 'van', 'pickup', 'truck', 'bus', 'motorcycle', 'bicycle'],
-  ),
   entry(
     'direction',
     'Direction',
@@ -148,6 +142,9 @@ const VOCABULARY: SmartSearchVocabularyEntry[] = [
     ['towards', 'away', 'left', 'right', 'still'],
   ),
 ];
+
+/** The probability from which an attribute reads strong (`StrengthWords.AttributeStrong`, D13). */
+const ATTRIBUTE_STRONG = 0.8;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -164,7 +161,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 2 * HOUR + 40_000,
       attributes: [
         { attribute: 'upper_color', value: 'red', confidence: 0.91 },
-        { attribute: 'upper_type', value: 'jacket_coat', confidence: 0.86 },
         { attribute: 'lower_color', value: 'black', confidence: 0.64 },
         { attribute: 'direction', value: 'left', confidence: 1 },
       ],
@@ -179,7 +175,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 2 * HOUR + 150_000,
       attributes: [
         { attribute: 'upper_color', value: 'red', confidence: 0.84 },
-        { attribute: 'upper_type', value: 'jacket_coat', confidence: 0.78 },
         { attribute: 'direction', value: 'away', confidence: 1 },
       ],
       words: ['person', 'man', 'woman', 'red', 'jacket', 'coat', 'walking', 'yard'],
@@ -193,7 +188,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 5 * HOUR + 30_000,
       attributes: [
         { attribute: 'color', value: 'white', confidence: 0.88 },
-        { attribute: 'type', value: 'car', confidence: 0.92 },
         { attribute: 'direction', value: 'towards', confidence: 1 },
       ],
       words: ['car', 'vehicle', 'white', 'arriving', 'dune'],
@@ -394,11 +388,44 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       });
     },
 
-    'GET smart-search/vocabulary': () => ok({ version: 1, items: VOCABULARY }),
+    'GET smart-search/vocabulary': () =>
+      ok({ version: 1, items: VOCABULARY, attributeStrong: ATTRIBUTE_STRONG }),
   };
 
   return {
     handlers,
+    conditionErrors: (condition) => {
+      if (condition.kind === 'attribute') {
+        const entry = VOCABULARY.find((one) => one.attribute === condition.attribute);
+        if (entry === undefined)
+          return [{ path: 'attribute', message: 'Give an attribute the box can tell apart.' }];
+        if (condition.values.length === 0)
+          return [{ path: 'values', message: 'Give 1 to 64 values.' }];
+        if (condition.values.some((value) => !entry.values.some((one) => one.value === value)))
+          return [{ path: 'values', message: 'Pick only values the box can tell apart for this.' }];
+        return [];
+      }
+      if (condition.kind !== 'describes') return [];
+      const text = condition.text;
+      if (text.trim() === '' || text.length > SMART_SEARCH_TEXT_MAX)
+        return [
+          {
+            path: 'text',
+            message: `Describe what to find in 1 to ${String(SMART_SEARCH_TEXT_MAX)} characters.`,
+          },
+        ];
+      // A saved sentence is read once (D11); with the worker away and no vector kept, it is refused.
+      if (!kept.has(sentenceKey(text)) && env.workerAway())
+        return [
+          {
+            path: 'text',
+            message:
+              'This sentence has not been read: the AI worker is away. Try again once it is back.',
+          },
+        ];
+      kept.add(sentenceKey(text));
+      return [];
+    },
     deleteAll: () => {
       objects = [];
       scenes = [];

@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { NumberField } from '../../components/NumberField';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { TextInput } from '../../components/TextInput';
+import { ToggleChip } from '../../components/ToggleChip';
 import { DoDont } from '../../designSystem/DoDont';
 import styles from './smart_search.module.css';
 
@@ -47,11 +52,149 @@ function FoldSpecimen() {
   );
 }
 
+/** Good | Strong, as both of Smart search's condition cards draw it. */
+function Strength() {
+  const [value, setValue] = useState<'good' | 'strong'>('good');
+  return (
+    <SettingRow label="At least" labelFor="group">
+      <SegmentedControl
+        label="At least"
+        options={[
+          { value: 'good', label: 'Good' },
+          { value: 'strong', label: 'Strong' },
+        ]}
+        value={value}
+        onChange={setValue}
+      />
+    </SettingRow>
+  );
+}
+
+function Chips({ words, pressed }: { words: readonly string[]; pressed: readonly string[] }) {
+  return (
+    <div className={styles.chips}>
+      {words.map((word) => (
+        <ToggleChip key={word} pressed={pressed.includes(word)} onPress={() => undefined}>
+          {word}
+        </ToggleChip>
+      ))}
+    </div>
+  );
+}
+
+function AppearanceSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <SettingGroup title="Appearance">
+            <SettingRow label="Values" labelFor="group" wide>
+              <Chips words={['Black', 'Red', 'Blue', 'Grey']} pressed={['Red', 'Blue']} />
+            </SettingRow>
+            <Strength />
+          </SettingGroup>
+        ),
+        why: 'the values in words as toggle chips, any of them; how sure is Good or Strong.',
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="Colour or way">
+            <SettingRow label="Values" labelFor="group" wide>
+              <Chips
+                words={['upper_color:red', 'upper_color:blue', 'towards']}
+                pressed={['upper_color:red']}
+              />
+            </SettingRow>
+            <SettingRow label="Least confidence">
+              {(ids) => (
+                <NumberField
+                  id={ids.controlId}
+                  externalLabel
+                  label="Least confidence"
+                  unit="%"
+                  value="80"
+                  onChange={() => undefined}
+                />
+              )}
+            </SettingRow>
+          </SettingGroup>
+        ),
+        why: 'codes in the chips, and how sure as a percentage to type.',
+      }}
+    />
+  );
+}
+
+function DescribesSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <SettingGroup title="Described as">
+            <SettingRow
+              label="Words"
+              labelFor="group"
+              wide
+              error="This sentence has not been read: the AI worker is away. Try again once it is back."
+            >
+              {(ids) => (
+                <TextInput
+                  label="Words"
+                  hideLabel
+                  invalid={ids.invalid}
+                  aria-describedby={ids.describedBy}
+                  defaultValue="a person in a red jacket"
+                />
+              )}
+            </SettingRow>
+            <Strength />
+          </SettingGroup>
+        ),
+        why: "the box's refusal under the field it is about; how sure in words.",
+      }}
+      bad={{
+        example: (
+          <SettingGroup title="Described as">
+            <SettingRow label="Words" labelFor="group" wide>
+              <TextInput label="Words" hideLabel defaultValue="a person in a red jacket" />
+            </SettingRow>
+            <SettingRow label="Least cosine">
+              {(ids) => (
+                <NumberField
+                  id={ids.controlId}
+                  externalLabel
+                  label="Least cosine"
+                  value="0.137"
+                  onChange={() => undefined}
+                />
+              )}
+            </SettingRow>
+            <p className={styles.card}>Saved</p>
+          </SettingGroup>
+        ),
+        why: 'a cosine nobody can read, and a status line under the card where the Save button should carry the state.',
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'read-folds',
     title: "A module's read folds into its track",
     rule: "All events (1g D4): a module's read event about an object (smart search's appearance, a plate read) is not a card of its own when its track's event is in the list; the track's card shows the read through the module's read slot. A read whose track is not listed (a filter that found the read alone) keeps its card. Alerts and Detections are never folded.",
     draw: () => <FoldSpecimen />,
+  },
+  {
+    id: 'appearance-condition',
+    title: 'Smart search: Appearance',
+    rule: "Filters (1g Task 14): an Appearance condition is its own card, contributed by Smart search. What is a Select of the attributes the box can tell apart, in words; Values are the attribute's values as toggle chips, any of them; At least is Good or Strong, never a number. Its words come from the module's catalog.",
+    draw: () => <AppearanceSpecimen />,
+  },
+  {
+    id: 'describes-condition',
+    title: 'Smart search: Described as',
+    rule: "Filters (1g Task 14): a Described as condition is a sentence and how sure, Good or Strong. A sentence the box cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
+    draw: () => <DescribesSpecimen />,
   },
 ];

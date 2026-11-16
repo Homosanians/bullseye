@@ -183,6 +183,18 @@ public sealed partial class LocalizationTests
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/i18n/e_n/core.json")).StatusCode);
     }
 
+    [Fact]
+    public async Task A_modules_namespace_is_its_id_and_an_underscore_in_it_is_served()
+    {
+        ShippedCatalogs catalogs = Catalogs(("en/smart_search.json", """{ "metrics": { "objectJobs": "Objects described" } }"""));
+        Assert.Equal("Objects described", catalogs.Messages("en", "smart_search")?["metrics.objectJobs"]);
+
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/i18n/en/smart_search.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/i18n/en/_core.json")).StatusCode);
+    }
+
     private static IEnumerable<string> NamespacesOf(string locale) =>
         Directory.EnumerateFiles(SolutionFiles.File("locales", locale), "*.json").Select(Path.GetFileNameWithoutExtension).OfType<string>();
 
