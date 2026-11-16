@@ -1956,7 +1956,15 @@ const DS_MODEL_COLUMNS: readonly TableColumn<DsModel>[] = [
         }}
       >
         <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-          <span style={{ color: 'var(--color-text-primary)' }}>{model.name}</span>
+          <span
+            style={{
+              color: 'var(--color-text-primary)',
+              fontWeight: 'var(--font-weight-bold)',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {model.name}
+          </span>
           {dsUseBadge(model.use)}
         </span>
         <span
@@ -2006,8 +2014,9 @@ const DS_PLATE_MODELS: readonly DsModel[] = [
     size: '7.77 MB',
     action: (
       <>
-        <Button disabled aria-busy>
-          Installing, 45%
+        {/* The row's state says Installing once; the button shows the figure, named in full. */}
+        <Button disabled aria-busy aria-label="Installing, 45%">
+          45%
         </Button>
         <Button variant="text">Stop</Button>
       </>
@@ -2052,9 +2061,9 @@ function ModelRows({ modules = true }: { modules?: boolean }) {
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-row)' }}>
-      <SettingSubheading>Object detection</SettingSubheading>
+      <SettingSubheading>Object detection models</SettingSubheading>
       <Table
-        label="Object detection"
+        label="Object detection models"
         columns={DS_MODEL_COLUMNS}
         rows={DS_DETECTORS}
         rowKey={(model) => model.name}
@@ -2346,7 +2355,7 @@ function SettingsPattern() {
       <DoDont
         good={{
           example: <ModelRows />,
-          why: "a compact list, like the Cameras page: a table row per model, grouped by what it is for under its module's own name; the name and its use as a Badge, its state and size, and its action as a Button, a download's progress on its disabled button with Stop beside it; what it does, its version, its licence and its speed behind the row's chevron. Drawn here as narrow as a phone, each row stacked; with room the same facts are columns, the version and output format on the name's muted second line.",
+          why: "a compact list, like the Cameras page's table: a table row per model, grouped by what it is for under its module's own name; the name whole, never cut, and its use as a Badge, its state and size, and its action as a Button, a download's figure on its disabled button with Stop beside it (Installing said once, in its state); what it does, its version, its licence and its speed behind the row's chevron. Drawn here in the stacked Table, as a box narrower than 672 px draws it (its own pattern: the Cameras phone view is cards); with room the same facts are columns, the version and output format on the name's muted second line, and the details leave them out.",
         }}
         bad={{
           example: <ModelCards />,

@@ -39,8 +39,12 @@ export const DETECTION_PATHS = [
 
 export const MODEL_PATH = 'detection.model';
 
-/** The model row's label, shared with the search index. */
-export const MODEL_LABEL = 'Detector model';
+/**
+ * `detection.model`'s title: the model library's first heading (`modelLibrary.detection`), shared
+ * with the search index and the save bar, so all three name it the same. Not "Object detection",
+ * which is the switch's (`detection.enabled`): one search would find two settings by one name.
+ */
+export const MODEL_LABEL = 'Object detection models';
 
 export const DETECTOR_LABEL_CHOICES = [
   { value: 'person', label: 'Person' },

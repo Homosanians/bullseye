@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
+import { english } from '../i18n/generated/english';
 import { StatusDot } from './StatusDot';
 import { Table, type SortState, type TableColumn } from './Table';
 
@@ -382,7 +383,7 @@ test('the chevron says whether the row is open', async () => {
   expect(onToggle).toHaveBeenCalledWith('gate');
 });
 
-test("the chevron takes the screen's own whole name for it, as a translated screen gives it", () => {
+test("the chevron's name is the catalog's words, with the row's label in them", () => {
   render(
     <Table
       label="Cameras"
@@ -392,13 +393,13 @@ test("the chevron takes the screen's own whole name for it, as a translated scre
       expansion={{
         openKey: null,
         onToggle: () => undefined,
-        name: (camera) => `Détails de ${camera.name}`,
+        label: (camera) => camera.name,
         render: () => null,
       }}
     />,
   );
-  expect(screen.getByRole('button', { name: 'Détails de Gate' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Show details/ })).not.toBeInTheDocument();
+  expect(english.core.table.showDetails).toBe('Show details for {row}');
+  expect(screen.getByRole('button', { name: 'Show details for Gate' })).toBeInTheDocument();
 });
 
 test('a table without expansion has no chevrons', () => {

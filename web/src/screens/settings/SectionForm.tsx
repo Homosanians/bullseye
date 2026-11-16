@@ -27,6 +27,8 @@ export function focusRow(row: Element) {
     Array.from(row.querySelectorAll<HTMLElement>('button')).find(
       (button) => !button.getAttribute('aria-label')?.startsWith('More about '),
     ) ??
+    // A setting titled by a heading (`SettingSubheading` `path`) with no reset to press: its heading.
+    row.querySelector<HTMLElement>('[data-setting-heading]') ??
     null;
   focusControl(target);
 }

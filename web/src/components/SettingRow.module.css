@@ -318,6 +318,20 @@
   margin: var(--space-6) 0 var(--space-2);
 }
 
+/* The heading's parts in one box for whatever reads a row's label column; the layout is the heading's. */
+.subheadingLabel {
+  display: contents;
+}
+
+/* A heading that is a setting's title (`path`), found by a search: lit as a found row is. */
+.subheadingLit {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-subtle);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
 .subheadingTitle {
   margin: 0;
   font-size: var(--font-size-md);

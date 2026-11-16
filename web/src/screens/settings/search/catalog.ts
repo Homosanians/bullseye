@@ -1004,7 +1004,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'cameras.autotrack',
     label: english.core.autotrackSettings.preferPeople,
     help: english.core.autotrackSettings.preferPeopleInfo,
-    keywords: ['ptz', 'autotrack', 'follow', 'person', 'people', 'vehicle', 'car', 'priority', 'first'],
+    keywords: [
+      'ptz',
+      'autotrack',
+      'follow',
+      'person',
+      'people',
+      'vehicle',
+      'car',
+      'priority',
+      'first',
+    ],
   },
   {
     key: 'autotrack.aim',
@@ -1079,6 +1089,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: [
       'ai',
       'detector',
+      'detector model',
+      'model library',
       'neural network',
       'yolo',
       'object detection',

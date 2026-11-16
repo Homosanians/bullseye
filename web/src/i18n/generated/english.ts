@@ -304,7 +304,7 @@ export const english = {
       readFailed: 'The models could not be read.',
       tryAgain: 'Try again',
       notInLibrary: 'Not in the library',
-      detection: 'Detection',
+      detection: 'Object detection models',
       columnModel: 'Model',
       columnUse: 'Use',
       columnState: 'State',
@@ -312,7 +312,7 @@ export const english = {
       versionFamily: 'Version {version}, {family}',
       versionOnly: 'Version {version}',
       stateSize: '{state}, {size}',
-      showDetails: 'Show details for {model}',
+      installingFigure: '{percent}%',
       does: 'What it does',
       version: 'Version',
       notLoaded: 'Not loaded',
@@ -1164,6 +1164,9 @@ export const english = {
       leftConfirm: 'Save anyway',
       leftCancel: 'Keep editing',
       saveChangesFirst: 'Save your zone changes to make a filter for this zone.',
+    },
+    table: {
+      showDetails: 'Show details for {row}',
     },
   },
   smart_search: {

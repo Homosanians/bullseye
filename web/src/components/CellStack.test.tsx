@@ -12,6 +12,15 @@ test('the value and its detail are two lines, the detail smaller and muted, read
   expect(container.textContent).toBe('43.6 GB, ≈ 3.1 days');
 });
 
+test('a whole value is a name that wraps instead of being cut', () => {
+  const { container } = render(
+    <CellStack value="siglip2-b16-224-image" detail="Version 1" whole />,
+  );
+  const [value, detail] = [...container.querySelectorAll('[data-cell-line]')];
+  expect(value).toHaveClass('cellStackWhole');
+  expect(detail).not.toHaveClass('cellStackWhole');
+});
+
 test('with no detail it is the value alone', () => {
   const { container } = render(<CellStack value="10.0 GB" />);
 

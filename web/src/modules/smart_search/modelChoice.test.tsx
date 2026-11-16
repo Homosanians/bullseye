@@ -56,7 +56,7 @@ test('the library lists the models by what they are for: Object detection, then 
   const tables = within(library)
     .getAllByRole('table')
     .map((table) => table.getAttribute('aria-label'));
-  expect(tables[0]).toBe('Object detection');
+  expect(tables[0]).toBe('Object detection models');
   expect(tables.slice(1).sort()).toEqual(['Licence plates', 'Smart search']);
   for (const name of tables.slice(1)) {
     expect(within(library).getByRole('heading', { name: name ?? '' })).toBeInTheDocument();

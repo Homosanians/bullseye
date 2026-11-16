@@ -10,6 +10,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
@@ -84,8 +85,6 @@ export interface TableProps<Row> {
     render: (row: Row) => ReactNode;
     /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
     label?: (row: Row) => string;
-    /** The chevron's whole name in the screen's own words (a translated screen); `label` is then unused. */
-    name?: (row: Row) => string;
     /**
      * The details stay as wide as the table's visible box and do not scroll sideways with a table
      * wider than its box (a camera's flow paths under a wide figures table). Default: they span
@@ -156,9 +155,7 @@ interface BodyRowProps<Row> {
   expandable?: boolean;
   open?: boolean;
   detailsId?: string;
-  /** What the chevron's name calls the row. */
-  chevronLabel?: string;
-  /** The chevron's whole name, when the screen gives it. */
+  /** The chevron's whole name ("Show details for Gate"), in the user's language. */
   chevronName?: string;
   details?: ReactNode;
   /** Stable for the table's life, like `onSelect`. */
@@ -175,7 +172,6 @@ function BodyRowView<Row>({
   expandable = false,
   open = false,
   detailsId,
-  chevronLabel,
   chevronName,
   details,
   onToggle,
@@ -240,7 +236,7 @@ function BodyRowView<Row>({
                   className={cx(styles.chevron, open && styles.chevronOpen)}
                   aria-expanded={open}
                   aria-controls={open ? detailsId : undefined}
-                  aria-label={chevronName ?? `Show details for ${chevronLabel ?? rowId}`}
+                  aria-label={chevronName}
                   onClick={() => {
                     onToggle?.(rowId);
                   }}
@@ -312,6 +308,7 @@ export function Table<Row>({
   empty,
   className,
 }: TableProps<Row>) {
+  const { t } = useTranslation('core');
   // The rows get one function for the table's life, which calls the latest onSelect: a screen's
   // new function on each render must not draw every row again.
   const onSelect = useRef(selection?.onSelect);
@@ -455,12 +452,11 @@ export function Table<Row>({
         <tbody>
           {rows.map((row) => {
             const key = rowKey(row);
-            const first =
-              expansion && !expansion.label && !expansion.name
-                ? columns[0]?.render(row)
-                : undefined;
-            const chevronLabel = expansion
-              ? (expansion.label?.(row) ?? (typeof first === 'string' ? first : key))
+            const first = expansion && !expansion.label ? columns[0]?.render(row) : undefined;
+            const chevronName = expansion
+              ? t('table.showDetails', {
+                  row: expansion.label?.(row) ?? (typeof first === 'string' ? first : key),
+                })
               : undefined;
             return (
               <BodyRow
@@ -477,8 +473,7 @@ export function Table<Row>({
                   expansion ? `${detailsPrefix}-details-${encodeURIComponent(key)}` : undefined
                 }
                 details={expansion?.openKey === key ? expansion.render(row) : undefined}
-                chevronLabel={chevronLabel}
-                chevronName={expansion?.name?.(row)}
+                chevronName={chevronName}
                 onToggle={toggle}
               />
             );

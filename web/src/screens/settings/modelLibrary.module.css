@@ -12,12 +12,15 @@
   gap: var(--space-1);
 }
 
-/* A row's main action: the progress on its button and Stop beside it share the line. */
+/* A row's main action: the progress on its button and Stop beside it share the line, and wrap
+   rather than overflow where it is short. */
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding-block: var(--space-1);
+  white-space: normal;
 }
 
 /* What a row opens onto: its facts, the AI host's refusal, Remove. */
@@ -30,15 +33,16 @@
   white-space: normal;
 }
 
-/* The groups, one under the other; measured, so a narrow page stacks its rows. */
+/* The groups, one under the other; measured, so a narrow box stacks its rows. */
 .lists {
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
 }
 
-/* A row with no room for five columns: the name and its use, a muted line, then the action, as the
-   Cameras page's phone list. */
+/* A row stacked in the list's one column, where five columns have no room: the name and its use,
+   a muted line, then the action. The stacked `Table` (components.md), a pattern of its own: the
+   Cameras page's phone view is cards, not this. */
 .stackedCell {
   display: flex;
   flex-direction: column;
@@ -50,18 +54,18 @@
 
 .stackedHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 
-/* Bold, as a camera's name in the Cameras page's phone list. */
+/* The row's name in bold, whole: it wraps, between any characters if it must, never cut. */
 .stackedName {
-  overflow: hidden;
+  min-width: 0;
   color: var(--color-text-primary);
   font-weight: var(--font-weight-bold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .muted {

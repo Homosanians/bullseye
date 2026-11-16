@@ -34,25 +34,20 @@ import { Select } from '../../components/Select';
 import { Skeleton } from '../../components/Skeleton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import {
-  CompactRows,
-  SettingGroup,
-  SettingRow,
-  SettingSubheading,
-} from '../../components/SettingRow';
+import { SettingGroup, SettingSubheading } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
-import { useSaveFailures } from '../../components/saveFailure';
+import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { MODULES_CHANGED, useModules, modulesOn } from '../../modules/useModules';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { DETECTION } from '../../modules/detection/detection';
 import { moduleTaskKey, moduleTaskWords } from '../../modules/modelTasks';
 import { useModuleWords } from '../../modules/moduleWords';
-import { MODEL_LABEL, MODEL_PATH } from './DetectionSettings';
-import { choiceText, current } from './fields';
+import { MODEL_PATH } from './DetectionSettings';
+import { caption, choiceText, current } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 import styles from './modelLibrary.module.css';
 
@@ -199,15 +194,15 @@ function stateWords(t: T, model: ModelCard): string {
   }
 }
 
-/** The state in the row: Not tested yet in the warning's words; the AI host's refusal under it. */
+/** Not tested yet: a state that needs a look, as a warning Badge wherever the row is drawn. */
+const untestedBadge = (t: T) => <Badge tone="warning">{t('modelLibrary.stateUnconfirmed')}</Badge>;
+
+/** The state in the row: Not tested yet as a warning Badge, others in words; the AI host's refusal under it. */
 function StateCell({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
-  const words = stateWords(t, model);
   return (
     <CellStack
-      value={
-        model.state === 'unconfirmed' ? <StatusText tone="warning">{words}</StatusText> : words
-      }
+      value={model.state === 'unconfirmed' ? untestedBadge(t) : stateWords(t, model)}
       detail={
         model.notTakenByAiHost ? (
           <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
@@ -319,7 +314,12 @@ function useFilePicker(accept: string, onPick: (file: File) => void) {
   return { picker, open: () => input.current?.click() };
 }
 
-/** What a row's controls call back: the library read again, "Use this model", a test. */
+/**
+ * What a row's controls share with the library: the library read again, "Use this model", a test,
+ * and each model's actions in flight, their busy state and their refusals. These live in the
+ * library, not in the row, so a row drawn again in another form (the list stacks when its box
+ * narrows) keeps an upload going and its button busy or refused.
+ */
 interface ModelRowActions {
   onChanged: () => void;
   /** "Use this model": the detector's through `detection.model`, a module's fallback through its `choice`. */
@@ -327,6 +327,14 @@ interface ModelRowActions {
   onTest: (model: ModelCard) => void;
   /** The other models of a set whose first row already offers "Use this model": one button per set. */
   unchoosable: ReadonlySet<string>;
+  /** True while the list stacks its rows: the version and output format are then in the details. */
+  stacked: boolean;
+  /** Runs one of a model's actions (`install`, `stop`, `remove`): busy until the library shows its outcome. */
+  act: (model: ModelCard, key: string, label: string, run: () => Promise<unknown>) => Promise<void>;
+  /** Uploads a model's file, stopped if the library leaves the page. */
+  upload: (model: ModelCard, file: File) => void;
+  busyOn: (model: ModelCard, key: string) => boolean;
+  failureOf: (model: ModelCard, key: string) => SaveFailure | null;
 }
 
 const RowActions = createContext<ModelRowActions | null>(null);
@@ -337,56 +345,103 @@ function useRowActions(): ModelRowActions {
   return actions;
 }
 
+/** A model's action key in the library's shared busy and refusal state. */
+const actionKey = (model: ModelCard, key: string) => `${key}:${model.name}`;
+
 /**
- * A row's main action, in its row: Install, Upload the file to install, the install's progress on
- * its disabled button with Stop beside it, Test and add, or Use this model. Its busy state and its
- * refusal stay on its own button (README rule 23).
+ * The library's actions in flight: for each model the one it waits for (an action's answer, then
+ * the library's next read showing its new state, so a button never flickers back between the two),
+ * the refusals on its buttons, and the uploads under way.
  */
-function ModelActions({ model }: { model: ModelCard }) {
+function useModelActionState(
+  models: readonly ModelCard[],
+  onChanged: () => void,
+): {
+  act: ModelRowActions['act'];
+  upload: ModelRowActions['upload'];
+  busyOn: ModelRowActions['busyOn'];
+  failureOf: ModelRowActions['failureOf'];
+  announcer: ReactNode;
+} {
   const { t } = useTranslation('core');
   const api = useApi();
   const failures = useSaveFailures();
-  const { onChanged, onUse, onTest, unchoosable } = useRowActions();
-  // What the row waits for: an action's answer, then the library's next read showing its state, so
-  // a button never flickers back between the two (Install, then Installing).
-  const [busy, setBusy] = useState<{ key: string; from: ModelCard['state'] } | null>(null);
-  // The state moved on: what the card waited for has come.
-  if (busy !== null && model.state !== busy.from) setBusy(null);
-  const aborts = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      aborts.current?.abort();
-    },
-    [],
+  const [busy, setBusy] = useState<
+    Readonly<Record<string, { key: string; from: ModelCard['state'] }>>
+  >({});
+  // A model whose state moved on: what it waited for has come.
+  const arrived = Object.keys(busy).filter(
+    (name) => models.find((model) => model.name === name)?.state !== busy[name]?.from,
   );
-  const act = (key: string, label: string, run: () => Promise<unknown>) => {
-    setBusy({ key, from: model.state });
+  if (arrived.length > 0) {
+    setBusy((now) =>
+      Object.fromEntries(Object.entries(now).filter(([name]) => !arrived.includes(name))),
+    );
+  }
+  const uploads = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = uploads.current;
+    return () => {
+      for (const controller of running.values()) controller.abort();
+    };
+  }, []);
+  const settle = (model: ModelCard) => {
+    setBusy((now) =>
+      Object.fromEntries(Object.entries(now).filter(([name]) => name !== model.name)),
+    );
+  };
+  const act: ModelRowActions['act'] = (model, key, label, run) => {
+    setBusy((now) => ({ ...now, [model.name]: { key, from: model.state } }));
     return run().then(
       () => {
-        failures.succeed(key);
+        failures.succeed(actionKey(model, key));
+        // A removal leaves the state it is in until the next read: nothing to wait for on its button.
+        if (key === 'remove') settle(model);
         onChanged();
       },
       (error: unknown) => {
-        failures.fail(key, label, modelReason(t, error));
-        setBusy(null);
+        failures.fail(actionKey(model, key), label, modelReason(t, error));
+        settle(model);
         onChanged();
       },
     );
   };
-  const upload = useFilePicker('.onnx', (file) => {
+  const upload: ModelRowActions['upload'] = (model, file) => {
     const label = t('modelLibrary.uploadToInstall');
     // Checked before a byte goes: the server takes no larger file.
     if (file.size > MODEL_MAX_FILE_BYTES) {
-      failures.fail('install', label, t('modelLibrary.reasonTooLarge'));
+      failures.fail(actionKey(model, 'install'), label, t('modelLibrary.reasonTooLarge'));
       return;
     }
     const controller = new AbortController();
-    aborts.current = controller;
-    void act('install', label, () =>
+    uploads.current.set(model.name, controller);
+    void act(model, 'install', label, () =>
       api.uploadModel(model.name, file, undefined, controller.signal),
-    );
+    ).finally(() => {
+      if (uploads.current.get(model.name) === controller) uploads.current.delete(model.name);
+    });
+  };
+  return {
+    act,
+    upload,
+    busyOn: (model, key) => busy[model.name]?.key === key,
+    failureOf: (model, key) => failures.of(actionKey(model, key)),
+    announcer: failures.announcer,
+  };
+}
+
+/**
+ * A row's main action, in its row: Install, Upload the file to install, the install's progress on
+ * its disabled button with Stop beside it, Test and add, or Use this model. Its busy state and its
+ * refusal stay on its own button (README rule 23), kept by the library (`useModelActionState`).
+ */
+function ModelActions({ model }: { model: ModelCard }) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const { onUse, onTest, unchoosable, act, upload: send, busyOn, failureOf } = useRowActions();
+  const upload = useFilePicker('.onnx', (file) => {
+    send(model, file);
   });
-  const busyOn = (key: string) => busy?.key === key;
   const percent =
     model.done === null || model.size === 0 ? 0 : Math.floor((model.done * 100) / model.size);
   const detector = model.task === 'detect';
@@ -399,17 +454,19 @@ function ModelActions({ model }: { model: ModelCard }) {
     model.state === 'downloading' ||
     model.state === 'unconfirmed' ||
     offersUse;
-  if (!acts) return failures.announcer;
+  if (!acts) return null;
 
   return (
     <div className={styles.actions}>
       {model.state === 'not_installed' && model.downloadable && (
         <Button
           type="button"
-          busy={busyOn('install')}
-          saveFailure={failures.of('install')}
+          busy={busyOn(model, 'install')}
+          saveFailure={failureOf(model, 'install')}
           onClick={() =>
-            void act('install', t('modelLibrary.install'), () => api.downloadModel(model.name))
+            void act(model, 'install', t('modelLibrary.install'), () =>
+              api.downloadModel(model.name),
+            )
           }
         >
           {t('modelLibrary.install')}
@@ -420,8 +477,8 @@ function ModelActions({ model }: { model: ModelCard }) {
           {upload.picker}
           <Button
             type="button"
-            busy={busyOn('install')}
-            saveFailure={failures.of('install')}
+            busy={busyOn(model, 'install')}
+            saveFailure={failureOf(model, 'install')}
             onClick={upload.open}
           >
             {t('modelLibrary.uploadToInstall')}
@@ -430,16 +487,24 @@ function ModelActions({ model }: { model: ModelCard }) {
       )}
       {model.state === 'downloading' && (
         <>
-          <Button type="button" disabled aria-busy>
-            {t('modelLibrary.installing', { percent })}
+          {/* The figure on the button, "Installing" once, in the row's state: named in full. */}
+          <Button
+            type="button"
+            disabled
+            aria-busy
+            aria-label={t('modelLibrary.installing', { percent })}
+          >
+            {t('modelLibrary.installingFigure', { percent })}
           </Button>
           <Button
             type="button"
             variant="text"
-            busy={busyOn('stop')}
-            saveFailure={failures.of('stop')}
+            busy={busyOn(model, 'stop')}
+            saveFailure={failureOf(model, 'stop')}
             onClick={() =>
-              void act('stop', t('modelLibrary.stop'), () => api.stopModelDownload(model.name))
+              void act(model, 'stop', t('modelLibrary.stop'), () =>
+                api.stopModelDownload(model.name),
+              )
             }
           >
             {t('modelLibrary.stop')}
@@ -466,7 +531,6 @@ function ModelActions({ model }: { model: ModelCard }) {
           {t('modelLibrary.use')}
         </Button>
       )}
-      {failures.announcer}
     </div>
   );
 }
@@ -479,16 +543,25 @@ function ModelActions({ model }: { model: ModelCard }) {
 function ModelDetails({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const failures = useSaveFailures();
-  const { onChanged } = useRowActions();
+  const { act, failureOf, stacked } = useRowActions();
   const own = useModuleWords(model.module === null ? [] : [model.module]);
+  // Nothing the row says already: the size is always in it, the version and format while it has columns.
   const facts = [
     { key: 'does', label: t('modelLibrary.does'), value: taskWords(t, model.task, own) },
-    { key: 'version', label: t('modelLibrary.version'), value: model.version },
-    ...(knownFormatWords(t, model.family) === null
-      ? []
-      : [{ key: 'format', label: t('modelLibrary.format'), value: formatWords(t, model.family) }]),
-    { key: 'size', label: t('modelLibrary.size'), value: formatBytes(model.size) },
+    ...(stacked
+      ? [
+          { key: 'version', label: t('modelLibrary.version'), value: model.version },
+          ...(knownFormatWords(t, model.family) === null
+            ? []
+            : [
+                {
+                  key: 'format',
+                  label: t('modelLibrary.format'),
+                  value: formatWords(t, model.family),
+                },
+              ]),
+        ]
+      : []),
     {
       key: 'licence',
       label: t('modelLibrary.licence'),
@@ -519,60 +592,52 @@ function ModelDetails({ model }: { model: ModelCard }) {
             title={t('modelLibrary.removeTitle', { model: model.name })}
             confirmLabel={t('modelLibrary.remove')}
             destructive
-            saveFailure={failures.of('remove')}
+            saveFailure={failureOf(model, 'remove')}
             onConfirm={() =>
-              api.removeModel(model.name).then(
-                () => {
-                  failures.succeed('remove');
-                  onChanged();
-                },
-                (error: unknown) => {
-                  failures.fail('remove', t('modelLibrary.remove'), modelReason(t, error));
-                  onChanged();
-                },
-              )
+              act(model, 'remove', t('modelLibrary.remove'), () => api.removeModel(model.name))
             }
           >
             {t('modelLibrary.removeBody')}
           </ConfirmAction>
         </div>
       )}
-      {failures.announcer}
     </div>
   );
 }
 
-/** The name, with its version and output format on a muted second line. */
+/**
+ * The name, whole: it wraps rather than be cut, as two models' names may differ only at their
+ * ends ("siglip2-b16-224-image", "siglip2-b16-224-text"); its version and output format muted under it.
+ */
 function NameCell({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
-  return (
-    <CellStack
-      value={<span title={model.name}>{model.name}</span>}
-      detail={versionFamily(t, model)}
-    />
-  );
+  return <CellStack value={<span>{model.name}</span>} detail={versionFamily(t, model)} whole />;
 }
 
 /**
- * A row where five columns have no room (a phone, or the page beside the settings menu on a
- * tablet; as the Cameras page's phone list): the name with its use, its state and size on a muted
- * line, then its main action. The version and output format wait in its details.
+ * A row stacked in the list's one column, where five columns have no room (a phone, or the page
+ * beside the settings menu on a tablet). This is the stacked `Table` (components.md), not the
+ * Cameras page's phone cards: the name, whole, with its use (and Not tested yet as its warning
+ * Badge), its state and size on a muted line, then its main action. The version and output format
+ * wait in its details.
  */
 function StackedCell({ model }: { model: ModelCard }) {
   const { t } = useTranslation('core');
+  const untested = model.state === 'unconfirmed';
   return (
     <div className={styles.stackedCell}>
       <span className={styles.stackedHead}>
-        <span className={styles.stackedName} title={model.name}>
-          {model.name}
-        </span>
+        <span className={styles.stackedName}>{model.name}</span>
         {usageBadge(t, model)}
+        {untested && untestedBadge(t)}
       </span>
       <span className={styles.muted}>
-        {t('modelLibrary.stateSize', {
-          state: stateWords(t, model),
-          size: formatBytes(model.size),
-        })}
+        {untested
+          ? formatBytes(model.size)
+          : t('modelLibrary.stateSize', {
+              state: stateWords(t, model),
+              size: formatBytes(model.size),
+            })}
       </span>
       {model.notTakenByAiHost && (
         <StatusText tone="warning">{t('modelLibrary.notLoaded')}</StatusText>
@@ -1062,23 +1127,35 @@ export function ModelLibrarySection({
         : { path: MODEL_PATH, value: model.name, label: model.name, module: null },
     );
   }, []);
-  // The rows' context changes only with the library (a read that changed nothing keeps its object).
-  const rowActions = useMemo<ModelRowActions>(() => {
-    // One "Use this model" per set: on its first row, as the models of a set switch together.
-    const unchoosable = new Set<string>();
+  // One "Use this model" per set: on its first row, as the models of a set switch together.
+  const unchoosable = useMemo(() => {
+    const later = new Set<string>();
     const offeredSets = new Set<string>();
     for (const model of library?.models ?? []) {
       if (model.choice === null) continue;
       const set = `${model.choice.setting}=${model.choice.value}`;
-      if (offeredSets.has(set)) unchoosable.add(model.name);
+      if (offeredSets.has(set)) later.add(model.name);
       offeredSets.add(set);
     }
-    return { onChanged: refresh, onUse: ask, onTest: setAdding, unchoosable };
-  }, [refresh, ask, library, setAdding]);
+    return later;
+  }, [library]);
+  const actions = useModelActionState(models, refresh);
   const phone = useMediaQuery(PHONE_QUERY);
   const [measureRoom, narrow] = useNarrowerThan(MODEL_LIST_MIN);
   const stacked = phone || narrow;
   const columns = useMemo(() => modelColumns(t, stacked), [t, stacked]);
+  // The rows' controls share the library's actions in flight: a row drawn again keeps them.
+  const rowActions: ModelRowActions = {
+    onChanged: refresh,
+    onUse: ask,
+    onTest: setAdding,
+    unchoosable,
+    stacked,
+    act: actions.act,
+    upload: actions.upload,
+    busyOn: actions.busyOn,
+    failureOf: actions.failureOf,
+  };
   // One row open at a time, in any group: what a model does, its licence, Remove.
   const [openRow, setOpenRow] = useState<string | null>(null);
   const toggleRow = useCallback((name: string) => {
@@ -1087,9 +1164,13 @@ export function ModelLibrarySection({
   const expansion = {
     openKey: openRow,
     onToggle: toggleRow,
-    name: (model: ModelCard) => t('modelLibrary.showDetails', { model: model.name }),
+    label: (model: ModelCard) => model.name,
     render: (model: ModelCard) => <ModelDetails model={model} />,
   };
+  // `detection.model` is titled by the Object detection heading: its mark and reset go there.
+  // The heading is the setting's title, in the core's words: the search index names it the same.
+  const detectionName = t('modelLibrary.detection');
+  const modelCaption = caption(scope, 'global', MODEL_PATH, detectionName);
   const list = (label: string, rows: readonly ModelCard[]) => (
     <Table
       label={label}
@@ -1115,7 +1196,7 @@ export function ModelLibrarySection({
         key: 'name',
         header: t('modelLibrary.columnModel'),
         render: (alone) => (
-          <CellStack value={<span>{alone.name}</span>} detail={alone.note ?? undefined} />
+          <CellStack value={<span>{alone.name}</span>} detail={alone.note ?? undefined} whole />
         ),
       },
       {
@@ -1127,11 +1208,9 @@ export function ModelLibrarySection({
     ],
     [t],
   );
-  const detectionName =
-    modules.find((module) => module.id === DETECTION)?.name ?? t('modelLibrary.detection');
   const inUseAlone = (note: string | null) => (
     <Table
-      label={MODEL_LABEL}
+      label={detectionName}
       columns={aloneColumns}
       rows={[{ name: inForce, note }]}
       rowKey={(alone) => alone.name}
@@ -1144,11 +1223,10 @@ export function ModelLibrarySection({
   if (failure === 'forbidden') {
     return (
       <SettingGroup title={t('modelLibrary.title')} variant="plain">
-        <CompactRows value>
-          <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
-            {inForce !== '' && inUseAlone(null)}
-          </SettingRow>
-        </CompactRows>
+        <div className={styles.group}>
+          <SettingSubheading path={MODEL_PATH}>{detectionName}</SettingSubheading>
+          {inForce !== '' && inUseAlone(null)}
+        </div>
       </SettingGroup>
     );
   }
@@ -1177,32 +1255,34 @@ export function ModelLibrarySection({
           {/* Grouped by what the models are for: Detection, then each module under its own name. */}
           {detector && (
             <div className={styles.group}>
-              <SettingSubheading>{detectionName}</SettingSubheading>
-              {/* The detector's list is the control of `detection.model`: its reset and marks stay. */}
-              <CompactRows value>
-                <SettingRow label={MODEL_LABEL} labelFor="group" path={MODEL_PATH} wide>
-                  {library === null && failure === 'failed' ? (
-                    <Callout tone="danger">
-                      {t('modelLibrary.readFailed')}{' '}
-                      <Button type="button" variant="link" onClick={refresh}>
-                        {t('modelLibrary.tryAgain')}
-                      </Button>
-                    </Callout>
-                  ) : library === null ? (
-                    // The first read: the rows' places, never a line of words (README rule 24).
-                    <div className={styles.skeleton} aria-hidden="true">
-                      <Skeleton shape="block" height="var(--size-two-line-row)" />
-                      <Skeleton shape="block" height="var(--size-two-line-row)" />
-                      <Skeleton shape="block" height="var(--size-two-line-row)" />
-                    </div>
-                  ) : (
-                    <>
-                      {unlisted && inUseAlone(t('modelLibrary.notInLibrary'))}
-                      {list(detectionName, detectors)}
-                    </>
-                  )}
-                </SettingRow>
-              </CompactRows>
+              {/* One title: the heading is `detection.model`'s, with its mark and reset (the list is its control). */}
+              <SettingSubheading
+                path={MODEL_PATH}
+                marked={modelCaption.marked}
+                reset={modelCaption.reset}
+              >
+                {detectionName}
+              </SettingSubheading>
+              {library === null && failure === 'failed' ? (
+                <Callout tone="danger">
+                  {t('modelLibrary.readFailed')}{' '}
+                  <Button type="button" variant="link" onClick={refresh}>
+                    {t('modelLibrary.tryAgain')}
+                  </Button>
+                </Callout>
+              ) : library === null ? (
+                // The first read: the rows' places, never a line of words (README rule 24).
+                <div className={styles.skeleton} aria-hidden="true">
+                  <Skeleton shape="block" height="var(--size-two-line-row)" />
+                  <Skeleton shape="block" height="var(--size-two-line-row)" />
+                  <Skeleton shape="block" height="var(--size-two-line-row)" />
+                </div>
+              ) : (
+                <>
+                  {unlisted && inUseAlone(t('modelLibrary.notInLibrary'))}
+                  {list(detectionName, detectors)}
+                </>
+              )}
             </div>
           )}
           {byModule.map(({ module, models: own }) => (
@@ -1213,6 +1293,7 @@ export function ModelLibrarySection({
           ))}
         </div>
       </RowActions>
+      {actions.announcer}
       {target !== null && (
         <ConfirmDialog
           title={

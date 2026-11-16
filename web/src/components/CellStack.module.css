@@ -15,6 +15,13 @@
   text-overflow: ellipsis;
 }
 
+/* `whole`: a name never cut; it wraps, between any characters if it must. */
+.cellStackValue.cellStackWhole {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .cellStackDetail {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
