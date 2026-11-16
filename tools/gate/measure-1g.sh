@@ -8,8 +8,8 @@
 #             on    analysis.smart_search on on those cameras
 #           Every 10 s: CPU and resident memory of the three processes (/proc, as measure-1f.sh) and the module's row of
 #           GET system/ai-load (state, memory, CPU and accelerator seconds a minute, job p50/p95). The row's samples are kept apart by
-#           its state, so memory and CPU read "loaded" (loaded or active) and "idle" whatever the cameras did. The control host's
-#           memory on against off is the index's.
+#           its state, so memory and CPU read "loaded" (loaded or active) and "idle" whatever the cameras did. The index is built at
+#           the first search, which this script never makes: its memory is day mode's (its rows at their counted bytes).
 #   day     after a day with the module on (no switching): the module's day from GET system/ai-load/series (a point a minute) and the
 #           day's scenes from smart_search_scenes.cost_ms per camera, with the objects described and the index's rows; then
 #           budget.json, the manifest's budget with measured: true.
@@ -21,8 +21,8 @@
 # put back at the end (also on an error or Ctrl-C) as measure-1f.sh does. Switching the module off drops the jobs it holds in the
 # queue, so the off row refuses to start while the backlog holds smart search jobs, unless --drop-backlog says they may go. It never
 # searches (a search is a POST): text-query times are those of the searches people make, the module's query_ms figure. Day mode
-# reads the logs database by streaming a copy out of the container (docker exec cat; the image has no sqlite3), queried here with
-# sqlite3 or Python and deleted at the end.
+# streams the logs database out of the container (docker exec cat; the image has no sqlite3) into Python 3.11's memory here and
+# reads it there: the database (its audit names users) is never written to a file on this machine.
 #
 # Nothing private is printed or written: no raw answer is kept, figures are keyed by camera id (never a name or an address), and
 # everything printed or written passes through a scrub of rtsp URLs, user:password@, IP addresses, the box's host and the admin's
@@ -277,33 +277,43 @@ read -r q50 q95 _ <<<"$(points own.query_ms | stats 0.5 0.95)"
 index_rows="$(points own.index_rows | sort -g | tail -n 1)"
 control_rss="$(sample | awk '$1 == "control" && $3 != "-" { printf "%.0f", $3 / 1024 }')"
 
-# The logs database: a copy streamed out of the container, never opened there.
-db="$work/logs.sqlite"
+# The logs database (it holds the audit, which names users): streamed out of the container into Python's memory and read there,
+# never written to a file here. The -wal file is not read: the writes since the last checkpoint (at most a few minutes) are missed.
+python="$(command -v python3 || command -v python || true)"
+[ -n "$python" ] || { echo "$me: day mode needs Python 3.11 or later here to read the scenes" >&2; exit 2; }
 logs_db="${BULLSEYE_LOGS_DB:-/data/logs.sqlite}"
-in_box cat "$logs_db" >"$db"
-in_box sh -c "test -f '$logs_db-wal' && cat '$logs_db-wal' || true" >"$db-wal"
-[ -s "$db-wal" ] || rm -f "$db-wal"
-echo "$me: read a copy of the logs database ($(du -k "$db" | awk '{ printf "%.0f MiB", $1 / 1024 }'))" >&2
-# sql <query>: its rows, space-separated.
-sql() {
-  if command -v sqlite3 >/dev/null 2>&1; then sqlite3 -separator ' ' "$db" "$1"
-  else
-    local python
-    python="$(command -v python3 || command -v python || true)"
-    [ -n "$python" ] || { echo "$me: day mode needs sqlite3 or Python here to read the scenes" >&2; exit 2; }
-    "$python" -I -c 'import sqlite3, sys
-for row in sqlite3.connect(sys.argv[1]).execute(sys.argv[2]):
-    print(*("" if value is None else value for value in row))' "$db" "$1"
-  fi
-}
-sql "SELECT camera_id, trigger, cost_ms FROM smart_search_scenes WHERE created_ms >= $day_from AND created_ms < $now_ms ORDER BY camera_id, cost_ms" >"$work/scenes"
-sql "SELECT o.camera_id, count(DISTINCT e.owner_id), count(*) FROM embeddings e JOIN objects o ON o.id = e.owner_id WHERE e.module = '$module' AND e.owner_kind = 'object' AND e.kind = 'image' AND e.created_ms >= $day_from AND e.created_ms < $now_ms GROUP BY o.camera_id ORDER BY o.camera_id" >"$work/objects"
-read -r vectors dim oldest <<<"$(sql "SELECT count(*), coalesce(max(dim), 0), coalesce(min(created_ms), 0) FROM embeddings WHERE module = '$module' AND kind = 'image'")"
+"$python" -I -c '
+import sqlite3, sys
+module, day_from, now, scenes, objects, index = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), *sys.argv[4:7]
+db = sqlite3.connect(":memory:")
+if not hasattr(db, "deserialize"):
+    sys.exit("day mode needs Python 3.11 or later here to read the scenes")
+data = bytearray(sys.stdin.buffer.read())
+if len(data) < 100 or not data.startswith(b"SQLite format 3\0"):
+    sys.exit("the logs database could not be read from the container")
+data[18] = data[19] = 1  # WAL mode to rollback, so the image opens in memory without its -wal
+db.deserialize(bytes(data))
+sys.stderr.write("read the logs database in memory (%.0f MiB; the writes since its last checkpoint are not in it)\n" % (len(data) / 1048576))
+def write(path, query, *parameters):
+    with open(path, "w") as out:
+        for row in db.execute(query, parameters):
+            out.write(" ".join("" if value is None else str(value) for value in row) + "\n")
+write(scenes, "SELECT camera_id, trigger, cost_ms FROM smart_search_scenes WHERE created_ms >= ? AND created_ms < ? ORDER BY camera_id, cost_ms", day_from, now)
+write(objects, "SELECT o.camera_id, count(DISTINCT e.owner_id), count(*) FROM embeddings e JOIN objects o ON o.id = e.owner_id"
+    " WHERE e.module = ? AND e.owner_kind = '"'"'object'"'"' AND e.kind = '"'"'image'"'"' AND e.created_ms >= ? AND e.created_ms < ?"
+    " GROUP BY o.camera_id ORDER BY o.camera_id", module, day_from, now)
+write(index, "SELECT count(*), coalesce(max(dim), 0), coalesce(min(created_ms), 0) FROM embeddings WHERE module = ? AND kind = '"'"'image'"'"'", module)
+' "$module" "$day_from" "$now_ms" "$work/scenes" "$work/objects" "$work/index" < <(in_box cat "$logs_db") 2>&1 | sed "s/^/$me: /" | scrub >&2
+[ -s "$work/index" ] || { echo "$me: the logs database was not read" >&2; exit 1; }
+read -r vectors dim oldest <"$work/index"
 
 # The resident cap (QuantizedVectorIndex.DefaultResidentBytes, 256 MiB) at its counted bytes a row (BytesPerRow: the vector, 50, and
-# an owner id of 26 characters at 80): the rows past it are the older hours a query reads from the database.
-cap_rows=$(( dim > 0 ? 268435456 / (dim + 50 + 80) : 0 ))
+# an owner id of 26 characters at 80): the rows past it are the older hours a query reads from the database. The index's memory is
+# its most rows in memory over the day at that count (the index is built at the first search, so before one it takes nothing).
+row_bytes=$(( dim > 0 ? dim + 50 + 80 : 0 ))
+cap_rows=$(( row_bytes > 0 ? 268435456 / row_bytes : 0 ))
 past_cap=$(( vectors > cap_rows ? vectors - cap_rows : 0 ))
+index_mib="$(awk -v r="${index_rows:-0}" -v b="$row_bytes" 'BEGIN { printf "%.0f", r * b / 1048576 }')"
 
 {
   echo "## Smart search day (the 24 h to $(date -u -d "@$((now_ms / 1000))" +%Y-%m-%dT%H:%MZ 2>/dev/null || echo "$now_ms ms"), $cores cores)"
@@ -319,7 +329,7 @@ past_cap=$(( vectors > cap_rows ? vectors - cap_rows : 0 ))
   echo "| scene jobs | jobs in the day / scenes extended | $(per_day own.scene_jobs) / $(per_day own.scenes_extended) |"
   echo "| text queries | sentences encoded in the day | $(per_day own.text_encodes) |"
   echo "| text queries | query ms p50 / p95 (the minutes' last query) | ${q50:--} / ${q95:--} |"
-  echo "| index | rows in memory, most | ${index_rows:--} |"
+  echo "| index | rows in memory, most / their MiB (counted bytes a row; Pack can briefly take up to its bench's peak ratio of it) | ${index_rows:--} / $index_mib |"
   echo "| index | control host RSS MiB now | ${control_rss:--} |"
   echo "| index | image vectors kept / past the resident cap (read from the database by older queries) | $vectors / $past_cap |"
   echo "| index | oldest vector, days ago | $(awk -v o="$oldest" -v n="$now_ms" 'BEGIN { if (o == 0) print "-"; else printf "%.1f", (n - o) / 86400000 }') |"
@@ -338,17 +348,18 @@ past_cap=$(( vectors > cap_rows ? vectors - cap_rows : 0 ))
   done
 } | emit day.md
 
-# The manifest's budget (module.schema.json): memory the models' most while loaded; cpuShare the day's mean CPU seconds a minute over
-# 60 and the box's cores (a share of the whole box); gpuSecondsPerHour the day's mean accelerator seconds a minute times 60.
+# The manifest's budget (module.schema.json): memory the models' most while loaded plus the index's most; cpuShare the day's mean CPU
+# seconds a minute over 60 and the box's cores (a share of the whole box); gpuSecondsPerHour the day's mean accelerator seconds a
+# minute times 60.
 if [ "${mem_max:--}" != - ] && [ "${cpu_mean:--}" != - ]; then
-  awk -v m="$mem_max" -v c="${cpu_mean}" -v a="${acc_mean:-0}" -v cores="$cores" 'BEGIN {
+  awk -v m="$((mem_max + index_mib))" -v c="${cpu_mean}" -v a="${acc_mean:-0}" -v cores="$cores" 'BEGIN {
     a = (a == "-" ? 0 : a)
     share = c / 60 / cores; if (share > 1) share = 1
     gpu = a * 60; if (gpu > 3600) gpu = 3600
     printf "{ \"memoryMiB\": %d, \"cpuShare\": %.3f, \"gpuSecondsPerHour\": %.0f, \"measured\": true }\n", m + 0.999, share, gpu
   }' | scrub >"$out/budget.json"
   echo "$me: budget for the manifest: $(cat "$out/budget.json")" >&2
-  echo "$me: memoryMiB = the models' most while loaded; cpuShare = mean CPU s/min / 60 / $cores cores; gpuSecondsPerHour = mean accelerator s/min x 60" | tee -a "$out/day.md" >&2
+  echo "$me: memoryMiB = the models' most while loaded ($mem_max) + the index's most ($index_mib); cpuShare = mean CPU s/min / 60 / $cores cores; gpuSecondsPerHour = mean accelerator s/min x 60" | tee -a "$out/day.md" >&2
 else
   echo "$me: no budget: the day's series holds no loaded memory or CPU (was the module on?)" >&2
 fi

@@ -6,8 +6,11 @@
 # gate_init, and calls put_back from its exit trap.
 # shellcheck shell=bash
 
+me="${me:-gate}"
+
 # gate_init: the box, the admin and the certificate check, from the environment (see the callers' usage).
 gate_init() {
+  work="${work:?the caller sets work}"
   local raw="${BULLSEYE_URL:?set BULLSEYE_URL to the box, such as https://192.0.2.10}"
   url="${raw%/}/api/v1"
   # The box's host as given, for the scrub: a name is no address, so no pattern would catch it.
@@ -43,7 +46,7 @@ scrub() {
     -e 's#[A-Za-z0-9._%+-]+:[^[:space:]@/"'"'"']+@#<credentials>@#g' \
     -e 's#\[?([0-9a-fA-F]{1,4}:){5,7}[0-9a-fA-F]{1,4}\]?#<ip>#g' \
     -e 's#\[?[0-9a-fA-F]{0,4}::[0-9a-fA-F:]*[0-9a-fA-F]\]?#<ip>#g' \
-    -e 's#(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9.]|$)#\1<ip>\3#g' |
+    -e ':ipv4' -e 's#(^|[^0-9.])([0-9]{1,3}\.){3}[0-9]{1,3}([^0-9.]|$)#\1<ip>\3#' -e 't ipv4' |
     GATE_HOST="${box_host:-}" GATE_NAME="${user:-}" awk '
       # From the environment, not -v: awk would read the backslashes of a password as escapes.
       BEGIN { host = ENVIRON["GATE_HOST"]; name = ENVIRON["GATE_NAME"]; secret = ENVIRON["BULLSEYE_PASSWORD"] }

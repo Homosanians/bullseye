@@ -138,7 +138,7 @@ if [ "$code" != 0 ] && [ -z "$leaks" ] && grep -qE 'Failed to connect to <(ip|bo
 else fail The_box_its_host_and_addresses_never_reach_the_output_or_the_results "exit $code; $leaks; $(results)"; fi
 
 # The_scrub_replaces_urls_credentials_and_addresses
-scrubbed="$(printf 'rtsp://u:p@203.0.113.3:554/x http://cam:secret@cam.example/ 198.51.100.20 fe80::1:2 2001:db8:0:0:0:0:0:1 2026-11-11T08:00:00Z 3.5 box.example gateadmin\n' |
+scrubbed="$(printf 'rtsp://u:p@203.0.113.3:554/x http://cam:secret@cam.example/ 198.51.100.20 fe80::1:2 2001:db8:0:0:0:0:0:1 198.51.100.1 198.51.100.2 2026-11-11T08:00:00Z 3.5 box.example gateadmin\n' |
   (
     # shellcheck disable=SC2034 # read by gate-common.sh's scrub
     box_host=box.example user=gateadmin me=t
@@ -146,15 +146,14 @@ scrubbed="$(printf 'rtsp://u:p@203.0.113.3:554/x http://cam:secret@cam.example/ 
     . "$(dirname "$script")/gate-common.sh"
     scrub
   ))"
-if [ "$scrubbed" = 'http://<credentials>@cam.example/ <ip> <ip> <ip> 2026-11-11T08:00:00Z 3.5 <box> <user>' ] \
-  || [ "$scrubbed" = '<rtsp> http://<credentials>@cam.example/ <ip> <ip> <ip> 2026-11-11T08:00:00Z 3.5 <box> <user>' ]; then
+if [ "$scrubbed" = '<rtsp> http://<credentials>@cam.example/ <ip> <ip> <ip> <ip> <ip> 2026-11-11T08:00:00Z 3.5 <box> <user>' ]; then
   pass The_scrub_replaces_urls_credentials_and_addresses
 else fail The_scrub_replaces_urls_credentials_and_addresses "$scrubbed"; fi
 
 # The_day_reads_the_series_and_the_scenes_and_writes_the_budget
 python="$(command -v python3 || command -v python || true)"
-if ! command -v sqlite3 >/dev/null 2>&1 && [ -z "$python" ]; then
-  echo "SKIP The_day_reads_the_series_and_the_scenes_and_writes_the_budget: neither sqlite3 nor Python here"
+if [ -z "$python" ] || ! "$python" -I -c 'import sqlite3, sys; sys.exit(not hasattr(sqlite3.connect(":memory:"), "deserialize"))'; then
+  echo "SKIP The_day_reads_the_series_and_the_scenes_and_writes_the_budget: no Python 3.11 or later here"
 else
   box day
   now=1763290800000
@@ -167,8 +166,8 @@ CREATE TABLE embeddings (owner_kind TEXT, owner_id TEXT, module TEXT, kind TEXT,
 INSERT INTO smart_search_scenes VALUES ('gate','interval',100,$((now - 1000))),('gate','event',300,$((now - 2000))),('door','interval',200,$((now - 3000))),('gate','interval',999,$((now - 90000000)));
 INSERT INTO objects VALUES ('o1','gate'),('o2','gate');
 INSERT INTO embeddings VALUES ('object','o1','smart_search','image',768,$((now - 1000))),('object','o1','smart_search','image',768,$((now - 1000))),('object','o2','smart_search','image',768,$((now - 5000))),('scene','s1','smart_search','image',768,$((now - 172800000)));"
-  if command -v sqlite3 >/dev/null 2>&1; then sqlite3 "$STUB/logs.sqlite" "$schema"
-  else "$python" -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()' "$STUB/logs.sqlite" "$schema"; fi
+  # In WAL mode, as the box's: the script reads it in memory without its -wal.
+  "$python" -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA journal_mode=WAL"); c.executescript(sys.argv[2]); c.commit(); c.close()' "$STUB/logs.sqlite" "$schema"
   measure day
   code=$?
   day="$(cat "$STUB/out"/*/day.md 2>/dev/null)"
@@ -179,6 +178,8 @@ INSERT INTO embeddings VALUES ('object','o1','smart_search','image',768,$((now -
     && grep -qF '| object jobs | jobs in the day | 30 |' <<<"$day" \
     && grep -qF '| scene jobs | jobs in the day / scenes extended | 12 / 0 |' <<<"$day" \
     && grep -qF '| text queries | query ms p50 / p95 (the minutes'"'"' last query) | 80.0 / 80.0 |' <<<"$day" \
+    && grep -qF '| index | rows in memory, most / their MiB (counted bytes a row; Pack can briefly take up to its bench'"'"'s peak ratio of it) | 12 / 0 |' <<<"$day" \
+    && [ -z "$(find "$STUB/out" -name '*.sqlite*')" ] \
     && grep -qF '| index | image vectors kept / past the resident cap (read from the database by older queries) | 4 / 0 |' <<<"$day" \
     && grep -qF '| gate | 2 | 1 | 1 | 0 | 300.0 | 300.0 | 2 | 3 |' <<<"$day" \
     && grep -qF '| door | 1 | 1 | 0 | 0 | 200.0 | 200.0 | 0 | 0 |' <<<"$day" \
