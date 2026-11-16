@@ -26,6 +26,7 @@ import { moduleHref } from '../../modules/ModuleSettings';
 import { navigate } from '../../navigation';
 import { formatDateTime } from '../../time/boxTime';
 import { calibrateHref } from '../liveAddress';
+import { noteFollowRule } from '../ptz/followRules';
 import { autotrackModeChoices } from './autotrackModes';
 import {
   caption,
@@ -394,7 +395,12 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
   const { t } = useTranslation('core');
   const api = useApi();
   const { isAdmin } = usePermissions();
-  const [rule, setRule] = useState<CameraFollowRule | null>(null);
+  const [rule, setRuleHere] = useState<CameraFollowRule | null>(null);
+  // What the card reads or saves is also what Live's auto-follow status says (followRules.ts): the panel opens beside the picture.
+  const setRule = (next: CameraFollowRule) => {
+    setRuleHere(next);
+    noteFollowRule(deviceId, next);
+  };
   const [busy, setBusy] = useState(false);
   const refusals = useSaveFailures();
 
@@ -403,7 +409,9 @@ function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsSc
     let live = true;
     api.getCameraFollowRule(deviceId).then(
       (read) => {
-        if (live) setRule(read);
+        if (!live) return;
+        setRuleHere(read);
+        noteFollowRule(deviceId, read);
       },
       () => undefined,
     );

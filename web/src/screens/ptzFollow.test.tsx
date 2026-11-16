@@ -19,6 +19,7 @@ import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass, type FakeSocket } from '../video/fakes';
 import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live, liveHref } from './Live';
+import { forgetFollowRules, noteFollowRule } from './ptz/followRules';
 import { forgetFollowWords } from './ptz/followWords';
 import { FOLLOW_END_MS, TAKEN_OVER_WAIT_MS } from './ptz/useFollow';
 
@@ -56,6 +57,7 @@ afterEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
   forgetFollowWords();
+  forgetFollowRules();
 });
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -697,6 +699,7 @@ test('an admin reads the camera Follow automatically once: off, everything, or t
     expect(read).toHaveBeenCalledWith('yard');
     expect(read).toHaveBeenCalledTimes(1);
     cleanup();
+    forgetFollowRules();
   }
 });
 
@@ -779,4 +782,17 @@ test('an automatic follow names its origin on the badge only, never again on the
     expect(status).toHaveTextContent('Following: vehicle');
     expect(status.textContent).not.toMatch(origin);
   }
+});
+
+test('a change saved on the camera Autotrack card, opened beside the picture, shows on the line at once', async () => {
+  await renderYard(ADMIN_ME, (c) => {
+    vi.spyOn(c, 'getCameraFollowRule').mockResolvedValue(ruleOf({}));
+  });
+  await showPtz();
+  expect(await statusLine()).toHaveTextContent('Auto-follow: off');
+  // The card writes what it saved to the page's store; Live reads nothing again.
+  act(() => {
+    noteFollowRule('yard', ruleOf({ everything: true }));
+  });
+  expect(screen.getByTestId('follow-status')).toHaveTextContent('Auto-follow: everything');
 });

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { CameraFollowRule } from '../../api/types';
+import { followRuleOf, noteFollowRule, useFollowRuleOf } from './followRules';
 import { followWordOf, useFollowing } from './followWords';
 import styles from './ptz.module.css';
 import type { FollowControl } from './useFollow';
@@ -47,18 +48,21 @@ export function followStatusText(facts: FollowStatusFacts, t: Translate): string
 }
 
 /**
- * The camera's Follow automatically, read once for an admin (`GET …/ptz/follow/rule` needs ChangeSystemSettings); null for
- * anyone else, while it is on its way, or when it could not be read.
+ * The camera's Follow automatically, read once for an admin (`GET …/ptz/follow/rule` needs ChangeSystemSettings) and kept
+ * in the page's store (followRules.ts), which the camera's Autotrack card also writes: a change made in the camera panel
+ * beside the picture shows at once, with no polling. Null for anyone else, while it is on its way, or when it could not be read.
  */
 export function useCameraFollowRule(deviceId: string, enabled: boolean): CameraFollowRule | null {
   const api = useApi();
-  const [read, setRead] = useState<{ deviceId: string; rule: CameraFollowRule } | null>(null);
+  const rule = useFollowRuleOf(deviceId);
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
+    const asked = followRuleOf(deviceId);
     api.getCameraFollowRule(deviceId).then(
-      (rule) => {
-        if (current) setRead({ deviceId, rule });
+      (read) => {
+        // The card saved a choice while this read was on its way: what it saved is newer.
+        if (current && followRuleOf(deviceId) === asked) noteFollowRule(deviceId, read);
       },
       () => {
         // Not readable now: the line says only a follow under way.
@@ -68,7 +72,7 @@ export function useCameraFollowRule(deviceId: string, enabled: boolean): CameraF
       current = false;
     };
   }, [api, deviceId, enabled]);
-  return enabled && read?.deviceId === deviceId ? read.rule : null;
+  return enabled ? (rule ?? null) : null;
 }
 
 /** The status line itself: plain text, no control and no live region (a follow's start and end are said by the badge's). */
