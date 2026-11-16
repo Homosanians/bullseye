@@ -22240,6 +22240,169 @@
           }
         }
       }
+    },
+    "/api/v1/smart-search/objects/{id}": {
+      "get": {
+        "tags": [
+          "Smart search"
+        ],
+        "description": "An object\u0027s attributes, each with its probability, word and model, and the model of its vectors; 404 for a camera the user may not see.",
+        "operationId": "SmartSearchObject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchObjectModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/smart-search/scenes/{id}": {
+      "get": {
+        "tags": [
+          "Smart search"
+        ],
+        "description": "A scene: its camera, span, trigger and the still at its start; 404 for a camera the user may not see.",
+        "operationId": "SmartSearchScene",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchSceneModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/smart-search/vocabulary": {
+      "get": {
+        "tags": [
+          "Smart search"
+        ],
+        "description": "The attributes and their values, with words (D5).",
+        "operationId": "SmartSearchVocabulary",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchVocabularyModel"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -29628,6 +29791,45 @@
           }
         }
       },
+      "SmartSearchAttributeModel": {
+        "required": [
+          "attribute",
+          "value",
+          "confidence",
+          "word",
+          "model",
+          "modelVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "confidence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "word": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelVersion": {
+            "type": "string"
+          }
+        }
+      },
       "SmartSearchChipModel": {
         "required": [
           "kind",
@@ -29736,6 +29938,31 @@
           }
         }
       },
+      "SmartSearchObjectModel": {
+        "required": [
+          "attributes",
+          "vector"
+        ],
+        "type": "object",
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchAttributeModel"
+            }
+          },
+          "vector": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SmartSearchVectorModel"
+              }
+            ]
+          }
+        }
+      },
       "SmartSearchReasonModel": {
         "required": [
           "kind",
@@ -29761,6 +29988,117 @@
           },
           "word": {
             "type": "string"
+          }
+        }
+      },
+      "SmartSearchSceneModel": {
+        "required": [
+          "cameraId",
+          "from",
+          "to",
+          "trigger",
+          "stillUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "stillUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "SmartSearchValueModel": {
+        "required": [
+          "value",
+          "word"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "word": {
+            "type": "string"
+          }
+        }
+      },
+      "SmartSearchVectorModel": {
+        "required": [
+          "model",
+          "modelVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "modelVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "SmartSearchVocabularyEntryModel": {
+        "required": [
+          "attribute",
+          "word",
+          "labels",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "attribute": {
+            "type": "string"
+          },
+          "word": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchValueModel"
+            }
+          }
+        }
+      },
+      "SmartSearchVocabularyModel": {
+        "required": [
+          "version",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchVocabularyEntryModel"
+            }
           }
         }
       },
