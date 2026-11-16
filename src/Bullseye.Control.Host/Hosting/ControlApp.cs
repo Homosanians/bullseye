@@ -928,6 +928,10 @@ public static class ControlApp
                     SceneOrigins = services.GetRequiredService<Tier2.SceneJobOrigins>(),
                     SceneExtendOf = services.GetRequiredService<Library.ModelLibrary>().Catalogue.SceneExtendOf,
                     MaskRevision = camera => services.GetRequiredService<PrivacyMasks>().Set(camera).Revision,
+                    // A scene added or extended is read into the vector index again, across its new span.
+                    SceneChanged = AppearanceIngest.RefreshScene(
+                        services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } sceneIndex] ? sceneIndex : null,
+                        services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)),
                 }]
                 : []);
         builder.Services.AddSingleton<IHostedService>(services =>

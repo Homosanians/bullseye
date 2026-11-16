@@ -157,6 +157,29 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// </summary>
     public Action<string>? SceneChanged { get; init; }
 
+    /// <summary>
+    /// What <see cref="SceneChanged"/> is in the host: the scene's rows read into the vector index again (D12), so a scene added, or
+    /// extended over a longer span, is found across it. The scene is stored: a failure is logged, as the objects' refresh is, and never
+    /// fails the job.
+    /// </summary>
+    public static Action<string> RefreshScene(VectorSearch? index, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        return sceneId =>
+        {
+            try
+            {
+                index?.Refresh(SceneOwnerKind, [sceneId]);
+            }
+#pragma warning disable CA1031 // The scene is stored: the index's failure is logged and the index catches up when it is next built.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                ControlLog.VectorIndexNotRefreshed(logger, error.GetType().Name);
+            }
+        };
+    }
+
     /// <summary>The event's message: what it names is in its data.</summary>
     public string Message => $"{_module.Name}: seen";
 

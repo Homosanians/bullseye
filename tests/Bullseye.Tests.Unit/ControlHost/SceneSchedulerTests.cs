@@ -40,6 +40,7 @@ public sealed class SceneSchedulerTests : IDisposable
     private readonly SceneScheduler _scheduler;
     private readonly AppearanceIngest _appearance;
     private readonly List<string> _refreshed = [];
+    private readonly VectorSearch _index;
     private PictureSample? _picture;
     private int _pictures;
     private int _settingsReads;
@@ -75,6 +76,8 @@ public sealed class SceneSchedulerTests : IDisposable
                 return Task.FromResult<PictureSample?>(_picture);
             },
         };
+        _index = new VectorSearch(_harness.Database, Module, () => true);
+        Action<string> refresh = AppearanceIngest.RefreshScene(_index, _harness.Loggers.CreateLogger("test"));
         _appearance = new AppearanceIngest(registry.Find(Module)!, new EnrichmentStore(_harness.Database, _harness.Time), _objects, _harness.Events, _harness.Open,
             _settings, _harness.Time, _harness.Loggers)
         {
@@ -83,7 +86,11 @@ public sealed class SceneSchedulerTests : IDisposable
             SceneOrigins = _origins,
             SceneExtendOf = (model, version) => model == Model && version == "1" ? 0.95 : null,
             MaskRevision = _ => "r7",
-            SceneChanged = id => _refreshed.Add(id),
+            SceneChanged = id =>
+            {
+                _refreshed.Add(id);
+                refresh(id);
+            },
         };
     }
 
@@ -737,6 +744,34 @@ public sealed class SceneSchedulerTests : IDisposable
         }
 
         Assert.True(done());
+    }
+
+    [Fact]
+    public async Task A_scene_added_then_extended_is_found_in_a_built_index_across_its_new_span()
+    {
+        await PassAsync();
+        Advance(300);
+        await PassAsync();
+        Tier2QueuedJob first = Scenes()[0].Job;
+        DateTimeOffset from = first.Moments[0];
+
+        // The index is built before the scene exists: what it learns of the scene comes through the ingest's refresh.
+        float[] vector = Unit((0, 1));
+        Assert.Empty(_index.Query(new VectorQuery(vector, Model, "1", [Camera], from.AddHours(-1), from.AddHours(1), 10)));
+        Assert.True(_index.IsBuilt);
+        _appearance.Accept(first, SceneReply(first, vector));
+        string id = Assert.Single(AllScenes()).Id;
+
+        // Extended to 600 s: a query of only the later part of the span finds it.
+        Advance(300);
+        await PassAsync();
+        Tier2QueuedJob second = Scenes()[1].Job;
+        _appearance.Accept(second, SceneReply(second, Unit((0, 1), (1, 0.05f))));
+        Assert.Equal(from.AddSeconds(300), Assert.Single(AllScenes()).To);
+
+        RankedOwner found = Assert.Single(_index.Query(new VectorQuery(vector, Model, "1", [Camera], from.AddSeconds(200), from.AddSeconds(250), 10)));
+        Assert.Equal(("scene", id), (found.OwnerKind, found.OwnerId));
+        Assert.Equal(1, _index.Builds);
     }
 
     [Fact]
