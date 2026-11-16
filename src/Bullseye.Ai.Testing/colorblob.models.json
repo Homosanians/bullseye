@@ -1,7 +1,8 @@
 // The e2e image's model library (D19), for e2e builds only, with no file: the colorblob detector (magenta blocks are people
 // and cyan ones vehicles, as CameraSim's walker camera paints them), and the two models of the plate module's tasks (1f Task 21),
-// which the AI host's fake plate family stands for, so the plates are not left waiting for models. The detector registry passes
-// over the plate tasks.
+// which the AI host's fake plate family stands for, so the plates are not left waiting for models, and the two of smart search's
+// tasks (1g Task 17), which its fake towers stand for. The detector registry passes over the module tasks. The fake towers name
+// their vectors as the catalogue's first embedding model (AiComposition), so the control host words their scores by its bands.
 {
   "models": [
     {
@@ -48,6 +49,28 @@
       "licence": "Bullseye's own test code",
       "licenceUrl": null,
       "trainingData": "None: a fake that reads one invented text"
+    },
+    {
+      "name": "fake-embed-image",
+      "version": "1",
+      "task": "image_embed",
+      "family": "fake-embed",
+      "file": null,
+      "sha256": null,
+      "licence": "Bullseye's own test code",
+      "licenceUrl": null,
+      "trainingData": "None: a fake that reads a picture's mean colour"
+    },
+    {
+      "name": "fake-embed-text",
+      "version": "1",
+      "task": "text_embed",
+      "family": "fake-embed",
+      "file": null,
+      "sha256": null,
+      "licence": "Bullseye's own test code",
+      "licenceUrl": null,
+      "trainingData": "None: a fake that reads the colour words of a sentence"
     }
   ]
 }

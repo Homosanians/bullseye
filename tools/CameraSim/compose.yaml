@@ -17,6 +17,9 @@
 #                         footage for server motion and the colorblob detector. A magenta 40x110 block (sub pixels)
 #                         walks left to right in 0-12 s, a cyan 160x70 block crosses right to left lower down in
 #                         15-22 s, on a still, grey, blurred testsrc2 background.
+#   redwalk/main, redwalk/sub, redwalk2/main, redwalk2/sub  the walker's background, timing and encoding, for smart
+#                         search: a red figure in a magenta outline (70x170) walks left to right high up in 0-12 s, and
+#                         a blue 440x165 block stands still lower down all the time. Two cameras of one clip.
 #   secure/main           cam1/sub again, but only for user "viewer", password "sim-password".
 #                         Port 8554 asks for it with digest authentication, port 8555 with basic.
 #

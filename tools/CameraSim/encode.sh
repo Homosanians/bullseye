@@ -161,4 +161,34 @@ walker() {
 }
 walker
 
+# The redwalk cameras (redwalk, redwalk2): synthetic footage for smart search's e2e (1g Task 17), with no person and no
+# third-party picture in it. The walker's background, its timing and its encoding. A figure walks left to right high up from 0 to
+# 12 s: a red 54x154 block in an 8 px magenta outline (70x170 in all), so colorblob takes the outline for a person and the
+# fake image tower reads the box as red. A blue 440x165 block stands still lower down the whole time: a parked car colorblob
+# does not see, which smart search finds as a scene only. Both cameras play the same clip.
+redwalk() {
+  sub=/media/redwalksub264.mkv
+  main=/media/redwalkmain264.mkv
+  h264="-c:v libx264 -preset veryfast -pix_fmt yuv420p -bf 0 -g 25 -keyint_min 25 -sc_threshold 0"
+  if [ ! -s "$sub" ]; then
+    # shellcheck disable=SC2086 # $h264 is a list of options
+    ffmpeg -hide_banner -loglevel warning -y \
+      -f lavfi -i "testsrc2=size=640x360:rate=25" \
+      -f lavfi -i "color=c=magenta:size=70x170:rate=25" \
+      -f lavfi -i "color=c=red:size=54x154:rate=25" \
+      -f lavfi -i "color=c=blue:size=440x165:rate=25" \
+      -filter_complex "[0:v]trim=end_frame=1,loop=loop=749:size=1:start=0,setpts=N/25/TB,hue=s=0,eq=contrast=0.3,gblur=sigma=4[bg];[bg][3:v]overlay=x=190:y=190[c];[c][1:v]overlay=x='-70+t*710/12':y=10:enable='between(t,0,12)'[a];[a][2:v]overlay=x='-62+t*710/12':y=18:enable='between(t,0,12)',format=yuv420p[v]" \
+      -map "[v]" -frames:v 750 $h264 -b:v 300k \
+      -force_key_frames "expr:gte(t,n_forced*1)" -x264-params repeat-headers=1 -f matroska "$sub.part"
+    mv "$sub.part" "$sub"
+  fi
+  if [ ! -s "$main" ]; then
+    # shellcheck disable=SC2086 # $h264 is a list of options
+    ffmpeg -hide_banner -loglevel warning -y -i "$sub" -vf "scale=1280:720" $h264 -b:v 2M \
+      -force_key_frames "expr:gte(t,n_forced*1)" -x264-params repeat-headers=1 -f matroska "$main.part"
+    mv "$main.part" "$main"
+  fi
+}
+redwalk
+
 echo "CameraSim clips ready"

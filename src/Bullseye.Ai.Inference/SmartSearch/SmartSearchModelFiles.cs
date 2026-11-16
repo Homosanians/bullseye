@@ -25,6 +25,13 @@ public static class SmartSearchModelFiles
             .Select(entry => entry.EmbedModel!)
             .Distinct(StringComparer.Ordinal)];
 
+    /// <summary>The same text towers with their versions, in the catalogue's order: the name and version a model's vectors carry.</summary>
+    public static IReadOnlyList<(string Model, string Version)> TextModelVersions(string catalogueDirectory) =>
+        [.. PlateModelFiles.Entries(catalogueDirectory)
+            .Where(entry => entry.Task == SmartSearchModule.TextTask && entry.Family == TextFamily && entry.EmbedModel is { Length: > 0 })
+            .Select(entry => (entry.EmbedModel!, entry.Version))
+            .Distinct()];
+
     /// <summary>The image tower sent last, and its file. Throws <see cref="DetectorLoadException"/> when there is none or its file is not the entry's.</summary>
     public static (ModelEntry Entry, string Path) Image(string directory)
     {

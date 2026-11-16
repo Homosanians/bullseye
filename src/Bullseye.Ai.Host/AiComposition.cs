@@ -269,7 +269,8 @@ public static class AiComposition
             // An invented text that fits the shipped ru-car format (no real plate has 000), read sure, so a read can alert (1f Task 21's
             // e2e: a car, a read, a list match, a push); a plate taller than plates.min_height's default.
             families.Add(new Bullseye.Ai.Testing.FakePlateFamily { Reads = [("X000XX00", 0.95)], PlateHeight = 60 });
-            families.Add(new Bullseye.Ai.Testing.FakeSmartSearchFamily(counters: smartSearch));
+            (string embedModel, string embedVersion) = E2eEmbedModel(options);
+            families.Add(new Bullseye.Ai.Testing.FakeSmartSearchFamily(embedModel, embedVersion, counters: smartSearch));
 #else
             // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
@@ -284,7 +285,8 @@ public static class AiComposition
         services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITextEmbedFamily>>(_ =>
         {
 #if BULLSEYE_E2E
-            return [new Bullseye.Ai.Testing.FakeTextFamily(model: "fake-embed")];
+            (string embedModel, string embedVersion) = E2eEmbedModel(options);
+            return [new Bullseye.Ai.Testing.FakeColourTextFamily(embedModel, embedVersion)];
 #else
             // One text model per embedding model the image's catalogue names; each finds its file only when a sentence comes (1g D11).
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
@@ -321,6 +323,16 @@ public static class AiComposition
                 services.GetRequiredService<Tier2.Tier2Metrics>());
         });
     }
+
+#if BULLSEYE_E2E
+    /// <summary>
+    /// 1g Task 17: the name and version the e2e image's fake towers give their vectors: those of the first text model the image's
+    /// catalogue lists, the one the control host's catalogue holds too. The control host then reads a sentence through the fake text
+    /// tower and words its matches by that model's score bands, as on a real box. Its own names when the catalogue lists none.
+    /// </summary>
+    private static (string Model, string Version) E2eEmbedModel(AiHostOptions options) =>
+        Bullseye.Ai.Inference.SmartSearch.SmartSearchModelFiles.TextModelVersions(options.BuiltInModels) is [var first, ..] ? first : ("fake-embed", "1");
+#endif
 
     /// <summary>
     /// The analysis replays: the recorded reads on the feed's channel (none when the feed is off), the replay's own decoders, and
