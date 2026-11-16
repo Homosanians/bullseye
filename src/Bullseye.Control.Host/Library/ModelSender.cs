@@ -8,8 +8,8 @@ namespace Bullseye.Control.Host.Library;
 /// one over the AI host's link, so the AI host reads no folder of this host's and never downloads: it may run in another container or on
 /// another machine. The image's own model is never sent.
 /// <para>
-/// Only what the AI host needs goes, so its cache stays small: the model <c>detection.model</c> names, the models of the modules (a task
-/// other than <c>detect</c>), and a model about to be tested. A model the AI host keeps that the library no longer has is taken out. One
+/// Only what the AI host needs goes, so its cache stays small: the model <c>detection.model</c> names, the models of the modules that are
+/// on (a task other than <c>detect</c>, <see cref="TaskNeeded"/>), and a model about to be tested. A model the AI host keeps that the library no longer has is taken out. One
 /// sync at a time: <see cref="ModelSync"/> and a model's test share this one sender, so two sends never run at once. A model the AI host
 /// did not take is not sent again before its backoff (<see cref="FirstBackoff"/>, doubling to <see cref="LongestBackoff"/>), and
 /// <see cref="NotTaken"/> names it for the page.
@@ -45,6 +45,13 @@ public sealed class ModelSender : IDisposable
         _time = time;
         _logger = logger;
     }
+
+    /// <summary>
+    /// Whether a module's task is needed now (1g Task 17, off costs nothing): its models go to the AI host only while a module whose
+    /// manifest names the task is on for some camera, and go when one is switched on (<see cref="ModelSync"/> wakes on the settings).
+    /// Without it, every module task is needed.
+    /// </summary>
+    public Func<string, bool>? TaskNeeded { get; init; }
 
     /// <summary>The models the AI host did not take at their last send, by name.</summary>
     public IReadOnlySet<string> NotTaken
@@ -112,7 +119,8 @@ public sealed class ModelSender : IDisposable
         bool changed = false;
         string? inForce = _inForce();
         IReadOnlyList<SendItem> present = _library.ToSend();
-        foreach (SendItem item in present.Where(item => item.Name == inForce || item.Name == alsoNeeded || item.Task != ModelCatalogue.DetectTask))
+        foreach (SendItem item in present.Where(item => item.Name == inForce || item.Name == alsoNeeded
+            || (item.Task != ModelCatalogue.DetectTask && (TaskNeeded?.Invoke(item.Task) ?? true))))
         {
             if (kept.TryGetValue(item.Name, out string? sha256) && sha256 == item.Sha256)
             {

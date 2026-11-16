@@ -191,7 +191,7 @@ else
       http://127.0.0.1:8899/onvif/device_service ||
     fail "the CameraSim that is already running is older than this checkout (no camera on 8899); stop it, or let its run finish"
   # Nor the redwalk cameras of smart search's check (1g Task 17).
-  sim exec -T camera ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/redwalk2/sub >/dev/null ||
+  sim exec -T camera ffprobe -v error -rw_timeout 15000000 -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/redwalk2/sub >/dev/null ||
     fail "the CameraSim that is already running is older than this checkout (no redwalk cameras); stop it, or let its run finish"
   echo "e2e: using the CameraSim that is already running"
 fi

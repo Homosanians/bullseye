@@ -783,7 +783,11 @@ public static class ControlApp
             services.GetRequiredService<IAiHost>(),
             () => services.GetRequiredService<SettingsStore>().Snapshot().ResolveGlobal().Settings.DetectionModel,
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category))
+        {
+            // 1g Task 17: a module's models go only while it is on somewhere (off costs nothing).
+            TaskNeeded = task => TaskNeededFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>().Snapshot(), task),
+        });
         builder.Services.AddSingleton(services => new Library.ModelSync(
             services.GetRequiredService<Library.ModelSender>(),
             services.GetRequiredService<Library.ModelLibrary>(),
@@ -1723,6 +1727,21 @@ public static class ControlApp
     {
         IReadOnlyList<Library.LibraryEntry> entries = library.List();
         return module.Models.All(task => entries.Any(entry => entry.Present && entry.Model.Task == task));
+    }
+
+    /// <summary>
+    /// Whether the AI host needs a module task's models now (1g Task 17, off costs nothing): a working module whose manifest names the task
+    /// is on, globally or for some camera. A task no module names is needed as before. Core code names no module: the tasks are the manifests'.
+    /// </summary>
+    internal static bool TaskNeededFor(ModuleRegistry registry, StoredSettings stored, string task)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(stored);
+        Domain.Modules.ModuleManifest[] naming = [.. registry.All.Where(module => module.Models.Contains(task, StringComparer.Ordinal))];
+        bool namedByAny = naming.Length > 0
+            || registry.Failed.Any(failed => failed.Manifest?.Models.Contains(task, StringComparer.Ordinal) == true);
+        return !namedByAny || naming.Any(module => Domain.Modules.ModuleState.IsOnIn(module, stored.ResolveGlobal().Settings)
+            || stored.Cameras.Keys.Any(camera => Domain.Modules.ModuleState.IsOnIn(module, stored.Resolve(camera).Settings)));
     }
 
     /// <summary>

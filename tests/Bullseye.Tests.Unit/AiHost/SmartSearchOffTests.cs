@@ -49,7 +49,6 @@ public sealed class SmartSearchOffTests : IDisposable
         Tier2Reply scene = await _executor.RunAsync(Job(Module, "yard", scene: true), default);
         TextEmbedReply sentence = await _executor.EmbedTextAsync(new TextEmbedRequest { Text = "a person in a red jacket", Model = "fake-embed" }, default);
         Tier2Reply plates = await _executor.RunAsync(Job("plates", "gate", scene: false), default);
-        _time.Advance(TimeSpan.FromHours(1));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.ModuleOff), (track.State, track.Reason));
         Assert.Equal((Tier2States.Refused, Tier2Reasons.ModuleOff), (scene.State, scene.Reason));

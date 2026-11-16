@@ -96,6 +96,24 @@ public class SmartSearchTests(ITestOutputHelper output)
             Assert.True(load.GetProperty("memoryBytes").ValueKind == JsonValueKind.Null || load.GetProperty("memoryBytes").GetInt64() == 0, load.GetRawText());
             Assert.All(load.GetProperty("figures").EnumerateArray(), figure =>
                 Assert.True(figure.GetProperty("value").ValueKind == JsonValueKind.Null || figure.GetProperty("value").GetDouble() == 0, figure.GetRawText()));
+            Assert.True(load.GetProperty("queue").ValueKind == JsonValueKind.Null || load.GetProperty("queue").GetInt32() == 0, load.GetRawText());
+            Assert.True(load.GetProperty("skippedPerMinute").ValueKind == JsonValueKind.Null || load.GetProperty("skippedPerMinute").GetDouble() == 0, load.GetRawText());
+
+            // Directly: no read and no scene of the module on the box (the re-index's count of its models names none), and none of the
+            // walks' objects holds an attribute or a vector of it.
+            JsonElement stale = (await admin.SendAsync(HttpMethod.Get, "reindex/stale")).GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("module").GetString() == Module);
+            Assert.True(stale.GetProperty("model").ValueKind == JsonValueKind.Null, stale.GetRawText());
+            string[] walked = [.. (await admin.SendAsync(HttpMethod.Get, $"feed?show=detections&limit=100&camera={first}&camera={second}")).GetProperty("items").EnumerateArray()
+                .Select(row => row.GetProperty("objectId")).Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).Distinct()];
+            Assert.NotEmpty(walked);
+            foreach (string objectId in walked)
+            {
+                JsonElement read = await admin.SendAsync(HttpMethod.Get, $"smart-search/objects/{objectId}");
+                Assert.Empty(read.GetProperty("attributes").EnumerateArray());
+                Assert.Equal(JsonValueKind.Null, read.GetProperty("vector").ValueKind);
+            }
+
             JsonElement off = await admin.SendAsync(HttpMethod.Post, Search, new { text = Person, cameras });
             Assert.Empty(off.GetProperty("items").EnumerateArray());
             Assert.Equal(JsonValueKind.Null, off.GetProperty("textNotRead").ValueKind);

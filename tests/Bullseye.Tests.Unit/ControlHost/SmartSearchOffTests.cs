@@ -117,6 +117,33 @@ public sealed class SmartSearchOffTests : IDisposable
     }
 
     [Fact]
+    public async Task With_the_module_off_its_models_are_not_sent_to_the_worker()
+    {
+        // The e2e image's library: the plates' and smart search's fileless models, all present.
+        string directory = Path.Combine(_harness.Directory.Path, "models");
+        Directory.CreateDirectory(directory);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "colorblob.models.json"), Path.Combine(directory, Bullseye.Control.Host.Library.ModelLibrary.ListFile));
+        using var library = new Bullseye.Control.Host.Library.ModelLibrary(directory, Bullseye.Control.Host.Library.ModelCatalogue.Builtin());
+        var ai = new FakeAiHost { Status = new AiStatusReply() };
+        ModuleRegistry registry = ModuleRegistry.Builtin();
+        var sender = new Bullseye.Control.Host.Library.ModelSender(library, ai, () => null, _harness.Time, _harness.Loggers.CreateLogger("test"))
+        {
+            TaskNeeded = task => ControlApp.TaskNeededFor(registry, _settings.Snapshot(), task),
+        };
+
+        await sender.SyncAsync(null, CancellationToken.None);
+
+        Assert.Contains(ai.Models.Keys, name => name.StartsWith("fake-plate-", StringComparison.Ordinal));
+        Assert.DoesNotContain(ai.Models.Keys, name => name.StartsWith("fake-embed-", StringComparison.Ordinal));
+
+        // Switched on for one camera, the next sync sends them.
+        Assert.True(_settings.SaveCamera(Camera, new SettingsLayer { SmartSearch = true }).IsSaved);
+        await sender.SyncAsync(null, CancellationToken.None);
+
+        Assert.Equal(["fake-embed-image", "fake-embed-text"], ai.Models.Keys.Where(name => name.StartsWith("fake-embed-", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task With_the_module_off_the_supervisor_marker_stays_clear()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
