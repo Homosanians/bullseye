@@ -489,8 +489,8 @@ public sealed class VectorIndexTests : IDisposable
         Assert.All(top, hit => Assert.InRange(hit.Score - exact[hit.OwnerId], -1e-5, 1e-5));
     }
 
-    // Wall-clock time: CI's unit stage leaves Category=Measurement out. Task 18 runs it on the box with the spike's V7 figure in
-    // BULLSEYE_INDEX_100K_MS (the plan records no figure yet, so none is guessed here).
+    // Wall-clock time: CI's unit stage leaves Category=Measurement out. Task 18 runs it (tools/gate/measure-1g.sh bench) with the spike's
+    // V7 figure in BULLSEYE_INDEX_100K_MS (the plan records no figure yet, so none is guessed here).
     [Fact]
     [Trait("Category", "Measurement")]
     public void Query_on_100k_rows_answers_within_the_spike_figure()
@@ -525,6 +525,13 @@ public sealed class VectorIndexTests : IDisposable
         times.Sort();
         double p95 = times[(int)(times.Count * 0.95)];
         string? figure = Environment.GetEnvironmentVariable("BULLSEYE_INDEX_100K_MS");
+        BenchOutput.Record("index_100k", ("rows", 100_000), ("p50_ms", times[times.Count / 2]), ("p95_ms", p95), ("bytes_a_row", perRow), ("counted_a_row", QuantizedVectorIndex.BytesPerRow(dim)));
+        if (figure is null && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BULLSEYE_BENCH_OUT")))
+        {
+            // tools/gate/measure-1g.sh bench: the figures are recorded, and there is no figure to check them against yet.
+            return;
+        }
+
         Assert.True(figure is not null, $"p50 {times[times.Count / 2]:F1} ms, p95 {p95:F1} ms, {perRow} bytes a row (counted {QuantizedVectorIndex.BytesPerRow(dim)}); set BULLSEYE_INDEX_100K_MS to the spike's figure to check it.");
         Assert.True(p95 <= double.Parse(figure, System.Globalization.CultureInfo.InvariantCulture), $"p95 {p95:F1} ms is over the spike's {figure} ms.");
     }

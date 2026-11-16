@@ -61,112 +61,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$seconds$runs$settle" in *[!0-9]*) echo "measure-1f: --seconds, --runs and --settle are whole numbers" >&2; exit 2 ;; esac
-url="${BULLSEYE_URL:?set BULLSEYE_URL to the box, such as https://192.0.2.10}"
-url="${url%/}/api/v1"
-user="${BULLSEYE_USER:?set BULLSEYE_USER to an admin}"
-: "${BULLSEYE_PASSWORD:?set BULLSEYE_PASSWORD to the admin password}"
-container="${BULLSEYE_CONTAINER:-bullseye}"
-read -r -a docker <<<"${BULLSEYE_DOCKER:-docker}"
-tls=()
-if [ -n "${BULLSEYE_CACERT:-}" ]; then tls=(--cacert "$BULLSEYE_CACERT")
-elif [ -n "${BULLSEYE_PINNEDPUBKEY:-}" ]; then tls=(--insecure --pinnedpubkey "$BULLSEYE_PINNEDPUBKEY")
-else echo "measure-1f: set BULLSEYE_CACERT or BULLSEYE_PINNEDPUBKEY: the box's certificate is checked" >&2; exit 2
-fi
-
+# shellcheck disable=SC2034 # read by gate-common.sh
+me=measure-1f
 work="$(mktemp -d)"
-# Git Bash on Windows: curl and docker are Windows programs; give them C:/... paths and keep MSYS from rewriting the arguments of
-# the commands run inside the container.
-if command -v cygpath >/dev/null 2>&1; then
-  work="$(cygpath -m "$work")"
-  export MSYS_NO_PATHCONV=1
-fi
-jar="$work/cookies"
-restore="$work/restore"   # lines: <layer> <path> value <json> | <layer> <path> inherit; layer = global or a camera id
-: >"$restore"
+# shellcheck source=tools/gate/gate-common.sh
+. "$(dirname "$0")/gate-common.sh"
+gate_init
 reindex_id=""
 
-# api <method> <path> [<json body>]: the body of the answer; fails on a status of 400 or more.
-api() {
-  local body=()
-  [ $# -lt 3 ] || body=(--header 'Content-Type: application/json' --data-binary @-)
-  if [ $# -ge 3 ]; then
-    printf '%s' "$3" | curl --silent --show-error --fail "${tls[@]}" --cookie "$jar" --cookie-jar "$jar" \
-      --header 'Sec-Fetch-Site: same-origin' --request "$1" "${body[@]}" "$url/$2"
-  else
-    curl --silent --show-error --fail "${tls[@]}" --cookie "$jar" --cookie-jar "$jar" \
-      --header 'Sec-Fetch-Site: same-origin' --request "$1" "$url/$2"
-  fi
-}
-
-# json_string <text>: the text as a JSON string.
-json_string() {
-  local text="${1//\\/\\\\}"
-  text="${text//\"/\\\"}"
-  printf '"%s"' "$text"
-}
-
-# setting <settings JSON> <path>: "<value> <source>" of one setting, as GET settings answers it (path, value, source in that order).
-setting() {
-  local found
-  found="$(printf '%s' "$1" | grep -o "{\"path\":\"${2//./\\.}\",\"value\":[^,]*,\"source\":\"[a-z]*\"" | head -n 1)" || true
-  [ -n "$found" ] || { echo "measure-1f: the box does not answer the setting $2" >&2; return 1; }
-  printf '%s %s\n' "$(printf '%s' "$found" | sed 's/.*"value":\(.*\),"source".*/\1/')" "$(printf '%s' "$found" | sed 's/.*"source":"\([a-z]*\)"/\1/')"
-}
-
-# change <layer> <path> <json value>: sets a setting through the API, after noting how to put it back (once per layer and path).
-change() {
-  local layer="$1" path="$2" value="$3" route answer parsed now source
-  if [ "$layer" = global ]; then route=settings; else route="devices/$layer/settings"; fi
-  if ! grep -q "^$layer $path " "$restore"; then
-    answer="$(api GET "$route")"
-    # A setting that cannot be read is never changed: without its source, putting it back could overwrite the owner's value.
-    if ! parsed="$(setting "$answer" "$path")"; then exit 1; fi
-    read -r now source <<<"$parsed"
-    if [ -z "$now" ] || [ -z "$source" ]; then echo "measure-1f: the box's answer for $path on $layer cannot be read" >&2; exit 1; fi
-    if { [ "$layer" = global ] && [ "$source" = global ]; } || { [ "$layer" != global ] && [ "$source" = camera ]; }; then
-      echo "$layer $path value $now" >>"$restore"
-    else
-      echo "$layer $path inherit" >>"$restore"
-    fi
-  fi
-  api PATCH "$route" "{\"values\":{\"$path\":$value}}" >/dev/null
-}
-
-# put_back: every changed setting as it was, in reverse order; a re-index this run started is cancelled.
-put_back() {
-  local layer path how value route
-  if [ -n "$reindex_id" ]; then api POST "reindex/$reindex_id/cancel" '{}' >/dev/null 2>&1 || true; reindex_id=""; fi
-  while read -r layer path how value; do
-    if [ "$layer" = global ]; then route=settings; else route="devices/$layer/settings"; fi
-    if [ "$how" = value ]; then api PATCH "$route" "{\"values\":{\"$path\":$value}}" >/dev/null || echo "measure-1f: could not put $path back on $layer" >&2
-    else api PATCH "$route" "{\"inherit\":[\"$path\"]}" >/dev/null || echo "measure-1f: could not put $path back on $layer" >&2
-    fi
-  done < <(tac "$restore" 2>/dev/null || awk '{ lines[NR] = $0 } END { for (i = NR; i > 0; i--) print lines[i] }' "$restore")
-  : >"$restore"
-}
-
 finish() {
+  if [ -n "$reindex_id" ]; then api POST "reindex/$reindex_id/cancel" '{}' >/dev/null 2>&1 || true; reindex_id=""; fi
   put_back
   api DELETE session >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap finish EXIT
 trap 'exit 130' INT TERM
-
-# sample: one line per process, "<name> <utime+stime ticks> <VmRSS kB>", "-" for a process that is not running.
-sample() {
-  "${docker[@]}" exec "$container" sh -c '
-    for name in media control ai; do
-      pid=$(cat "/tmp/bullseye-$name.pid" 2>/dev/null || true)
-      if [ -n "$pid" ] && [ -r "/proc/$pid/stat" ]; then
-        ticks=$(awk "{ sub(/^.*\) /, \"\"); print \$12 + \$13 }" "/proc/$pid/stat")
-        rss=$(awk "/^VmRSS:/ { print \$2 }" "/proc/$pid/status")
-        echo "$name ${ticks:--} ${rss:--}"
-      else
-        echo "$name - -"
-      fi
-    done'
-}
 
 hour_used() {
   api GET tier2/backlog | grep -o '"hour":{"usedSeconds":[0-9.eE+-]*' | sed 's/.*://' || echo 0
@@ -175,8 +85,7 @@ hour_used() {
 # run <row> <n>: one run; prints its Markdown row.
 run() {
   local row="$1" n="$2" start end used_before used_after hz
-  # The kernel counts /proc times in USER_HZ, 100 on Linux; getconf says so where the image has it.
-  hz="$("${docker[@]}" exec "$container" sh -c 'getconf CLK_TCK 2>/dev/null || echo 100')"
+  hz="$(clock_hz)"
   declare -A ticks0 rss_sum rss_n ticks1
   used_before="$(hour_used)"
   start="$(date +%s)"
@@ -232,11 +141,8 @@ plates_off() {
   done
 }
 
-# Sign in, the password read by curl from standard input.
-printf '{"username":%s,"password":%s}' "$(json_string "$user")" "$(json_string "$BULLSEYE_PASSWORD")" |
-  curl --silent --show-error --fail "${tls[@]}" --cookie-jar "$jar" --header 'Sec-Fetch-Site: same-origin' \
-    --header 'Content-Type: application/json' --data-binary @- "$url/session" >/dev/null
-"${docker[@]}" exec "$container" true || { echo "measure-1f: the container $container cannot be reached" >&2; exit 2; }
+sign_in
+in_box true || { echo "measure-1f: the container ${BULLSEYE_CONTAINER:-bullseye} cannot be reached" >&2; exit 2; }
 
 echo "| row | run | s | media CPU % | control CPU % | AI CPU % | media RSS MiB | control RSS MiB | AI RSS MiB | tier-2 s |"
 echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
