@@ -283,7 +283,7 @@ public class AutotrackAimTests
     private static List<(double At, AutotrackCommand Command)> RunContinuous(
         double left, double right, double seconds, Func<int, double> jitter, out double camera, double speedScale = 1, double? zoomRead = null, bool zoomReadTrusted = false)
     {
-        AutotrackTuning tuning = Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges) with { ZoomReadTrusted = zoomReadTrusted };
+        AutotrackTuning tuning = Tuning(AutotrackMoveKind.Continuous, AutotrackAim.Edges) with { ZoomReadTrusted = zoomReadTrusted, Narrowing = AutotrackZoomTests.RigCurve };
 
         var controller = new AutotrackController(tuning);
         controller.ReadZoom(zoomRead, settled: false);

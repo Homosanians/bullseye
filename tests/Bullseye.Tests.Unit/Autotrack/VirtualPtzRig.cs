@@ -1,3 +1,5 @@
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Tracking;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Autotrack;
 using Bullseye.Control.Domain.Ptz;
@@ -75,6 +77,18 @@ internal sealed record RigCamera
 
     /// <summary>How fast the zoom goes at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of the zoom range a second (1k Task 12).</summary>
     public double ZoomRate { get; init; } = AutotrackFigures.ZoomRate;
+
+    /// <summary>
+    /// The share of each commanded motion the camera really turns: below 1, a camera whose <c>ptz.view_*_share</c> is set too small, whose zoom curve is
+    /// guessed, or which slows itself at zoom. The controller is not told.
+    /// </summary>
+    public double TurnShare { get; init; } = 1;
+
+    /// <summary>
+    /// The tracker is the AI host's: a <see cref="KalmanBox"/> whose state is shifted by the motion the controller planned (as <c>CameraPipeline</c> applies
+    /// it), so its velocity holds whatever the camera turned less than planned. False: an ideal tracker that reports the scene velocity.
+    /// </summary>
+    public bool PlannedTracker { get; init; }
 }
 
 /// <summary>What a run of the rig measured.</summary>
@@ -95,6 +109,12 @@ internal sealed record RigRun(int Frames, int InPicture, int InMiddleThird, int 
 
     /// <summary>The highest the camera's real zoom went during the run.</summary>
     public double MostZoom { get; init; }
+
+    /// <summary>The farthest the camera's real tilt went from where it started, in heights of the widest picture.</summary>
+    public double MostTiltAway { get; init; }
+
+    /// <summary>The farthest the camera's real pan went from where it started, in widths of the widest picture.</summary>
+    public double MostPanAway { get; init; }
 }
 
 /// <summary>
@@ -127,6 +147,10 @@ internal sealed class VirtualPtzRig
     private double _zoomSpeed;
     private DateTimeOffset _zoomUntil = DateTimeOffset.MinValue;
     private double _mostZoom;
+    private double _mostTiltAway;
+    private double _mostPanAway;
+    private KalmanBox? _kalman;
+    private DateTimeOffset _kalmanAt;
 
     public VirtualPtzRig(RigCamera camera, int seed = 1)
     {
@@ -197,7 +221,8 @@ internal sealed class VirtualPtzRig
                 bool shows = InPicture(truth) && !(hidden is { } h && t >= h.From && t < h.To);
                 List<TargetSighting> seen = [.. others.Select(other => Sight(other, t, noisy: true)).Where(InPicture)];
                 Walker reported = retrack is { } id && hidden is { } gone && t >= gone.To ? target with { TrackId = id } : target;
-                frames.Enqueue((Now, shows ? Sight(reported, t, noisy: true) : null, seen));
+                TargetSighting? report = shows ? Track(Sight(reported, t, noisy: true), controller.OwnMotion) : null;
+                frames.Enqueue((Now, report, seen));
                 nextFrame += FrameEvery;
             }
 
@@ -272,6 +297,8 @@ internal sealed class VirtualPtzRig
             Zoom = _zoom,
             ZoomAtEnd = zoomAtEnd,
             MostZoom = _mostZoom,
+            MostTiltAway = _mostTiltAway,
+            MostPanAway = _mostPanAway,
         };
     }
 
@@ -356,6 +383,36 @@ internal sealed class VirtualPtzRig
         Matched = true,
     };
 
+    /// <summary>
+    /// The target's sighting as the tracker reports it: with <see cref="RigCamera.PlannedTracker"/>, its velocity is the AI host's Kalman estimate, its state
+    /// shifted before each frame by the motion the controller planned since the frame before (dx = -pan, dy = +tilt), whatever the camera really turned.
+    /// </summary>
+    private TargetSighting Track(TargetSighting sighting, IReadOnlyList<ImageMotion> planned)
+    {
+        if (!_camera.PlannedTracker)
+        {
+            return sighting;
+        }
+
+        PictureBox b = sighting.Box;
+        var box = new Box((float)b.Left, (float)b.Top, (float)(b.Left + b.Width), (float)(b.Top + b.Height));
+        if (_kalman is null)
+        {
+            _kalman = new KalmanBox(box, Now);
+        }
+        else
+        {
+            (double pan, double tilt) = MotionPredictor.OwnShift(_kalmanAt, Now, planned);
+            _kalman.Shift((float)-pan, (float)tilt, 1f);
+            _kalman.Predict(Now);
+            _kalman.Update(box);
+        }
+
+        _kalmanAt = Now;
+        (float vx, float vy) = _kalman.Velocity;
+        return sighting with { Vx = vx, Vy = vy };
+    }
+
     private static bool InPicture(TargetSighting sighting)
     {
         double x = sighting.Box.Left + (sighting.Box.Width / 2);
@@ -405,7 +462,9 @@ internal sealed class VirtualPtzRig
                 // The camera works out the position when the command arrives, from where it points then, as the service does.
                 PtzPoint? to = PtzGeometry.Absolute(step.X, step.Y, new PtzPoint(_pan, _tilt, _zoom), Range, Range, _zoom, _camera.PanShare, _camera.TiltShare);
                 Assert.NotNull(to);
-                _pending.Add(new Pending(at, command, to.Value, Now + _camera.StepTime));
+                double share = _camera.TurnShare;
+                var turned = new PtzPoint(_pan + ((to.Value.Pan!.Value - _pan) * share), _tilt + ((to.Value.Tilt!.Value - _tilt) * share), _zoom);
+                _pending.Add(new Pending(at, command, turned, Now + _camera.StepTime));
                 break;
             default:
                 _pending.Add(new Pending(at, command, default, at));
@@ -439,15 +498,15 @@ internal sealed class VirtualPtzRig
                     }
 
                     // A velocity turns the camera by an angle a second, whatever the zoom; zoomed in, that crosses more of the picture.
-                    _panSpeed = Math.Sign(pan) * Snap(Math.Abs(pan)) * WideWidth;
-                    _tiltSpeed = Math.Sign(tilt) * Snap(Math.Abs(tilt)) * WideHeight;
+                    _panSpeed = Math.Sign(pan) * Snap(Math.Abs(pan)) * WideWidth * _camera.TurnShare;
+                    _tiltSpeed = Math.Sign(tilt) * Snap(Math.Abs(tilt)) * WideHeight * _camera.TurnShare;
                     _velocityUntil = Now + velocity.Timeout;
                     break;
                 case AutotrackPulse { Plan: var plan }:
                     // A short timed turn: a velocity for the pulse's length.
                     _step = null;
-                    _panSpeed = Math.Sign(plan.Pan) * Snap(Math.Abs(plan.Pan)) * WideWidth;
-                    _tiltSpeed = Math.Sign(plan.Tilt) * Snap(Math.Abs(plan.Tilt)) * WideHeight;
+                    _panSpeed = Math.Sign(plan.Pan) * Snap(Math.Abs(plan.Pan)) * WideWidth * _camera.TurnShare;
+                    _tiltSpeed = Math.Sign(plan.Tilt) * Snap(Math.Abs(plan.Tilt)) * WideHeight * _camera.TurnShare;
                     _velocityUntil = Now + plan.Length;
                     break;
                 case AutotrackZoom zoom:
@@ -490,6 +549,9 @@ internal sealed class VirtualPtzRig
             _pan = Range.Clamp(_pan + (_panSpeed * Tick.TotalSeconds));
             _tilt = Range.Clamp(_tilt + (_tiltSpeed * Tick.TotalSeconds));
         }
+
+        _mostTiltAway = Math.Max(_mostTiltAway, Math.Abs(_tilt) / WideHeight);
+        _mostPanAway = Math.Max(_mostPanAway, Math.Abs(_pan) / WideWidth);
     }
 
     /// <summary>The image speed the camera really makes for a velocity: the nearest of its own steps.</summary>

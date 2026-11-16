@@ -822,6 +822,11 @@ public sealed class AutotrackService : BackgroundService
             Stream(cameraId, new AutotrackBoxMessage("box", follow.TrackId, follow.SubLabel ?? follow.Label, new AutotrackBoxModel(at.Left, at.Top, at.Width, at.Height), seen.Matched, DateTimeOffset.FromUnixTimeMilliseconds(seen.AtUnixMs)));
         }
 
+        if (decision.Command is { } sending)
+        {
+            LogCommand(cameraId, sending, follow.Controller.LastPlan);
+        }
+
         if (decision.Command is { } command && await SendAsync(runner, command, decision.Motion).ConfigureAwait(false) is { } failed)
         {
             return failed;
@@ -882,6 +887,29 @@ public sealed class AutotrackService : BackgroundService
         {
             // The follow let the camera go, or the box is stopping.
         }
+    }
+
+    /// <summary>
+    /// Every command a follow sends, at Information (2026-11-16, the drift fix): a move with the point aimed at, the target's box, the pace used and the
+    /// motion planned; a stop or a zoom by its kind. The camera's id only, never its address.
+    /// </summary>
+    private void LogCommand(string cameraId, AutotrackCommand command, AutotrackPlan? plan)
+    {
+        if (!_logger.IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
+        string kind = command.GetType().Name;
+        if (plan is null)
+        {
+            ControlLog.AutotrackCommandSent(_logger, cameraId, kind);
+            return;
+        }
+
+        PictureBox box = plan.Box;
+        ControlLog.AutotrackMove(
+            _logger, cameraId, kind, plan.Mode, plan.AimX, plan.AimY, box.Left, box.Top, box.Width, box.Height, plan.PaceRight, plan.PaceUp, plan.PlannedRight, plan.PlannedUp, plan.Capped);
     }
 
     /// <summary>Sends a move at autotrack's priority and then its image motion to the AI host; the end it comes to, or null.</summary>

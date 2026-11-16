@@ -146,7 +146,9 @@ public class AutotrackFollowTests
 
         RigRun run = new VirtualPtzRig(new RigCamera()).RunThroughFollow(walker, 32, new AutotrackTuning { Mode = mode }, motions);
 
-        Assert.True(run.MiddleThirdShare >= 0.7, $"middle third {run.MiddleThirdShare:P1}, in the picture {run.InPictureShare:P1}");
+        // 65% in steps, not 70% (2026-11-16): a step aims at the box as seen, with no lead by the tracker's velocity, which on a camera that turns less than planned
+        // sent the camera after a parked car's phantom motion. A walker is a little behind the middle between steps; it never leaves the picture.
+        Assert.True(run.MiddleThirdShare >= (mode == AutotrackMoveKind.Steps ? 0.65 : 0.7), $"middle third {run.MiddleThirdShare:P1}, in the picture {run.InPictureShare:P1}");
         Assert.True(run.InPictureShare >= 0.95, $"in the picture {run.InPictureShare:P1}");
         Assert.Equal(FollowState.Following, run.Session.State);
         Assert.NotEmpty(motions);
