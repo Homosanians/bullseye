@@ -39,11 +39,14 @@ public sealed class PtzScriptHandle : IDisposable
 
     private readonly Action _moved;
 
-    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller, Func<bool>? timedOut = null, Action? moved = null)
+    private readonly Action<Task> _mayStillLand;
+
+    internal PtzScriptHandle(CancellationTokenSource cancel, TaskCompletionSource release, CancellationToken caller, Func<bool>? timedOut = null, Action? moved = null, Action<Task>? mayStillLand = null)
     {
         _release = release;
         _timedOut = timedOut ?? (() => false);
         _moved = moved ?? (() => { });
+        _mayStillLand = mayStillLand ?? (_ => { });
 
         // A script that ended before its caller got the handle (its limit, an end of the actor) has had its source disposed: that is a script that is over.
         CancellationToken source;
@@ -73,6 +76,13 @@ public sealed class PtzScriptHandle : IDisposable
     /// a stop still owed for a move before the script is not sent after it, where it would stop this move short.
     /// </summary>
     public void Moved() => _moved();
+
+    /// <summary>
+    /// A move this script gave up on (sent, not answered in time) may still land after the script's own stop; <paramref name="landing"/> completes when the
+    /// camera answers it. When the script ends with it still open, the camera loop stops the camera then and once more when it lands, unless the camera was
+    /// moved since.
+    /// </summary>
+    public void MayStillLand(Task landing) => _mayStillLand(landing);
 
     public void Dispose()
     {
@@ -128,6 +138,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     // The state below belongs to the loop.
     private PtzVelocity _velocity;
     private bool _wantedStopped = true;
+
+    /// <summary>The moves sent so far (the loop's own and the scripts' that the camera answered): a late landing stops the camera only if none came since.</summary>
+    private long _movesSent;
     private long _until;
     private long _epoch;
     private bool _sentMoving;
@@ -353,7 +366,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             throw;
         }
 
-        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut, () => command.Moved = true);
+        return new PtzScriptHandle(command.Cancel, command.Release, cancellationToken, () => command.TimedOut, () => command.Moved = true, landing => command.Landing = landing);
     }
 
     /// <summary>For tests: completes when every message posted before it has been handled and the camera reconciled.</summary>
@@ -887,6 +900,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         }
 
         MarkMoving(true);
+        _movesSent++;
         long sendStarted = _time.GetTimestamp();
         PtzVelocity sending = _velocity;
         TimeSpan cameraTimeout = newest.Held && newest.Timeout < _options.HeldCameraTimeout ? _options.HeldCameraTimeout : newest.Timeout;
@@ -1103,6 +1117,19 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             case KillCommand:
                 return true;
 
+            case LandedCommand landed:
+                if (landed.Since == _movesSent)
+                {
+                    // The move a script gave up on landed, and nothing moved the camera since: one more stop.
+                    _wantedStopped = true;
+                    _velocity = default;
+                    _retryAt = default;
+                    MarkMoving(true);
+                    await ReconcileAsync().ConfigureAwait(false);
+                }
+
+                return false;
+
             default:
                 return false;
         }
@@ -1145,7 +1172,37 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         }
 
         _pendingScripts.TryRemove(script, out _);
-        if (script.Cancel.IsCancellationRequested)
+        if (script.Moved)
+        {
+            _movesSent++;
+        }
+
+        if (script.Landing is { IsCompleted: false } landing)
+        {
+            // A move the script gave up on may still land after the script's own stop (a camera that takes a pulse seconds late, 2026-11-16): the camera is
+            // stopped now, and once more when the camera answers that move, unless something moved it since.
+            MarkMoving(true);
+            _wantedStopped = true;
+            _velocity = default;
+            _retryAt = default;
+            long since = _movesSent;
+            _ = landing.ContinueWith(
+                _ =>
+                {
+                    try
+                    {
+                        Post(new LandedCommand(since));
+                    }
+                    catch (PtzActorDeadException)
+                    {
+                        // The actor is gone; its last stop was sent on the way out.
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+        else if (script.Cancel.IsCancellationRequested)
         {
             // Given up on while it moved the camera: it may still be moving.
             MarkMoving(true);
@@ -1427,6 +1484,12 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     private sealed class KillCommand : Command;
 
+    /// <summary>A move a script gave up on was answered at last; <see cref="Since"/> is the count of moves when the script ended.</summary>
+    private sealed class LandedCommand(long since) : Command
+    {
+        public long Since { get; } = since;
+    }
+
     private sealed class IdleCommand : Command
     {
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1461,6 +1524,9 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         /// <summary>The camera answered a move the script sent it (<see cref="PtzScriptHandle.Moved"/>).</summary>
         public volatile bool Moved;
+
+        /// <summary>A move the script gave up on that may still land (<see cref="PtzScriptHandle.MayStillLand"/>): completes when the camera answers it.</summary>
+        public Task? Landing;
 
         public override void Fail(Exception error) => Started.TrySetException(error);
     }

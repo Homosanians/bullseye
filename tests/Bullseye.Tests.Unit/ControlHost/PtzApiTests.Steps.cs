@@ -51,7 +51,7 @@ public partial class PtzApiTests
     }
 
     /// <summary>A rig whose camera's live picture is drawn from where its head really points, as the AI host's would be (<paramref name="picture"/> false: none).</summary>
-    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null)
+    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null, PtzOptions? options = null)
     {
         var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
@@ -60,7 +60,7 @@ public partial class PtzApiTests
             services.RemoveAll<OnvifConnector>();
             services.AddSingleton<OnvifConnector>(_ => _ => new CallTape(calls, new SimulatedCameraHandler(responder)));
             services.RemoveAll<PtzOptions>();
-            services.AddSingleton(FastOptions);
+            services.AddSingleton(options ?? FastOptions);
         });
         await host.SignInAsync();
         CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
@@ -114,7 +114,7 @@ public partial class PtzApiTests
     private static async Task<JsonElement> ClickAsync(StepRig rig, string camera = "gate", double x = 0.8, double y = 0.5, HttpStatusCode expected = HttpStatusCode.OK)
     {
         using HttpResponseMessage response = await rig.Client.PostAsJsonAsync($"api/v1/devices/{camera}/ptz/center", new { x, y });
-        Assert.Equal(expected, response.StatusCode);
+        Assert.True(expected == response.StatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return await JsonAsync(response);
     }
 
