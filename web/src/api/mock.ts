@@ -816,6 +816,18 @@ export function createMockControlPlane(
     cameraName: (cameraId) => findDevice(cameraId)?.name,
     waitingForReturn: mockWaitingForReturn,
     conditionErrors: (condition) => conditionErrors(condition),
+    followsEverything: (cameraId) =>
+      settingsStore.cameraValue(cameraId, 'autotrack.follow_everything') === true,
+    setFollowsEverything: (cameraId, on) => {
+      if ((settingsStore.cameraValue(cameraId, 'autotrack.follow_everything') === true) === on)
+        return;
+      settingsStore.updateCamera(
+        cameraId,
+        on
+          ? { values: { 'autotrack.follow_everything': true } }
+          : { inherit: ['autotrack.follow_everything'] },
+      );
+    },
     // As the box's follow rule check (1k D13): the camera's own words first.
     followRefusal: (cameraId) => {
       const name = findDevice(cameraId)?.name ?? cameraId;
@@ -1926,6 +1938,17 @@ export function createMockControlPlane(
     'GET devices/{id}/settings': (_request, id) => settingsAnswer(settingsStore.getCamera(id)),
 
     'PATCH devices/{id}/settings': (request, id) => {
+      // As the box: Everything takes a filter's place in the camera's Follow automatically, never stands beside it.
+      const followedBy = findDevice(id) ? filters.followFilterName(id) : null;
+      if (request.values?.['autotrack.follow_everything'] === true && followedBy !== null) {
+        const name = findDevice(id)?.name ?? id;
+        return invalid('The request cannot be used as it is', [
+          {
+            path: 'autotrack.follow_everything',
+            message: `${name} follows by ${followedBy}. Choose Everything in the camera's Follow automatically, which takes the filter's place.`,
+          },
+        ]);
+      }
       // As the box: continuous autotrack moves only on a camera whose response measurement found them (a fact, not a setting).
       if (request.values?.['autotrack.move_mode'] === 'continuous' && findDevice(id)) {
         const found = ptz.continuousMeasured(id);

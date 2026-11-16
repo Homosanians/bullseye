@@ -18,7 +18,7 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Collapsible } from '../../components/Collapsible';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { Select } from '../../components/Select';
+import { Select, type SelectOption } from '../../components/Select';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { DETECTION, useDetectionShown } from '../../modules/detection/detection';
@@ -379,13 +379,18 @@ function ReturnPresetSetting({
   );
 }
 
+/** The select's value for Everything: never a filter's id (those are never empty and never start with "*"). */
+const EVERYTHING = '*everything';
+
 /**
- * Follow automatically (1k D13), for an admin: which filter starts the camera's follows by itself, or Off. It writes the
- * `ptz_autotrack` rule on that filter (the one source of truth, shown on the filter too) and saves at once, the picker off while
- * it does and a refusal marked on it (README rule 23). With no filter covering the camera yet, a link makes one with the camera
- * and a person chosen.
+ * Follow automatically (1k D13), for an admin: what starts the camera's follows by itself. Off and Everything first (owner,
+ * 2026-11-16: any object of the camera, a person first, with no filter), a hairline, then the filters that cover the camera. A
+ * filter writes the `ptz_autotrack` rule on it (the one source of truth, shown on the filter too); Everything is the camera's
+ * `autotrack.follow_everything` and takes the rule's place. Each saves at once, the picker off while it does and a refusal marked
+ * on it (README rule 23); the camera's settings are read again after, so the card's Save goes on from their new revision. A link
+ * always makes a filter with the camera and a person chosen.
  */
-function AutoStartRow({ deviceId }: { deviceId: string }) {
+function AutoStartRow({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const { isAdmin } = usePermissions();
@@ -409,12 +414,22 @@ function AutoStartRow({ deviceId }: { deviceId: string }) {
 
   if (!isAdmin || rule === null) return null;
   const label = t('autotrackSettings.autoStart');
-  const options = [
-    { value: '', label: t('autotrackSettings.autoStartOff') },
-    ...rule.filters.map((choice) => ({ value: choice.filterId, label: choice.name })),
+  // The built-in choices, a hairline, the filters (`Select` groups with no label draw only the line).
+  const options: SelectOption[] = [
+    { value: '', label: t('autotrackSettings.autoStartOff'), group: 'mode' },
+    { value: EVERYTHING, label: t('autotrackSettings.autoStartEverything'), group: 'mode' },
+    ...rule.filters.map((choice) => ({
+      value: choice.filterId,
+      label: choice.name,
+      group: 'filters',
+    })),
   ];
   if (rule.filterId !== null && !options.some((option) => option.value === rule.filterId)) {
-    options.push({ value: rule.filterId, label: rule.filterName ?? rule.filterId });
+    options.push({
+      value: rule.filterId,
+      label: rule.filterName ?? rule.filterId,
+      group: 'filters',
+    });
   }
   const make = (
     <Button
@@ -439,7 +454,7 @@ function AutoStartRow({ deviceId }: { deviceId: string }) {
       <>
         {t('autotrackSettings.autoStartWaiting')} {make}
       </>
-    ) : rule.filters.length === 0 ? (
+    ) : rule.filters.length === 0 && !rule.everything ? (
       <>
         {t('autotrackSettings.autoStartNone')} {make}
       </>
@@ -460,17 +475,24 @@ function AutoStartRow({ deviceId }: { deviceId: string }) {
             label={label}
             hideLabel
             options={options}
-            value={rule.filterId ?? ''}
+            value={rule.everything ? EVERYTHING : (rule.filterId ?? '')}
             disabled={busy}
             saveFailure={refusals.of('autoStart')}
             onChange={(event) => {
-              const next = event.target.value === '' ? null : event.target.value;
+              const next = event.target.value;
+              const choice =
+                next === EVERYTHING
+                  ? { filterId: null, everything: true }
+                  : { filterId: next === '' ? null : next };
+              const touchesSettings = rule.everything || next === EVERYTHING;
               setBusy(true);
-              api.setCameraFollowRule(deviceId, next).then(
+              api.setCameraFollowRule(deviceId, choice).then(
                 (saved) => {
                   setBusy(false);
                   setRule(saved);
                   refusals.succeed('autoStart');
+                  // Everything is a camera setting: its layer has a new revision, read without losing the card's edits.
+                  if (touchesSettings) scope.refresh();
                 },
                 (failure: unknown) => {
                   setBusy(false);
@@ -675,7 +697,7 @@ export function AutotrackGroup({
         })}
         look="radios"
       />
-      <AutoStartRow deviceId={deviceId} />
+      <AutoStartRow deviceId={deviceId} scope={scope} />
       <ReturnPresetSetting scope={scope} presets={presets} />
       <AutotrackTimes scope={scope} layer="camera" />
       <AutotrackAim scope={scope} layer="camera" />

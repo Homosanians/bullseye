@@ -124,6 +124,7 @@ public class SettingsCodecTests
         [SettingPaths.AutotrackReturnPreset] = "\"slot:2\"",
         [SettingPaths.AutotrackZoom] = "true",
         [SettingPaths.AutotrackPreferPeople] = "false",
+        [SettingPaths.AutotrackFollowEverything] = "true",
         [SettingPaths.SmartSearch] = "true",
         [SettingPaths.SmartSearchSceneInterval] = "600",
         [SettingPaths.SmartSearchSceneEventGap] = "60",

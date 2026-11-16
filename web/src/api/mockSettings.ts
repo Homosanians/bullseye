@@ -1164,6 +1164,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'When a filter starts follows and several objects match, follow a person first: a follow starts on a person before a vehicle, and a follow of a vehicle moves to a person who comes into view. On unless switched off. A click where boxes overlap picks the person either way.',
     check: onOff,
   },
+  {
+    path: 'autotrack.follow_everything',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['autotrack.follow_everything'] ?? null,
+    unit: 'on/off',
+    description:
+      "Set per camera only. Follow automatically everything the camera detects, with no filter: any object starts a follow, a person first (autotrack.prefer_people), wherever it is in the picture. Chosen in the camera's Follow automatically, where it takes the place of a filter's rule. Off unless chosen.",
+    check: onOff,
+  },
   // Smart search (1g Task 2): the switch, the scenes' timing and change, the attribute confidence
   // and how long its vectors are kept.
   {

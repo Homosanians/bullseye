@@ -171,7 +171,7 @@ public sealed class AutotrackService : BackgroundService
 
     /// <summary>The detector label of the camera's follow when a filter started it and it is not ending, else null: what a person may take over.</summary>
     public string? RuleFollowLabel(string cameraId) =>
-        _runners.TryGetValue(cameraId, out Runner? running) && running.Follow.Starter.FilterId is not null && !running.Finishing ? running.Follow.Label : null;
+        _runners.TryGetValue(cameraId, out Runner? running) && running.Follow.Starter.ByRule && !running.Finishing ? running.Follow.Label : null;
 
     /// <summary>
     /// Starts following the target at (<paramref name="x"/>, <paramref name="y"/>) of the camera's picture. <paramref name="released"/>, the starter's own hold of
@@ -271,7 +271,7 @@ public sealed class AutotrackService : BackgroundService
                 AutotrackFollow follow = running.Follow;
 
                 // A person first: a filter's follow of a vehicle moves to a person who came into view. A person's click is never left.
-                if (follow.Starter.FilterId is null || running.Finishing || string.Equals(follow.TrackId, trackId, StringComparison.Ordinal)
+                if (follow.Starter.ByPerson || running.Finishing || string.Equals(follow.TrackId, trackId, StringComparison.Ordinal)
                     || !AutotrackTargets.MaySwitch(follow.Label, follow.Session.StartedAt, label, sightings, _time.GetUtcNow()))
                 {
                     return new AutotrackRuleStart(AutotrackRuleOutcome.Running, follow.TrackId);
@@ -1464,7 +1464,7 @@ public sealed class AutotrackService : BackgroundService
         }
     }
 
-    private static string StartedBy(AutotrackStarter starter) => starter.ByPerson ? "person" : "filter";
+    private static string StartedBy(AutotrackStarter starter) => starter.ByPerson ? "person" : starter.IsEverything ? "everything" : "filter";
 
     /// <summary>The wire's reason of an end (the follow socket's and the events socket's <c>reason</c>).</summary>
     public static string Reason(FollowEnd end) => end switch

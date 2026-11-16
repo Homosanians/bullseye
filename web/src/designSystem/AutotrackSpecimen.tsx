@@ -6,6 +6,7 @@ import { settingDefault } from '../api/settingDefaults';
 import type { PtzCapabilities } from '../api/types';
 import { Button } from '../components/Button';
 import { RadioGroup } from '../components/Radio';
+import { Select } from '../components/Select';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
 import { AUTOTRACK_CAMERA_PATHS, AutotrackGroup } from '../screens/settings/AutotrackSettings';
@@ -63,7 +64,7 @@ function Specimen() {
             />
           </CompactRows>
         ),
-        why: 'its own card under PTZ: what the camera still needs in one warning, each need a link to its fix (the Detection row, the calibration, the Measure button); Measure asks first, then is busy on the button until the figures; Continuous offered only once measured; Follow automatically a picker of the filters that cover the camera, its rule written on the filter at once, with a link to make one; Zoom to keep the size a plain switch, off by default, shown only because this camera can zoom for a follow; the dead zone and the pause under Advanced.',
+        why: 'its own card under PTZ: what the camera still needs in one warning, each need a link to its fix (the Detection row, the calibration, the Measure button); Measure asks first, then is busy on the button until the figures; Continuous offered only once measured; Follow automatically one picker, Off and Everything, a hairline, then the filters that cover the camera, each saved at once (Everything any object of the camera, a person first; a filter rule written on the filter), with a link to make one; Zoom to keep the size a plain switch, off by default, shown only because this camera can zoom for a follow; the dead zone and the pause under Advanced.',
       }}
       bad={{
         example: (
@@ -78,8 +79,20 @@ function Specimen() {
               <SettingRow label="Response" labelFor="group">
                 <Button>Measure response</Button>
               </SettingRow>
-              <SettingRow label="Always follow" labelFor="group">
-                <Switch label="Always follow" hideLabel checked onChange={() => undefined} />
+              <SettingRow label="Follow automatically" labelFor="group">
+                <Select
+                  label="Follow automatically"
+                  hideLabel
+                  value="dune"
+                  onChange={() => undefined}
+                  options={[
+                    { value: '', label: 'Off' },
+                    { value: 'dune', label: 'Dune people' },
+                  ]}
+                />
+              </SettingRow>
+              <SettingRow label="Follow everything" labelFor="group">
+                <Switch label="Follow everything" hideLabel checked onChange={() => undefined} />
               </SettingRow>
               <SettingRow label="Auto zoom" labelFor="group">
                 <Switch label="Auto zoom" hideLabel checked onChange={() => undefined} />
@@ -99,7 +112,7 @@ function Specimen() {
             </SettingGroup>
           </CompactRows>
         ),
-        why: 'needs as a line with no way to fix them, Measure moving the camera on one click, Continuous offered before any measurement found it works, and an Always follow switch with no filter behind it (no zone, no types: it would follow a passing car), and an Auto zoom switch, on, on a camera that cannot zoom for a follow, so it does nothing and says nothing.',
+        why: 'needs as a line with no way to fix them, Measure moving the camera on one click, Continuous offered before any measurement found it works, a Follow everything switch beside the filter picker, both on at once with nothing to say which starts a follow, and an Auto zoom switch, on, on a camera that cannot zoom for a follow, so it does nothing and says nothing.',
       }}
     />
   );

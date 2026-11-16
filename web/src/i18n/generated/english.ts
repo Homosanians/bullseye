@@ -977,15 +977,16 @@ export const english = {
       needsCalibration: 'Measured, needs calibration',
       autoStart: 'Follow automatically',
       autoStartInfo:
-        "A filter that starts a follow by itself: when a person or a vehicle it matches shows up on this camera (in the filter's zone, of its types), the camera follows them. The rule lives on the filter, and the filter shows it too. Off: only a click on Live starts a follow.",
+        'What starts a follow by itself. Everything: any object this camera detects, anywhere in the picture, a person first. A filter: only what it matches on this camera (in its zones, of its types); the rule lives on the filter, and the filter shows it too. Off: only a click on Live starts a follow.',
       autoStartOff: 'Off',
+      autoStartEverything: 'Everything',
       autoStartMake: 'Make a filter for this camera',
       autoStartNone:
-        'There is no public filter for this camera to pick. Make one with the camera and a person already chosen, save it as a public filter, then pick it here.',
+        'No public filter covers this camera yet. Pick Everything, or make a filter with the camera and a person already chosen, save it as a public filter, then pick it here.',
       autoStartRuleOff:
         'The rule is off on the filter for now. Pick the filter again to turn it on.',
       autoStartWaiting:
-        'The camera is not back yet: after a follow, the filter starts the next one once the camera is back home or at its return preset.',
+        'The camera is not back yet: after a follow, the next one starts once the camera is back home or at its return preset.',
       autoStartUncovered:
         '{filter} no longer covers this camera, so it starts nothing here. Pick another filter, or add this camera to it.',
       cannotTurn: "This camera can't turn, so it can't follow.",

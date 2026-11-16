@@ -7,16 +7,26 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Host.Autotrack;
 
 /// <summary>
-/// Who started a follow: a person, by a click on Live (their id, name and the browser tab that clicked), or a filter (1k D13, Task 11). One of the two is set.
+/// Who started a follow: a person, by a click on Live (their id, name and the browser tab that clicked), a filter (1k D13, Task 11), or the camera's
+/// Follow automatically set to Everything (<c>autotrack.follow_everything</c>), which names no filter. A person's follow is never taken
+/// over; a filter's or Everything's (<see cref="ByRule"/>) moves to a person who comes into view.
 /// </summary>
 /// <param name="FilterName">A filter's name as it was at the start, for Live's "Following (rule: …)".</param>
 public sealed record AutotrackStarter(string? UserId, string? UserName, string? FilterId, string? FilterName = null)
 {
     public bool ByPerson => UserId is not null;
 
+    /// <summary>Started by itself, by a filter or by Everything: not a person's click.</summary>
+    public bool ByRule => !ByPerson;
+
+    /// <summary>Started by the camera's Everything, with no filter.</summary>
+    public bool IsEverything { get; init; }
+
     public static AutotrackStarter Person(string userId, string userName) => new(userId, userName, null);
 
     public static AutotrackStarter Filter(string filterId, string? filterName = null) => new(null, null, filterId, filterName);
+
+    public static AutotrackStarter Everything() => new(null, null, null) { IsEverything = true };
 }
 
 /// <summary>

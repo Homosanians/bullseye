@@ -80,6 +80,11 @@ export interface SettingsScope {
   dismissNotice: () => void;
   /** Throws away every edit and loads the scope again. */
   reload: () => void;
+  /**
+   * Reads the layer again and keeps every edit: for a value written elsewhere at once (a camera's Follow automatically on
+   * Everything), so the next Save goes on from the layer's new revision.
+   */
+  refresh: () => void;
   /** True once after a reload has loaded: the form then moves the focus to its first field. */
   takeFocusAfterLoad: () => boolean;
 }
@@ -338,6 +343,14 @@ export function useSettingsScope({
       setSettings(null);
       focusAfterLoad.current = true;
       setAttempt((was) => was + 1);
+    },
+    refresh: () => {
+      load().then(
+        (answer) => {
+          if (mounted.current) setSettings(answer);
+        },
+        () => undefined,
+      );
     },
     takeFocusAfterLoad: () => {
       const take = focusAfterLoad.current;

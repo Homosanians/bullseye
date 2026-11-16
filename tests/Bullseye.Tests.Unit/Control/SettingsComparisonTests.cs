@@ -120,6 +120,7 @@ public class SettingsComparisonTests
         [SettingPaths.AutotrackReturnPreset] = s => s with { AutotrackReturnPreset = "slot:2" },
         [SettingPaths.AutotrackZoom] = s => s with { AutotrackZoom = true },
         [SettingPaths.AutotrackPreferPeople] = s => s with { AutotrackPreferPeople = false },
+        [SettingPaths.AutotrackFollowEverything] = s => s with { AutotrackFollowEverything = true },
         [SettingPaths.SmartSearch] = s => s with { SmartSearch = true },
         [SettingPaths.SmartSearchSceneInterval] = s => s with { SmartSearchSceneInterval = TimeSpan.FromSeconds(600) },
         [SettingPaths.SmartSearchSceneEventGap] = s => s with { SmartSearchSceneEventGap = TimeSpan.FromSeconds(60) },

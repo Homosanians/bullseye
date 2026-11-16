@@ -88,6 +88,10 @@ export interface FiltersEnv {
   waitingForReturn?: (cameraId: string) => boolean;
   /** Why a camera may not follow, in the box's words; null when it may (1k D13: a follow rule's camera). */
   followRefusal?: (cameraId: string) => string | null;
+  /** Whether a camera follows everything, with no filter (`autotrack.follow_everything`). */
+  followsEverything?: (cameraId: string) => boolean;
+  /** Switches a camera's Everything on, or off where its own layer holds it. */
+  setFollowsEverything?: (cameraId: string, on: boolean) => void;
   /**
    * A module's refusals of one of its own conditions (1g Task 14: a sentence the worker could not
    * read), each at a path inside the condition (`text`); none for a kind no module checks.
@@ -285,6 +289,8 @@ export interface MockFilters {
   critical: (filterId: string) => boolean;
   /** The filters I may use that refer to a zone of a camera, as the box's `ZoneUses`. */
   zoneUsers: (cameraId: string, zone: { id: string; name: string }) => ZoneUser[];
+  /** The name of the filter whose rule a camera follows by, or null (1k D13; the settings refuse Everything beside it). */
+  followFilterName: (cameraId: string) => string | null;
 }
 
 /** Whether conditions can pass an event of the camera: each camera condition takes it, each OR group in one branch. */
@@ -504,15 +510,18 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       (rule) => rule.kind === 'ptz_autotrack' && rule.params?.camera_id === cameraId,
     );
   const followRuleOf = (cameraId: string): CameraFollowRule => {
-    const rule = followRulesOf(cameraId)[0];
+    const everything = env.followsEverything?.(cameraId) ?? false;
+    const rule = everything ? undefined : followRulesOf(cameraId)[0];
     const filter = rule ? find(rule.filterId) : undefined;
     return {
+      everything,
       filterId: filter?.id ?? null,
       filterName: filter?.name ?? null,
       ruleId: rule?.id ?? null,
       on: rule?.on ?? false,
       covers: filter === undefined || mockCovers(filter, cameraId),
-      waitingForReturn: rule !== undefined && (env.waitingForReturn?.(cameraId) ?? false),
+      waitingForReturn:
+        (rule !== undefined || everything) && (env.waitingForReturn?.(cameraId) ?? false),
       filters: all()
         .filter(
           (one) =>
@@ -544,6 +553,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       return field(
         `This filter leaves out ${name}, so it could never start a follow there. Pick a camera the filter covers, or add ${name} to its cameras.`,
       );
+    if (!replacing && (env.followsEverything?.(cameraId) ?? false))
+      return problem(409, `${name} follows everything`, {
+        type: PROBLEM_RULE_EXISTS,
+        detail: `${name} follows any object it detects, with no filter. To follow by ${filter.name}, choose it in the camera's Follow automatically.`,
+      });
     const why = env.followRefusal?.(cameraId) ?? null;
     if (why !== null) return field(why);
     const other = replacing
@@ -1238,7 +1252,21 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!env.isAdmin()) return forbidden();
       if (env.cameraName?.(id) === undefined) return notFound('The device was not found');
       const current = followRulesOf(id);
-      const wanted = request.filterId;
+      const wanted = request.filterId === '' ? null : request.filterId;
+      const everything = request.everything === true;
+      if (everything && wanted !== null)
+        return invalid('The request cannot be used as it is', [
+          { path: 'everything', message: 'Pick Everything or a filter, not both.' },
+        ]);
+      if (everything) {
+        // As the box: the camera may follow, its setting on first, then any filter's rule for it taken away.
+        const why = env.followRefusal?.(id) ?? null;
+        if (why !== null)
+          return invalid('The request cannot be used as it is', [
+            { path: 'params.camera_id', message: why },
+          ]);
+        env.setFollowsEverything?.(id, true);
+      }
       if (wanted !== null) {
         const target = find(wanted);
         if (!target)
@@ -1276,6 +1304,8 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         }
       }
       for (const old of current) if (old.filterId !== wanted) rules.delete(old.id);
+      // A filter or Off: Everything goes, one select.
+      if (!everything) env.setFollowsEverything?.(id, false);
       return ok(200, followRuleOf(id));
     },
 
@@ -1462,5 +1492,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       })
       .map((filter) => ({ id: filter.id, name: filter.name }));
 
-  return { handlers, passes, usable: usableId, critical, zoneUsers };
+  /** The name of the filter a camera follows by, if any (the settings' refusal of Everything beside it). */
+  const followFilterName = (cameraId: string) => {
+    const rule = followRulesOf(cameraId)[0];
+    return rule ? (find(rule.filterId)?.name ?? 'a filter') : null;
+  };
+
+  return { handlers, passes, usable: usableId, critical, zoneUsers, followFilterName };
 }

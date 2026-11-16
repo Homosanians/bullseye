@@ -185,6 +185,11 @@ public static class SettingsApi
             return Problems.Invalid(unmeasured);
         }
 
+        if (cameraId is not null && Autotrack.AutotrackApi.EverythingBesideFilter(values, cameraId, cameras, context.RequestServices.GetService<FilterRuleStore>(), context.RequestServices.GetService<FilterStore>()) is { } beside)
+        {
+            return Problems.Invalid(beside);
+        }
+
         if (Modules.ModulesApi.UnavailableSwitch(values, context.RequestServices.GetService<Modules.ModuleRegistry>(),
             context.RequestServices.GetService<Library.ModelLibrary>()) is { } unavailable)
         {

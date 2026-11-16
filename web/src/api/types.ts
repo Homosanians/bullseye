@@ -940,13 +940,14 @@ export interface PtzFollowBox {
 
 /**
  * A camera's follow now. `idle`: nothing is followed (the other members are null); `following`; `lost`: the target has not been
- * seen for a moment and the camera holds. `startedBy` is `person` (a click on Live) or `filter`; `userName` names the person.
+ * seen for a moment and the camera holds. `startedBy` is `person` (a click on Live), `filter`, or `everything` (the camera's
+ * Follow automatically on Everything, with no filter); `userName` names the person.
  */
 export interface PtzFollowState {
   state: 'idle' | 'following' | 'lost';
   trackId: string | null;
   label: string | null;
-  startedBy: 'person' | 'filter' | null;
+  startedBy: 'person' | 'filter' | 'everything' | null;
   userName: string | null;
   startedAt: string | null;
   box: PtzFollowBox | null;
@@ -981,7 +982,7 @@ export interface AutotrackChange {
   state: 'started' | 'ended';
   trackId: string;
   label: string;
-  startedBy: 'person' | 'filter';
+  startedBy: 'person' | 'filter' | 'everything';
   reason?: FollowEndReason;
   by?: string;
   at: string;
@@ -997,8 +998,9 @@ export interface AutotrackRuleChoice {
 }
 
 /**
- * Which filter starts a PTZ camera's follows by itself (1k D13, admins): its `ptz_autotrack` rule's filter (nulls when none), whether
- * the rule is on, and the filters that may. The rule lives on the filter; the camera's Autotrack card and the filter's rules show it alike.
+ * What starts a PTZ camera's follows by itself (1k D13, admins): its `ptz_autotrack` rule's filter (nulls when none), whether
+ * the rule is on, and the filters that may; or `everything`, any object of the camera with no filter. The rule
+ * lives on the filter; the camera's Autotrack card and the filter's rules show it alike.
  */
 export interface CameraFollowRule {
   filterId: string | null;
@@ -1010,6 +1012,14 @@ export interface CameraFollowRule {
   covers: boolean;
   /** A follow ended and the camera is not back home or at its return preset yet: the rule waits for it. */
   waitingForReturn: boolean;
+  /** The camera follows everything it detects, with no filter (`autotrack.follow_everything`); the filter is then null. */
+  everything: boolean;
+}
+
+/** What the camera's Follow automatically is set to: a filter by its id, Everything, or Off (`filterId` null, no `everything`). */
+export interface CameraFollowChoice {
+  filterId: string | null;
+  everything?: boolean;
 }
 
 /** The self-test's result: the capabilities now, and notes for the person (a test preset left behind, a camera that could not be put back). */
@@ -2666,7 +2676,7 @@ export interface ApiRoutes {
    * `filters/{id}/rules` writes, moved off any other filter. 422 in plain words when the filter does not cover the camera or the
    * camera may not follow; 409 `PROBLEM_RULE_EXISTS` when that filter starts another camera's follows.
    */
-  'PUT devices/{id}/ptz/follow/rule': Route<{ filterId: string | null }, CameraFollowRule>;
+  'PUT devices/{id}/ptz/follow/rule': Route<CameraFollowChoice, CameraFollowRule>;
 
   // ---------- Phase 1b ----------
 
