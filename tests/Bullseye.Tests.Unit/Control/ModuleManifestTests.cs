@@ -346,7 +346,7 @@ public class ModuleManifestTests
         Assert.True(smart.Switch.PerCamera);
         Assert.Equal(
             [SettingPaths.SmartSearch, SettingPaths.SmartSearchSceneInterval, SettingPaths.SmartSearchSceneEventGap, SettingPaths.SmartSearchSceneChange,
-                SettingPaths.SmartSearchMinConfidence, SettingPaths.SmartSearchVectorDays],
+                SettingPaths.SmartSearchMinConfidence, SettingPaths.SmartSearchVectorDays, SettingPaths.SmartSearchModel],
             smart.Settings);
         Assert.Equal("/api/v1/smart-search", smart.ApiPrefix);
         Assert.Equal(["image_embed", "text_embed"], smart.Models);
@@ -431,7 +431,8 @@ public class ModuleManifestTests
         Assert.Equal(8, BuiltInDefaults.Settings.SmartSearchSceneChange);
         Assert.Equal(0.5, BuiltInDefaults.Settings.SmartSearchMinConfidence);
         Assert.Equal(0, BuiltInDefaults.Settings.SmartSearchVectorDays);
-        foreach (string path in SmartSearchManifest().Settings)
+        // The model choice is the one global-only setting (2026-11-16): one image model serves every camera.
+        foreach (string path in SmartSearchManifest().Settings.Where(path => path != SettingPaths.SmartSearchModel))
         {
             SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);
             Assert.True(info.AllowedAt(SettingLayer.Global) && info.AllowedAt(SettingLayer.Camera), path);

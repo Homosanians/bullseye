@@ -1,0 +1,120 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import { AsAdmin } from '../../test/asAdmin';
+import { Settings } from '../../screens/Settings';
+
+const route = (input: string) => input.replace(/^api\/v1\//, '');
+
+/** The Intelligence page on the mock with these modules on and these models installed; every write is kept. */
+async function renderWith(on: readonly string[], installed: readonly string[]) {
+  const box = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box.fetch });
+  await api.updateSettings({ values: Object.fromEntries(on.map((path) => [path, true])) });
+  for (const name of installed) await api.downloadModel(name);
+  // Each read of the library moves a download on; four finish every one.
+  for (let read = 0; read < 4; read++) await api.getModelLibrary();
+  const writes: string[] = [];
+  const fetch: Fetch = (input, init) => {
+    if ((init?.method ?? 'GET') !== 'GET') {
+      writes.push(
+        `${init?.method ?? ''} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`,
+      );
+    }
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AsAdmin>
+        <Settings path="intelligence" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return { writes };
+}
+
+async function card(name: string) {
+  const library = await screen.findByRole('region', { name: 'Models' });
+  return within(library).findByRole('region', { name });
+}
+
+const SMART_SEARCH = [
+  'siglip2-b16-224-image',
+  'siglip2-b16-224-text',
+  'mobileclip2-s0-image',
+  'mobileclip2-s0-text',
+];
+
+beforeEach(() => {
+  window.location.hash = '#/settings/intelligence';
+});
+
+test('with both models installed, smart search uses the first and offers the other once, on its first card', async () => {
+  await renderWith(['analysis.smart_search'], SMART_SEARCH);
+
+  for (const name of ['siglip2-b16-224-image', 'siglip2-b16-224-text']) {
+    const used = await card(name);
+    expect(used).toHaveTextContent('In use');
+    expect(within(used).queryByRole('button', { name: 'Use this model' })).toBeNull();
+  }
+  for (const name of ['mobileclip2-s0-image', 'mobileclip2-s0-text']) {
+    expect(await card(name)).toHaveTextContent('Not in use');
+  }
+  // The models of a set switch together: one button, on its first card.
+  expect(
+    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
+  ).toBeEnabled();
+  expect(
+    within(await card('mobileclip2-s0-text')).queryByRole('button', { name: 'Use this model' }),
+  ).toBeNull();
+  expect(await screen.findByRole('region', { name: 'Models' })).not.toHaveTextContent('·');
+});
+
+test('choosing the fallback writes the module setting once confirmed, and both its models switch together', async () => {
+  const user = userEvent.setup();
+  const { writes } = await renderWith(['analysis.smart_search'], SMART_SEARCH);
+
+  await user.click(
+    within(await card('mobileclip2-s0-image')).getByRole('button', { name: 'Use this model' }),
+  );
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Use MobileCLIP2-S0 for Smart search?',
+  });
+  await waitFor(() => {
+    expect(dialog).toHaveTextContent('The image and text models switch together');
+  });
+  expect(dialog).toHaveTextContent('re-index them from Intelligence');
+  expect(writes.some((write) => write.includes('smart_search.model'))).toBe(false);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Use this model' }));
+  await waitFor(() => {
+    expect(
+      writes.some(
+        (write) =>
+          write.startsWith('PATCH settings') &&
+          write.includes('"smart_search.model":"mobileclip2-s0"'),
+      ),
+    ).toBe(true);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  await waitFor(async () => {
+    expect(await card('mobileclip2-s0-image')).toHaveTextContent('In use');
+  });
+  expect(await card('mobileclip2-s0-text')).toHaveTextContent('In use');
+  expect(await card('siglip2-b16-224-image')).toHaveTextContent('Not in use');
+});
+
+test("the plates' Cyrillic reader is used when needed, with nothing to choose", async () => {
+  await renderWith(['analysis.plates'], ['oim-v9t-384', 'fpo-cct-xs-v2', 'easyocr-cyrillic-g2']);
+
+  expect(await card('oim-v9t-384')).toHaveTextContent('In use');
+  expect(await card('fpo-cct-xs-v2')).toHaveTextContent('In use');
+  const cyrillic = await card('easyocr-cyrillic-g2');
+  expect(cyrillic).toHaveTextContent('Used when needed');
+  expect(within(cyrillic).queryByRole('button', { name: 'Use this model' })).toBeNull();
+});

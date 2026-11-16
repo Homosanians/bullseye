@@ -55,6 +55,49 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     /// between scenes, and the picture change that makes one. Null for a module with no scene work.
     /// </summary>
     public ModuleScenes? Scenes { get; init; }
+
+    /// <summary>
+    /// The admin's choice among the module's models (schema 2): the setting that names the set in use, and the catalogue
+    /// field whose value names a set. Null for a module that has one model per task, or adds optional ones beside it.
+    /// </summary>
+    public ModuleModelChoice? ModelChoice { get; init; }
+}
+
+/// <summary>
+/// A module's model choice (schema 2), so the model library names no module. The catalogue's models of the module's tasks
+/// that carry the same value of <paramref name="By"/> are one set, used together (an image tower and a text tower of one embedding model:
+/// a vector of one is useless with a vector of the other). <paramref name="Setting"/>, one of the module's own settings, names the set in use;
+/// empty, the first complete set in the catalogue's order is.
+/// </summary>
+public sealed record ModuleModelChoice(string Setting, string By);
+
+/// <summary>The rules of a manifest's model choice that a schema cannot state.</summary>
+public static class ModuleModelChoiceRules
+{
+    public static IEnumerable<string> Problems(ModuleManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (manifest.ModelChoice is not { } choice)
+        {
+            yield break;
+        }
+
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema < 2)
+        {
+            yield return $"{who} declares a model choice, which comes with manifest schema 2.";
+        }
+
+        if (!manifest.Settings.Contains(choice.Setting, StringComparer.Ordinal))
+        {
+            yield return $"{who}: its model choice setting {choice.Setting} is not one of its settings.";
+        }
+
+        if (manifest.Models.Count == 0)
+        {
+            yield return $"{who} declares a model choice but names no models.";
+        }
+    }
 }
 
 /// <summary>
@@ -430,6 +473,7 @@ public static class ModuleManifestRules
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
         problems.AddRange(ModuleTier2Rules.Problems(manifest));
         problems.AddRange(ModuleScenesRules.Problems(manifest));
+        problems.AddRange(ModuleModelChoiceRules.Problems(manifest));
         problems.AddRange(ModuleIdentitiesRules.Problems(manifest));
         problems.AddRange(ModuleUserAccessRules.Problems(manifest));
         problems.AddRange(ModuleMetricRules.Problems(manifest));

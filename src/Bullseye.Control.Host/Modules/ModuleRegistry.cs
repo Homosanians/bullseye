@@ -251,6 +251,9 @@ public sealed partial class ModuleRegistry
                 Scenes = root.TryGetProperty("scenes", out JsonElement scenes)
                     ? new ModuleScenes(Text(scenes, "interval"), Text(scenes, "eventGap"), scenes.TryGetProperty("change", out JsonElement change) ? change.GetString() : null)
                     : null,
+                ModelChoice = root.TryGetProperty("modelChoice", out JsonElement choice)
+                    ? new ModuleModelChoice(Text(choice, "setting"), Text(choice, "by"))
+                    : null,
                 Identities = root.TryGetProperty("identities", out JsonElement identities)
                     ? new ModuleIdentities(Text(identities, "kind"), Text(identities, "member"), Text(identities, "route"))
                     : null,

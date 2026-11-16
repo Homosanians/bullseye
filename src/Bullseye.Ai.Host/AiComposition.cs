@@ -192,6 +192,9 @@ public static class AiComposition
             {
                 factory.Reload(ModelRegistry.Load(options.BuiltInModels, options.SentModels, families, logger));
             }
+
+            // A module's models are read from the cache at their load: another sent (the admin chose another model) loads at the next job.
+            services.GetService<Tier2.Tier2ModelPool>()?.ModelsChanged();
         },
         () => services.GetRequiredService<AiHostService>().Configuration?.Model));
         if (options.FeedOff)

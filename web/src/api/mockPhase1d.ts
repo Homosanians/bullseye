@@ -104,6 +104,8 @@ export interface Phase1dEnv {
   zone?: () => string;
   /** The model `detection.model` names now (the model library's In use); the default's when not given. */
   detectionModel?: () => string;
+  /** A setting's global value, by its path: a module's model choice in the model library. */
+  globalSetting?: (path: string) => unknown;
   /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
   /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
@@ -680,6 +682,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
   const models = createMockModels({
     mayManageSystem: () => env.mayManageSystem(),
     detectionModel: () => env.detectionModel?.() ?? 'yolo26n',
+    globalSetting: (path) => env.globalSetting?.(path),
   });
 
   const handlers: Phase1dHandlers = {

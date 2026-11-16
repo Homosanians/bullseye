@@ -1926,6 +1926,54 @@ function ModelCards() {
   );
 }
 
+/**
+ * A module's models: each says how its module uses it, with the detector's Badge: "In use"
+ * in the accent, "Not in use" (neutral: installed, another of its role used) with "Use this model" once per set, "Used when
+ * needed" for an optional one with nothing to choose. The Don't is what the owner saw: every one
+ * "Installed", and no way to tell or choose which one works.
+ */
+function ModuleModelCards({ said }: { said: boolean }) {
+  const card = (name: string, does: string, usage: 'in_use' | 'fallback' | 'when_needed') => (
+    <Card
+      key={name}
+      title={name}
+      status={
+        !said ? (
+          <Badge variant="subtle">Installed</Badge>
+        ) : usage === 'in_use' ? (
+          <Badge tone="accent">In use</Badge>
+        ) : usage === 'fallback' ? (
+          <Badge variant="subtle" tone="neutral">
+            Not in use
+          </Badge>
+        ) : (
+          <Badge variant="subtle">Used when needed</Badge>
+        )
+      }
+    >
+      <p style={{ margin: 0 }}>{does}</p>
+      {said && usage === 'fallback' && (
+        <div>
+          <Button>Use this model</Button>
+        </div>
+      )}
+    </Card>
+  );
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))',
+        gap: 'var(--space-4)',
+      }}
+    >
+      {card('siglip2-b16-224-image', 'Describes people, vehicles and whole pictures', 'in_use')}
+      {card('mobileclip2-s0-image', 'Describes people, vehicles and whole pictures', 'fallback')}
+      {card('easyocr-cyrillic-g2', 'Reads licence plates', 'when_needed')}
+    </div>
+  );
+}
+
 /** A radio list with a refused choice: its why in its (i), or (the Don't) a note line under the row. */
 function ModelChoice({ explained }: { explained: boolean }) {
   const [model, setModel] = useState('yolo11n');
@@ -2113,6 +2161,16 @@ function SettingsPattern() {
         bad={{
           example: <ModelChoice explained={false} />,
           why: '"model selection ui and features too poor": a radio list of file names, "refused" and a note line, with no way to add a model.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <ModuleModelCards said />,
+          why: "a module's model says how its module uses it with the detector's Badge: In use in the accent, Not in use neutral with Use this model once per set where the module has a choice (the models of one set switch together, after one confirmation that names the set as people read it and says the older hours wait for a re-index), Used when needed for an optional one.",
+        }}
+        bad={{
+          example: <ModuleModelCards said={false} />,
+          why: '"I don\'t understand how to choose the working one": every model of a module "Installed", with no word of which one runs and no way to choose.',
         }}
       />
       <DoDont

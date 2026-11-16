@@ -7,12 +7,108 @@ import {
 } from './types';
 import { forbidden, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
 
+interface MockManifest {
+  id: string;
+  models?: string[];
+  /** The admin's choice among the module's models (2026-11-16): its setting, and the field naming a set. */
+  modelChoice?: { setting: string; by: string };
+}
+
 /** The modules' manifests: a model's module is the one whose manifest lists its task, as the server finds it. */
 const MANIFESTS = Object.values(
-  import.meta.glob<{ default: { id: string; models?: string[] } }>('../modules/*/manifest.json', {
+  import.meta.glob<{ default: MockManifest }>('../modules/*/manifest.json', {
     eager: true,
   }),
 ).map((module) => module.default);
+
+/**
+ * What the catalogue says of a model beyond its card: the fields that group a set (embedModel),
+ * and optional for a model used beside the others when needed, as models.json has them.
+ */
+const ENTRY_FIELDS: Readonly<Record<string, { fields?: Record<string, string>; optional?: true }>> =
+  {
+    'easyocr-cyrillic-g2': { optional: true },
+    'siglip2-b16-224-image': { fields: { embedModel: 'siglip2-b16-224', title: 'SigLIP 2 B/16' } },
+    'siglip2-b16-224-text': { fields: { embedModel: 'siglip2-b16-224', title: 'SigLIP 2 B/16' } },
+    'mobileclip2-s0-image': { fields: { embedModel: 'mobileclip2-s0', title: 'MobileCLIP2-S0' } },
+    'mobileclip2-s0-text': { fields: { embedModel: 'mobileclip2-s0', title: 'MobileCLIP2-S0' } },
+  };
+
+const isPresent = (model: ModelCard) => model.state === 'installed' || model.state === 'built_in';
+
+/**
+ * How each model is used, as the server's ModelUsage says it: the detector detection.model
+ * names; a module's optional model when needed; a module with a model choice the complete set its
+ * setting names, else the first complete one, the others fallbacks it may choose; any other task its
+ * first present model.
+ */
+export function modelUsage(
+  models: readonly ModelCard[],
+  inForce: string,
+  setting: (path: string) => unknown,
+): Map<string, Pick<ModelCard, 'usage' | 'choice'>> {
+  const roles = new Map<string, Pick<ModelCard, 'usage' | 'choice'>>();
+  for (const model of models) {
+    roles.set(model.name, {
+      usage: model.task === 'detect' && model.name === inForce ? 'in_use' : 'not_used',
+      choice: null,
+    });
+  }
+  for (const manifest of MANIFESTS) {
+    const tasks = (manifest.models ?? []).filter((task) => task !== 'detect');
+    if (tasks.length === 0) continue;
+    const own = models.filter((model) => tasks.includes(model.task));
+    for (const model of own) {
+      if (isPresent(model) && ENTRY_FIELDS[model.name]?.optional) {
+        roles.set(model.name, { usage: 'when_needed', choice: null });
+      }
+    }
+    const required = own.filter((model) => !ENTRY_FIELDS[model.name]?.optional);
+    const choice = manifest.modelChoice;
+    if (choice === undefined) {
+      for (const task of tasks) {
+        const first = required.find((model) => model.task === task && isPresent(model));
+        if (first) roles.set(first.name, { usage: 'in_use', choice: null });
+      }
+      continue;
+    }
+    const sets = new Map<string, ModelCard[]>();
+    for (const model of required) {
+      const name = ENTRY_FIELDS[model.name]?.fields?.[choice.by];
+      if (name !== undefined) sets.set(name, [...(sets.get(name) ?? []), model]);
+    }
+    const complete = [...sets.entries()]
+      .filter(([, members]) => {
+        const present = members.filter(isPresent);
+        return (
+          tasks.every((task) => present.some((model) => model.task === task)) &&
+          new Set(present.map((model) => model.version)).size === 1
+        );
+      })
+      .map(([name]) => name);
+    const named = setting(choice.setting);
+    const used =
+      typeof named === 'string' && complete.includes(named) ? named : (complete[0] ?? null);
+    for (const name of complete) {
+      for (const model of (sets.get(name) ?? []).filter(isPresent)) {
+        roles.set(
+          model.name,
+          name === used
+            ? { usage: 'in_use', choice: null }
+            : {
+                usage: 'fallback',
+                choice: {
+                  setting: choice.setting,
+                  value: name,
+                  label: ENTRY_FIELDS[model.name]?.fields?.title ?? name,
+                },
+              },
+        );
+      }
+    }
+  }
+  return roles;
+}
 
 const moduleOf = (task: string): string | null =>
   MANIFESTS.find((manifest) => manifest.models?.includes(task))?.id ?? null;
@@ -44,6 +140,8 @@ function catalogue(): ModelCard[] {
     done: null,
     inferenceMs: null,
     notTakenByAiHost: false,
+    usage: 'not_used',
+    choice: null,
     ...model,
   });
   return [
@@ -105,7 +203,17 @@ function catalogue(): ModelCard[] {
       licence: 'MIT',
       downloadable: true,
     }),
-    // Smart search's pair (1g Task 4), as `models.json` lists them: our own exports, upload only.
+    // The plates' Cyrillic reader: optional, read beside the fixed-slot one for formats that need it.
+    card({
+      name: 'easyocr-cyrillic-g2',
+      version: '2026-11-16-ec6f003c',
+      task: 'plate_ocr',
+      family: 'plate-ocr-ctc',
+      size: 15_251_318,
+      licence: 'Apache-2.0 (JaidedAI/EasyOCR)',
+      downloadable: true,
+    }),
+    // Smart search's two models of two towers each (1g Task 4), as `models.json` lists them.
     card({
       name: 'siglip2-b16-224-image',
       version: '2026-11-16-6233b0d8',
@@ -115,6 +223,7 @@ function catalogue(): ModelCard[] {
       licence: 'Apache-2.0 (to verify)',
       licenceUrl: 'https://huggingface.co/google/siglip2-base-patch16-224',
       trainingData: 'WebLI (multilingual), per its model card (to verify)',
+      downloadable: true,
     }),
     card({
       name: 'siglip2-b16-224-text',
@@ -125,6 +234,27 @@ function catalogue(): ModelCard[] {
       licence: 'Apache-2.0 (to verify)',
       licenceUrl: 'https://huggingface.co/google/siglip2-base-patch16-224',
       trainingData: 'WebLI (multilingual), per its model card (to verify)',
+      downloadable: true,
+    }),
+    card({
+      name: 'mobileclip2-s0-image',
+      version: '2026-11-16-a3a6810b',
+      task: 'image_embed',
+      family: 'embed-image',
+      size: 45_746_720,
+      licence: 'Apple ML research licence (weights) (to verify)',
+      trainingData: 'DFNDR-2B, per its model card (to verify)',
+      downloadable: true,
+    }),
+    card({
+      name: 'mobileclip2-s0-text',
+      version: '2026-11-16-a3a6810b',
+      task: 'text_embed',
+      family: 'embed-text',
+      size: 255_767_085,
+      licence: 'Apple ML research licence (weights) (to verify)',
+      trainingData: 'DFNDR-2B, per its model card (to verify)',
+      downloadable: true,
     }),
   ];
 }
@@ -141,6 +271,8 @@ export interface MockModelsEnv {
   mayManageSystem(): boolean;
   /** The model `detection.model` names now. */
   detectionModel(): string;
+  /** A setting's global value: a module's model choice is read through it, by the path its manifest names. */
+  globalSetting?(path: string): unknown;
 }
 
 /** The model library routes of the mock (1d Task 18b): downloads move on as the page reads the library. */
@@ -148,6 +280,11 @@ export function createMockModels(env: MockModelsEnv) {
   const models = catalogue();
   const families = ['yolo-e2e', 'yolo', 'detr-post'];
   const find = (name: string) => models.find((model) => model.name === name);
+  /** Puts each model's usage on its card, from the settings as they are now. */
+  const usage = () => {
+    const roles = modelUsage(models, env.detectionModel(), (path) => env.globalSetting?.(path));
+    for (const model of models) Object.assign(model, roles.get(model.name));
+  };
 
   const library = (): ModelLibrary => {
     const inForce = env.detectionModel();
@@ -167,6 +304,7 @@ export function createMockModels(env: MockModelsEnv) {
         model.task === 'detect' && (model.state === 'built_in' || model.state === 'installed');
       model.inUse = model.name === inForce;
     }
+    usage();
     return { models: models.map((model) => ({ ...model })), customFamilies: families };
   };
 
@@ -211,6 +349,8 @@ export function createMockModels(env: MockModelsEnv) {
         }
         const added: ModelCard = {
           name,
+          usage: 'not_used',
+          choice: null,
           task: 'detect',
           module: moduleOf('detect'),
           downloadable: false,
@@ -290,14 +430,19 @@ export function createMockModels(env: MockModelsEnv) {
         });
       }),
   };
-  /** Whether every task has a model present (installed or built in), as `GET modules` asks for `needs_models` (1f Q7). */
-  const present = (tasks: readonly string[]) =>
-    tasks.every((task) =>
+  /**
+   * Whether every task has a model it can use (a complete set of a model choice; an optional model
+   * alone never), as `GET modules` asks for `needs_models` (1f Q7).
+   */
+  const present = (tasks: readonly string[]) => {
+    usage();
+    return tasks.every((task) =>
       models.some(
         (model) =>
-          model.task === task && (model.state === 'installed' || model.state === 'built_in'),
+          model.task === task && (task === 'detect' ? isPresent(model) : model.usage === 'in_use'),
       ),
     );
+  };
   /** Whether the catalogue has a model of every task, present or not: `unavailable` without one. */
   const catalogued = (tasks: readonly string[]) =>
     tasks.every((task) => models.some((model) => model.task === task));

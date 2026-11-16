@@ -757,7 +757,8 @@ public static class ControlApp
                     vectors.Module,
                     services.GetRequiredService<TextVectorCache>(),
                     searched,
-                    services.GetRequiredService<Library.ModelLibrary>().Catalogue.TextModels,
+                    // 2026-11-16: only the text model in use is asked; the other set's hours read not_indexed until re-indexed.
+                    () => TextModelsInUse(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>()),
                     () => services.GetService<ITier2Runner>() ?? services.GetRequiredService<IAiHost>() as ITier2Runner)]
                 : []);
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
@@ -789,6 +790,8 @@ public static class ControlApp
         {
             // 1g Task 17: a module's models go only while it is on somewhere (off costs nothing).
             TaskNeeded = task => TaskNeededFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>().Snapshot(), task),
+            // 2026-11-16: only the module models used go, so the AI host loads the one the admin chose.
+            NotUsed = () => NotUsedByModules(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>()),
         });
         builder.Services.AddSingleton(services => new Library.ModelSync(
             services.GetRequiredService<Library.ModelSender>(),
@@ -1740,8 +1743,34 @@ public static class ControlApp
     /// </summary>
     internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
     {
+        // Ready when every task has a model the module can use (2026-11-16): a set of a model choice counts only when complete, whichever is chosen.
         IReadOnlyList<Library.LibraryEntry> entries = library.List();
-        return module.Models.All(task => entries.Any(entry => entry.Present && !entry.Model.Optional && entry.Model.Task == task));
+        return Library.ModelUsage.Ready(Library.ModelUsage.Of(entries, [module], null, _ => null), entries, module);
+    }
+
+    /// <summary>
+    /// The catalogue's text models a sentence is read with: those in use (2026-11-16), so a set the admin switched away from is not asked and
+    /// its hours read not_indexed until re-indexed. With none of the catalogue's in use (none installed, or an image whose towers are its own
+    /// test ones), every one is asked as before.
+    /// </summary>
+    internal static IReadOnlyList<(string Model, string ModelVersion)> TextModelsInUse(Library.ModelLibrary library, ModuleRegistry registry, SettingsStore settings) =>
+        TextModelsInUse(library, registry.All, Api.ModelsApi.SettingOf(settings));
+
+    internal static IReadOnlyList<(string Model, string ModelVersion)> TextModelsInUse(Library.ModelLibrary library, IEnumerable<Domain.Modules.ModuleManifest> modules, Func<string, string?> setting)
+    {
+        IReadOnlyDictionary<string, Library.ModelRole> roles = Library.ModelUsage.Of(library.List(), modules, null, setting);
+        IReadOnlyList<(string Model, string ModelVersion)> used = library.Catalogue.TextModels(name => roles.TryGetValue(name, out Library.ModelRole? role) && role.Usage == Library.ModelUsage.InUse);
+        return used.Count > 0 ? used : library.Catalogue.TextModels();
+    }
+
+    /// <summary>The present module models no module uses now, as the settings choose (<see cref="Library.ModelUsage.NotUsedByModules"/>).</summary>
+    internal static IReadOnlySet<string> NotUsedByModules(Library.ModelLibrary library, ModuleRegistry registry, SettingsStore settings)
+    {
+        IReadOnlyList<Library.LibraryEntry> entries = library.List();
+        Func<string, string?> setting = Api.ModelsApi.SettingOf(settings);
+        // A failed module's tasks are left out: its models stay as they were on the AI host, never taken out for it.
+        IEnumerable<string> named = registry.All.SelectMany(module => module.Models);
+        return Library.ModelUsage.NotUsedByModules(Library.ModelUsage.Of(entries, registry.All, null, setting), entries, named);
     }
 
     /// <summary>
