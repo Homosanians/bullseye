@@ -38,6 +38,12 @@ public sealed partial class OnvifResponder
         }
 
         OnvifReply reply = HandlePtz(name, call);
+        if (wait && name == "RelativeMove" && PtzState.Behaviour.NeverAnswersRelativeMove)
+        {
+            Interlocked.Increment(ref _heldMoves);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation).ConfigureAwait(false);
+        }
+
         if (wait && name is "ContinuousMove" or "RelativeMove" or "AbsoluteMove" && delay > TimeSpan.Zero)
         {
             await Task.Delay(delay, Clock, cancellation).ConfigureAwait(false);
@@ -58,6 +64,11 @@ public sealed partial class OnvifResponder
     private int _lateMovesAnswered;
 
     private int _lateMovesLanded;
+
+    private int _heldMoves;
+
+    /// <summary>How many RelativeMoves a camera with <see cref="SimulatedPtz.NeverAnswersRelativeMove"/> has held without an answer. For a test.</summary>
+    public int HeldMoves => Volatile.Read(ref _heldMoves);
 
     /// <summary>How many moves of a camera with <see cref="SimulatedPtz.MovesLandLate"/> have landed, whether or not their caller still waited. For a test.</summary>
     public int LateMovesLanded => Volatile.Read(ref _lateMovesLanded);
