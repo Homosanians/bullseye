@@ -430,6 +430,44 @@ public sealed class MaskChangeHandlerTests : IDisposable
     }
 
     [Fact]
+    public void An_answer_made_with_other_masks_during_a_handling_is_never_dropped()
+    {
+        DrawMask(LeftHalf);
+        _handler.ProcessPending();
+        string before = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.3f, 0.3f, 0.45f, 0.7f));
+        string during = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.2f, 0.3f, 0.35f, 0.7f));
+        _masks.Changed -= _handler.Changed;
+        _handler.Dispose();
+        bool flipped = false;
+        using MaskChangeHandler handling = Restarted(moduleOn: _ =>
+        {
+            if (!flipped)
+            {
+                // While the change is handled, the masks move and come back, and another answer is made with the moved ones.
+                flipped = true;
+                DrawMask(RightBand);
+                Answer(during, Unit(1), "blue", revision: _masks.Revision(Camera));
+                DrawMask(LeftHalf);
+            }
+
+            return true;
+        });
+        _masks.Changed += handling.Changed;
+
+        // An answer under the moved masks before the handling: the camera is dirty with that revision.
+        DrawMask(RightBand);
+        Answer(before, Unit(0), "red", revision: _masks.Revision(Camera));
+        DrawMask(LeftHalf);
+        handling.ProcessPending();
+        Assert.Empty(_embeddings.ForOwner("object", before));
+
+        handling.ProcessPending();
+
+        Assert.True(flipped);
+        Assert.Empty(_embeddings.ForOwner("object", during));
+    }
+
+    [Fact]
     public void Answers_made_with_the_masks_being_handled_lead_to_no_second_handling()
     {
         string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
