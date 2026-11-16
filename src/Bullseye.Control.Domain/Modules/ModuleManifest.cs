@@ -251,9 +251,32 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// <summary>
     /// The key of its reads' value that holds how many frames a consensus read pooled (optional): a job's read with it above 0 is the one
     /// the track's event, its lists and its alerts follow, the job's other reads kept as the raw record; the second pass is skipped only on
-    /// such a read, and pools the first pass's frames with its own. Null: the module's reads are not pooled, and the surest read leads.
+    /// such a read, and reads its moments near each other in one job. Null: the module's reads are not pooled, and the surest read leads.
     /// </summary>
     public string? ConsensusKey { get; init; }
+
+    /// <summary>The key of a read's value naming the format its text was fitted to, and the format of a read that fitted none.</summary>
+    public const string FormatKey = "format", UnfittedFormat = "unknown";
+
+    /// <summary>
+    /// Whether a read fitted no format (its <see cref="FormatKey"/> is <see cref="UnfittedFormat"/>): such a read is low whatever its
+    /// confidence (kept and searchable, never alerting, never skipping the second pass). A value without the key fitted one, or has none.
+    /// </summary>
+    public static bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
+        value is not null && value[FormatKey] is System.Text.Json.Nodes.JsonValue format && format.TryGetValue(out string? id) && id == UnfittedFormat;
+
+    /// <summary>Whether the read of <paramref name="value"/> fitted no format (<see cref="Unfitted(System.Text.Json.Nodes.JsonObject)"/>).</summary>
+    public static bool Unfitted(string? value)
+    {
+        try
+        {
+            return !string.IsNullOrEmpty(value) && System.Text.Json.Nodes.JsonNode.Parse(value) is System.Text.Json.Nodes.JsonObject read && Unfitted(read);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>How many frames the read of <paramref name="value"/> pooled (its <see cref="ConsensusKey"/>); 0 for none, or no key.</summary>
     public int ConsensusOf(string? value)

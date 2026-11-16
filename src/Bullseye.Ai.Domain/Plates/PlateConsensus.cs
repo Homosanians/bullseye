@@ -4,16 +4,16 @@ namespace Bullseye.Ai.Domain.Plates;
 /// The joint decoding of one plate's frames (the plate consensus spike, 2026-11-16; owner's approval of the same day). The frames' reads
 /// of one reader are pooled before the formats are decoded, not voted after:
 /// <list type="bullet">
-/// <item>Each slot (a CTC reader's: each of its frames) takes the weighted mean of the frames' log-probabilities, renormalised: a
+/// <item>Each slot takes the weighted mean of the frames' log-probabilities, renormalised: a
 /// tempered product of the frames. A frame that dropped a character in a short burst still gives it much of its slot, which a vote of
 /// the likeliest characters throws away; so the frame that saw it outvotes the burst.</item>
 /// <item>Each frame weighs <c>exp(-gap / </c><see cref="Temperature"/><c>)</c>, its gap measured from the least of the frames': a frame
 /// the formats fit counts fully, one they fit badly counts little. Not by confidence: the spike's wrong reads were surer than its right
 /// ones, and weighting by confidence lost a third of the exact reads. A frame no format was tried on (an infinite gap) counts for nothing,
 /// unless no frame was.</item>
-/// <item>Only frames of one shape are pooled (a fixed-slot reader's alphabet, pad and slots; a CTC reader's alphabet and frames), those
-/// of the shape most frames have; the caller pools one reader's frames only.</item>
-/// <item>The pooled read is decoded once, through the reader's gate, as a frame's read is (<see cref="PlateDecoder"/>).</item>
+/// <item>Only frames of one shape are pooled (the fixed-slot reader's alphabet, pad and slots), those of the shape most frames have.</item>
+/// <item>The pooled read is decoded once, as a frame's read is (<see cref="PlateDecoder"/>).</item>
+/// <item>Fixed-slot reads only: a CTC reader's reads stay on the vote (<see cref="PlateVote"/>) until a CTC pooling is measured.</item>
 /// </list>
 /// Pure.
 /// </summary>
@@ -35,13 +35,6 @@ public static class PlateConsensus
         return Pool(frames) is { } pooled ? PlateDecoder.Decode(pooled.Output, formats) : null;
     }
 
-    /// <summary>The frames' CTC reads decoded jointly through the reader's <paramref name="gate"/>; null for no frames.</summary>
-    public static PlateDecoded? OfSequences(IReadOnlyList<(PlateSequence Sequence, double Gap)> frames, IReadOnlyList<PlateFormat> formats, double gate)
-    {
-        ArgumentNullException.ThrowIfNull(formats);
-        return PoolSequences(frames) is { } pooled ? PlateDecoder.DecodeSequence(pooled.Sequence, formats, gate) : null;
-    }
-
     /// <summary>The pooled fixed-slot read and how many frames went into it; null for no frames.</summary>
     public static (PlateOutput Output, int Frames)? Pool(IReadOnlyList<(PlateOutput Output, double Gap)> frames)
     {
@@ -55,13 +48,13 @@ public static class PlateConsensus
             .GroupBy(frame => (frame.Output.Alphabet, frame.Output.Pad, frame.Output.Slots))
             .OrderByDescending(group => group.Count())
             .First()];
-        PlateOutput first = pooled[0].Output;
-        int classes = first.Alphabet.Length;
+        PlateOutput like = pooled[0].Output;
+        int classes = like.Alphabet.Length;
         double[] weights = Weights([.. pooled.Select(frame => frame.Gap)]);
         double whole = weights.Sum();
-        float[] probabilities = new float[first.Slots * classes];
+        float[] probabilities = new float[like.Slots * classes];
         double[] logs = new double[classes];
-        for (int s = 0; s < first.Slots; s++)
+        for (int s = 0; s < like.Slots; s++)
         {
             for (int c = 0; c < classes; c++)
             {
@@ -81,49 +74,7 @@ public static class PlateConsensus
             }
         }
 
-        return (new PlateOutput(first.Alphabet, first.Pad, first.Slots, probabilities), pooled.Length);
-    }
-
-    /// <summary>The pooled CTC read and how many frames went into it; null for no frames.</summary>
-    public static (PlateSequence Sequence, int Frames)? PoolSequences(IReadOnlyList<(PlateSequence Sequence, double Gap)> frames)
-    {
-        ArgumentNullException.ThrowIfNull(frames);
-        if (frames.Count == 0)
-        {
-            return null;
-        }
-
-        (PlateSequence Sequence, double Gap)[] pooled = [.. frames
-            .GroupBy(frame => (frame.Sequence.Alphabet, frame.Sequence.Frames))
-            .OrderByDescending(group => group.Count())
-            .First()];
-        PlateSequence first = pooled[0].Sequence;
-        int classes = first.Classes;
-        double[] weights = Weights([.. pooled.Select(frame => frame.Gap)]);
-        double whole = weights.Sum();
-        float[] values = new float[first.Frames * classes];
-        double[] logs = new double[classes];
-        for (int t = 0; t < first.Frames; t++)
-        {
-            for (int c = 0; c < classes; c++)
-            {
-                double sum = 0;
-                for (int f = 0; f < pooled.Length; f++)
-                {
-                    sum += weights[f] * pooled[f].Sequence.LogProbability(t, c);
-                }
-
-                logs[c] = sum / whole;
-            }
-
-            double most = logs.Max(), norm = most + Math.Log(logs.Sum(log => Math.Exp(log - most)));
-            for (int c = 0; c < classes; c++)
-            {
-                values[(t * classes) + c] = (float)(logs[c] - norm);
-            }
-        }
-
-        return (new PlateSequence(first.Alphabet, first.Frames, values), pooled.Length);
+        return (new PlateOutput(like.Alphabet, like.Pad, like.Slots, probabilities), pooled.Length);
     }
 
     /// <summary>Each frame's weight by its gap (<see cref="Temperature"/>), from the least finite gap; all 1 when none is finite.</summary>

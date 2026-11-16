@@ -88,33 +88,6 @@ public sealed class PlateConsensusTests
     }
 
     [Fact]
-    public void The_slot_after_a_dropped_digit_counts_in_the_read_s_confidence()
-    {
-        // The read stops after six characters, but the pad after them is only 0.55 sure: so is the read.
-        PlateDecoded decoded = PlateDecoder.Decode(Dropped(), Region);
-
-        Assert.Equal("Q12W34", decoded.Read.Text);
-        Assert.Equal(0.55, decoded.Read.Confidence, 4);
-
-        // A read that fills its slots has no slot after it.
-        Assert.Equal(0.7, new PlateRead([new PlateSlot('Q', 0.9), new PlateSlot('1', 0.7)], '_').Confidence, 9);
-    }
-
-    [Fact]
-    public void A_ctc_reader_s_frames_pool_into_one_decode()
-    {
-        PlateFormat format = Cyrillic;
-        PlateSequence sure = Spoken("ж12я", 0.9), doubtful = Spoken("ж12я", 0.6);
-        PlateDecoded alone = PlateDecoder.DecodeSequence(sure, [format], 0.1);
-
-        PlateDecoded pooled = PlateConsensus.OfSequences([(sure, alone.Gap), (doubtful, PlateDecoder.DecodeSequence(doubtful, [format], 0.1).Gap)], [format], 0.1)!;
-
-        Assert.Equal("Ж12Я", pooled.Read.Text);
-        Assert.Same(format, pooled.Format);
-        Assert.Null(PlateConsensus.OfSequences([], [format], 0.1));
-    }
-
-    [Fact]
     public void Frames_of_another_shape_are_left_out_of_the_pool()
     {
         PlateOutput other = FakePlateFamily.Output("Q12W345", 0.9, 9);

@@ -10,11 +10,13 @@ namespace Bullseye.Ai.Domain.Plates;
 /// (<see cref="Pick"/>) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
-/// junk (<see cref="Plausible"/>), with a confidence below any <c>plates.min_confidence</c> (<see cref="UnknownFormatConfidence"/>), so it is
+/// junk (<see cref="Plausible"/>), at its own confidence: its value's <c>"format": "unknown"</c> has the ingest mark it low, so it is
 /// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
-/// the reader of that format are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many
-/// frames went into it (<see cref="PlateModule.ConsensusKey"/>), which the track's event, its lists and its alerts follow. A plate below the
+/// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
+/// went into it (<see cref="PlateModule.ConsensusKey"/>), which the track's event, its lists and its alerts follow; it shares the vote's
+/// picture, so a job stores one crop. A vote of a CTC reader's format has no consensus (CTC pooling is not measured): it stays on the vote.
+/// A plate below the
 /// least height is not read at all. What loads the two models is given: ONNX Runtime on the model library's files in the product, fakes
 /// in tests and e2e.
 /// </summary>
@@ -61,12 +63,6 @@ public sealed class PlateTier2Family : ITier2Family
     /// digit over and over. 0.7, not lower: a prized plate of nine may hold one digit six times (two thirds).
     /// </summary>
     public const double MaxRepeatedShare = 0.7;
-
-    /// <summary>
-    /// The highest confidence an unknown-format read is given: below 0.5, the least <c>plates.min_confidence</c> there is, so the ingest
-    /// marks it low whatever the setting. It is stored, shown and searchable, never offered to an alert as a sure read.
-    /// </summary>
-    public const double UnknownFormatConfidence = 0.49;
 
     /// <summary>
     /// The formats <c>plates.formats</c> enables among <paramref name="formats"/> and the admin's own (<c>plates.own_formats</c>,
@@ -188,18 +184,11 @@ public sealed class PlateTier2Family : ITier2Family
         return JsonSerializer.Serialize(value);
     }
 
-    /// <summary>
-    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format. A read of an
-    /// uncalibrated reader keeps its own (the truth); its value's <c>"calibrated": false</c> keeps it from every list match and notice.
-    /// </summary>
-    private static double Stored(PlateDecoded decoded, double confidence) =>
-        decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
-
     private sealed class Models(PlateStages stages, IReadOnlyList<PlateFormat> formats) : ITier2Models
     {
         // Each finding's decoded read and its format's place in the admin's order, for the vote, and what its readers gave, for the
         // consensus: the finding is the key, so a job that fails before its end leaves nothing behind. A frame holds its fixed-slot
-        // output (10 x 37 values) and the CTC reads made of it (one per reader tried), so a job's memory grows with its frames only.
+        // output (10 x 37 values), so a job's memory grows with its frames only.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
         // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale (D15), so a CTC
@@ -226,8 +215,7 @@ public sealed class PlateTier2Family : ITier2Family
             PlateDecoded decoded = PlateDecoder.Decode(output, enabled);
             var slot = new SlotRead(output, decoded.Gap, enabled);
             PlateDecider? decider = null;
-            List<SequenceRead> sequences = [];
-            if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, sequences, cancellation) is { } other)
+            if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
             {
                 (decoded, decider) = other;
             }
@@ -238,8 +226,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence), plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, sequences));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), decoded.Read.Confidence, plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot));
             return [finding];
         }
 
@@ -247,7 +235,7 @@ public sealed class PlateTier2Family : ITier2Family
         /// The job's answer. Its frames vote within one format: the format the most confidence went to (a tie to the admin's order), and
         /// unknown format only when no frame fitted one, so one frame that read the plate well outweighs blurred frames that fitted none.
         /// The vote is per character among that format's reads; should it make a text the format does not allow (reads of different
-        /// lengths), the surest of them is taken.
+        /// lengths), the surest of them is taken. That is the raw record; the consensus (<see cref="Consensus"/>) follows it when there is one.
         /// </summary>
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found)
         {
@@ -289,80 +277,34 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence));
-            return Consensus(reads, group[0].Read.Decider, unknown: format is null) is { } consensus ? [raw, consensus] : [raw];
+            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+
+            // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
+            // and the ingest falls back to its surest read.
+            return chosen.Decider is null && Consensus(reads, index) is { } consensus ? [raw, consensus] : [raw];
         }
 
         /// <summary>
-        /// The consensus read: the frames of the reader of the voted format pooled and decoded once (<see cref="PlateConsensus"/>), one
-        /// reader's frames only, never a fixed-slot reader's with a CTC reader's. The fixed-slot reader's are all of the job's frames,
-        /// each weighed by its own fit; a CTC reader's, the frames it read. When no frame fitted a format, the readers are tried in the
-        /// order a frame tries them, the first pooled read that fits winning, else the fixed-slot reader's own as unknown format. Its
-        /// picture is the surest pooled frame whose own read is its text, else the surest pooled frame. Null when it is junk.
+        /// The consensus read: every frame's fixed-slot read pooled and decoded once (<see cref="PlateConsensus"/>), each weighed by its
+        /// own fit. Never a CTC reader's: CTC reads stay on the vote until a CTC pooling is measured. It takes the vote's picture
+        /// (<paramref name="picture"/>), so the job's two rows share one crop. Null when it is junk.
         /// </summary>
-        private static Tier2Conclusion? Consensus(List<(int Index, Decoded Read)> reads, PlateDecider? decider, bool unknown)
-        {
-            Pooled? chosen = decider is null ? Slots(reads) : Sequences(reads, decider);
-            if (unknown && chosen?.Decoded.Format is null)
-            {
-                foreach (PlateDecider reader in reads.SelectMany(each => each.Read.Sequences).Select(each => each.Decider).Distinct())
-                {
-                    if (Sequences(reads, reader) is { Decoded.Format: not null } fitted)
-                    {
-                        chosen = fitted;
-                        break;
-                    }
-                }
-            }
-
-            if (chosen is null || chosen.Decoded.Read.Text is not { Length: > 0 } text || (chosen.Decoded.Format is null && !Plausible(text)))
-            {
-                return null;
-            }
-
-            int index = chosen.Frames
-                .OrderByDescending(at => reads[at].Read.Value.Read.Text == text)
-                .ThenByDescending(at => reads[at].Read.Value.Read.Confidence)
-                .Select(at => reads[at].Index)
-                .First();
-            return new Tier2Conclusion(index, ValueJson(text, chosen.Decoded.Format, chosen.Decider, chosen.Frames.Count), Stored(chosen.Decoded, chosen.Decoded.Read.Confidence));
-        }
-
-        /// <summary>The fixed-slot reader's frames pooled, through the formats the job enables.</summary>
-        private static Pooled? Slots(List<(int Index, Decoded Read)> reads)
+        private static Tier2Conclusion? Consensus(List<(int Index, Decoded Read)> reads, int picture)
         {
             if (PlateConsensus.Pool([.. reads.Select(each => (each.Read.Slot.Output, each.Read.Slot.Gap))]) is not { } pooled)
             {
                 return null;
             }
 
-            PlateOutput shape = pooled.Output;
-            int[] frames = [.. Enumerable.Range(0, reads.Count).Where(i => reads[i].Read.Slot.Output is var output
-                && output.Slots == shape.Slots && output.Pad == shape.Pad && output.Alphabet == shape.Alphabet)];
-            return new Pooled(PlateDecoder.Decode(shape, reads[frames[^1]].Read.Slot.Formats), null, frames);
-        }
-
-        /// <summary>One CTC reader's frames pooled, through its formats and its gate.</summary>
-        private static Pooled? Sequences(List<(int Index, Decoded Read)> reads, PlateDecider decider)
-        {
-            var mine = new List<(int At, SequenceRead Read)>();
-            for (int i = 0; i < reads.Count; i++)
-            {
-                if (reads[i].Read.Sequences.FirstOrDefault(each => each.Decider == decider) is { } read)
-                {
-                    mine.Add((i, read));
-                }
-            }
-
-            if (PlateConsensus.PoolSequences([.. mine.Select(each => (each.Read.Sequence, each.Read.Gap))]) is not { } pooled)
+            // The formats of the job's settings, which every frame carries alike.
+            PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, reads[^1].Read.Slot.Formats);
+            string text = decoded.Read.Text;
+            if (text.Length == 0 || (decoded.Format is null && !Plausible(text)))
             {
                 return null;
             }
 
-            PlateSequence shape = pooled.Sequence;
-            (int At, SequenceRead Read)[] used = [.. mine.Where(each => each.Read.Sequence.Frames == shape.Frames && each.Read.Sequence.Alphabet == shape.Alphabet)];
-            PlateDecoded decoded = PlateDecoder.DecodeSequence(shape, used[^1].Read.Formats, used[^1].Read.Gate);
-            return new Pooled(decoded, decoded.Format is null ? null : decider, [.. used.Select(each => each.At)]);
+            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames), decoded.Read.Confidence);
         }
 
         /// <summary>
@@ -370,8 +312,7 @@ public sealed class PlateTier2Family : ITier2Family
         /// (<see cref="PlateReaders"/>), in the readers' order: the first fit through its reader's gate, or null. A format the fixed-slot
         /// reader reads is never decoded here, so its reads stay exactly as they were (Russia's, read by cct-xs-v2).
         /// </summary>
-        private (PlateDecoded Decoded, PlateDecider Decider)? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet,
-            List<SequenceRead> read, CancellationToken cancellation)
+        private (PlateDecoded Decoded, PlateDecider Decider)? Sequenced(Tier2Frame frame, PixelRect plate, IReadOnlyList<PlateFormat> enabled, string slotAlphabet, CancellationToken cancellation)
         {
             IReadOnlyList<IPlateSequenceReader> readers = stages.SequenceReaders;
             string[] alphabets = [.. readers.Select(reader => reader.Alphabet)];
@@ -385,13 +326,10 @@ public sealed class PlateTier2Family : ITier2Family
                 }
 
                 cancellation.ThrowIfCancellationRequested();
-                PlateSequence sequence = readers[i].Read(frame.Frame, plate, cancellation);
-                PlateDecoded decoded = PlateDecoder.DecodeSequence(sequence, formats, readers[i].Gate);
-                var decider = new PlateDecider(readers[i].Model, readers[i].ModelVersion, readers[i].Calibrated);
-                read.Add(new SequenceRead(decider, sequence, decoded.Gap, formats, readers[i].Gate));
+                PlateDecoded decoded = PlateDecoder.DecodeSequence(readers[i].Read(frame.Frame, plate, cancellation), formats, readers[i].Gate);
                 if (decoded.Format is not null)
                 {
-                    return (decoded, decider);
+                    return (decoded, new PlateDecider(readers[i].Model, readers[i].ModelVersion, readers[i].Calibrated));
                 }
             }
 
@@ -421,18 +359,10 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        /// <summary>
-        /// A frame's decoded read, its format's place in the admin's order (unknown last), its fixed-slot read and the CTC reads made of it.
-        /// </summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot, IReadOnlyList<SequenceRead> Sequences);
+        /// <summary>A frame's decoded read, its format's place in the admin's order (unknown last), and its fixed-slot read.</summary>
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot);
 
         /// <summary>A frame's fixed-slot output, its gap to the formats, and the formats the job enables.</summary>
         private sealed record SlotRead(PlateOutput Output, double Gap, IReadOnlyList<PlateFormat> Formats);
-
-        /// <summary>A frame's read by one CTC reader, its gap to that reader's formats, those formats and the reader's gate.</summary>
-        private sealed record SequenceRead(PlateDecider Decider, PlateSequence Sequence, double Gap, PlateFormat[] Formats, double Gate);
-
-        /// <summary>A consensus: the pooled decode, the CTC reader that decided it (null for the fixed-slot one), and the reads pooled, by place.</summary>
-        private sealed record Pooled(PlateDecoded Decoded, PlateDecider? Decider, IReadOnlyList<int> Frames);
     }
 }

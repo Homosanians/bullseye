@@ -30,9 +30,9 @@ public sealed class PlateConsensusFamilyTests
         // The voted read, as today: the surer frames dropped the digit, so the vote does too. It drives nothing now.
         Assert.Equal("""{"text":"Q12W34","format":"zz-car","country":"ZZ"}""", concluded[0].ValueJson);
 
-        // The consensus: the whole plate, from all three frames, with the picture of the frame that read it.
+        // The consensus: the whole plate, from all three frames, at its own confidence, sharing the vote's picture (one crop a job).
         Assert.Equal("""{"text":"Q12W345","format":"zz-car","country":"ZZ","consensus":3}""", concluded[1].ValueJson);
-        Assert.Equal(0, concluded[1].Finding);
+        Assert.Equal(concluded[0].Finding, concluded[1].Finding);
         Assert.InRange(concluded[1].Confidence, 0.5, 1);
     }
 
@@ -66,23 +66,35 @@ public sealed class PlateConsensusFamilyTests
     }
 
     [Fact]
-    public void A_ctc_consensus_pools_that_reader_s_frames_only()
+    public void A_ctc_reader_s_vote_has_no_consensus_and_stays_on_the_vote()
     {
-        // The CTC reader's format wins the vote: its consensus pools its own two frames, named as its reader's, never the fixed-slot read.
+        // The CTC reader's format wins the vote: CTC pooling is not measured, so the job answers with the vote alone, named as its reader's.
         var ctc = new SequenceReader([PlateConsensusTests.Spoken("ж12я", 0.95), PlateConsensusTests.Spoken("ж12я", 0.9)]);
         PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('5', 0.9), ('5', 0.9), ('1', 0.9)]);
         using ITier2Models models = Family([unfit, unfit, PlateConsensusTests.Right(0.6)], ctc).Load(default);
         List<Tier2Finding> found = Run(models, 3);
 
-        Tier2Conclusion consensus = models.Conclude(found)[1];
+        Tier2Conclusion voted = Assert.Single(models.Conclude(found));
 
-        using JsonDocument value = JsonDocument.Parse(consensus.ValueJson);
+        using JsonDocument value = JsonDocument.Parse(voted.ValueJson);
         Assert.Equal("Ж12Я", value.RootElement.GetProperty("text").GetString());
-        Assert.Equal("zc-car", value.RootElement.GetProperty("format").GetString());
         Assert.Equal("invented-ctc", value.RootElement.GetProperty("reader").GetString());
-        Assert.False(value.RootElement.GetProperty("calibrated").GetBoolean());
-        Assert.Equal(2, value.RootElement.GetProperty("consensus").GetInt32());
-        Assert.NotEqual(2, consensus.Finding);
+        Assert.False(value.RootElement.TryGetProperty(PlateModule.ConsensusKey, out _));
+    }
+
+    [Fact]
+    public void An_unknown_format_read_keeps_its_own_confidence()
+    {
+        // No clamp: the value's "format": "unknown" has the ingest mark it low, whatever its confidence.
+        PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('1', 0.9), ('2', 0.9), ('3', 0.9), ('4', 0.9)]);
+        using ITier2Models models = Family([unfit]).Load(default);
+        Tier2Finding finding = Assert.Single(Run(models, 1));
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude([finding]);
+
+        Assert.Contains("\"format\":\"unknown\"", finding.ValueJson, StringComparison.Ordinal);
+        Assert.Equal(0.9, finding.Confidence, 4);
+        Assert.All(concluded, conclusion => Assert.Equal(0.9, conclusion.Confidence, 2));
     }
 
     [Fact]

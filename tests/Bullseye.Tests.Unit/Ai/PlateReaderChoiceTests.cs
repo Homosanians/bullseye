@@ -156,7 +156,8 @@ public sealed class PlateReaderChoiceTests
         Assert.Equal(0.9, finding.Confidence, 2);
 
         Assert.Equal(1, mongolian.Reads);
-        Tier2Conclusion concluded = PlateFamilyTests.Voted(models.Conclude([finding, finding]));
+        // A CTC reader's vote has no consensus: CTC pooling is not measured.
+        Tier2Conclusion concluded = Assert.Single(models.Conclude([finding, finding]));
         Assert.Equal(finding.ValueJson, concluded.ValueJson);
         Assert.Equal(finding.Confidence, concluded.Confidence, 6);
         // The job's model stays the finder's and the fixed-slot reader's, so installing the Cyrillic reader makes no Russian read stale.

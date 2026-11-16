@@ -118,6 +118,7 @@ public sealed class PlateIngestTests : IDisposable
     private static Tier2Reply Reply(Tier2QueuedJob job, bool calibrated, params (string Text, double Confidence)[] reads)
     {
         var reply = new Tier2Reply { JobId = job.Id, State = "done", WallSeconds = 1 };
+        byte n = 2;
         foreach ((string text, double confidence) in reads)
         {
             reply.Enrichments.Add(new Bullseye.Contracts.Ai.Enrichment
@@ -127,7 +128,7 @@ public sealed class PlateIngestTests : IDisposable
                 ModelVersion = "v1",
                 ValueJson = calibrated ? JsonSerializer.Serialize(new { text }) : JsonSerializer.Serialize(new { text, reader = "ctc", readerVersion = "1", calibrated = false }),
                 Confidence = confidence,
-                CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, 2]),
+                CropJpeg = ByteString.CopyFrom([0xFF, 0xD8, n++]),
                 ContextJpeg = ByteString.CopyFrom([0xFF, 0xD8, 3]),
                 AtUnixMs = B.AddSeconds(1).ToUnixTimeMilliseconds(),
                 CropWindow = { 0.5f, 0.6f, 0.1f, 0.05f },
@@ -780,33 +781,31 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
-    public void The_second_pass_is_one_job_pooling_the_first_window_s_frames_with_its_moments()
+    public void The_second_pass_is_one_job_of_no_more_moments_than_before_so_it_stays_under_the_job_bound()
     {
         Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Pooled(first, (Plate, 0.5, 0), (Plate, 0.5, 4)));
         _jobs.Complete(first.Id);
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        // Five large boxes past the first window, a second apart: more than the module's moments.
+        const int After = 1_810_000;
+        TrackChange ended = Car("ended", end: B.AddSeconds(8));
+        ended.BoxPath = ByteString.CopyFrom(Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([.. Enumerable.Range(0, 5)
+            .Select(n => (After + (n * 1000), new Bullseye.Ai.Domain.Detection.Box(0.10f + (0.01f * n), 0.10f, 0.90f, 0.90f)))]));
+        Apply(ended);
 
-        Apply(Car("ended", end: B.AddSeconds(8)));
-
+        // One job of at most the module's moments (the one-moment jobs it replaces read as many frames), none of the first window read
+        // again, its grant within half a minute, and queued as those jobs were, behind no first pass it did not stand behind before.
+        int most = ModuleRegistry.Builtin().Find("plates")!.Tier2!.Moments;
         Tier2QueuedJob second = Assert.Single(Jobs());
-        IReadOnlyList<DateTimeOffset> replayed = Tier2Tracks.Replay(first.From, first.To);
-        Assert.Equal(Tier2Tracks.PooledFirstMoments, replayed.Count);
-        Assert.All(replayed, moment => Assert.InRange(moment, first.From, first.To));
-        Assert.Equal([.. replayed.Append(B.AddSeconds(1)).Distinct().Order()], second.Moments);
-        Assert.Equal(second.Moments[0], second.From);
-        Assert.Equal(second.Moments[^1].AddMilliseconds(1), second.To);
+        Assert.Equal(most, second.Moments.Count);
+        Assert.All(second.Moments, moment => Assert.True(moment > first.To));
+        Assert.True(second.To - second.From <= Tier2Tracks.PooledSpan + TimeSpan.FromMilliseconds(1));
+        Assert.Equal(Tier2Classes.Detection, second.Klass);
     }
 
     [Fact]
-    public void A_short_first_window_is_replayed_every_half_second()
-    {
-        IReadOnlyList<DateTimeOffset> replayed = Tier2Tracks.Replay(B, B.AddSeconds(2));
-
-        Assert.Equal([B, B.AddMilliseconds(500), B.AddSeconds(1), B.AddMilliseconds(1500), B.AddSeconds(2)], replayed);
-    }
-
-    [Fact]
-    public void A_moment_far_from_the_first_window_stays_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
+    public void A_moment_far_from_the_earliest_stays_a_job_of_its_own_so_a_parked_car_never_asks_for_its_whole_stay()
     {
         Tier2QueuedJob first = ConfirmedCar();
         _jobs.Complete(first.Id);
@@ -819,10 +818,78 @@ public sealed class PlateIngestTests : IDisposable
 
         Tier2QueuedJob[] second = Jobs();
         Assert.Equal(2, second.Length);
-        Tier2QueuedJob alone = second.Single(job => job.Moments.Count == 1);
-        Assert.Equal(B.AddMinutes(45), alone.From);
-        Assert.Equal(alone.Moments[0] + TimeSpan.FromMilliseconds(1), alone.To);
-        Assert.Contains(B.AddSeconds(1), second.Single(job => job.Moments.Count > 1).Moments);
+        Assert.All(second, job => Assert.Equal(job.Moments[0] + TimeSpan.FromMilliseconds(1), job.To));
+        Assert.Equal([B.AddSeconds(1), B.AddMinutes(45)], second.Select(job => job.From).Order());
+    }
+
+    [Fact]
+    public void A_read_of_no_format_is_low_at_its_own_confidence_never_alerts_and_never_skips_the_second_pass()
+    {
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob first = ConfirmedCar();
+        Tier2Reply reply = Pooled(first, (Plate, 0.95, 0), (Plate, 0.95, 3));
+        foreach (Bullseye.Contracts.Ai.Enrichment read in reply.Enrichments)
+        {
+            var value = System.Text.Json.Nodes.JsonNode.Parse(read.ValueJson)!.AsObject();
+            value["format"] = "unknown";
+            read.ValueJson = value.ToJsonString();
+        }
+
+        _plates.Accept(first, reply);
+
+        // Stored at its own confidence, marked low; its event names its list but is low, which no notice passes.
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "plates"), read => Assert.Equal(0.95, read.Confidence));
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "plates"), read => Assert.True(JsonDocument.Parse(read.Value).RootElement.GetProperty("low").GetBoolean()));
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal("true", plate.Data[EnrichmentIngest.LowData]);
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+
+        _jobs.Complete(first.Id);
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public void A_smaller_lower_or_unknown_format_consensus_never_replaces_a_better_one_and_a_tie_goes_to_the_later()
+    {
+        Tier2QueuedJob first = ConfirmedCar();
+        _plates.Accept(first, Pooled(first, (Plate, 0.9, 5)));
+        Tier2QueuedJob Next() => _jobs.Enqueue(first.ObjectId, Camera, "plates", Tier2Classes.Detection, B, B.AddSeconds(3), [B, B.AddSeconds(3)]);
+        string Held() => Assert.Single(PlateEvents()).Data[EnrichmentIngest.TextData];
+
+        Tier2QueuedJob smaller = Next();
+        _plates.Accept(smaller, Pooled(smaller, ("QX7KZ90", 0.99, 4)));
+        Assert.Equal(Plate, Held());
+
+        Tier2QueuedJob lower = Next();
+        _plates.Accept(lower, Pooled(lower, ("QX7KZ91", 0.5, 9)));
+        Assert.Equal(Plate, Held());
+
+        Tier2QueuedJob unknown = Next();
+        Tier2Reply unfitted = Pooled(unknown, ("QX7KZ92", 0.99, 9));
+        unfitted.Enrichments[0].ValueJson = JsonSerializer.Serialize(new Dictionary<string, object> { ["text"] = "QX7KZ92", ["format"] = "unknown", ["consensus"] = 9 });
+        _plates.Accept(unknown, unfitted);
+        Assert.Equal(Plate, Held());
+
+        Tier2QueuedJob tie = Next();
+        _plates.Accept(tie, Pooled(tie, ("QX7KZ94", 0.7, 5)));
+        Assert.Equal("QX7KZ94", Held());
+    }
+
+    [Fact]
+    public void A_job_s_vote_and_consensus_of_one_picture_store_one_crop()
+    {
+        Tier2QueuedJob job = ConfirmedCar();
+        Tier2Reply reply = Pooled(job, ("QX7KZ9", 0.97, 0), (Plate, 0.8, 3));
+        reply.Enrichments[1].CropJpeg = reply.Enrichments[0].CropJpeg;
+
+        _plates.Accept(job, reply);
+
+        IReadOnlyList<StoredEnrichment> reads = _enrichments.ForObject(job.ObjectId!, "plates");
+        Assert.Single(reads.Select(read => read.CropRef).Distinct());
+        Assert.NotNull(_crops.PathOf(EnrichmentCropStore.ContextOf(reads[0].CropRef!)));
+        Assert.Single(Directory.EnumerateFiles(Path.Combine(_crops.Folder, "plates"), "*.jpg", SearchOption.AllDirectories),
+            file => !file.EndsWith(EnrichmentCropStore.ContextSuffix, StringComparison.Ordinal));
     }
 
     private sealed class ReplyRunner(Func<Tier2Job, Tier2Reply> reply) : ITier2Runner

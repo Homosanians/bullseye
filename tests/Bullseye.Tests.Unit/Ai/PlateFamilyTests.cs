@@ -81,7 +81,7 @@ public sealed class PlateFamilyTests
     }
 
     [Fact]
-    public void A_read_of_no_format_is_kept_as_unknown_and_held_below_any_confidence_setting()
+    public void A_read_of_no_format_is_kept_as_unknown_at_its_own_confidence()
     {
         // Invented text with Q, which no Russian plate has, read surely.
         var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.95)] };
@@ -91,9 +91,10 @@ public sealed class PlateFamilyTests
         Tier2Conclusion conclusion = Voted(models.Conclude([read]));
 
         Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", read.ValueJson);
-        Assert.Equal(PlateTier2Family.UnknownFormatConfidence, read.Confidence);
+        // Its own confidence, not held down: the ingest marks it low by its format (unknown), whatever the setting.
+        Assert.Equal(0.95, read.Confidence, 6);
         Assert.Equal("""{"text":"ZZ42QQB","format":"unknown"}""", conclusion.ValueJson);
-        Assert.True(conclusion.Confidence < SettingLimits.MinPlateConfidence);
+        Assert.Equal(0.95, conclusion.Confidence, 6);
     }
 
     [Fact]
