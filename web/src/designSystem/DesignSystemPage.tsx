@@ -956,6 +956,41 @@ function Atoms() {
           />
         </div>
       </div>
+      <DoDont
+        good={{
+          example: (
+            <Select
+              label="Follow automatically"
+              value="everything"
+              onChange={() => undefined}
+              options={[
+                { value: '', label: 'Off', group: 'mode' },
+                { value: 'everything', label: 'Everything', group: 'mode' },
+                { value: 'dune', label: 'Dune people', group: 'filters' },
+                { value: 'gate', label: 'Gate cars', group: 'filters' },
+              ]}
+            />
+          ),
+          why: 'built-in choices, then the owner’s own: two groups with no label, the hairline between them the only divider; the keys walk the list as one.',
+        }}
+        bad={{
+          example: (
+            <Select
+              label="Follow automatically"
+              value="everything"
+              onChange={() => undefined}
+              options={[
+                { value: '', label: 'Off' },
+                { value: 'everything', label: 'Everything' },
+                { value: 'divider', label: '──────────', disabled: true },
+                { value: 'dune', label: 'Dune people' },
+                { value: 'gate', label: 'Gate cars' },
+              ]}
+            />
+          ),
+          why: 'a disabled “──────” option as the divider: it is an option the keys stop on and a screen reader reads out.',
+        }}
+      />
       <Sub>Choices</Sub>
       <div className={styles.panel}>
         <div className={styles.row}>

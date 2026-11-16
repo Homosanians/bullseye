@@ -12814,6 +12814,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "everything": {
+                    "type": [
+                      "null",
+                      "boolean"
+                    ]
                   }
                 }
               }
@@ -23660,6 +23666,9 @@
           },
           "waitingForReturn": {
             "type": "boolean"
+          },
+          "everything": {
+            "type": "boolean"
           }
         }
       },
@@ -26603,7 +26612,9 @@
           "inUse",
           "done",
           "inferenceMs",
-          "notTakenByAiHost"
+          "notTakenByAiHost",
+          "usage",
+          "choice"
         ],
         "type": "object",
         "properties": {
@@ -26680,6 +26691,38 @@
           },
           "notTakenByAiHost": {
             "type": "boolean"
+          },
+          "usage": {
+            "type": "string"
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModelChoice"
+              }
+            ]
+          }
+        }
+      },
+      "ModelChoice": {
+        "required": [
+          "setting",
+          "value",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "setting": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
           }
         }
       },

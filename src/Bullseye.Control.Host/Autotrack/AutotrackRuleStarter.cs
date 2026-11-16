@@ -9,8 +9,8 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Autotrack;
 
-/// <summary>One firing of a filter's follow rule (1k D13): the track the filter matched, and what the start came to.</summary>
-public sealed record AutotrackRuleFiring(string CameraId, string FilterId, string TrackId, AutotrackRuleOutcome Outcome, string? FollowedTrackId, DateTimeOffset At);
+/// <summary>One firing of a filter's follow rule (1k D13), or of the camera's Everything (no filter, a null <c>FilterId</c>): the track matched, and what the start came to.</summary>
+public sealed record AutotrackRuleFiring(string CameraId, string? FilterId, string TrackId, AutotrackRuleOutcome Outcome, string? FollowedTrackId, DateTimeOffset At);
 
 /// <summary>
 /// The automatic start from a filter (1k D13, Task 11). A <c>ptz_autotrack</c> rule on a filter names a PTZ camera; a confirmed track of that same camera that
@@ -25,11 +25,21 @@ public sealed record AutotrackRuleFiring(string CameraId, string FilterId, strin
 /// person's change while the camera follows a vehicle asks for the follow to move to them (<see cref="AutotrackTargets.MaySwitch"/>). A follow of a person
 /// stays on its person; when it ends, the next follow starts as any other, cooldown and all.
 /// </para>
+/// <para>
+/// Everything (<c>autotrack.follow_everything</c>, per camera): the camera's Follow automatically takes any confirmed object of its own, with
+/// no filter and no zone, ranked as above, through the same start (leases, cooldown, return point, one follow per camera, a click never taken over).
+/// </para>
 /// </summary>
 public sealed class AutotrackRuleStarter : IHostedService, IDisposable
 {
     /// <summary>How many firings <see cref="Firings"/> keeps, newest last (a test's look; the log has them all).</summary>
     private const int KeptFirings = 100;
+
+    /// <summary>What the log names in a filter's place for a start of the camera's Everything.</summary>
+    private const string EverythingWord = "(everything)";
+
+    /// <summary>A filter's Moving condition with no zone: the track was seen moving at all. What Everything asks of an object before it starts a follow.</summary>
+    private static readonly MovingCondition SeenMoving = new([]);
 
     private readonly FilterCache _cache;
     private readonly ObjectStore? _objects;
@@ -45,6 +55,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     private readonly List<AutotrackRuleFiring> _firings = [];
     private readonly HashSet<string> _starting = new(StringComparer.Ordinal);
     private readonly HashSet<string> _nothing = new(StringComparer.Ordinal);
+
+    /// <summary>The tracks Everything has followed, by camera and track: none is started again while it lasts.</summary>
+    private readonly HashSet<string> _followedBefore = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, Candidate>> _candidates = new(StringComparer.Ordinal);
     private readonly List<Task> _running = [];
     private readonly CancellationTokenSource _stopping = new();
@@ -81,6 +94,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     .. _candidates.Keys
                         .Concat(_logged.Keys.Select(CameraOf))
                         .Concat(_nothing.Select(CameraOf))
+                        .Concat(_followedBefore.Select(CameraOf))
                         .Distinct(StringComparer.Ordinal),
                 ];
             }
@@ -146,13 +160,20 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
 
         DateTimeOffset now = _time.GetUtcNow();
         FilterSnapshot snapshot = _cache.Current();
-        FilterRule[] rules =
-        [
-            .. snapshot.Rules
-                .Where(rule => rule.Acts(now) && rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))
-                .OrderBy(rule => rule.FilterId, StringComparer.Ordinal),
-        ];
-        if (rules.Length == 0)
+
+        // Everything: the camera's Follow automatically takes any object of its own, with no filter; it never stands beside a filter's
+        // rule (one select), and if one were left over, Everything is what the camera shows, so it is what starts. Per camera only, so its own layer says it,
+        // read without resolving every setting for each event of every camera.
+        bool everything = _settings.Camera(cameraId).AutotrackFollowEverything == true;
+        FilterRule[] rules = everything
+            ? []
+            :
+            [
+                .. snapshot.Rules
+                    .Where(rule => rule.Acts(now) && rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))
+                    .OrderBy(rule => rule.FilterId, StringComparer.Ordinal),
+            ];
+        if (rules.Length == 0 && !everything)
         {
             // The rule is off its schedule or gone: what the starter keeps of an ended track goes all the same (its row read only when something is kept).
             if (change.Phase == EventPhase.Ended && Remembers(cameraId) && _objects?.ByEvent(e.Id) is { TrackId: { } ended })
@@ -183,25 +204,47 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             }
         }
 
+        // Everything matches any object of the camera that was seen moving, wherever it is: no zone, and the moving test is a filter's own Moving condition
+        // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
+        // followed once is not started again (PR 333 review: no parked car followed over and over). A weak detection
+        // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings, alerting: true);
-        Filter[] matched =
-        [
-            .. rules
-                .Select(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId))
-                .OfType<Filter>()
-                .Where(filter => filter.Passes(read, FilterReader.Admin, context)),
-        ];
+        Filter[] matched;
+        bool any;
+        if (everything)
+        {
+            matched = [];
+            bool followedBefore;
+            lock (_gate)
+            {
+                followedBefore = _followedBefore.Contains(Key(cameraId, trackId));
+            }
+
+            any = !row.Weak && !followedBefore && SeenMoving.Passes(read, context);
+        }
+        else
+        {
+            matched =
+            [
+                .. rules
+                    .Select(rule => snapshot.Filters.GetValueOrDefault(rule.FilterId))
+                    .OfType<Filter>()
+                    .Where(filter => filter.Passes(read, FilterReader.Admin, context)),
+            ];
+            any = matched.Length > 0;
+        }
+
         bool preferPeople = _settings.Resolve(cameraId).Settings.AutotrackPreferPeople;
-        string? ruleFollow = matched.Length == 0 && preferPeople ? _autotrack.RuleFollowLabel(cameraId) : null;
+        string? ruleFollow = !any && preferPeople ? _autotrack.RuleFollowLabel(cameraId) : null;
         (double x, double y) = LastCentre(row.BoxPath);
         Candidate? chosen = null;
         lock (_gate)
         {
             Dictionary<string, Candidate> open = Open(cameraId);
-            if (matched.Length > 0)
+            if (any)
             {
                 int sightings = open.TryGetValue(trackId, out Candidate? before) ? before.Sightings + 1 : 1;
-                chosen = new Candidate(trackId, row.Label, row.SubLabel ?? row.Label, x, y, sightings, before?.First ?? now, matched);
+                chosen = new Candidate(trackId, row.Label, row.SubLabel ?? row.Label, x, y, sightings, before?.First ?? now, matched, everything);
                 open[trackId] = chosen;
             }
             else
@@ -211,7 +254,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
 
             // A person first: the best open match of the camera (the earliest of a rank) where it outranks this change's own; a change that matched nothing
             // still lets a person seen before ask to take a filter's follow of a vehicle (any change of the camera checks it again).
-            if (preferPeople && Best(open) is { } best
+            if (preferPeople && Best(open, everything) is { } best
                 && (chosen is null
                     ? ruleFollow is not null && string.Equals(best.Label, DetectorLabels.Person, StringComparison.Ordinal) && AutotrackTargets.Outranks(best.Label, ruleFollow)
                     : AutotrackTargets.Outranks(best.Label, chosen.Label)))
@@ -248,16 +291,22 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Asks for the follow through each matching filter in turn, until one starts it or finds the camera following already.</summary>
+    /// <summary>
+    /// Asks for the follow through each matching filter in turn, until one starts it or finds the camera following already; with Everything, once, by no
+    /// filter.
+    /// </summary>
     private async Task StartAsync(string cameraId, Candidate target, int sightings, CancellationToken cancellationToken)
     {
         string trackId = target.TrackId;
         try
         {
-            foreach (Filter filter in target.Matched)
+            IEnumerable<(string? FilterId, AutotrackStarter Starter)> starters = target.Everything
+                ? [(null, AutotrackStarter.Everything())]
+                : target.Matched.Select(filter => ((string?)filter.Id, AutotrackStarter.Filter(filter.Id, filter.Name)));
+            foreach ((string? filterId, AutotrackStarter starter) in starters)
             {
-                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, AutotrackStarter.Filter(filter.Id, filter.Name), cancellationToken, target.Label, sightings).ConfigureAwait(false);
-                Note(new AutotrackRuleFiring(cameraId, filter.Id, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), target.Words);
+                AutotrackRuleStart start = await _autotrack.StartRuleAsync(cameraId, trackId, target.X, target.Y, starter, cancellationToken, target.Label, sightings).ConfigureAwait(false);
+                Note(new AutotrackRuleFiring(cameraId, filterId, trackId, start.Outcome, start.FollowedTrackId, _time.GetUtcNow()), target.Words);
                 if (start.Outcome == AutotrackRuleOutcome.NothingThere)
                 {
                     lock (_gate)
@@ -270,6 +319,19 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                     }
 
                     break;
+                }
+
+                if (target.Everything && start.Outcome == AutotrackRuleOutcome.Started)
+                {
+                    // Followed once by Everything: never started again while the track lasts (a car that parks stays parked).
+                    lock (_gate)
+                    {
+                        _followedBefore.Add(Key(cameraId, trackId));
+                        if (_candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
+                        {
+                            open.Remove(trackId);
+                        }
+                    }
                 }
 
                 if (start.Outcome is AutotrackRuleOutcome.Started or AutotrackRuleOutcome.Running)
@@ -371,12 +433,12 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
 
         if (firing.Outcome == AutotrackRuleOutcome.Running)
         {
-            ControlLog.AutotrackRuleKept(_logger, firing.CameraId, firing.FilterId, firing.TrackId, label, firing.FollowedTrackId ?? string.Empty);
+            ControlLog.AutotrackRuleKept(_logger, firing.CameraId, firing.FilterId ?? EverythingWord, firing.TrackId, label, firing.FollowedTrackId ?? string.Empty);
         }
         else
         {
             string words = Words(firing.Outcome);
-            ControlLog.AutotrackRuleFired(_logger, firing.CameraId, firing.FilterId, firing.TrackId, label, words);
+            ControlLog.AutotrackRuleFired(_logger, firing.CameraId, firing.FilterId ?? EverythingWord, firing.TrackId, label, words);
         }
     }
 
@@ -386,6 +448,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         {
             _logged.Remove(Key(cameraId, trackId));
             _nothing.Remove(Key(cameraId, trackId));
+            _followedBefore.Remove(Key(cameraId, trackId));
             if (_candidates.TryGetValue(cameraId, out Dictionary<string, Candidate>? open))
             {
                 open.Remove(trackId);
@@ -409,7 +472,8 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         {
             return _candidates.ContainsKey(cameraId)
                 || _logged.Keys.Any(key => key.StartsWith(prefix, StringComparison.Ordinal))
-                || _nothing.Any(key => key.StartsWith(prefix, StringComparison.Ordinal));
+                || _nothing.Any(key => key.StartsWith(prefix, StringComparison.Ordinal))
+                || _followedBefore.Any(key => key.StartsWith(prefix, StringComparison.Ordinal));
         }
     }
 
@@ -435,6 +499,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
             }
 
             _nothing.RemoveWhere(key => cameras.Find(CameraOf(key)) is null);
+            _followedBefore.RemoveWhere(key => cameras.Find(CameraOf(key)) is null);
         }
     }
 
@@ -451,10 +516,10 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     }
 
     /// <summary>The best of a camera's open matches: the first rank (a person first), and of a rank the one matched first.</summary>
-    private static Candidate? Best(Dictionary<string, Candidate> open)
+    private static Candidate? Best(Dictionary<string, Candidate> open, bool everything)
     {
         Candidate? best = null;
-        foreach (Candidate candidate in open.Values)
+        foreach (Candidate candidate in open.Values.Where(one => one.Everything == everything))
         {
             if (best is null || AutotrackTargets.Outranks(candidate.Label, best.Label)
                 || (AutotrackTargets.Rank(candidate.Label) == AutotrackTargets.Rank(best.Label) && candidate.First < best.First))
@@ -470,5 +535,5 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     /// An open track of a camera that its filter matched: its detector label (for the rank), its words for the log, its last box centre, how many of its changes
     /// passed the filter, when it first did, and the filters it passed last.
     /// </summary>
-    private sealed record Candidate(string TrackId, string Label, string Words, double X, double Y, int Sightings, DateTimeOffset First, Filter[] Matched);
+    private sealed record Candidate(string TrackId, string Label, string Words, double X, double Y, int Sightings, DateTimeOffset First, Filter[] Matched, bool Everything = false);
 }

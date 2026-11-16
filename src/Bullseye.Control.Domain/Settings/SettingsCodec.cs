@@ -150,6 +150,7 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.AutotrackReturnPreset, layer => layer.AutotrackReturnPreset, (layer, value) => layer with { AutotrackReturnPreset = value }, Kinds.Text, settings => settings.AutotrackReturnPreset),
         new Plain<bool>(SettingPaths.AutotrackZoom, layer => layer.AutotrackZoom, (layer, value) => layer with { AutotrackZoom = value }, Kinds.Boolean, settings => settings.AutotrackZoom),
         new Plain<bool>(SettingPaths.AutotrackPreferPeople, layer => layer.AutotrackPreferPeople, (layer, value) => layer with { AutotrackPreferPeople = value }, Kinds.Boolean, settings => settings.AutotrackPreferPeople),
+        new Plain<bool>(SettingPaths.AutotrackFollowEverything, layer => layer.AutotrackFollowEverything, (layer, value) => layer with { AutotrackFollowEverything = value }, Kinds.Boolean, settings => settings.AutotrackFollowEverything),
         new Plain<bool>(SettingPaths.SmartSearch, layer => layer.SmartSearch, (layer, value) => layer with { SmartSearch = value }, Kinds.Boolean, settings => settings.SmartSearch),
         new Plain<TimeSpan>(SettingPaths.SmartSearchSceneInterval, layer => layer.SmartSearchSceneInterval, (layer, value) => layer with { SmartSearchSceneInterval = value }, Kinds.Seconds, settings => settings.SmartSearchSceneInterval),
         new Plain<TimeSpan>(SettingPaths.SmartSearchSceneEventGap, layer => layer.SmartSearchSceneEventGap, (layer, value) => layer with { SmartSearchSceneEventGap = value }, Kinds.Seconds, settings => settings.SmartSearchSceneEventGap),

@@ -457,6 +457,71 @@ describe.each([1440, 375] as const)('follow automatically at %i px', (px) => {
       expect(await client.listFilterRules(mine?.filterId ?? '')).toEqual([]);
     });
   });
+
+  test('Everything comes after Off, a hairline before the filters; it takes the filter rule place and the card still saves', async () => {
+    viewport(px);
+    const { user, form, client } = await openCamera('yard', 'Yard', async (box) => {
+      await box.updateCameraSettings('yard', {
+        values: { 'autotrack.enabled': true, 'detection.enabled': true },
+      });
+      await yardPeople(box);
+      const yard = (await box.getCameraFollowRule('yard')).filters.find(
+        (choice) => choice.name === 'Yard people',
+      );
+      await box.setCameraFollowRule('yard', { filterId: yard?.filterId ?? null });
+    });
+    const group = await within(form).findByRole('region', { name: 'Autotrack' });
+    const picker = await within(group).findByRole('combobox', { name: 'Follow automatically' });
+    await waitFor(() => {
+      expect(picker).toHaveTextContent('Yard people');
+    });
+
+    // Off and Everything, then the filters in a group of their own (the hairline between).
+    await user.click(picker);
+    const list = await screen.findByRole('listbox');
+    const groups = within(list).getAllByRole('group');
+    expect(groups).toHaveLength(2);
+    expect(
+      within(groups[0] as HTMLElement)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Off', 'Everything']);
+    expect(
+      within(groups[1] as HTMLElement).getByRole('option', { name: 'Yard people' }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // A row of the card edited first, then Everything chosen: saved at once, the filter's rule gone, the edit kept.
+    const modes = within(group).getByRole('radiogroup', { name: 'How it moves' });
+    await user.click(within(modes).getByRole('radio', { name: 'Steps' }));
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Everything' }));
+    await waitFor(() => {
+      expect(picker).toHaveTextContent('Everything');
+    });
+    expect((await client.getCameraFollowRule('yard')).everything).toBe(true);
+    const yard = (await client.getCameraFollowRule('yard')).filters.find(
+      (choice) => choice.name === 'Yard people',
+    );
+    expect(await client.listFilterRules(yard?.filterId ?? '')).toEqual([]);
+    expect(within(modes).getByRole('radio', { name: 'Steps' })).toBeChecked();
+
+    // The card's own Save goes on from the camera settings' new revision: no "changed meanwhile".
+    const save = screen
+      .getAllByRole('button', { name: 'Save' })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    await user.click(save as HTMLElement);
+    await waitFor(async () => {
+      const values = (await client.getCameraSettings('yard')).values;
+      expect(values.find((value) => value.path === 'autotrack.move_mode')?.value).toBe('steps');
+    });
+    expect(screen.queryByText('The settings were changed meanwhile', { exact: false })).toBeNull();
+    expect(
+      (await client.getCameraSettings('yard')).values.find(
+        (value) => value.path === 'autotrack.follow_everything',
+      )?.value,
+    ).toBe(true);
+  });
 });
 
 test('a camera that may not follow is refused on the Follow automatically picker in plain words', async () => {
@@ -485,7 +550,7 @@ test('a filter edited so that it leaves the camera out says so on Follow automat
     const made = (await box.getCameraFollowRule('yard')).filters.find(
       (choice) => choice.name === 'Yard people',
     );
-    await box.setCameraFollowRule('yard', made?.filterId ?? null);
+    await box.setCameraFollowRule('yard', { filterId: made?.filterId ?? null });
     await box.updateFilter(made?.filterId ?? '', {
       name: 'Yard people',
       conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
@@ -512,7 +577,7 @@ test('while the rule waits for the camera to come back, Make a filter for this c
     const made = (await box.getCameraFollowRule('yard')).filters.find(
       (choice) => choice.name === 'Yard people',
     );
-    await box.setCameraFollowRule('yard', made?.filterId ?? null);
+    await box.setCameraFollowRule('yard', { filterId: made?.filterId ?? null });
     mockWaitForReturn('yard');
   });
   try {

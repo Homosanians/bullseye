@@ -276,6 +276,7 @@ import type {
   PtzPresets,
   PtzFollow,
   PtzFollowState,
+  CameraFollowChoice,
   CameraFollowRule,
   PtzResponse,
   PtzRewritten,
@@ -511,7 +512,7 @@ export interface ApiClient {
   /** Admins: which filter starts the camera's follows by itself (1k D13), and the filters that may. */
   getCameraFollowRule(deviceId: string): Promise<CameraFollowRule>;
   /** Admins: the filter that starts the camera's follows, or null for none; writes the rule on the filter. */
-  setCameraFollowRule(deviceId: string, filterId: string | null): Promise<CameraFollowRule>;
+  setCameraFollowRule(deviceId: string, choice: CameraFollowChoice): Promise<CameraFollowRule>;
   /** The camera's follow socket: `PtzFollowMessage`s, the target's box at every detector step and the end. */
   ptzFollowSocketUrl(deviceId: string): string;
   /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
@@ -1594,8 +1595,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getCameraFollowRule(deviceId) {
       return call('GET devices/{id}/ptz/follow/rule', deviceId, undefined);
     },
-    setCameraFollowRule(deviceId, filterId) {
-      return call('PUT devices/{id}/ptz/follow/rule', deviceId, { filterId });
+    setCameraFollowRule(deviceId, choice) {
+      return call('PUT devices/{id}/ptz/follow/rule', deviceId, choice);
     },
     ptzFollowSocketUrl(deviceId) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/ptz/follow/stream`);

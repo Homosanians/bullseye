@@ -76,7 +76,7 @@ public class AutotrackRuleStarterTests
         }
 
         /// <summary>One change of track <paramref name="n"/> on <paramref name="camera"/>, fed to the ingest as the AI host sends it.</summary>
-        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false)
+        public void Track(string phase, int n, string label = "person", string? entered = null, string camera = "gate", bool ended = false, byte[]? ground = null)
         {
             DateTimeOffset now = Host.Time.GetUtcNow();
             Labels[TrackId(n)] = label;
@@ -90,7 +90,7 @@ public class AutotrackRuleStarterTests
                 StartUnixMs = Start.ToUnixTimeMilliseconds(),
                 EndUnixMs = ended ? now.ToUnixTimeMilliseconds() : 0,
                 BoxPath = ByteString.CopyFrom(BoxPathAt(0.6, 0.4, 0.7, 0.8)),
-                GroundPointPath = ByteString.CopyFrom([9]),
+                GroundPointPath = ByteString.CopyFrom(ground ?? [9]),
                 BestFrameAtUnixMs = Start.AddSeconds(1).ToUnixTimeMilliseconds(),
                 BestFrameJpeg = phase == "confirmed" ? ByteString.CopyFrom([0xff, 0xd8, 0xff, 0xe0, (byte)n]) : ByteString.Empty,
                 Model = "yolo11n",
@@ -969,7 +969,252 @@ public class AutotrackRuleStarterTests
         Assert.Empty(rig.Starter.Remembering);
     }
 
-    private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters, bool Covers = true, bool WaitingForReturn = false);
+    /// <summary>The gate with no filter's rule, its Follow automatically set to Everything, and an AI host that follows any track by its id.</summary>
+    private static async Task<Rig> EverythingRigAsync()
+    {
+        Rig rig = await RigAsync(withRule: false);
+        rig.Set(new() { ["autotrack.lost_after"] = 60 });
+        rig.Ai.FollowReply = request => request.Stop ? new FollowReply()
+            : request.TrackId.Length == 0 ? new FollowReply { Refused = "nothing_there" }
+            : new FollowReply { TrackId = request.TrackId, Label = rig.LabelOf(request.TrackId), Box = new FrameBox { X1 = 0.6f, Y1 = 0.4f, X2 = 0.7f, Y2 = 0.8f } };
+        using HttpResponseMessage set = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { everything = true });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        return rig;
+    }
+
+    [Fact]
+    public async Task Everything_starts_a_follow_on_any_object_of_the_camera_with_no_filter_and_no_zone()
+    {
+        await using Rig rig = await EverythingRigAsync();
+
+        // A car, in no zone: no filter would pass it ("Dune people" wants a person in Drive), Everything follows it.
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "a follow started");
+
+        AutotrackChangeModel started = rig.Last("started")!;
+        Assert.Equal((rig.TrackId(1), "everything", (string?)null, (string?)null), (started.TrackId, started.StartedBy, started.FilterId, started.FilterName));
+        Assert.Equal(PtzLeases.AutotrackPriority, rig.Host.Services.GetRequiredService<PtzLeases>().Current("gate")!.Priority);
+        AutotrackRuleFiring firing = rig.FiringsOf(1)[^1];
+        Assert.Equal((AutotrackRuleOutcome.Started, (string?)null), (firing.Outcome, firing.FilterId));
+
+        // Another camera's object never starts the gate's follow.
+        rig.Track("confirmed", 2, camera: "yard");
+        await rig.Starter.SettledAsync();
+        Assert.Empty(rig.FiringsOf(2));
+    }
+
+    /// <summary>A D8 ground-point path: version 1, then int32 ms and the point as uint16 fractions × 65535.</summary>
+    private static byte[] GroundAt(params (int Ms, double X, double Y)[] points)
+    {
+        byte[] bytes = new byte[1 + (points.Length * 8)];
+        bytes[0] = 1;
+        for (int i = 0; i < points.Length; i++)
+        {
+            Span<byte> span = bytes.AsSpan(1 + (i * 8));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span, points[i].Ms);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(span[4..], (ushort)Math.Round(points[i].X * 65535));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(span[6..], (ushort)Math.Round(points[i].Y * 65535));
+        }
+
+        return bytes;
+    }
+
+    [Fact]
+    public async Task Everything_never_starts_on_an_object_that_stands_still()
+    {
+        await using Rig rig = await EverythingRigAsync();
+
+        // A car that stands where it was confirmed (its ground point never travels): seen standing, as a filter's Moving condition reads it.
+        rig.Track("confirmed", 1, "vehicle", ground: GroundAt((0, 0.5, 0.8)));
+        rig.Track("updated", 1, "vehicle", Lawn, ground: GroundAt((2000, 0.5, 0.8), (4000, 0.501, 0.8)));
+        rig.Track("updated", 1, "vehicle", Drive, ground: GroundAt((6000, 0.5, 0.801)));
+
+        // A car that drives in: followed. Every change before it was handled.
+        rig.Track("confirmed", 2, "vehicle", ground: GroundAt((0, 0.2, 0.8)));
+        rig.Track("updated", 2, "vehicle", Lawn, ground: GroundAt((2000, 0.3, 0.8)));
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the moving car followed");
+
+        Assert.Equal(rig.TrackId(2), rig.Last("started")!.TrackId);
+        Assert.Empty(rig.FiringsOf(1));
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(1));
+    }
+
+    [Fact]
+    public async Task Everything_follows_a_parked_car_once_not_again_after_the_cooldown_and_the_return()
+    {
+        await using Rig rig = await EverythingRigAsync();
+        rig.Set(new() { ["autotrack.lost_after"] = 1, ["autotrack.cooldown"] = 5 });
+
+        // It drove in and parked: followed once, then lost (it sends no more boxes), and the camera goes back.
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+        await rig.UntilAsync(() => rig.Last("ended") is not null, "the follow ended", TimeSpan.FromMilliseconds(200));
+
+        // Back and past the cooldown: the parked car's changes start nothing; a new car's does.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(10));
+        rig.Track("updated", 1, "vehicle", Lawn);
+        rig.Track("updated", 1, "vehicle", Drive);
+        rig.Track("confirmed", 2, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started")!.TrackId == rig.TrackId(2), "the new car followed");
+
+        Assert.Single(rig.Ai.Follows, request => !request.Stop && request.TrackId == rig.TrackId(1));
+        Assert.Equal(2, rig.Changes.Count(change => change.State == "started"));
+    }
+
+    [Fact]
+    public async Task Everything_starts_on_the_person_when_a_car_and_a_person_are_both_in_view()
+    {
+        await using Rig rig = await EverythingRigAsync();
+
+        // A person holds the camera while both come into view: neither starts.
+        using (var move = new HttpRequestMessage(HttpMethod.Post, "api/v1/devices/gate/ptz/move") { Content = JsonContent.Create(new { pan = 0.5, tilt = 0, zoom = 0 }) })
+        {
+            move.Headers.Add("X-Bullseye-Ptz-Client", "tab-1");
+            using HttpResponseMessage moved = await rig.Client.SendAsync(move);
+            Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
+        }
+
+        await rig.FireAsync(1, "vehicle");
+        await rig.FireAsync(2);
+        Assert.Equal(AutotrackRuleOutcome.Busy, rig.FiringsOf(2)[^1].Outcome);
+        Assert.Null(rig.Last("started"));
+
+        // Their hold run out, the car's change comes first (a zone it walks into, which Everything does not look at): the person is followed.
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(16));
+        await rig.Starter.SettledAsync();
+        rig.Track("updated", 1, "vehicle", Lawn);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "a follow started");
+
+        Assert.Equal(rig.TrackId(2), rig.Last("started")!.TrackId);
+        Assert.DoesNotContain(rig.Ai.Follows, request => request.TrackId == rig.TrackId(1));
+    }
+
+    [Fact]
+    public async Task Everything_moves_a_followed_car_to_a_person_and_a_click_is_never_taken_over()
+    {
+        await using Rig rig = await EverythingRigAsync();
+        rig.Track("confirmed", 1, "vehicle");
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the car followed");
+
+        rig.Host.Time.Advance(AutotrackTargets.MinOnTarget + TimeSpan.FromSeconds(1));
+        await rig.FireAsync(2);
+        await rig.FireAsync(2);
+        await rig.UntilAsync(() => rig.Autotrack.State("gate").TrackId == rig.TrackId(2), "the follow moved to the person");
+        Assert.Equal((rig.TrackId(2), "everything"), (rig.Last("started")!.TrackId, rig.Last("started")!.StartedBy));
+
+        // A click on a car: Everything never takes it over, not even for a person.
+        rig.Labels["gate:clicked"] = "vehicle";
+        Func<FollowRequest, FollowReply> byId = rig.Ai.FollowReply!;
+        rig.Ai.FollowReply = request => request.TrackId.Length == 0 && !request.Stop
+            ? new FollowReply { TrackId = "gate:clicked", Label = "vehicle", Box = new FrameBox { X1 = 0.46f, Y1 = 0.4f, X2 = 0.54f, Y2 = 0.7f } }
+            : byId(request);
+        using (var click = new HttpRequestMessage(HttpMethod.Post, "api/v1/devices/gate/ptz/follow") { Content = JsonContent.Create(new { x = 0.5, y = 0.5 }) })
+        {
+            click.Headers.Add("X-Bullseye-Ptz-Client", "tab-1");
+            using HttpResponseMessage clicked = await rig.Client.SendAsync(click);
+            Assert.Equal(HttpStatusCode.OK, clicked.StatusCode);
+        }
+
+        await rig.UntilAsync(() => rig.Autotrack.State("gate").TrackId == "gate:clicked", "the click's target followed");
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(10));
+        await rig.FireAsync(3);
+        await rig.FireAsync(3);
+        Assert.Equal(("gate:clicked", "person"), (rig.Autotrack.State("gate").TrackId, rig.Autotrack.State("gate").StartedBy));
+        Assert.All(rig.FiringsOf(3), one => Assert.Equal(AutotrackRuleOutcome.Running, one.Outcome));
+    }
+
+    [Fact]
+    public async Task Off_after_Everything_starts_nothing_and_a_filter_chosen_then_still_starts_its_follows()
+    {
+        await using Rig rig = await EverythingRigAsync();
+        using (HttpResponseMessage off = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = (string?)null }))
+        {
+            CameraFollowRuleRead read = (await off.Content.ReadFromJsonAsync<CameraFollowRuleRead>())!;
+            Assert.Equal((HttpStatusCode.OK, false, (string?)null), (off.StatusCode, read.Everything, read.FilterId));
+        }
+
+        rig.Track("confirmed", 1, "vehicle");
+        rig.Track("confirmed", 2);
+        await rig.Starter.SettledAsync();
+
+        using (HttpResponseMessage set = await rig.Client.PutAsJsonAsync("api/v1/devices/gate/ptz/follow/rule", new { filterId = rig.Filter }))
+        {
+            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        }
+
+        // The filter's match starts the follow: the car and the person outside Drive, seen while Off, started nothing.
+        rig.Walk(3);
+        await rig.UntilAsync(() => rig.Last("started") is not null, "the filter's follow started");
+        Assert.Equal((rig.TrackId(3), "filter", rig.Filter), (rig.Last("started")!.TrackId, rig.Last("started")!.StartedBy, rig.Last("started")!.FilterId));
+        Assert.Empty(rig.FiringsOf(1));
+        Assert.Empty(rig.FiringsOf(2));
+        Assert.Single(rig.Changes, change => change.State == "started");
+    }
+
+    [Fact]
+    public async Task Everything_round_trips_through_the_follow_rule_route_and_never_stands_beside_a_filter()
+    {
+        await using Rig rig = await RigAsync();
+        FilterRuleStore rules = rig.Host.Services.GetRequiredService<FilterRuleStore>();
+        SettingsStore settings = rig.Host.Services.GetRequiredService<SettingsStore>();
+        const string Route = "api/v1/devices/gate/ptz/follow/rule";
+
+        CameraFollowRuleRead before = (await rig.Client.GetFromJsonAsync<CameraFollowRuleRead>(Route))!;
+        Assert.Equal((rig.Filter, false), (before.FilterId, before.Everything));
+
+        // Everything takes the filter's place: the rule goes, the camera's setting is on, and a read says so.
+        using (HttpResponseMessage set = await rig.Client.PutAsJsonAsync(Route, new { everything = true }))
+        {
+            CameraFollowRuleRead read = (await set.Content.ReadFromJsonAsync<CameraFollowRuleRead>())!;
+            Assert.Equal((HttpStatusCode.OK, true, (string?)null, (string?)null), (set.StatusCode, read.Everything, read.FilterId, read.RuleId));
+        }
+
+        Assert.DoesNotContain(rules.All(), one => one.Kind == FilterRuleKinds.PtzAutotrack);
+        Assert.True(settings.Resolve("gate").Settings.AutotrackFollowEverything);
+        Assert.True((await rig.Client.GetFromJsonAsync<CameraFollowRuleRead>(Route))!.Everything);
+
+        // A filter's own rules card cannot add a follow of the gate beside it.
+        using (HttpResponseMessage beside = await rig.AddRuleAsync(rig.Filter))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, beside.StatusCode);
+            Assert.Contains("Gate follows everything", await beside.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // A filter chosen: Everything goes off, the rule is back.
+        using (HttpResponseMessage chosen = await rig.Client.PutAsJsonAsync(Route, new { filterId = rig.Filter }))
+        {
+            CameraFollowRuleRead read = (await chosen.Content.ReadFromJsonAsync<CameraFollowRuleRead>())!;
+            Assert.Equal((rig.Filter, false), (read.FilterId, read.Everything));
+        }
+
+        Assert.False(settings.Resolve("gate").Settings.AutotrackFollowEverything);
+        Assert.Single(rules.Of(rig.Filter));
+
+        // Nor does the settings route switch Everything on beside the filter.
+        using (var patch = new HttpRequestMessage(HttpMethod.Patch, "api/v1/devices/gate/settings") { Content = JsonContent.Create(new { values = new Dictionary<string, object> { ["autotrack.follow_everything"] = true } }) })
+        {
+            using HttpResponseMessage refused = await rig.Client.SendAsync(patch);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Contains("Gate follows by Dune people", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // Both at once is no choice; a camera that may not follow is refused in the box's words.
+        using (HttpResponseMessage both = await rig.Client.PutAsJsonAsync(Route, new { filterId = rig.Filter, everything = true }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, both.StatusCode);
+        }
+
+        rig.Set(new() { ["autotrack.enabled"] = false });
+        using (HttpResponseMessage off = await rig.Client.PutAsJsonAsync(Route, new { everything = true }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, off.StatusCode);
+            Assert.Contains("Autotrack is off for Gate", await off.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        Assert.Single(rules.Of(rig.Filter));
+    }
+
+    private sealed record CameraFollowRuleRead(string? FilterId, string? FilterName, string? RuleId, bool On, List<Choice> Filters, bool Covers = true, bool WaitingForReturn = false, bool Everything = false);
 
     private sealed record Choice(string FilterId, string Name);
 }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Api;
@@ -323,6 +324,32 @@ public static class AutotrackApi
         return off is { } why
             ? Problems.Of(StatusCodes.Status409Conflict, Problems.AutotrackOff, why.title, why.detail, extensions: new Dictionary<string, object?> { ["reason"] = why.reason })
             : null;
+    }
+
+    /// <summary>
+    /// The one gate of a camera's follow choice (Everything and a filter's rule are never both on): the follow-rule route, the filter rules
+    /// routes and a camera's settings that switch Everything on each check and write under it, so two requests at once cannot leave both on. Held for a
+    /// check and a write or two, never across a wait on a camera.
+    /// </summary>
+    internal static readonly SemaphoreSlim FollowChoice = new(1, 1);
+
+    /// <summary>
+    /// <c>autotrack.follow_everything</c> on, through the settings, on a camera a filter's rule follows by, as the field's error; null otherwise. The camera's
+    /// Follow automatically is one select: Everything takes the filter's place there, never stands beside it.
+    /// </summary>
+    internal static FieldError? EverythingBesideFilter(Dictionary<string, JsonElement> values, string cameraId, CameraStore cameras, FilterRuleStore? rules, FilterStore? filters)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(cameras);
+        if (rules is null || !values.TryGetValue(SettingPaths.AutotrackFollowEverything, out JsonElement value) || value.ValueKind != JsonValueKind.True
+            || rules.All().FirstOrDefault(rule => rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal)) is not { } rule)
+        {
+            return null;
+        }
+
+        string camera = cameras.Find(cameraId)?.Name ?? cameraId;
+        string filter = filters?.Find(rule.FilterId)?.Name ?? "a filter";
+        return new FieldError(SettingPaths.AutotrackFollowEverything, $"{camera} follows by {filter}. Choose Everything in the camera's Follow automatically, which takes the filter's place.");
     }
 
     /// <summary>

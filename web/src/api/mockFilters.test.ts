@@ -213,7 +213,7 @@ test('the mock keeps a follow rule as the box does: a covered camera that may fo
   );
   expect(leftOut.errors?.[0]?.message).toMatch(/^This filter leaves out Yard/);
 
-  const card = await client.setCameraFollowRule('yard', yardPeople.id);
+  const card = await client.setCameraFollowRule('yard', { filterId: yardPeople.id });
   expect(card).toMatchObject({ filterId: yardPeople.id, filterName: 'Yard people', on: true });
   expect(card.filters.map((choice) => choice.name)).toContain('Yard people');
   expect(card.filters.map((choice) => choice.name)).not.toContain('Gate only');
@@ -224,7 +224,9 @@ test('the mock keeps a follow rule as the box does: a covered camera that may fo
 
   // A built-in is never offered and never takes the rule: its rules card is not drawn.
   expect(card.filters.map((choice) => choice.name)).not.toContain('Detections');
-  const builtIn = await problemOf(client.setCameraFollowRule('yard', FILTER_DETECTIONS_ID));
+  const builtIn = await problemOf(
+    client.setCameraFollowRule('yard', { filterId: FILTER_DETECTIONS_ID }),
+  );
   expect(builtIn.errors?.[0]?.message).toMatch(/^Detections is built in/);
 
   // The camera follows by one filter: another through the filter's route is refused; the card moves it.
@@ -237,9 +239,66 @@ test('the mock keeps a follow rule as the box does: a covered camera that may fo
       }),
     ),
   ).toMatchObject({ status: 409, type: PROBLEM_RULE_EXISTS });
-  await client.setCameraFollowRule('yard', anyone.id);
+  await client.setCameraFollowRule('yard', { filterId: anyone.id });
   expect(await client.listFilterRules(yardPeople.id)).toEqual([]);
   expect(await client.listFilterRules(anyone.id)).toHaveLength(1);
-  expect((await client.setCameraFollowRule('yard', null)).filterId).toBeNull();
+  expect((await client.setCameraFollowRule('yard', { filterId: null })).filterId).toBeNull();
   expect(await client.listFilterRules(anyone.id)).toEqual([]);
+});
+
+test('the mock keeps Everything as the box does: the camera setting in a filter rule place, never beside one', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const yardPeople = await client.createFilter({
+    name: 'Yard people',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'camera', include: ['yard'], leaveOut: [] }] },
+  });
+
+  // Autotrack off: refused in the camera's own words, nothing kept.
+  const off = await problemOf(
+    client.setCameraFollowRule('yard', { filterId: null, everything: true }),
+  );
+  expect(off.errors?.[0]?.message).toMatch(/^Autotrack is off for Yard\./);
+  expect((await client.getCameraFollowRule('yard')).everything).toBe(false);
+
+  await client.updateCameraSettings('yard', {
+    values: { 'autotrack.enabled': true, 'detection.enabled': true },
+  });
+  await client.setCameraFollowRule('yard', { filterId: yardPeople.id });
+
+  // Everything takes the filter's place: the rule goes, the camera's setting is on, and a read says so.
+  const everything = await client.setCameraFollowRule('yard', { filterId: null, everything: true });
+  expect(everything).toMatchObject({ everything: true, filterId: null, ruleId: null });
+  expect(await client.listFilterRules(yardPeople.id)).toEqual([]);
+  expect((await client.getCameraFollowRule('yard')).everything).toBe(true);
+  const stored = (await client.getCameraSettings('yard')).values.find(
+    (value) => value.path === 'autotrack.follow_everything',
+  );
+  expect(stored).toMatchObject({ value: true, source: 'camera' });
+
+  // A filter's own rules card cannot add a follow of the camera beside it.
+  const beside = await problemOf(
+    client.addFilterRule(yardPeople.id, { kind: 'ptz_autotrack', params: { camera_id: 'yard' } }),
+  );
+  expect(beside).toMatchObject({ status: 409, title: 'Yard follows everything' });
+
+  // Both at once is no choice; a filter chosen turns Everything off; so does Off.
+  expect(
+    (
+      await problemOf(
+        client.setCameraFollowRule('yard', { filterId: yardPeople.id, everything: true }),
+      )
+    ).status,
+  ).toBe(422);
+  const chosen = await client.setCameraFollowRule('yard', { filterId: yardPeople.id });
+  expect(chosen).toMatchObject({ everything: false, filterId: yardPeople.id });
+  await client.setCameraFollowRule('yard', { filterId: null, everything: true });
+  const none = await client.setCameraFollowRule('yard', { filterId: null });
+  expect(none).toMatchObject({ everything: false, filterId: null });
+  expect(
+    (await client.getCameraSettings('yard')).values.find(
+      (value) => value.path === 'autotrack.follow_everything',
+    )?.source,
+  ).not.toBe('camera');
 });

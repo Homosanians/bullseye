@@ -1050,7 +1050,8 @@ export function isPtzFollowState(value: unknown): value is PtzFollowState {
     isOneOf(['idle', 'following', 'lost'] as const, value.state) &&
     isNullable(isString)(value.trackId) &&
     isNullable(isString)(value.label) &&
-    (value.startedBy === null || isOneOf(['person', 'filter'] as const, value.startedBy)) &&
+    (value.startedBy === null ||
+      isOneOf(['person', 'filter', 'everything'] as const, value.startedBy)) &&
     isNullable(isString)(value.userName) &&
     isNullable(isIso)(value.startedAt) &&
     isNullable(isPtzFollowBox)(value.box) &&
@@ -1069,6 +1070,7 @@ export function isCameraFollowRule(value: unknown): value is CameraFollowRule {
     typeof value.on === 'boolean' &&
     typeof value.covers === 'boolean' &&
     typeof value.waitingForReturn === 'boolean' &&
+    typeof value.everything === 'boolean' &&
     Array.isArray(value.filters) &&
     value.filters.every(
       (choice: unknown) => isRecord(choice) && isString(choice.filterId) && isString(choice.name),
@@ -1098,7 +1100,7 @@ export function isAutotrackChange(value: unknown): value is AutotrackChange {
     isOneOf(['started', 'ended'] as const, value.state) &&
     isString(value.trackId) &&
     isString(value.label) &&
-    isOneOf(['person', 'filter'] as const, value.startedBy) &&
+    isOneOf(['person', 'filter', 'everything'] as const, value.startedBy) &&
     (value.reason === undefined || isString(value.reason)) &&
     (value.by === undefined || isString(value.by)) &&
     isIso(value.at) &&
