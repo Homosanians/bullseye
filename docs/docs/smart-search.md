@@ -11,8 +11,9 @@ it is there.
 
 Smart search runs on a box whose analysis worker can run it, and the module is off until you switch
 it on. It describes the objects that the box's own object detection tracks (people and vehicles), so
-detection must be on for the camera too. A box of the Recorder tier, with 4 GB of memory, leaves it
-off; see [Hardware](./hardware.md).
+detection must be on for the camera too. Smart search belongs to the Analysis tier and runs on the
+analysis worker's CPU, faster with an Intel or NVIDIA GPU; a box of the Recorder tier, with 4 GB of
+memory, only records and leaves it off. See [Hardware](./hardware.md).
 
 ## What it finds
 
@@ -100,6 +101,18 @@ A saved filter with either condition lists its results with their reasons on Sea
 filter's **Appearance** alone are listed newest first.
 
 Scenes have no attributes, so a scene is offered only for a sentence asked with no other condition.
+
+### Notifications
+
+A filter with an **Appearance** or **Described as** condition can notify you, like any other filter
+(its **Notify me**).
+
+- **The notice comes when the object's description arrives,** a few seconds after the object is
+  seen, since the description is read from the recording.
+- **Once per object.** A person or vehicle that matches is told once to each subscription, however
+  long it stays in view.
+- **Never twice for one object.** If the object's detection already notified that subscription, its
+  description does not notify again.
 
 ## What it cannot find
 

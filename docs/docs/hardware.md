@@ -15,13 +15,14 @@ The plan is one build for every machine. Features switch on according to what th
 | Tier | Hardware | What it is planned to add |
 | --- | --- | --- |
 | Recorder | An Intel mini PC (NUC class) with 4 GB of memory | Recording, live view, playback, the cameras' own events, alerts, search by filters |
-| Analysis | 8 GB of memory or more with an Intel GPU, or a separate machine | Motion and object detection on the server, face recognition, licence plates, attributes |
-| Search | A dedicated GPU, in the same machine or a separate one | Search across cameras by similarity, by photo and by free text |
+| Analysis | 8 GB of memory or more with an Intel GPU, or a separate machine | Motion and object detection on the server, face recognition, licence plates, [smart search](./smart-search.md) by colour, direction and sentence |
+| Search | A dedicated GPU, in the same machine or a separate one | Search across cameras by similarity and by photo |
 
 ## Rules the tiers follow
 
 - **Recording never decodes video**, on any tier. The recorder copies the camera's encoded video into files. This is why the Recorder tier can be a small machine.
 - **The Recorder tier runs no detection of its own.** It is planned to use the events the cameras themselves send.
+- **Smart search runs on the CPU of the analysis worker,** and uses an Intel or NVIDIA GPU when the worker has one. It needs no dedicated GPU.
 - **A feature the machine cannot carry stays off**, and the settings are planned to say why.
 - **Analysis and Search on a separate machine come later.** Until the multi-machine layout exists, a tier is one machine of the stated size.
 
