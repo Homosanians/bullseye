@@ -17,7 +17,9 @@ import {
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   SMART_SEARCH_LIMIT_MAX,
+  SMART_SEARCH_TEXT_MAX,
   type ApiRoutes,
+  type FilterCondition,
   type FieldError,
   type PHASE_1G_ROUTES,
   type ProblemDetails,
@@ -55,6 +57,8 @@ export interface SmartSearchMock {
   handlers: SmartSearchHandlers;
   /** `DELETE modules/smart_search/data`: everything the module made goes. */
   deleteAll(): void;
+  /** Its refusals of a saved filter's `attribute` or `describes` condition, as `FilterConditions.Check`'s. */
+  conditionErrors(condition: FilterCondition): FieldError[];
 }
 
 /** The longest sentence the mock's encoder reads; a longer one is refused. */
@@ -387,6 +391,38 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
 
   return {
     handlers,
+    conditionErrors: (condition) => {
+      if (condition.kind === 'attribute') {
+        const entry = VOCABULARY.find((one) => one.attribute === condition.attribute);
+        if (entry === undefined)
+          return [{ path: 'attribute', message: 'Give an attribute the box can tell apart.' }];
+        if (condition.values.length === 0)
+          return [{ path: 'values', message: 'Give 1 to 64 values.' }];
+        if (condition.values.some((value) => !entry.values.some((one) => one.value === value)))
+          return [{ path: 'values', message: 'Pick only values the box can tell apart for this.' }];
+        return [];
+      }
+      if (condition.kind !== 'describes') return [];
+      const text = condition.text;
+      if (text.trim() === '' || text.length > SMART_SEARCH_TEXT_MAX)
+        return [
+          {
+            path: 'text',
+            message: `Describe what to find in 1 to ${String(SMART_SEARCH_TEXT_MAX)} characters.`,
+          },
+        ];
+      // A saved sentence is read once (D11); with the worker away and no vector kept, it is refused.
+      if (!kept.has(sentenceKey(text)) && env.workerAway())
+        return [
+          {
+            path: 'text',
+            message:
+              'This sentence has not been read: the AI worker is away. Try again once it is back.',
+          },
+        ];
+      kept.add(sentenceKey(text));
+      return [];
+    },
     deleteAll: () => {
       objects = [];
       scenes = [];

@@ -18,3 +18,11 @@
 .card + .card {
   border-top: 1px solid var(--color-border);
 }
+
+/* An appearance's values: a row of toggle chips that wraps, as the Objects card's. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}

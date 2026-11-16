@@ -88,6 +88,11 @@ export interface FiltersEnv {
   waitingForReturn?: (cameraId: string) => boolean;
   /** Why a camera may not follow, in the box's words; null when it may (1k D13: a follow rule's camera). */
   followRefusal?: (cameraId: string) => string | null;
+  /**
+   * A module's refusals of one of its own conditions (1g Task 14: a sentence the worker could not
+   * read), each at a path inside the condition (`text`); none for a kind no module checks.
+   */
+  conditionErrors?: (condition: FilterCondition) => FieldError[];
 }
 
 const DAY_MS = 86_400_000;
@@ -620,6 +625,11 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       errors.push({
         path: 'conditions',
         message: `At most ${String(FILTER_CONDITIONS_MAX)} conditions.`,
+      });
+    else if (conditions)
+      conditions.all.forEach((condition, index) => {
+        for (const error of env.conditionErrors?.(condition) ?? [])
+          errors.push({ ...error, path: `conditions.all[${String(index)}].${error.path}` });
       });
     return errors;
   };

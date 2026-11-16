@@ -16,7 +16,7 @@ import { useModules } from './useModules';
  * feature they do not view (permissions layer 1: no Plate or List filter, and no reads asked, for a
  * user without plates).
  */
-function useViewedModules() {
+export function useViewedModules() {
   const all = useModules();
   const { me } = usePermissions();
   return useMemo(() => all.filter((module) => moduleViewed(me, module.id)), [all, me]);

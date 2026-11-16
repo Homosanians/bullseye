@@ -16,6 +16,7 @@ import { Sparkline } from '../../components/Sparkline';
 import { StatusDot, type StatusTone } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
 import { TimeChart, type ChartSeries } from '../../components/TimeChart';
+import { useModuleWords } from '../../modules/moduleWords';
 import { describeError } from '../errors';
 import { bytes, figure } from './systemWords';
 import styles from './system.module.css';
@@ -208,28 +209,9 @@ function ownValue(t: Translate, own: AiLoadFigure): string {
  * id while that catalog has none. Module keys come from the manifest, so they are not literals.
  */
 function useOwnLabel(module: string): (own: AiLoadFigure) => string {
-  const { i18n } = useTranslation('core');
-  const [, loaded] = useState(0);
-  useEffect(() => {
-    let current = true;
-    i18n.loadNamespaces(module).then(
-      () => {
-        if (current) loaded((n) => n + 1);
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [i18n, module]);
-  return (own) => {
-    // The page's language first, then English; a key the catalog lacks reads as the figure's id.
-    for (const language of [i18n.language, 'en']) {
-      const words: unknown = i18n.getResource(language, module, own.label);
-      if (typeof words === 'string' && words.length > 0) return words;
-    }
-    return own.id;
-  };
+  const words = useModuleWords([module]);
+  // A key the catalog lacks reads as the figure's id.
+  return (own) => words(module, own.label) ?? own.id;
 }
 
 /** The facts an open row adds to its cells. */

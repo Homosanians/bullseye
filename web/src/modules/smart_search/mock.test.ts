@@ -28,7 +28,8 @@ const smartSearch = async (api: ReturnType<typeof createApiClient>) =>
 
 test('?modules=smart_search turns it on in the demo', async () => {
   const off = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
-  expect(await smartSearch(off)).toMatchObject({ on: false, state: 'unavailable' });
+  // Its models are in the catalogue (to upload, as on the box), so it is off, not unavailable.
+  expect(await smartSearch(off)).toMatchObject({ on: false });
 
   expect(await smartSearch(await on())).toMatchObject({ on: true, state: 'on' });
 });

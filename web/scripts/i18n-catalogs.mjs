@@ -14,8 +14,11 @@ export const webRoot = resolve(import.meta.dirname, '..');
 export const localesRoot = resolve(webRoot, '..', 'locales');
 export const generatedFile = join(webRoot, 'src', 'i18n', 'generated', 'english.ts');
 
-/** A locale folder or namespace file name: letters, digits and dashes, nothing that walks a path. */
-const NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+/**
+ * A locale folder or namespace file name: letters, digits, dashes and underscores (a module's
+ * namespace is its id, `smart_search`), nothing that walks a path.
+ */
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 /** Every catalog under `locales/`: `{ [lang]: { [ns]: nested messages } }`, in name order. */
 export function readCatalogs(root = localesRoot) {
