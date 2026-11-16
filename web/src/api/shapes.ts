@@ -260,6 +260,7 @@ import {
   type ReplayValues,
   type TraceBox,
   type TraceRecord,
+  SMART_SEARCH_CHIP_KINDS,
   SMART_SEARCH_ITEM_KINDS,
   SMART_SEARCH_NOT_SEARCHED,
   SMART_SEARCH_REASON_KINDS,
@@ -3108,7 +3109,18 @@ export const isSmartSearchAnswer = (value: unknown): value is SmartSearchAnswer 
       isIso(one.to) &&
       isOneOf(SMART_SEARCH_NOT_SEARCHED, one.why),
   ) &&
-  (value.textNotRead === null || isOneOf(SMART_SEARCH_TEXT_NOT_READ, value.textNotRead));
+  (value.textNotRead === null || isOneOf(SMART_SEARCH_TEXT_NOT_READ, value.textNotRead)) &&
+  (value.chips === undefined ||
+    (Array.isArray(value.chips) &&
+      value.chips.every(
+        (chip) =>
+          isRecord(chip) &&
+          isOneOf(SMART_SEARCH_CHIP_KINDS, chip.kind) &&
+          isString(chip.phrase) &&
+          (chip.id === null || isString(chip.id)) &&
+          (chip.from === null || isIso(chip.from)) &&
+          (chip.to === null || isIso(chip.to)),
+      )));
 
 const isSmartSearchAttribute = (value: unknown): value is SmartSearchAttribute =>
   isRecord(value) &&

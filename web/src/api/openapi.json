@@ -22067,6 +22067,179 @@
           }
         }
       }
+    },
+    "/api/v1/smart-search/search": {
+      "post": {
+        "tags": [
+          "Smart search"
+        ],
+        "description": "The ranked search (D15): best first, each item with its reasons; the cameras and hours not searched are named.",
+        "operationId": "SmartSearchSearch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "filter",
+                  "text",
+                  "from",
+                  "to",
+                  "cameras",
+                  "types",
+                  "limit",
+                  "keep"
+                ],
+                "type": "object",
+                "properties": {
+                  "filter": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "text": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "from": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "to": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "cameras": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "types": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "limit": {
+                    "pattern": "^-?(?:0|[1-9]\\d*)$",
+                    "type": [
+                      "null",
+                      "integer",
+                      "string"
+                    ],
+                    "format": "int32"
+                  },
+                  "keep": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSearchAnswerModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -29420,6 +29593,177 @@
           }
         }
       },
+      "SmartSearchAnswerModel": {
+        "required": [
+          "items",
+          "notSearched",
+          "textNotRead",
+          "chips"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchItemModel"
+            }
+          },
+          "notSearched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchNotSearchedModel"
+            }
+          },
+          "textNotRead": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchChipModel"
+            }
+          }
+        }
+      },
+      "SmartSearchChipModel": {
+        "required": [
+          "kind",
+          "phrase",
+          "id",
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "phrase": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "SmartSearchItemModel": {
+        "required": [
+          "kind",
+          "id",
+          "cameraId",
+          "from",
+          "to",
+          "score",
+          "reasons"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "cameraId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SmartSearchReasonModel"
+            }
+          }
+        }
+      },
+      "SmartSearchNotSearchedModel": {
+        "required": [
+          "cameraId",
+          "from",
+          "to",
+          "why"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "SmartSearchReasonModel": {
+        "required": [
+          "kind",
+          "label",
+          "score",
+          "word"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "word": {
+            "type": "string"
+          }
+        }
+      },
       "StorageHealthModel": {
         "required": [
           "limitBytes",
@@ -31461,6 +31805,9 @@
     },
     {
       "name": "Licence plates"
+    },
+    {
+      "name": "Smart search"
     }
   ]
 }

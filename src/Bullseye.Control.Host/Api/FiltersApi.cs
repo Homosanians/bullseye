@@ -607,6 +607,7 @@ public static class FiltersApi
         }
 
         Principal viewer = context.Principal()!;
+        await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private, TextReadOf(context));
         // A module's conditions need its feature at view (permissions layer 1).
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
@@ -674,6 +675,7 @@ public static class FiltersApi
             return owned;
         }
 
+        await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context));
         // Conditions left out keep the stored ones (E2 review, add-only): a rename never turns a filter into every event.
         bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
@@ -1368,6 +1370,35 @@ public static class FiltersApi
     /// </summary>
     private static Func<string, bool> TextReadOf(HttpContext context) =>
         SmartSearch.FilterVectors.From(context.RequestServices) is { } vectors ? vectors.IsRead : _ => false;
+
+    /// <summary>
+    /// Reads every <c>describes</c> sentence of the conditions sent (1g D11), so a filter is refused only when the worker truly cannot read
+    /// it: kept sentences are not read again, and a worker that is away leaves the check to refuse. Conditions that cannot be read are left
+    /// to <see cref="Draft"/>.
+    /// </summary>
+    private static async Task ReadSentencesAsync(HttpContext context, FilterRequest request)
+    {
+        if (request.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } sent
+            || SmartSearch.SentenceReader.From(context.RequestServices) is not { } reader
+            || FilterConditions.FromJson(sent.GetRawText()) is not { } conditions)
+        {
+            return;
+        }
+
+        foreach (string text in Sentences(conditions.All).Distinct(StringComparer.Ordinal))
+        {
+            await reader.ReadAsync(text, context.RequestAborted).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The texts of the <c>describes</c> conditions, those inside an any-of too.</summary>
+    internal static IEnumerable<string> Sentences(IEnumerable<FilterCondition> conditions) =>
+        conditions.SelectMany(condition => condition switch
+        {
+            DescribesCondition describes => [describes.Text],
+            AnyOfCondition anyOf => anyOf.Groups.SelectMany(Sentences),
+            _ => [],
+        });
 
     /// <summary>The filter as sent: its name, visibility (left out: <paramref name="visibility"/>) and conditions, with every problem at its field.</summary>
     private static (string? Name, FilterVisibility? Visibility, FilterConditions? Conditions, List<FieldError> Errors) Draft(FilterRequest request, FilterVisibility visibility,
