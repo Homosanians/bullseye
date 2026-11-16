@@ -674,6 +674,13 @@ public sealed class ModelLibraryTests : IDisposable
         SendItem[] fakes = [.. library.ToSend().Where(item => item.Name.StartsWith("fake-plate-", StringComparison.Ordinal))];
         Assert.Equal(["plate_detect", "plate_ocr"], fakes.Select(item => item.Task).Order(StringComparer.Ordinal));
         Assert.All(fakes, item => Assert.Null(item.Path));
+
+        // 1g Task 17: smart search's two tasks too, for its e2e; the module still starts off.
+        Bullseye.Control.Domain.Modules.ModuleManifest smartSearch = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("smart_search")!;
+        Assert.True(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, smartSearch));
+        SendItem[] towers = [.. library.ToSend().Where(item => item.Name.StartsWith("fake-embed-", StringComparison.Ordinal))];
+        Assert.Equal(["image_embed", "text_embed"], towers.Select(item => item.Task).Order(StringComparer.Ordinal));
+        Assert.All(towers, item => Assert.Null(item.Path));
     }
 
     // ---- Helpers ----
