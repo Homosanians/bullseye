@@ -390,7 +390,8 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     /// <summary>
     /// A walked moment's answer was written (D18): the camera's interval scenes made before the job was queued (before its run started)
-    /// that start in the moment's slot, [moment, moment + interval), go with their vectors, and the index drops them. Scenes of events,
+    /// that start in the moment's slot, [moment, moment + interval) and before the camera's newest scene then (its live moment), go with
+    /// their vectors, and the index drops them. Scenes of events,
     /// motion or a picture change stay, with their event links.
     /// </summary>
     private void ReplaceWalked(SceneStore scenes, Tier2QueuedJob job)
@@ -400,8 +401,21 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
+        // The slot ends at the camera's live moment as it was when the run started (its newest scene then): the walk stopped before it,
+        // and a live scene the slot would reach is never taken.
         DateTimeOffset moment = job.Moments[0];
-        IReadOnlyList<string> gone = scenes.DeleteIntervalScenesIn(job.CameraId, moment, moment + interval, job.Enqueued);
+        DateTimeOffset end = moment + interval;
+        if (scenes.NewestStart(job.CameraId, job.Enqueued) is { } live && live < end)
+        {
+            end = live;
+        }
+
+        if (end <= moment)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> gone = scenes.DeleteIntervalScenesIn(job.CameraId, moment, end, job.Enqueued);
         if (gone.Count == 0)
         {
             return;

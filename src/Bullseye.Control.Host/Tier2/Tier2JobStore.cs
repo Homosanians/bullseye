@@ -180,6 +180,20 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     /// <summary>True while any job waits or runs.</summary>
     public bool Any() => Scalar("SELECT EXISTS (SELECT 1 FROM tier2_jobs);") == 1;
 
+    /// <summary>
+    /// The latest moment of a live scene job (no object, not a re-index's) of the module on the camera still queued or running; null when
+    /// there is none (1g Task 12: a re-index's walk stops before it, across restarts).
+    /// </summary>
+    public DateTimeOffset? LatestLiveScene(string cameraId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(module);
+        long latest = Scalar(
+            "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass <> $reindex;",
+            ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex));
+        return latest < 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(latest);
+    }
+
     /// <summary>Marks a job running and returns it; null when it is gone (purged meanwhile).</summary>
     public Tier2QueuedJob? Claim(string id) =>
         database.Write((connection, transaction) =>

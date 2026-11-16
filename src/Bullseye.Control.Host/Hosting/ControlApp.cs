@@ -1011,6 +1011,9 @@ public static class ControlApp
                 Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
                 Picture = (camera, cancellation) => services.GetRequiredService<IAiHost>().PictureAsync(camera, cancellation),
                 Bus = services.GetRequiredService<IEventBus>(),
+                // 1g Task 12: the camera's newest scene bounds a re-index's walk, after a restart too.
+                NewestScene = (module, camera) => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
+                    .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.NewestStart(camera),
             };
             ObjectStore objects = services.GetRequiredService<ObjectStore>();
             objects.ItemStarted = scheduler.ItemStarted;

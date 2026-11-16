@@ -74,7 +74,7 @@ public sealed class SmartSearchReindexTests : IDisposable
             SceneChanged = AppearanceIngest.RefreshScene(_index, NullLogger.Instance),
             SceneExtendOf = (_, _) => 0.95,
         };
-        _scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers) { Cameras = () => [Camera] };
+        _scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers) { Cameras = () => [Camera], NewestScene = (_, camera) => _scenes.NewestStart(camera) };
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
         var grants = new ReadGrants(keys, _logs.Time, new NoAudit(), _meter);
@@ -135,6 +135,7 @@ public sealed class SmartSearchReindexTests : IDisposable
         Scene earlier = OldScene(Hour.AddMinutes(-10), 0);
         Scene gone = OldScene(Hour.AddMinutes(5), 1);
         Scene held = OldScene(Hour.AddMinutes(40), 2);
+        Scene live = LiveScene();
         Scene eventScene = OldScene(Hour.AddMinutes(41), 3, SceneTriggers.Event);
         FootageFrom(Hour.AddMinutes(30));
         Assert.Contains(_index.Query(Ask(Unit(2), "1")), hit => hit.OwnerId == held.Id); // the index is built
@@ -152,6 +153,7 @@ public sealed class SmartSearchReindexTests : IDisposable
         Assert.Empty(_embeddings.ForOwner("scene", held.Id));
         Assert.NotNull(_scenes.Find(earlier.Id));
         Assert.NotNull(_scenes.Find(eventScene.Id)); // an event's scene is never replaced
+        Assert.NotNull(_scenes.Find(live.Id));
         List<Scene> rebuilt = [.. Scenes().Where(scene => scene.ModelVersion == "2")];
         Assert.Equal([.. Enumerable.Range(6, 6).Select(step => Hour.AddMinutes(5 * step))], rebuilt.Select(scene => scene.From));
 
@@ -165,6 +167,7 @@ public sealed class SmartSearchReindexTests : IDisposable
     public async Task A_walked_moment_whose_answer_holds_no_scene_keeps_its_scene_and_is_counted_unchanged()
     {
         Scene held = OldScene(Hour.AddMinutes(40), 2);
+        LiveScene();
         _runner.SceneEmpty = true;
 
         ReindexRun run = _reindex.Start(Camera, _module, Hour.AddMinutes(40), Hour.AddMinutes(45), Admin);
@@ -234,6 +237,7 @@ public sealed class SmartSearchReindexTests : IDisposable
         _runner.SameVector = true;
         _runner.RefuseOnce = Hour.AddMinutes(20);
         Scene old = OldScene(Hour.AddMinutes(25), 4, version: "2");
+        LiveScene();
 
         ReindexRun run = _reindex.Start(Camera, _module, Hour, Hour.AddHours(1), Admin);
         for (int i = 0; i < 40 && _jobs.Any(); i++)
@@ -250,7 +254,38 @@ public sealed class SmartSearchReindexTests : IDisposable
         Assert.Null(_scenes.Find(old.Id));
         Assert.Equal(
             [(Hour, Hour.AddMinutes(20)), (Hour.AddMinutes(25), Hour.AddMinutes(55))],
-            Scenes().Select(scene => (scene.From, scene.To)));
+            Scenes().Where(scene => scene.ModelVersion == "2").Select(scene => (scene.From, scene.To)));
+    }
+
+    [Fact]
+    public async Task The_last_walked_slot_never_takes_the_live_scene_it_reaches()
+    {
+        // The camera's live moment is 52 minutes in: the walk stops at 50, whose slot reaches 55, but the live scene stays.
+        Scene old = OldScene(Hour.AddMinutes(50), 2);
+        Scene live = OldScene(Hour.AddMinutes(52), 3);
+
+        ReindexRun run = _reindex.Start(Camera, _module, Hour.AddMinutes(45), Hour.AddHours(1), Admin);
+        await DrainAsync();
+
+        Assert.Equal(2, _reindex.Find(run.Id)!.Done);
+        Assert.Null(_scenes.Find(old.Id));
+        Assert.NotNull(_scenes.Find(live.Id));
+    }
+
+    [Fact]
+    public void After_a_restart_the_walk_stops_before_the_live_scene_job_still_queued()
+    {
+        DateTimeOffset queued = LogsHarness.Start.AddMinutes(-3);
+        _jobs.Enqueue(null, Camera, _module, Tier2Classes.Detection, queued, queued.AddMilliseconds(1), [queued]);
+        var restarted = new SceneScheduler(ModuleRegistry.Builtin().All, _jobs, _settings, new SceneJobOrigins(), _logs.Time, _logs.Loggers)
+        {
+            NewestScene = (_, camera) => _scenes.NewestStart(camera),
+        };
+
+        IReadOnlyList<SceneMoment> walked = restarted.Walk(_module, Camera, queued.AddHours(-1), LogsHarness.Start);
+
+        Assert.Equal(12, walked.Count);
+        Assert.True(walked.Max(moment => moment.At) < queued);
     }
 
     [Fact]
@@ -388,6 +423,9 @@ public sealed class SmartSearchReindexTests : IDisposable
             AppearanceIngest.DirectionModel, AppearanceIngest.DirectionModelVersion, """{"attribute":"direction","value":"left"}""", 1, "direction:left", null,
             Hour.AddMinutes(10).AddSeconds(20), _logs.Time.GetUtcNow())));
     }
+
+    /// <summary>The camera's live scene, a minute ago: the walk and its replacing stop before it.</summary>
+    private Scene LiveScene() => OldScene(LogsHarness.Start.AddMinutes(-1), 7);
 
     /// <summary>A scene made at its moment (before any run), a minute long.</summary>
     private Scene OldScene(DateTimeOffset at, int axis, string trigger = SceneTriggers.Interval, string version = "1")

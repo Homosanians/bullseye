@@ -255,6 +255,21 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
+    /// The start of the camera's newest scene, of those made before <paramref name="madeBefore"/> when given; null when there is none
+    /// (1g Task 12: the live moment a re-index's walk and its replacing stop before).
+    /// </summary>
+    public DateTimeOffset? NewestStart(string cameraId, DateTimeOffset? madeBefore = null)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT max(from_ms) FROM smart_search_scenes WHERE camera_id = $camera AND ($made IS NULL OR created_ms < $made);";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$made", madeBefore is { } made ? made.ToUnixTimeMilliseconds() : (object)DBNull.Value);
+        return command.ExecuteScalar() is long start ? DateTimeOffset.FromUnixTimeMilliseconds(start) : null;
+    }
+
+    /// <summary>
     /// The scenes' vectors by camera, UTC hour of their start, model and version, with when the newest scene of each was made (1g D18): the
     /// re-index's count of hours on an older model.
     /// </summary>

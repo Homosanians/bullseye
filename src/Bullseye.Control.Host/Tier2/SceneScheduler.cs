@@ -98,6 +98,12 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     /// <summary>A camera's effective settings. Without it, the settings store's.</summary>
     public Func<string, EffectiveSettings>? SettingsOf { get; init; }
 
+    /// <summary>
+    /// The start of the camera's newest scene of a module, by module id and camera; null when it has none (the module's scene store).
+    /// Without it, only the queue and this process are asked for the live moment.
+    /// </summary>
+    public Func<string, string, DateTimeOffset?>? NewestScene { get; init; }
+
     /// <summary>Where the motion episodes' ends are heard. Without it, none.</summary>
     public IEventBus? Bus { get; init; }
 
@@ -136,9 +142,14 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     /// <summary>
     /// The interval moments a re-index walks again (1g D18): for the module, on <paramref name="cameraId"/> (every camera of
     /// <see cref="Cameras"/> when null) where its switch is on, one moment every interval setting from <paramref name="from"/> while
-    /// before <paramref name="to"/>, not after now and before the camera's last scene this scheduler queued, so a walked moment and a
-    /// live one never overlap; none on a camera whose interval is 0. Queues nothing and keeps nothing: the caller queues them. May be
-    /// called from any thread.
+    /// before <paramref name="to"/>, not after now and before the camera's live moment (<see cref="LiveMoment"/>), so a walked moment
+    /// and a live one never overlap, after a restart too; none on a camera whose interval is 0. Queues nothing and keeps nothing: the
+    /// caller queues them. May be called from any thread.
+    /// <para>
+    /// Known and accepted: a walked moment that is retried (refused, failed) is answered after the moments behind it. It then extends
+    /// only the scene of the moment before it, and the moment after it never extends across it, so no scene spans a moment not yet read;
+    /// but the slot's scenes stay split where the retry came.
+    /// </para>
     /// </summary>
     public IReadOnlyList<SceneMoment> Walk(string module, string? cameraId, DateTimeOffset from, DateTimeOffset to)
     {
@@ -158,7 +169,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
             }
 
             DateTimeOffset end = now < to ? now.AddTicks(1) : to;
-            if (_lastQueued.TryGetValue((camera, module), out DateTimeOffset live) && live < end)
+            if (LiveMoment(camera, module) is { } live && live < end)
             {
                 end = live;
             }
@@ -170,6 +181,24 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
         }
 
         return moments;
+    }
+
+    /// <summary>
+    /// The camera's live moment for the module, from what outlasts a restart as well as what this process queued: the latest of the last
+    /// scene this scheduler queued, the latest live scene job still in the queue, and the start of the camera's newest scene
+    /// (<see cref="NewestScene"/>; a walk always stays before it, so it is the live path's). Null when there is none.
+    /// </summary>
+    public DateTimeOffset? LiveMoment(string cameraId, string module)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(module);
+        DateTimeOffset?[] known =
+        [
+            _lastQueued.TryGetValue((cameraId, module), out DateTimeOffset queued) ? queued : null,
+            _queue.LatestLiveScene(cameraId, module),
+            NewestScene?.Invoke(module, cameraId),
+        ];
+        return known.Max();
     }
 
     /// <summary>Queues the scenes of every trigger taken so far, in order, then of every camera's tick that is due.</summary>
