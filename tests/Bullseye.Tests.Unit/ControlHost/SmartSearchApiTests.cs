@@ -199,6 +199,26 @@ public sealed class SmartSearchApiTests
     }
 
     [Fact]
+    public async Task An_object_item_carries_its_label_and_its_events_type_and_a_scene_neither()
+    {
+        (ControlHostFixture host, Worker _) = await StartAsync("gate", "dune");
+        await using (host)
+        {
+            Track(host, "gate", At(host, 30), crops: [Near(0, 0.5)]);
+            Scene(host, "dune", At(host, 50), At(host, 20), Near(0, 0.5));
+            await host.SignInAsync();
+
+            JsonElement answer = await SearchAsync(host.Client, new { text = Walk });
+
+            JsonElement[] items = [.. answer.GetProperty("items").EnumerateArray()];
+            JsonElement person = Assert.Single(items, item => item.GetProperty("kind").GetString() == "event");
+            Assert.Equal(("person", "server_analytics.person"), (person.GetProperty("label").GetString(), person.GetProperty("type").GetString()));
+            JsonElement scene = Assert.Single(items, item => item.GetProperty("kind").GetString() == "scene");
+            Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (scene.GetProperty("label").ValueKind, scene.GetProperty("type").ValueKind));
+        }
+    }
+
+    [Fact]
     public async Task The_same_walk_is_found_by_upper_color_red()
     {
         (ControlHostFixture host, Worker _) = await StartAsync("gate", "yard");

@@ -29911,6 +29911,18 @@
             "items": {
               "$ref": "#/components/schemas/SmartSearchReasonModel"
             }
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -1,4 +1,5 @@
 import type { FeedShow } from '../../api/types';
+import type { ModuleSearch } from '../../modules/searchFilters';
 import { ZoneClock } from '../zoneClock';
 import { timeOfDayOf, type TimeOfDay } from './timeOfDay';
 
@@ -48,18 +49,63 @@ export interface EventSearchState {
    */
   text?: string;
   lists?: string[];
+  /**
+   * A sentence of what to find (1g Task 13, `describe=`), ranked by a module's results, and the
+   * phrases of it the user kept in it rather than as chips (`keep=`). Kept in the address like the
+   * others, asked only while a module that ranks it is on.
+   */
+  describe?: string;
+  keep?: string[];
 }
 
 /** The modules' part of a search: none asks nothing. */
-export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists'>) =>
-  (state.text ?? '') !== '' || (state.lists ?? []).length > 0;
+export const asksModules = (state: Pick<EventSearchState, 'text' | 'lists' | 'describe'>) =>
+  (state.text ?? '') !== '' || (state.lists ?? []).length > 0 || (state.describe ?? '') !== '';
 
 /** A search without the modules' part. */
 export function withoutModules(state: EventSearchState): EventSearchState {
   const rest = { ...state };
   delete rest.text;
   delete rest.lists;
+  delete rest.describe;
+  delete rest.keep;
   return rest;
+}
+
+/** The search with only those fields of the modules' part that a module that is on asks. */
+export function withModuleFields(
+  state: EventSearchState,
+  fields: ReadonlySet<keyof ModuleSearch>,
+): EventSearchState {
+  const asked = moduleSearchOf(state);
+  const kept: ModuleSearch = Object.fromEntries(
+    Object.entries(asked).filter(([field]) => fields.has(field as keyof ModuleSearch)),
+  );
+  return withModuleSearch(state, kept);
+}
+
+/** The modules' part of a search, as their filters and ranked results take it. */
+export function moduleSearchOf(state: EventSearchState): ModuleSearch {
+  return {
+    ...(state.text === undefined ? {} : { text: state.text }),
+    ...(state.lists === undefined ? {} : { lists: state.lists }),
+    ...(state.describe === undefined ? {} : { describe: state.describe }),
+    ...(state.keep === undefined ? {} : { keep: state.keep }),
+  };
+}
+
+/** The search with the modules' part as they changed it: what asks nothing is left out. */
+export function withModuleSearch(state: EventSearchState, next: ModuleSearch): EventSearchState {
+  const describe = next.describe ?? '';
+  return {
+    ...withoutModules(state),
+    ...(next.text === undefined || next.text === '' ? {} : { text: next.text }),
+    ...(next.lists === undefined || next.lists.length === 0 ? {} : { lists: [...next.lists] }),
+    ...(describe === '' ? {} : { describe }),
+    ...(describe === '' || next.keep === undefined || next.keep.length === 0
+      ? {}
+      : { keep: [...next.keep] }),
+  };
 }
 
 /** Nothing can match: every event type or every camera was cleared. */
@@ -149,6 +195,12 @@ export function conditionsOf(
   if (text !== '') events.text = text;
   const lists = unique(params.getAll('list'));
   if (lists.length > 0) events.lists = lists;
+  const describe = params.get('describe')?.trim() ?? '';
+  if (describe !== '') {
+    events.describe = describe;
+    const keep = unique(params.getAll('keep'));
+    if (keep.length > 0) events.keep = keep;
+  }
   return events;
 }
 
@@ -198,6 +250,10 @@ export function writeConditions(
   if (events.none === true) query.append('type', 'none');
   if (events.text !== undefined && events.text !== '') query.set('text', events.text);
   for (const list of events.lists ?? []) query.append('list', list);
+  if (events.describe !== undefined && events.describe !== '') {
+    query.set('describe', events.describe);
+    for (const phrase of events.keep ?? []) query.append('keep', phrase);
+  }
 }
 
 /** The instants a preset means now, in `zone`: today and yesterday are days of the box. */

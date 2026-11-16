@@ -36,11 +36,15 @@ public sealed record SmartSearchReasonModel(string Kind, string Label, double Sc
 /// <summary>
 /// One item: a tracked object, by its detection event (its read folded in, D4), or a scene. <paramref name="Score"/> is left out of an
 /// unranked item: the answer of the other conditions alone (no sentence asked or read), which is newest first, not best first.
+/// <paramref name="Label"/> is the object's label (<c>person</c>) and <paramref name="Type"/> its event's <c>source.kind</c>
+/// (<c>server_analytics.person</c>), so a result reads as any other result of that event (add-only, Task 13); both null for a scene.
 /// </summary>
 public sealed record SmartSearchItemModel(
     string Kind, string Id, string CameraId, DateTimeOffset From, DateTimeOffset To,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? Score,
-    IReadOnlyList<SmartSearchReasonModel> Reasons);
+    IReadOnlyList<SmartSearchReasonModel> Reasons,
+    string? Label = null,
+    string? Type = null);
 
 /// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c> or <c>not_indexed</c>.</summary>
 public sealed record SmartSearchNotSearchedModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Why);
@@ -788,7 +792,11 @@ public static class SmartSearchApi
                 }
             }
 
-            return new SmartSearchItemModel(EventItem, owner.EventId ?? read, owner.CameraId, owner.From, owner.To, describes?.Score, reasons);
+            // The result is the object's own event: its label and its event's source and kind, as any result of that event reads.
+            string id = owner.EventId ?? read;
+            string? label = _objects.Find(owner.Id)?.Label;
+            string? type = _events.Find(id) is { } detection ? $"{detection.Source}.{detection.Kind}" : null;
+            return new SmartSearchItemModel(EventItem, id, owner.CameraId, owner.From, owner.To, describes?.Score, reasons, label, type);
         }
     }
 }

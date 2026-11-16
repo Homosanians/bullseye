@@ -31,3 +31,69 @@
 .sentence {
   align-self: stretch;
 }
+
+/* ---------- Search's description and ranked results (1g Task 13) ---------- */
+
+/* The description field and its (i), on one line in the filter column. */
+.describe {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.describeField {
+  flex: 1;
+  min-width: 0;
+}
+
+.ranked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* The words lifted out of the sentence, each a removable chip. */
+.rankedChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* "Best matches first" after the count, muted: the order is said once, above the list. */
+.rankedOrder {
+  margin-left: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+.reasonText {
+  min-width: 0;
+}
+
+.reasonList {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+/* The spans not searched, under the list: a small heading and one line each. */
+.notSearched {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.notSearchedTitle {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.notSearchedList {
+  margin: 0;
+  padding-left: var(--space-4);
+}

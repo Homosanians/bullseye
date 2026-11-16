@@ -16,6 +16,8 @@ const SCANNED = [
   'screens/search/QuickPlayer.tsx',
   'screens/search/ResultRow.tsx',
   'screens/search/EventResults.tsx',
+  'screens/search/ResultCard.tsx',
+  'modules/smart_search',
 ];
 
 function sources(path: string): string[] {

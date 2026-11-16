@@ -5377,6 +5377,13 @@ export interface SmartSearchItem {
    */
   score?: number;
   reasons: SmartSearchReason[];
+  /**
+   * Add-only (Task 13): the object's label (`person`) and its event's `<source>.<kind>`
+   * (`server_analytics.person`), so the result reads as any result of that event; null for a scene,
+   * absent from an older box.
+   */
+  label?: string | null;
+  type?: string | null;
 }
 
 export interface SmartSearchNotSearched {

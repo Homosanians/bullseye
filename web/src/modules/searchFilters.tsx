@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { EventHit, ModuleInfo } from '../api/types';
+import type { EventHit, ModuleInfo, SavedFilter } from '../api/types';
 import { isModuleOn } from './useModules';
 
 /*
@@ -18,12 +18,16 @@ import { isModuleOn } from './useModules';
  * box reads them as the conditions a saved filter holds (`text_match`, `list_match`).
  */
 
-/** What the modules' search filters ask: a read's text and the lists a read is on. */
+/** What the modules' search filters ask: a read's text, the lists a read is on, and a sentence. */
 export interface ModuleSearch {
   /** `?` one character, `*` any run; the box also finds similar characters, and one character off without a wildcard. */
   text?: string;
   /** List ids: a read on any of them. */
   lists?: readonly string[];
+  /** A sentence of what to find ("a man in a red jacket"), ranked by a module's results (`RANKED`). */
+  describe?: string;
+  /** Phrases of the sentence the user kept in it: words its module would otherwise lift into chips. */
+  keep?: readonly string[];
 }
 
 export interface SearchFilterProps {
@@ -38,6 +42,8 @@ export interface SearchFilterProps {
  */
 export interface SearchFilterSpec {
   Filter: ComponentType<SearchFilterProps>;
+  /** The fields of `ModuleSearch` it asks: each is sent, and kept in the search, only while a module that asks it is on. */
+  fields: readonly (keyof ModuleSearch)[];
 }
 
 /** What a module's `searchFilters.tsx` exports. */
@@ -69,6 +75,56 @@ export interface ReadsModule {
   };
 }
 
+/** The search's other words, as the ranked results ask them: the time, the cameras, the kinds and the filter. */
+export interface RankedQuery {
+  from?: string;
+  to: string;
+  cameras: readonly string[];
+  types: readonly string[];
+  /** The saved filter shown: its conditions run before the ranking. */
+  filter?: string;
+}
+
+export interface RankedResultsProps {
+  search: ModuleSearch;
+  onSearchChange: (next: ModuleSearch) => void;
+  query: RankedQuery;
+  /** A phone's rows, or the wider screen's grid. */
+  view: 'list' | 'grid';
+  cameraName: (id: string) => string;
+  /** The user may play recordings. */
+  mayPlay: boolean;
+  /** The result playing in the player pane. */
+  selectedId: string | null;
+  onOpen: (hit: EventHit) => void;
+  /** The results as shown, best first: the player's previous and next, and the selection, follow them. */
+  onShown: (results: readonly RankedHit[]) => void;
+}
+
+/**
+ * A ranked result as the player and its details show it: its hit, and for a result of the module's
+ * own that is no detector's event (a scene), What and Length in the module's words.
+ */
+export interface RankedHit {
+  hit: EventHit;
+  what?: string;
+  length?: string;
+  /** What the player plays, when not the whole of `hit` (a scene longer than a clip, from its start). */
+  play?: EventHit;
+}
+
+/**
+ * A module's ranked results (1g Task 13): what a module whose search ranks (a sentence, a filter's
+ * attributes) shows in place of the newest-first results while `asks` holds. Its `Results` reads
+ * the module's own route and draws one result per object, best first, with why each is there.
+ */
+export interface RankedModule {
+  RANKED: {
+    asks: (search: ModuleSearch, filter: SavedFilter | null) => boolean;
+    Results: ComponentType<RankedResultsProps>;
+  };
+}
+
 const folderOf = (file: string) => /^\.\/([^/]+)\//.exec(file)?.[1];
 
 const byFolder = <T,>(files: Readonly<Record<string, T>>) =>
@@ -83,6 +139,7 @@ const FILTER_FILES = byFolder(
   import.meta.glob<SearchFiltersModule>('./*/searchFilters.tsx', { eager: true }),
 );
 const READ_FILES = byFolder(import.meta.glob<ReadsModule>('./*/reads.tsx', { eager: true }));
+const RANKED_FILES = byFolder(import.meta.glob<RankedModule>('./*/ranked.tsx', { eager: true }));
 
 export interface PlacedSearchFilter {
   module: string;
@@ -121,6 +178,20 @@ export function readsOn(
     .flatMap((module) => {
       const read = files.get(module.id)?.READ;
       return read === undefined ? [] : [{ module: module.id, read }];
+    });
+}
+
+/** The ranked results of the modules that are on, by module id. */
+export function rankedOn(
+  modules: readonly ModuleInfo[],
+  files: ReadonlyMap<string, RankedModule> = RANKED_FILES,
+): { module: string; ranked: RankedModule['RANKED'] }[] {
+  return modules
+    .filter((module) => isModuleOn(modules, module.id))
+    .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .flatMap((module) => {
+      const ranked = files.get(module.id)?.RANKED;
+      return ranked === undefined ? [] : [{ module: module.id, ranked }];
     });
 }
 

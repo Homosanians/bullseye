@@ -13,7 +13,19 @@ import styles from './events.module.css';
  * download are the player's own buttons. `full` false: the alert's actions alone (the phone's sheet,
  * whose title and first line already say the rest).
  */
-export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; full: boolean }) {
+export function EventDetails({
+  hit,
+  full,
+  what,
+  length,
+}: {
+  hit: EventHit;
+  clock: ZoneClock;
+  full: boolean;
+  /** What and Length in the words of the module that listed a result of its own (a scene), in place of the event's. */
+  what?: string;
+  length?: string;
+}) {
   const { event, details } = hit;
   // A module's read event says its confidence in words, in its read (no percentage).
   const owned = useModuleOwns(event.source, event.kind);
@@ -30,12 +42,12 @@ export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; f
     {
       key: 'length',
       label: 'Length',
-      value: durationWords(start, event.end === null ? null : Date.parse(event.end)),
+      value: length ?? durationWords(start, event.end === null ? null : Date.parse(event.end)),
     },
     {
       key: 'what',
       label: 'What',
-      value: tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
+      value: what ?? (tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`),
     },
     ...(alert === null
       ? []

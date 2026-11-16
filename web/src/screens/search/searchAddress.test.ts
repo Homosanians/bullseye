@@ -1,8 +1,26 @@
 import { expect, test } from 'vitest';
 import { eventsHref } from '../events/eventsAddress';
-import { parseSearch, rangeOf, type EventSearchState } from './searchAddress';
+import { parseSearch, rangeOf, withoutModules, type EventSearchState } from './searchAddress';
 
 const DEFAULTS: EventSearchState = { range: '24h', cameras: [], sources: [], types: [] };
+
+test('a sentence and the phrases kept in it live in the address, and go with the modules part', () => {
+  const state: EventSearchState = {
+    ...DEFAULTS,
+    describe: 'red jacket yesterday',
+    keep: ['yesterday'],
+  };
+  const href = eventsHref('all', state);
+  const query = new URLSearchParams(href.split('?')[1]);
+  expect(query.get('describe')).toBe('red jacket yesterday');
+  expect(query.getAll('keep')).toEqual(['yesterday']);
+  const back = parseSearch(href.split('?')[1] ?? '').events;
+  expect(back).toMatchObject({ describe: 'red jacket yesterday', keep: ['yesterday'] });
+  expect(withoutModules(back)).not.toHaveProperty('describe');
+  expect(withoutModules(back)).not.toHaveProperty('keep');
+  // A phrase kept means nothing without its sentence.
+  expect(parseSearch('keep=yesterday').events).not.toHaveProperty('keep');
+});
 // Search's old addresses are read here; the Events page writes them now (`eventsHref`).
 const queryOf = (href: string) => href.slice(href.indexOf('?') + 1);
 
