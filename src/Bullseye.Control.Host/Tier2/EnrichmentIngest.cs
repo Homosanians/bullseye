@@ -27,7 +27,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// reads better (higher confidence); its data is the read's <c>text</c> (with text), <c>confidence</c>, <c>lists</c> (the lists of the module
 /// its text is on, by <see cref="ListMatcher"/>, with the identity that matched each in <c>listIdentities</c>; matched again on every better
 /// read, a low read's included: the truth is recorded, and the notice path refuses a low one), <c>enrichmentId</c>, <c>objectId</c>, and
-/// <c>low</c> when low. A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
+/// <c>low</c> when low. A read whose value says <c>"calibrated": false</c> (its reader's gate is not yet calibrated on real plates) is
+/// stored and searchable at its own confidence, but matches no list and its event says <c>uncalibrated</c>: it never alerts. A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
 /// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention (Q5).</item>
 /// </list>
@@ -39,7 +40,8 @@ public sealed class EnrichmentIngest : ITier2Results
     public const string TextData = Domain.Filters.TextMatchCondition.DataKey, ConfidenceData = "confidence", ListsData = Domain.Filters.ListMatchCondition.DataKey,
         EnrichmentData = Domain.Filters.TextMatchCondition.ReadKey,
         ObjectData = Domain.Filters.FilterEvent.ObjectKey, LowData = "low", ModelData = "model", ModelVersionData = "modelVersion",
-        ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey;
+        ListIdentitiesData = Domain.Filters.ListMatchCondition.IdentitiesKey, ListsQuietData = Domain.Filters.ListMatchCondition.QuietKey,
+        UncalibratedData = "uncalibrated";
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -174,8 +176,12 @@ public sealed class EnrichmentIngest : ITier2Results
             ControlLog.EnrichmentRead(_logger, _module.Id, redacted, row.CameraId, chosen.Confidence ?? 0, low ? " (low)" : string.Empty);
         }
 
-        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex);
+        Event(row, chosen, reads[best].Text, low, reindex: job.Klass == Tier2Classes.Reindex, Uncalibrated(reads[best].Value));
     }
+
+    /// <summary>Whether a read's value says its reader's gate is uncalibrated (<c>"calibrated": false</c>).</summary>
+    private static bool Uncalibrated(string value) =>
+        JsonNode.Parse(value) is JsonObject read && read["calibrated"] is JsonValue flag && flag.TryGetValue(out bool calibrated) && !calibrated;
 
     /// <summary>Writes the rows: added, or for a re-index the object's reads replaced. False when the object is gone (its crops went with it).</summary>
     private bool StoreRows(Tier2QueuedJob job, string objectId, List<Enrichment> rows)
@@ -196,15 +202,15 @@ public sealed class EnrichmentIngest : ITier2Results
     /// of two answers at once the better one stays. A re-index (<paramref name="reindex"/>) always rewrites it, since the read it named
     /// is gone, and its list matches are marked quiet: a re-read of old footage alerts nobody.
     /// </summary>
-    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
+    private void Event(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
     {
         lock (_eventGate)
         {
-            EventLocked(row, read, text, low, reindex);
+            EventLocked(row, read, text, low, reindex, uncalibrated);
         }
     }
 
-    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex)
+    private void EventLocked(ObjectRow row, Enrichment read, string? text, bool low, bool reindex, bool uncalibrated)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -212,7 +218,8 @@ public sealed class EnrichmentIngest : ITier2Results
             return;
         }
 
-        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
+        // An uncalibrated read matches no list: neither a filter's list condition nor a list notice may fire on it.
+        IReadOnlyList<ListMatch> matched = text is not null && Lists is not null && !uncalibrated ? ListMatcher.Match(text, Lists.Entries(_module.Id)) : [];
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfidenceData] = (read.Confidence ?? 0).ToString("0.000", CultureInfo.InvariantCulture),
@@ -239,6 +246,11 @@ public sealed class EnrichmentIngest : ITier2Results
         if (low)
         {
             data[LowData] = "true";
+        }
+
+        if (uncalibrated)
+        {
+            data[UncalibratedData] = "true";
         }
 
         string id = EventIdOf(_module.Id, row.Id);

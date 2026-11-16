@@ -146,19 +146,19 @@ public sealed class PlateReaderChoiceTests
             Assert.Equal("mn-car", value.RootElement.GetProperty("format").GetString());
             Assert.Equal("cyrillic", value.RootElement.GetProperty("script").GetString());
 
-            // Who decided is recorded, and that its gate is uncalibrated: kept and searchable, held below any confidence setting, so it
-            // never makes a watch-list match or a notice.
+            // Who decided is recorded, and that its gate is uncalibrated: the control host then matches it to no list and sends no notice.
             Assert.Equal("easyocr-cyrillic-g2", value.RootElement.GetProperty("reader").GetString());
             Assert.Equal("1", value.RootElement.GetProperty("readerVersion").GetString());
             Assert.False(value.RootElement.GetProperty("calibrated").GetBoolean());
         }
 
-        Assert.Equal(PlateTier2Family.UnknownFormatConfidence, finding.Confidence);
+        // Its confidence is the reader's own (the lowest character's, 0.9 here), never held down.
+        Assert.Equal(0.9, finding.Confidence, 2);
 
         Assert.Equal(1, mongolian.Reads);
         Tier2Conclusion concluded = Assert.Single(models.Conclude([finding, finding]));
         Assert.Equal(finding.ValueJson, concluded.ValueJson);
-        Assert.True(concluded.Confidence <= PlateTier2Family.UnknownFormatConfidence);
+        Assert.Equal(finding.Confidence, concluded.Confidence, 6);
         // The job's model stays the finder's and the fixed-slot reader's, so installing the Cyrillic reader makes no Russian read stale.
         Assert.Equal("finder+fake-plate-ocr", models.Model);
     }

@@ -526,7 +526,8 @@ public sealed partial class NotificationDispatcher
         BoxEvent e = change.Event;
         if (Lists is null || e.CameraId is not { } camera
             || change.Phase == EventPhase.Updated && !change.NewFacts.Contains(Tier2.EnrichmentIngest.EnrichmentData) && !change.NewFacts.Contains(ListMatchCondition.DataKey)
-            || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true" || e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
+            || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.LowData) == "true" || e.Data.GetValueOrDefault(Tier2.EnrichmentIngest.UncalibratedData) == "true"
+            || e.Data.GetValueOrDefault(ListMatchCondition.QuietKey) == "true")
         {
             return null;
         }

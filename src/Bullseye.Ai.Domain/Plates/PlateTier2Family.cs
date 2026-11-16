@@ -181,11 +181,11 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format or its reader's gate is
-    /// uncalibrated (kept and searchable, never a watch-list match or a notice).
+    /// A decoded read's confidence as stored: its own, held below any confidence setting when it fits no format. A read of an
+    /// uncalibrated reader keeps its own (the truth); its value's <c>"calibrated": false</c> keeps it from every list match and notice.
     /// </summary>
-    private static double Stored(PlateDecoded decoded, double confidence, PlateDecider? decider) =>
-        decoded.Format is null || decider is { Calibrated: false } ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
+    private static double Stored(PlateDecoded decoded, double confidence) =>
+        decoded.Format is null ? Math.Min(confidence, UnknownFormatConfidence) : confidence;
 
     private sealed class Models(PlateStages stages, IReadOnlyList<PlateFormat> formats) : ITier2Models
     {
@@ -227,7 +227,7 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence, decider), plate.Rect);
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), Stored(decoded, decoded.Read.Confidence), plate.Rect);
             _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider));
             return [finding];
         }
@@ -278,7 +278,7 @@ public sealed class PlateTier2Family : ITier2Family
                 .OrderByDescending(each => each.Read.Value.Read.Text == text)
                 .ThenByDescending(each => each.Read.Value.Read.Confidence)
                 .First();
-            return [new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence, chosen.Decider))];
+            return [new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), Stored(chosen.Value, voted.Confidence))];
         }
 
         /// <summary>
