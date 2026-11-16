@@ -388,7 +388,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
     }
 
     /// <summary>The handler as the box makes it again after a restart: the same databases, nothing in memory.</summary>
-    private MaskChangeHandler Restarted(Func<string, bool>? moduleOn = null) =>
+    private MaskChangeHandler Restarted(Func<string, bool>? moduleOn = null, Func<string, PictureSizes?>? sizes = null) =>
         new(_appearance, _harness.Database, _masks.Set, _harness.Time, _harness.Loggers)
         {
             Scenes = _scenes,
@@ -396,7 +396,70 @@ public sealed class MaskChangeHandlerTests : IDisposable
             Reindex = _reindex,
             ModuleOn = moduleOn ?? (_ => _on),
             Cameras = () => [Camera],
+            Sizes = sizes,
         };
+
+    [Fact]
+    public void A_camera_with_masks_whose_stream_sizes_are_not_known_yet_waits_for_them()
+    {
+        // A 4:3 sub on a 16:9 main: the box at 0.90 to 1.00 is embedded as 0.80 to 1.00, which the mask at 0.82 to 0.88 touches.
+        string edge = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.9f, 0.3f, 1f, 0.7f));
+        Answer(edge, Unit(0), "red");
+        PictureSizes? known = null;
+        _masks.Changed -= _handler.Changed;
+        _handler.Dispose();
+        using MaskChangeHandler waiting = Restarted(sizes: _ => known);
+        _masks.Changed += waiting.Changed;
+
+        DrawMask([new ZonePoint(0.82, 0), new ZonePoint(0.88, 0), new ZonePoint(0.88, 1), new ZonePoint(0.82, 1)]);
+        waiting.ProcessPending();
+
+        Assert.True(waiting.HasFailures);
+        Assert.Single(_embeddings.ForOwner("object", edge));
+        using (MaskChangeHandler other = Restarted())
+        {
+            Assert.Equal(1, other.CatchUp());
+        }
+
+        known = new PictureSizes(640, 480, 1920, 1080);
+        waiting.ProcessPending();
+
+        Assert.False(waiting.HasFailures);
+        Assert.Empty(_embeddings.ForOwner("object", edge));
+        Assert.Single(_reindex.List());
+    }
+
+    [Fact]
+    public void Answers_made_with_the_masks_being_handled_lead_to_no_second_handling()
+    {
+        string under = Person(B.AddMinutes(10), bestAfterMs: 0, (0, 0.1f, 0.3f, 0.3f, 0.7f));
+        string clear = Person(B.AddMinutes(20), bestAfterMs: 0, (0, 0.6f, 0.3f, 0.8f, 0.7f));
+        Answer(under, Unit(0), "red");
+        _masks.Changed -= _handler.Changed;
+        _handler.Dispose();
+        int handlings = 0;
+        MaskChangeHandler? handler = null;
+        handler = Restarted(moduleOn: _ =>
+        {
+            // The run's answers (and others made with the new masks) come in while the change is still being handled.
+            handlings++;
+            Answer(clear, Unit(1), "blue");
+            return true;
+        });
+        using MaskChangeHandler handling = handler;
+        _masks.Changed += handling.Changed;
+
+        DrawMask(LeftHalf);
+        handling.ProcessPending();
+        Answer(clear, Unit(2), "blue");
+        handling.ProcessPending();
+
+        Assert.Equal(1, handlings);
+        ReindexRun run = Assert.Single(_reindex.List());
+        Assert.NotEqual(ReindexJobs.Cancelled, run.State);
+        using MaskChangeHandler other = Restarted();
+        Assert.Equal(0, other.CatchUp());
+    }
 
     private static readonly IReadOnlyList<ZonePoint> RightBand = [new(0.8, 0), new(1, 0), new(1, 1), new(0.8, 1)];
 

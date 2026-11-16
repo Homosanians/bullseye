@@ -55,6 +55,8 @@ public sealed class MaskChangeHandler : BackgroundService
     private readonly Channel<string> _changed = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Lock _gate = new();
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _handling = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _marked = new(StringComparer.Ordinal);
     private Dictionary<string, MaskChangeState>? _states;
 
     /// <param name="objects">The module's ingest: it clears an object's rows and its event, and says when an object answer is stored.</param>
@@ -174,9 +176,32 @@ public sealed class MaskChangeHandler : BackgroundService
     public MaskChange Handle(string cameraId)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
-        MaskChangeState state = StateOf(cameraId);
         PrivacyMaskSet set = _masks(cameraId);
+        string[] marked;
+        MaskChangeState state;
+        lock (_gate)
+        {
+            // Answers made with the masks being handled now (the run's own among them) are what this handling expects: never dirty.
+            _handling[cameraId] = set.Revision;
+            marked = _marked.TryGetValue(cameraId, out HashSet<string>? revisions) ? [.. revisions] : [];
+            state = StateOf(cameraId);
+        }
 
+        try
+        {
+            return Handle(cameraId, set, state, marked);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _handling.Remove(cameraId);
+            }
+        }
+    }
+
+    private MaskChange Handle(string cameraId, PrivacyMaskSet set, MaskChangeState state, string[] marked)
+    {
         // Scenes of other masks go whatever else is due: one made under a revision handled in between is caught here.
         IReadOnlyList<Scene> scenes = Scenes?.DeleteOtherMasks(cameraId, set.Revision) ?? [];
         if (scenes.Count > 0)
@@ -184,19 +209,42 @@ public sealed class MaskChangeHandler : BackgroundService
             DropFromIndex(SceneOwner, [.. scenes.Select(scene => scene.Id)]);
         }
 
-        if (state.Revision == set.Revision && state.Dirty == 0)
+        // Dirty: answers were stored with masks that are neither those handled nor those now (a change and a change back while this
+        // waited). Answers with the masks now are not: they hide what the masks hide. After a restart the revisions are not known, the
+        // count is: then dirty.
+        bool dirty = marked.Length > 0 ? marked.Any(revision => revision != set.Revision) : state.Dirty > 0;
+        if (state.Revision == set.Revision && !dirty)
         {
+            if (state.Dirty > 0)
+            {
+                Record(cameraId, set, state, state.RunId, marked);
+            }
+
             return new MaskChange(cameraId, [.. scenes.Select(scene => scene.Id)], [], null);
         }
 
         IReadOnlyList<IReadOnlyList<ZonePoint>> changed = ChangedArea(state.Masks, set.Masks);
-        if (state.Dirty > 0)
+        if (dirty)
         {
             // Answers were stored with masks never handled here: whatever the masks now hide may be in them.
             changed = [.. changed, .. set.Masks.Where(mask => !changed.Any(mask.SequenceEqual))];
         }
 
-        List<string> cleared = [.. Objects(cameraId, set.Masks, changed, Sizes?.Invoke(cameraId)).Where(_objects.Clear)];
+        PictureSizes? sizes = Sizes?.Invoke(cameraId);
+        if (changed.Count > 0 && Sizes is not null && sizes is null)
+        {
+            // Boxes and masks are laid as the AI host lays them, which needs the streams' sizes (not known before the media link's first
+            // word): the camera waits, as after a failure, and is never recorded as handled with one aspect taken for both.
+            lock (_gate)
+            {
+                _failed.Add(cameraId);
+            }
+
+            ControlLog.MaskChangeNotHandled(_logger, cameraId, "StreamSizesUnknown");
+            return new MaskChange(cameraId, [.. scenes.Select(scene => scene.Id)], [], null);
+        }
+
+        List<string> cleared = [.. Objects(cameraId, set.Masks, changed, sizes).Where(_objects.Clear)];
         DateTimeOffset? earliest = EarliestTrack(cameraId);
         foreach (Scene scene in scenes)
         {
@@ -219,12 +267,7 @@ public sealed class MaskChangeHandler : BackgroundService
             run = reindex.Start(cameraId, _objects.ModuleId, from, now, new GrantRequester(null, null, null));
         }
 
-        lock (_gate)
-        {
-            long dirty = _store.Handled(cameraId, set.Revision, set.Masks, run?.Id ?? state.RunId, state.Dirty);
-            States()[cameraId] = new MaskChangeState(set.Revision, set.Masks, dirty, run?.Id ?? state.RunId);
-        }
-
+        Record(cameraId, set, state, run?.Id ?? state.RunId, marked);
         if (scenes.Count > 0 || cleared.Count > 0 || run is not null)
         {
             ControlLog.MaskChangeHandled(_logger, cameraId, scenes.Count, cleared.Count, run is not null);
@@ -288,7 +331,20 @@ public sealed class MaskChangeHandler : BackgroundService
             lock (_gate)
             {
                 MaskChangeState state = StateOf(cameraId);
-                if (state.Revision == maskRevision)
+                if (state.Revision == maskRevision
+                    || (_handling.TryGetValue(cameraId, out string? handling) && handling == maskRevision))
+                {
+                    return;
+                }
+
+                // Each revision is counted once: the answers of a change still waiting to be handled cost one write, not one each.
+                if (!_marked.TryGetValue(cameraId, out HashSet<string>? marked))
+                {
+                    marked = new HashSet<string>(StringComparer.Ordinal);
+                    _marked[cameraId] = marked;
+                }
+
+                if (!marked.Add(maskRevision))
                 {
                     return;
                 }
@@ -304,6 +360,27 @@ public sealed class MaskChangeHandler : BackgroundService
 #pragma warning restore CA1031
         {
             ControlLog.MaskChangeNotHandled(_logger, cameraId, error.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Records the camera as handled with these masks and the run named; the dirty count goes back to 0 unless an answer was marked
+    /// meanwhile, and the revisions marked before the handling began are forgotten.
+    /// </summary>
+    private void Record(string cameraId, PrivacyMaskSet set, MaskChangeState state, string? runId, string[] marked)
+    {
+        lock (_gate)
+        {
+            long dirty = _store.Handled(cameraId, set.Revision, set.Masks, runId, state.Dirty);
+            States()[cameraId] = new MaskChangeState(set.Revision, set.Masks, dirty, runId);
+            if (_marked.TryGetValue(cameraId, out HashSet<string>? held))
+            {
+                held.ExceptWith(marked);
+                if (held.Count == 0)
+                {
+                    _marked.Remove(cameraId);
+                }
+            }
         }
     }
 
