@@ -36,10 +36,38 @@ async function renderWith(on: readonly string[], installed: readonly string[]) {
   return { writes };
 }
 
+/** A model's row in the library: the table row whose name cell says it. */
 async function card(name: string) {
   const library = await screen.findByRole('region', { name: 'Models' });
-  return within(library).findByRole('region', { name });
+  return waitFor(() => {
+    const row = within(library)
+      .getAllByRole('row')
+      .find((each) => within(each).queryByText(name, { exact: true }) !== null);
+    if (!row) throw new Error(`no row for ${name}`);
+    return row;
+  });
 }
+
+test('the library lists the models by what they are for: Object detection, then each module under its own name', async () => {
+  await renderWith(['analysis.smart_search', 'analysis.plates'], []);
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await card('siglip2-b16-224-image');
+  await card('oim-v9t-384');
+  const tables = within(library)
+    .getAllByRole('table')
+    .map((table) => table.getAttribute('aria-label'));
+  expect(tables[0]).toBe('Object detection');
+  expect(tables.slice(1).sort()).toEqual(['Licence plates', 'Smart search']);
+  for (const name of tables.slice(1)) {
+    expect(within(library).getByRole('heading', { name: name ?? '' })).toBeInTheDocument();
+  }
+  // Each model is in its own group's list.
+  const plates = within(library).getByRole('table', { name: 'Licence plates' });
+  expect(within(plates).getByText('oim-v9t-384')).toBeInTheDocument();
+  expect(within(plates).queryByText('siglip2-b16-224-image')).toBeNull();
+  // A module's own output format is no word of the core's: the line says its version alone.
+  expect(plates).not.toHaveTextContent('plate-yolo-e2e');
+});
 
 const SMART_SEARCH = [
   'siglip2-b16-224-image',

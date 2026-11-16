@@ -84,6 +84,8 @@ export interface TableProps<Row> {
     render: (row: Row) => ReactNode;
     /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
     label?: (row: Row) => string;
+    /** The chevron's whole name in the screen's own words (a translated screen); `label` is then unused. */
+    name?: (row: Row) => string;
     /**
      * The details stay as wide as the table's visible box and do not scroll sideways with a table
      * wider than its box (a camera's flow paths under a wide figures table). Default: they span
@@ -156,6 +158,8 @@ interface BodyRowProps<Row> {
   detailsId?: string;
   /** What the chevron's name calls the row. */
   chevronLabel?: string;
+  /** The chevron's whole name, when the screen gives it. */
+  chevronName?: string;
   details?: ReactNode;
   /** Stable for the table's life, like `onSelect`. */
   onToggle?: (key: string) => void;
@@ -172,6 +176,7 @@ function BodyRowView<Row>({
   open = false,
   detailsId,
   chevronLabel,
+  chevronName,
   details,
   onToggle,
 }: BodyRowProps<Row>) {
@@ -235,7 +240,7 @@ function BodyRowView<Row>({
                   className={cx(styles.chevron, open && styles.chevronOpen)}
                   aria-expanded={open}
                   aria-controls={open ? detailsId : undefined}
-                  aria-label={`Show details for ${chevronLabel ?? rowId}`}
+                  aria-label={chevronName ?? `Show details for ${chevronLabel ?? rowId}`}
                   onClick={() => {
                     onToggle?.(rowId);
                   }}
@@ -450,7 +455,10 @@ export function Table<Row>({
         <tbody>
           {rows.map((row) => {
             const key = rowKey(row);
-            const first = expansion && !expansion.label ? columns[0]?.render(row) : undefined;
+            const first =
+              expansion && !expansion.label && !expansion.name
+                ? columns[0]?.render(row)
+                : undefined;
             const chevronLabel = expansion
               ? (expansion.label?.(row) ?? (typeof first === 'string' ? first : key))
               : undefined;
@@ -470,6 +478,7 @@ export function Table<Row>({
                 }
                 details={expansion?.openKey === key ? expansion.render(row) : undefined}
                 chevronLabel={chevronLabel}
+                chevronName={expansion?.name?.(row)}
                 onToggle={toggle}
               />
             );

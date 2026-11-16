@@ -1,41 +1,71 @@
-/* Settings › Intelligence › Models (1d Task 18b): a card per model, as many to a row as fit. */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: var(--space-4);
-}
-
-.tile {
+/* Settings › Intelligence › Models: a table row per model, in a group per use. */
+.group {
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
+}
+
+/* The first read: a row's place each, never words (README rule 24). */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A row's main action: the progress on its button and Stop beside it share the line. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+/* What a row opens onto: its facts, the AI host's refusal, Remove. */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  max-width: 40rem;
+  padding-block: var(--space-2);
+  white-space: normal;
+}
+
+/* The groups, one under the other; measured, so a narrow page stacks its rows. */
+.lists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+/* A row with no room for five columns: the name and its use, a muted line, then the action, as the
+   Cameras page's phone list. */
+.stackedCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-2);
+  white-space: normal;
+}
+
+.stackedHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-.task {
-  margin: 0;
-  color: var(--color-text-secondary);
+.stackedName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-/* The licence under the facts, at the card's width: its words often run to a sentence. */
-.licence {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 0;
-}
-
-.licenceLabel {
-  color: var(--color-text-secondary);
-}
-
-/* The card's actions sit at its foot, whatever its facts' height. */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: auto;
+.muted {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
 }
 
 .form {

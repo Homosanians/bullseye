@@ -382,6 +382,25 @@ test('the chevron says whether the row is open', async () => {
   expect(onToggle).toHaveBeenCalledWith('gate');
 });
 
+test("the chevron takes the screen's own whole name for it, as a translated screen gives it", () => {
+  render(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      expansion={{
+        openKey: null,
+        onToggle: () => undefined,
+        name: (camera) => `Détails de ${camera.name}`,
+        render: () => null,
+      }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Détails de Gate' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Show details/ })).not.toBeInTheDocument();
+});
+
 test('a table without expansion has no chevrons', () => {
   render(<Table label="Cameras" columns={COLUMNS} rows={CAMERAS} rowKey={(camera) => camera.id} />);
   expect(screen.queryByRole('button', { name: /Show details/ })).not.toBeInTheDocument();
