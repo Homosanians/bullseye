@@ -11,8 +11,8 @@ public sealed record AiLoadFigureNow(string Id, string Label, string Unit, strin
 
 /// <summary>
 /// One row of the AI load: the detector (<paramref name="Kind"/> <c>detector</c>) or a module (<c>module</c>). <paramref name="State"/> is
-/// <c>active</c> (working now), <c>loaded</c> (models in memory, no work now), <c>idle</c> (nothing loaded), <c>failed</c> (cut off or its
-/// model refused) or <c>stuck</c> (a job that does not return), null while the AI host is away. CPU and accelerator are seconds of work a
+/// <c>active</c> (working now), <c>loaded</c> (models in memory, no work now), <c>idle</c> (nothing loaded: the detector's model unloads
+/// after its idle minutes and loads again at the next motion), <c>failed</c> (a module cut off, or the detector's model refused) or <c>stuck</c> (a job that does not return), null while the AI host is away. CPU and accelerator are seconds of work a
 /// minute; <paramref name="RateUnit"/> says what <paramref name="RatePerSecond"/> counts (<c>frames</c> or <c>jobs</c>). Null: not measured
 /// (the first sample after a start has no rates yet).
 /// </summary>
@@ -148,11 +148,15 @@ public sealed class AiLoadBuilder
             skippedRate = Round(capped * perMinute);
         }
 
-        double[] inference = [.. ai.Cameras.Where(camera => camera.InferenceMs > 0).Select(camera => camera.InferenceMs)];
+        // A frame's time only while frames are analysed: each camera keeps its last frame's, which is not now's once the detector is quiet.
+        double[] inference = rate > 0 ? [.. ai.Cameras.Where(camera => camera.InferenceMs > 0).Select(camera => camera.InferenceMs)] : [];
         double? frameMs = inference.Length > 0 ? Round(inference.Average()) : null;
+
+        // Failed only when the model asked for was refused. A model unloaded after its idle minutes loads again at the next motion: idle.
+        bool refused = ai.Models.Any(model => model.Name == ai.Model && model.Refused.Length > 0);
         string state = rate > 0 ? "active"
+            : refused ? "failed"
             : ai.ModelLoaded ? "loaded"
-            : ai.Cameras.Any(camera => camera.RateInForce > 0) && ai.Model.Length > 0 ? "failed"
             : "idle";
         double? skipped = skippedBusy is null ? null : skippedBusy + skippedRate;
         Keep(values, Detector, cpu, accelerator, null, rate, skipped, null, null, frameMs, null, null, (skippedBusy, skippedRate));
