@@ -102,8 +102,16 @@ test("an object's attributes carry their words, and the vocabulary its values", 
     expect.objectContaining({ attribute: 'lower_color', value: 'black', word: 'good' }),
   );
   const vocabulary = await api.getSmartSearchVocabulary();
-  expect(vocabulary.items.find((entry) => entry.attribute === 'bag')?.values).toContainEqual({
-    value: 'shoulder_bag',
-    word: 'shoulder bag',
+  // Only what the box ships (`attributes.json`), and the probability Strong asks.
+  expect(vocabulary.items.map((entry) => entry.attribute)).toEqual([
+    'upper_color',
+    'lower_color',
+    'color',
+    'direction',
+  ]);
+  expect(vocabulary.items.find((entry) => entry.attribute === 'direction')?.values).toContainEqual({
+    value: 'towards',
+    word: 'towards',
   });
+  expect(vocabulary.attributeStrong).toBe(0.8);
 });

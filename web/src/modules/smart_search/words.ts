@@ -6,13 +6,12 @@ import type { ConditionWords } from '../conditions';
  * Smart search's words for its attributes, their values and its two filter conditions (1g D5, D13,
  * D14), from its own catalog (`locales/<lang>/smart_search.json`). The vocabulary's codes
  * (`upper_color`, `long_sleeve`) are never shown: each has its words here, and a code a newer box
- * sends that this app does not know yet reads as the box's own word for it.
+ * sends that this app does not know yet reads as the box's own word for it. The box ships the
+ * attributes of `attributes.json` (Task 1 trimmed D5); the words of the rest of D5 are kept under
+ * `reserved` in the catalog, for when a model reads them, and no screen offers them before.
  */
 
 export type SmartSearchT = TFunction<'smart_search'>;
-
-/** The least confidence a "strong only" appearance asks (D13: strong is 0.8 and above). */
-export const STRONG_CONFIDENCE = 0.8;
 
 /** An attribute's name ("Top colour"); null for one this app has no words for. */
 export function attributeName(t: SmartSearchT, attribute: string): string | null {
@@ -22,17 +21,17 @@ export function attributeName(t: SmartSearchT, attribute: string): string | null
     case 'lower_color':
       return t('attributes.lowerColor');
     case 'upper_type':
-      return t('attributes.upperType');
+      return t('reserved.attributes.upperType');
     case 'lower_type':
-      return t('attributes.lowerType');
+      return t('reserved.attributes.lowerType');
     case 'bag':
-      return t('attributes.bag');
+      return t('reserved.attributes.bag');
     case 'hat':
-      return t('attributes.hat');
+      return t('reserved.attributes.hat');
     case 'color':
       return t('attributes.color');
     case 'type':
-      return t('attributes.type');
+      return t('reserved.attributes.type');
     case 'direction':
       return t('attributes.direction');
     default:
@@ -43,9 +42,9 @@ export function attributeName(t: SmartSearchT, attribute: string): string | null
 /** A value's words in a sentence ("red", "long sleeves", "no bag"); null for one this app has no words for. */
 export function valueName(t: SmartSearchT, attribute: string, value: string): string | null {
   // The values whose words depend on their attribute.
-  if (attribute === 'bag' && value === 'none') return t('values.noBag');
-  if (attribute === 'hat' && value === 'yes') return t('values.withHat');
-  if (attribute === 'hat' && value === 'no') return t('values.noHat');
+  if (attribute === 'bag' && value === 'none') return t('reserved.values.noBag');
+  if (attribute === 'hat' && value === 'yes') return t('reserved.values.withHat');
+  if (attribute === 'hat' && value === 'no') return t('reserved.values.noHat');
   switch (value) {
     case 'black':
       return t('values.black');
@@ -72,41 +71,41 @@ export function valueName(t: SmartSearchT, attribute: string, value: string): st
     case 'beige':
       return t('values.beige');
     case 'short_sleeve':
-      return t('values.shortSleeve');
+      return t('reserved.values.shortSleeve');
     case 'long_sleeve':
-      return t('values.longSleeve');
+      return t('reserved.values.longSleeve');
     case 'jacket_coat':
-      return t('values.jacketCoat');
+      return t('reserved.values.jacketCoat');
     case 'dress':
-      return t('values.dress');
+      return t('reserved.values.dress');
     case 'trousers':
-      return t('values.trousers');
+      return t('reserved.values.trousers');
     case 'shorts':
-      return t('values.shorts');
+      return t('reserved.values.shorts');
     case 'skirt':
-      return t('values.skirt');
+      return t('reserved.values.skirt');
     case 'backpack':
-      return t('values.backpack');
+      return t('reserved.values.backpack');
     case 'handbag':
-      return t('values.handbag');
+      return t('reserved.values.handbag');
     case 'shoulder_bag':
-      return t('values.shoulderBag');
+      return t('reserved.values.shoulderBag');
     case 'car':
-      return t('values.car');
+      return t('reserved.values.car');
     case 'suv':
-      return t('values.suv');
+      return t('reserved.values.suv');
     case 'van':
-      return t('values.van');
+      return t('reserved.values.van');
     case 'pickup':
-      return t('values.pickup');
+      return t('reserved.values.pickup');
     case 'truck':
-      return t('values.truck');
+      return t('reserved.values.truck');
     case 'bus':
-      return t('values.bus');
+      return t('reserved.values.bus');
     case 'motorcycle':
-      return t('values.motorcycle');
+      return t('reserved.values.motorcycle');
     case 'bicycle':
-      return t('values.bicycle');
+      return t('reserved.values.bicycle');
     case 'towards':
       return t('values.towards');
     case 'away':
@@ -130,14 +129,20 @@ export const capital = (words: string, language: string) =>
 export const strengthWord = (t: SmartSearchT, word: SmartSearchWord) =>
   word === 'strong' ? t('words.strong') : t('words.good');
 
+/** A least confidence as a number in the page's language ("0.6"): one saved that is neither Good nor Strong. */
+export const leastNumber = (least: number, language: string) =>
+  new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(least);
+
 /**
  * The module's words for its two kinds (`modules/conditions.ts`): `t` is its catalog's, `language`
- * the page's (for the lists' "or" and the scores' decimals). `known` gives the box's own word for
- * an attribute or a value this app has none for.
+ * the page's (for the lists' "or" and the scores' decimals), `strong` the probability the box says
+ * Strong asks (`GET smart-search/vocabulary`; null before it is read). `known` gives the box's own
+ * word for an attribute or a value this app has none for.
  */
 export function wordsOf(
   t: SmartSearchT,
   language: string,
+  strong: () => number | null = () => null,
   known: {
     attribute: (attribute: string) => string | null;
     value: (value: string) => string | null;
@@ -159,9 +164,11 @@ export function wordsOf(
   const attributeLine = (condition: Extract<FilterCondition, { kind: 'attribute' }>) => {
     const values = or(condition.values.map((value) => valueOf(condition.attribute, value)));
     const attribute = attributeOf(condition.attribute);
-    return (condition.minConfidence ?? 0) >= STRONG_CONFIDENCE
+    const least = condition.minConfidence;
+    if (least === undefined) return t('words.attribute', { attribute, values });
+    return least === strong()
       ? t('words.attributeStrong', { attribute, values })
-      : t('words.attribute', { attribute, values });
+      : t('words.attributeAtLeast', { attribute, values, least: leastNumber(least, language) });
   };
   const describesLine = (condition: Extract<FilterCondition, { kind: 'describes' }>) =>
     condition.strength === 'strong'

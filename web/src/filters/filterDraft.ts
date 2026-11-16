@@ -322,6 +322,19 @@ export function withSearch(
 export type ErrorPlace = 'name' | 'visibility' | 'conditions' | number;
 
 /** The 422's errors by where they are shown; a condition's own (`conditions.all[3].seconds`) at that condition. */
+/** The first 422 at each condition, with its field inside the condition (`text`; empty for the whole). */
+export function conditionFieldErrors(
+  errors: readonly FieldError[],
+): Map<number, { field: string; message: string }> {
+  const placed = new Map<number, { field: string; message: string }>();
+  for (const error of errors) {
+    const at = /^conditions\.all\[(\d+)\](?:\.(.+))?$/.exec(error.path);
+    if (at && !placed.has(Number(at[1])))
+      placed.set(Number(at[1]), { field: at[2] ?? '', message: error.message });
+  }
+  return placed;
+}
+
 export function errorsByPlace(errors: readonly FieldError[]): Map<ErrorPlace, string> {
   const placed = new Map<ErrorPlace, string>();
   for (const error of errors) {

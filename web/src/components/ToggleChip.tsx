@@ -7,6 +7,8 @@ export interface ToggleChipProps {
   pressed: boolean;
   onPress: () => void;
   children: ReactNode;
+  /** Read only (a filter I may not change): shown as it is, in the muted look, and not pressed. */
+  disabled?: boolean;
   /** The name read out, when the words shown are not all of it ("Person, 3 today"). */
   'aria-label'?: string;
   className?: string;
@@ -21,6 +23,7 @@ export function ToggleChip({
   pressed,
   onPress,
   children,
+  disabled = false,
   'aria-label': label,
   className,
 }: ToggleChipProps) {
@@ -30,6 +33,7 @@ export function ToggleChip({
       className={cx(styles.toggleChip, className)}
       aria-pressed={pressed}
       aria-label={label}
+      disabled={disabled}
       onClick={onPress}
     >
       {children}

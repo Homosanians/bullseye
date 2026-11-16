@@ -89,7 +89,7 @@ function AppearanceSpecimen() {
         example: (
           <SettingGroup title="Appearance">
             <SettingRow label="Values" labelFor="group" wide>
-              <Chips words={['Black', 'Red', 'Blue', 'Long sleeves']} pressed={['Red', 'Blue']} />
+              <Chips words={['Black', 'Red', 'Blue', 'Grey']} pressed={['Red', 'Blue']} />
             </SettingRow>
             <Strength />
           </SettingGroup>
@@ -101,7 +101,7 @@ function AppearanceSpecimen() {
           <SettingGroup title="Colour or way">
             <SettingRow label="Values" labelFor="group" wide>
               <Chips
-                words={['upper_color:red', 'upper_color:blue', 'long_sleeve']}
+                words={['upper_color:red', 'upper_color:blue', 'towards']}
                 pressed={['upper_color:red']}
               />
             </SettingRow>

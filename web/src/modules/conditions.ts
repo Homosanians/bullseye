@@ -26,8 +26,11 @@ export interface ConditionCardProps {
   /** Its title line's action, the editor's Remove; absent on a filter I may not change. */
   action?: ReactNode;
   writable: boolean;
-  /** The box's 422 at this condition, said by the card at its field. */
-  error?: string;
+  /**
+   * The box's 422 at this condition, said by the card at its field: `field` is the path inside the
+   * condition (`text`, `values`; empty for the condition as a whole).
+   */
+  error?: { field: string; message: string };
 }
 
 /** One kind a module draws in the filter editor. */

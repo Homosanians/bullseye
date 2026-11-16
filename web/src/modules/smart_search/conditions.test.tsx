@@ -1,10 +1,10 @@
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { createApiClient, type Fetch } from '../../api/client';
+import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { EventExplain, FilterCondition, SavedFilter } from '../../api/types';
+import type { EventExplain, FilterCondition, Me, SavedFilter } from '../../api/types';
 import { conditionWords, filterSummary } from '../../filters/conditionWords';
 import { explainPanel } from '../../filters/explainWords';
 import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
@@ -31,7 +31,16 @@ async function renderEditor({
   on = true,
   workerAway = false,
   filter = newFilterDraft(ADMIN_ME),
-}: { on?: boolean; workerAway?: boolean; filter?: SavedFilter } = {}) {
+  saved,
+  me = ADMIN_ME,
+}: {
+  on?: boolean;
+  workerAway?: boolean;
+  filter?: SavedFilter;
+  /** A filter made on the box first, through the API, and opened. */
+  saved?: Parameters<ApiClient['createFilter']>[0];
+  me?: Me;
+} = {}) {
   const box = createMockControlPlane(Date.now(), {
     modelsFor: ['smart_search'],
     smartSearchWorkerAway: workerAway,
@@ -41,6 +50,7 @@ async function renderEditor({
       values: { 'analysis.smart_search': true },
     });
   }
+  if (saved) filter = await createApiClient({ fetch: box.fetch }).createFilter(saved);
   const writes: Write[] = [];
   const fetch: Fetch = (input, init) => {
     const method = init?.method ?? 'GET';
@@ -56,7 +66,7 @@ async function renderEditor({
   const onSavedAs = vi.fn();
   render(
     <ApiContext value={createApiClient({ fetch })}>
-      <AsAdmin>
+      <AsAdmin me={me}>
         <FilterEditor
           filter={filter}
           cameras={[
@@ -246,4 +256,86 @@ test("a filter's line and sentence name the attribute and its values in words", 
       conditions: words,
     }),
   ).toBe('bottom colour blue or grey, looks like “a white van”');
+});
+
+test('a least confidence saved as another number is kept, said as it is, until Good or Strong is picked', async () => {
+  const { user, writes } = await renderEditor({
+    saved: {
+      name: 'Red tops, 0.6',
+      visibility: 'private',
+      conditions: {
+        version: 1,
+        all: [{ kind: 'attribute', attribute: 'upper_color', values: ['red'], minConfidence: 0.6 }],
+      },
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Appearance' });
+  const kept = await within(card).findByRole('radio', { name: 'At least 0.6' });
+  expect(kept).toBeChecked();
+  expect(kept).toBeDisabled();
+  // Another edit keeps it as it was saved.
+  await user.click(await within(card).findByRole('button', { name: 'Blue' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(writes.some((write) => write.method === 'PUT')).toBe(true);
+  });
+  const put = writes.find((write) => write.method === 'PUT')?.body as {
+    conditions: { all: FilterCondition[] };
+  };
+  expect(put.conditions.all).toContainEqual({
+    kind: 'attribute',
+    attribute: 'upper_color',
+    values: ['red', 'blue'],
+    minConfidence: 0.6,
+  });
+  // Good puts it back to the module's own minimum: the number goes, and so does its state.
+  await user.click(within(card).getByRole('radio', { name: 'Good' }));
+  expect(within(card).queryByRole('radio', { name: 'At least 0.6' })).toBeNull();
+});
+
+test('on a filter I may not change, the value chips are disabled like the rest of the card', async () => {
+  const shared: SavedFilter = {
+    ...newFilterDraft(ADMIN_ME),
+    id: 'shared-red',
+    name: 'Red tops',
+    visibility: 'public',
+    ownerUserId: null,
+    revision: 1,
+    conditions: {
+      version: 1,
+      all: [{ kind: 'attribute', attribute: 'upper_color', values: ['red'] }],
+    },
+  };
+  await renderEditor({
+    filter: shared,
+    me: { ...ADMIN_ME, id: 'vic', name: 'Vic', isAdmin: false, level: 'viewOnly' },
+  });
+  const card = await screen.findByRole('region', { name: 'Appearance' });
+  const red = await within(card).findByRole('button', { name: 'Red' });
+  expect(red).toBeDisabled();
+  expect(red).toHaveAttribute('aria-pressed', 'true');
+  expect(within(card).getByRole('combobox', { name: 'What' })).toBeDisabled();
+  expect(within(card).getByRole('radio', { name: 'Strong' })).toBeDisabled();
+});
+
+test('an attribute the box does not ship is refused on the What row, named in words', async () => {
+  const draft: SavedFilter = {
+    ...newFilterDraft(ADMIN_ME),
+    conditions: { version: 1, all: [{ kind: 'attribute', attribute: 'hat', values: ['yes'] }] },
+  };
+  const { user } = await renderEditor({ filter: draft });
+  const card = await screen.findByRole('region', { name: 'Appearance' });
+  // While the box is read: skeletons, no words and never a code.
+  expect(within(card).queryByRole('combobox', { name: 'What' })).toBeNull();
+  expect(within(card).getAllByTestId('skeleton-bone').length).toBeGreaterThan(0);
+  expect(card.textContent).not.toMatch(/\bhat\b|_/);
+  // Then its reserved words.
+  const what = await within(card).findByRole('combobox', { name: 'What' });
+  expect(what).toHaveTextContent('Hat');
+  expect(card.textContent).not.toMatch(/\bhat\b|_/);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(what).toHaveAttribute('aria-invalid', 'true');
+  });
+  expect(within(card).getByText('Give an attribute the box can tell apart.')).toBeInTheDocument();
 });

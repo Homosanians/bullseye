@@ -38,6 +38,7 @@ import {
   ADDABLE_FACTS,
   KIND_WORDS,
   NO_CONDITIONS,
+  conditionFieldErrors,
   errorsByPlace,
   hiddenWords,
   isFact,
@@ -240,6 +241,10 @@ export function FilterEditor({
   const name = current?.name ?? filter.name;
   const visibility = current?.visibility ?? filter.visibility;
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
+  // The same 422s with their field inside each condition: a module's card says each at its row.
+  const [fieldErrors, setFieldErrors] = useState<ReturnType<typeof conditionFieldErrors>>(
+    new Map(),
+  );
   // A refused save or delete is a mark on its button, never a red line (README rule 23).
   const refusals = useSaveFailures();
   // A delete the box refused: the link goes, so it is never offered again for a filter I may not delete.
@@ -328,6 +333,7 @@ export function FilterEditor({
     const fields = fieldErrorsOf(failure);
     if (fields.length > 0) {
       setErrors(errorsByPlace(fields));
+      setFieldErrors(conditionFieldErrors(fields));
       refusals.fail(control, 'The filter', 'Some fields need a change.');
       return;
     }
@@ -343,6 +349,7 @@ export function FilterEditor({
   const save = async () => {
     setBusy(true);
     setErrors(new Map());
+    setFieldErrors(new Map());
     refusals.succeed('save');
     setInUse(false);
     try {
@@ -397,6 +404,7 @@ export function FilterEditor({
     setListsShown({ key: savedKey, kinds: new Set() });
     setPlacesHeld(null);
     setErrors(new Map());
+    setFieldErrors(new Map());
     then.discard();
     // The cards' own state (Only or All except, a camera's "Some zones…") starts again too.
     setRound((was) => was + 1);
@@ -755,7 +763,7 @@ export function FilterEditor({
               action={removeButton(kindName(condition.kind), () => {
                 removeCondition(index);
               })}
-              error={errors.get(index)}
+              error={fieldErrors.get(index)}
             />
           );
         })}

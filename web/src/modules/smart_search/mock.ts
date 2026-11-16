@@ -104,7 +104,7 @@ interface StoredScene {
   words: string[];
 }
 
-/** The D5 vocabulary as the mock ships it, with English words. */
+/** The vocabulary as the box ships it (`attributes.json`, D5 trimmed by Task 1), with English words. */
 const COLOURS = [
   'black',
   'white',
@@ -134,17 +134,7 @@ const entry = (
 const VOCABULARY: SmartSearchVocabularyEntry[] = [
   entry('upper_color', 'Top colour', ['person'], COLOURS),
   entry('lower_color', 'Bottom colour', ['person'], COLOURS),
-  entry('upper_type', 'Top', ['person'], ['short_sleeve', 'long_sleeve', 'jacket_coat', 'dress']),
-  entry('lower_type', 'Bottom', ['person'], ['trousers', 'shorts', 'skirt']),
-  entry('bag', 'Bag', ['person'], ['backpack', 'handbag', 'shoulder_bag', 'none']),
-  entry('hat', 'Hat', ['person'], ['yes', 'no']),
   entry('color', 'Colour', ['vehicle'], COLOURS),
-  entry(
-    'type',
-    'Type',
-    ['vehicle'],
-    ['car', 'suv', 'van', 'pickup', 'truck', 'bus', 'motorcycle', 'bicycle'],
-  ),
   entry(
     'direction',
     'Direction',
@@ -152,6 +142,9 @@ const VOCABULARY: SmartSearchVocabularyEntry[] = [
     ['towards', 'away', 'left', 'right', 'still'],
   ),
 ];
+
+/** The probability from which an attribute reads strong (`StrengthWords.AttributeStrong`, D13). */
+const ATTRIBUTE_STRONG = 0.8;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -168,7 +161,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 2 * HOUR + 40_000,
       attributes: [
         { attribute: 'upper_color', value: 'red', confidence: 0.91 },
-        { attribute: 'upper_type', value: 'jacket_coat', confidence: 0.86 },
         { attribute: 'lower_color', value: 'black', confidence: 0.64 },
         { attribute: 'direction', value: 'left', confidence: 1 },
       ],
@@ -183,7 +175,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 2 * HOUR + 150_000,
       attributes: [
         { attribute: 'upper_color', value: 'red', confidence: 0.84 },
-        { attribute: 'upper_type', value: 'jacket_coat', confidence: 0.78 },
         { attribute: 'direction', value: 'away', confidence: 1 },
       ],
       words: ['person', 'man', 'woman', 'red', 'jacket', 'coat', 'walking', 'yard'],
@@ -197,7 +188,6 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       toMs: env.now - 5 * HOUR + 30_000,
       attributes: [
         { attribute: 'color', value: 'white', confidence: 0.88 },
-        { attribute: 'type', value: 'car', confidence: 0.92 },
         { attribute: 'direction', value: 'towards', confidence: 1 },
       ],
       words: ['car', 'vehicle', 'white', 'arriving', 'dune'],
@@ -398,7 +388,8 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
       });
     },
 
-    'GET smart-search/vocabulary': () => ok({ version: 1, items: VOCABULARY }),
+    'GET smart-search/vocabulary': () =>
+      ok({ version: 1, items: VOCABULARY, attributeStrong: ATTRIBUTE_STRONG }),
   };
 
   return {
