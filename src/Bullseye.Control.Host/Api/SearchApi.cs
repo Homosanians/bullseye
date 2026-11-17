@@ -160,7 +160,11 @@ public static class SearchApi
             return unknown;
         }
 
-        asked = WithFound(asked, context.RequestServices, cameras, start, end, near == true);
+        // A read is taken while its event lasts: the window reaches back and on by the longest an event stays open (events.max_duration,
+        // the largest of the box's and the cameras' own).
+        TimeSpan longest = new[] { settings.ResolveGlobal().Settings.MaxEventDuration }
+            .Concat(cameraStore.List().Select(device => settings.Resolve(device.Id).Settings.MaxEventDuration)).Max();
+        asked = WithFound(asked, context.RequestServices, cameras, start, end, near == true, longest);
         saved = WithConditions(saved, asked, Notifications.FilterEvents.Box(cameraStore, zones, settings));
 
         var query = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
@@ -222,12 +226,12 @@ public static class SearchApi
     /// <summary>
     /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, and with <paramref name="near"/>
     /// one edit off a part), so the query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). The look-up
-    /// is scoped as the search is: the modules whose reads carry a text, the cameras asked, and the time with an hour each side (a read is
-    /// taken during its event). Unchanged without a ranked text, or while the index is still being filled (the condition then finds a part by
+    /// is scoped as the search is: the modules whose reads carry a text, the cameras asked, and the time widened each side by the longest an
+    /// event stays open (<paramref name="longest"/>: a read is taken during its event). Unchanged without a ranked text, or while the index is still being filled (the condition then finds a part by
     /// the search key alone).
     /// </summary>
     private static Domain.Filters.FilterConditions? WithFound(Domain.Filters.FilterConditions? asked, IServiceProvider services, string[] cameras,
-        DateTimeOffset? from, DateTimeOffset? to, bool near)
+        DateTimeOffset? from, DateTimeOffset? to, bool near, TimeSpan longest)
     {
         if (asked is null || services.GetService<Modules.ModuleRegistry>() is not { } registry)
         {
@@ -237,7 +241,7 @@ public static class SearchApi
         var reads = services.GetRequiredService<TextReadStore>();
         string[] kinds = [.. registry.All.Select(module => module.Tier2).OfType<Domain.Modules.ModuleTier2>().Where(tier2 => tier2.Text)
             .Select(tier2 => tier2.Kind).Distinct(StringComparer.Ordinal)];
-        var scope = new TextReadScope(kinds, null, cameras.Length == 0 ? null : cameras, from?.AddHours(-1), to?.AddHours(1));
+        var scope = new TextReadScope(kinds, null, cameras.Length == 0 ? null : cameras, from - longest, to + longest);
         return new Domain.Filters.FilterConditions([.. asked.All.Select(condition =>
             condition is Domain.Filters.TextMatchCondition { Parts: true } text && Domain.Tier2.EnrichmentText.PartQuery(text.Text) is not null
                 && reads.Search(text.Text, scope, near) is { } found

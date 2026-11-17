@@ -9,15 +9,63 @@ namespace Bullseye.Control.Host.Store;
 /// Puts the reads there already were into the trigram index of read keys (log migration 22) after the box is open, a
 /// batch per transaction, so a box with a million reads starts at once and the reads keep being written meanwhile (their triggers index a
 /// new read; a read already in the index is passed over). Until it is done, <see cref="TextReadStore.Search"/> answers null and a search
-/// uses the search key alone. It logs the count before and the count and time after, and marks the index full in <c>meta</c>.
+/// uses the search key alone. It logs the count before and the count and time after, and marks the index full in <c>meta</c>. A failure
+/// (the database busy too long, a full disk) is logged and tried again later, half a minute first and twice as long each time up to an
+/// hour; it never stops the host.
 /// </summary>
 public sealed partial class TextIndexFill(LogDatabase database, TextReadStore reads, ILogger<TextIndexFill> logger) : BackgroundService
 {
     /// <summary>The reads read per transaction: small enough that a read waiting to be written waits a moment, not the fill.</summary>
     public const int Batch = 5_000;
 
+    /// <summary>The first wait after a failed fill; each next one is twice as long, up to <see cref="LongestWait"/>.</summary>
+    public static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>The longest wait between two tries.</summary>
+    public static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        reads.IndexReady() ? Task.CompletedTask : Task.Run(() => Fill(stoppingToken), stoppingToken);
+        Task.Run(() => RunAsync(Fill, (wait, cancellation) => Task.Delay(wait, cancellation), stoppingToken), stoppingToken);
+
+    /// <summary>
+    /// Fills the index until it is full, trying again after a failure (<paramref name="wait"/> between tries); returns when it is full or
+    /// when stopped. Nothing it meets escapes it.
+    /// </summary>
+    internal async Task RunAsync(Func<CancellationToken, int> fill, Func<TimeSpan, CancellationToken, Task> wait, CancellationToken cancellation)
+    {
+        TimeSpan next = FirstWait;
+        while (!cancellation.IsCancellationRequested)
+        {
+            try
+            {
+                if (!reads.IndexReady())
+                {
+                    fill(cancellation);
+                }
+
+                return;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            {
+                FillFailed(logger, error, next.TotalSeconds);
+            }
+
+            try
+            {
+                await wait(next, cancellation).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            next = next * 2 > LongestWait ? LongestWait : next * 2;
+        }
+    }
 
     /// <summary>Fills the index to the end; returns how many reads it put in.</summary>
     public int Fill(CancellationToken cancellation)
@@ -50,6 +98,9 @@ public sealed partial class TextIndexFill(LogDatabase database, TextReadStore re
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Filled the read text index with {Count} reads in {Seconds} s.")]
     private static partial void Filled(ILogger logger, int count, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Filling the read text index failed; trying again in {Seconds} s. Searches use the search key alone until then.")]
+    private static partial void FillFailed(ILogger logger, Exception error, double seconds);
 
     private long Count()
     {

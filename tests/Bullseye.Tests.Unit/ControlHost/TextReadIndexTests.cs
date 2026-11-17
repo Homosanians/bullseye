@@ -63,6 +63,37 @@ public sealed class TextReadIndexTests
     }
 
     [Fact]
+    public async Task A_fill_that_fails_is_logged_and_tried_again_later_and_never_stops_the_box()
+    {
+        using var directory = new TempDirectory();
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase before = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        {
+            Write(before, "n1", "A1234BC77", 1);
+        }
+
+        using LogDatabase after = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance);
+        var reads = new TextReadStore(after);
+        var fill = new TextIndexFill(after, reads, NullLogger<TextIndexFill>.Instance);
+        int tries = 0;
+        var waits = new List<TimeSpan>();
+
+        // The first try meets a busy database (as SQLite says it past its timeout); the second fills.
+        await fill.RunAsync(
+            cancellation => ++tries == 1 ? throw new SqliteException("database is locked", 5) : fill.Fill(cancellation),
+            (wait, _) =>
+            {
+                waits.Add(wait);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+
+        Assert.Equal(2, tries);
+        Assert.Equal([TextIndexFill.FirstWait], waits);
+        Assert.Equal([new TextReadFound("n1", (int)TextSearchMatch.Part)], reads.Search("1234", Everywhere));
+    }
+
+    [Fact]
     public void A_box_with_no_reads_has_its_index_ready_at_once()
     {
         using var logs = new LogsHarness();
