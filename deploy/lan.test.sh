@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Tests of deploy/lan.sh that need no machine and no Docker: ssh, docker and sleep are stubs on the PATH. ssh runs the remote
-# command here, in a fake home; docker logs what it is asked and answers from files (the container's state after `up`). lan.sh
-# runs from a throwaway git repository with a stub fetch-models.sh, so an update builds nothing and downloads nothing. They cover
-# the check after an update or a start (a container left created fails with the start hint; healthy passes), that a failed build
-# or image load leaves the running box's src untouched, status listing stopped containers, and that nothing printed names the
-# machine or its user. Run: bash deploy/lan.test.sh
+# Tests of deploy/lan.sh that need no machine and no Docker: ssh, docker, setsid, mv and sleep are stubs on the PATH. ssh runs
+# the remote command here, in a fake home; docker logs what it is asked and answers from files (the container's state after
+# `up`). lan.sh runs from a throwaway git repository with a stub fetch-models.sh, so an update builds nothing and downloads
+# nothing. They cover the check after an update or a start (a container left created fails with the start hint; healthy passes;
+# unhealthy fails after the start period), the earlier src kept until healthy and put back with the rollback command, a failed
+# build, load or move leaving the running box's src, compose up detached and riding out dropped polls, the wait's validation and
+# bounds, status listing stopped containers, and that nothing printed names the machine or its user, even when ssh does.
+# Run: bash deploy/lan.test.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
@@ -14,9 +16,13 @@ failed=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 status_before="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
+real_mv="$(command -v mv)"
+real_sleep="$(command -v sleep)"
 
 mkdir -p "$work/bin"
 # ssh: skips its options, logs the call, and runs the rest as one command line in the fake home, with standard input passed on.
+# $STUB/ssh_noise: first writes the machine, the user and their home to standard error, as ssh's warnings do. $STUB/drops holds
+# a count: that many polls for up.rc fail as a dropped connection does.
 cat >"$work/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do
@@ -26,11 +32,21 @@ while [ $# -gt 0 ]; do
   esac
 done
 echo "ssh" >>"$STUB/ssh.log"
+[ -f "$STUB/ssh_noise" ] && echo "Warning: added 'secretbox.example' for tester; cd /home/tester/bullseye-lan failed" >&2
+case "$*" in
+  "cat "*up.rc*)
+    if [ -f "$STUB/drops" ] && [ "$(cat "$STUB/drops")" -gt 0 ]; then
+      echo $(( $(cat "$STUB/drops") - 1 )) >"$STUB/drops"
+      echo "Connection to secretbox.example closed by remote host." >&2
+      exit 255
+    fi ;;
+esac
 cd "$STUB/home" && exec bash -c "$*"
 EOF
 # docker: logs each call to $STUB/log. build fails when $STUB/build_fails exists, load when $STUB/load_fails does. compose up
 # writes the container's state ($STUB/up_leaves, default "running healthy") to $STUB/states and fails when $STUB/up_fails
-# exists. inspect answers the first line of $STUB/states and drops it while more than one is left.
+# exists. inspect answers the first line of $STUB/states and drops it while more than one is left; asked for the healthcheck,
+# it answers the image's: a start period of 40 s and an interval of 120 s.
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
@@ -39,6 +55,7 @@ case "$1" in
   load) cat >/dev/null; echo "load" >>"$STUB/log"; [ ! -f "$STUB/load_fails" ] ;;
   images | image) exit 0 ;;
   inspect)
+    case "$*" in *Healthcheck*) echo "40000000000 120000000000"; exit 0 ;; esac
     echo "inspect" >>"$STUB/log"
     [ -f "$STUB/states" ] || exit 1
     head -n 1 "$STUB/states"
@@ -63,8 +80,11 @@ case "$1" in
     esac ;;
 esac
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' >"$work/bin/sleep"
-chmod +x "$work/bin/ssh" "$work/bin/docker" "$work/bin/sleep"
+# setsid: logs, then runs the rest. mv: fails moving src.new when $STUB/mv_fails exists. sleep: a short real one.
+printf '#!/usr/bin/env bash\necho setsid >>"$STUB/log"\nexec "$@"\n' >"$work/bin/setsid"
+printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
+printf '#!/usr/bin/env bash\nexec "%s" 0.01\n' "$real_sleep" >"$work/bin/sleep"
+chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 
 # The throwaway repository: lan.sh as it is here, a fetch-models.sh that names one model and writes its file, a models.json and
@@ -86,13 +106,14 @@ git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q -m test
 sha="$(git -C "$src" rev-parse HEAD)"
 echo "tester@secretbox.example" >"$src/deploy/machine.secret"
 echo "PRIVATE-KEY-TEXT" >"$src/deploy/key.secret"
+old=1111111111111111111111111111111111111111
 
-# box <name>: a fresh machine that runs an earlier commit: its src (commit "old") and .env are there.
+# box <name>: a fresh machine that runs an earlier commit: its src (commit $old) and .env are there.
 box() {
   export STUB="$work/$1"
   rm -rf "$STUB"
   mkdir -p "$STUB/home/bullseye-lan/src/deploy"
-  echo old >"$STUB/home/bullseye-lan/src/COMMIT"
+  echo "$old" >"$STUB/home/bullseye-lan/src/COMMIT"
   echo "TZ=UTC" >"$STUB/home/bullseye-lan/.env"
   : >"$STUB/log"
 }
@@ -103,6 +124,7 @@ run() {
   cat "$STUB/out" >>"$work/all-output"
 }
 commit_there() { cat "$STUB/home/bullseye-lan/src/COMMIT" 2>/dev/null; }
+up_line() { grep "^compose up" "$STUB/log" | head -n 1; }
 
 # start: compose up leaves the container created (the 2026-11-16 incident): non-zero, the state and the start hint.
 box start-created
@@ -112,47 +134,66 @@ if [ "$rc" -ne 0 ] && grep -q "the box is NOT running (state: created); start it
   pass "start, container left created: non-zero with the start hint"
 else fail "start, container left created" "rc=$rc $(cat "$STUB/out")"; fi
 
-# start: healthy at once.
+# start: healthy at once; up ran detached (setsid) with the default wait of 300 s.
 box start-healthy
 run start
-if [ "$rc" -eq 0 ] && grep -q "the box is running (running, healthy)" "$STUB/out" && grep -q "compose up --detach --no-build --pull never" "$STUB/log"; then
-  pass "start, healthy: zero"
-else fail "start, healthy" "rc=$rc $(cat "$STUB/out")"; fi
+if [ "$rc" -eq 0 ] && grep -q "the box is running (running, healthy)" "$STUB/out" && grep -q "^setsid" "$STUB/log" \
+  && [ "$(up_line)" = "compose up --no-build --pull never --detach --wait --wait-timeout 300" ]; then
+  pass "start, healthy: detached up, wait 300, zero"
+else fail "start, healthy" "rc=$rc log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
 
 # start: the healthcheck is still starting twice, then healthy: it waits.
 box start-waits
 printf 'running starting\nrunning starting\nrunning healthy\n' >"$STUB/up_leaves"
 run start
-if [ "$rc" -eq 0 ] && [ "$(grep -c inspect "$STUB/log")" -eq 3 ]; then
+if [ "$rc" -eq 0 ] && [ "$(grep -c '^inspect$' "$STUB/log")" -eq 3 ]; then
   pass "start, healthy after the start period: waits, zero"
-else fail "start, waits" "rc=$rc inspects=$(grep -c inspect "$STUB/log") $(cat "$STUB/out")"; fi
+else fail "start, waits" "rc=$rc inspects=$(grep -c '^inspect$' "$STUB/log") $(cat "$STUB/out")"; fi
 
-# start: never healthy within the wait: non-zero, says not healthy.
+# start: unhealthy: fails once the start period and one interval (160 s, 3 s a check) have passed, before the 300 s wait.
 box start-unhealthy
 echo "running unhealthy" >"$STUB/up_leaves"
-BULLSEYE_LAN_WAIT=0 run start
-if [ "$rc" -ne 0 ] && grep -q "the box is NOT healthy after 0s (state: running, unhealthy)" "$STUB/out"; then
-  pass "start, never healthy: non-zero"
-else fail "start, never healthy" "rc=$rc $(cat "$STUB/out")"; fi
+run start
+n="$(grep -c '^inspect$' "$STUB/log")"
+if [ "$rc" -ne 0 ] && grep -q "the box is NOT healthy (state: running, unhealthy)" "$STUB/out" && [ "$n" -ge 54 ] && [ "$n" -le 56 ]; then
+  pass "start, unhealthy: non-zero after the start period and one interval"
+else fail "start, unhealthy" "rc=$rc inspects=$n $(cat "$STUB/out")"; fi
 
-# update, healthy: the new commit's src is in place, src.new gone, the image loaded before compose up, zero.
+# The wait: anything but digits fails here, before the machine is contacted; it is kept within 300 to 1800.
+box wait-invalid
+BULLSEYE_LAN_WAIT='1; touch pwned' run start
+if [ "$rc" -ne 0 ] && grep -q "BULLSEYE_LAN_WAIT must be a number of seconds" "$STUB/out" && [ ! -f "$STUB/ssh.log" ]; then
+  pass "wait, not a number: refused before the machine is contacted"
+else fail "wait, not a number" "rc=$rc $(cat "$STUB/out")"; fi
+box wait-capped
+BULLSEYE_LAN_WAIT=99999 run start
+a="$(up_line)"
+box wait-floor
+BULLSEYE_LAN_WAIT=010 run start
+b="$(up_line)"
+if [ "${a##* }" = 1800 ] && [ "${b##* }" = 300 ]; then
+  pass "wait: capped at 1800, at least 300"
+else fail "wait bounds" "capped: $a; floor: $b"; fi
+
+# update, healthy: the new commit's src is in place, src.new and src.prev gone, the image loaded before compose up, zero.
 box update-healthy
 rm -f "$STUB/home/bullseye-lan/.env"
 run update
-if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && [ ! -e "$STUB/home/bullseye-lan/src.new" ] \
-  && [ "$(grep -n -e '^load' -e '^compose up' "$STUB/log" | cut -d: -f2 | tr '\n' ' ')" = "load compose up --no-build --pull never --detach --remove-orphans --wait --wait-timeout 180 " ] \
+if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && [ ! -e "$STUB/home/bullseye-lan/src.new" ] && [ ! -e "$STUB/home/bullseye-lan/src.prev" ] \
+  && [ "$(grep -e '^load' -e '^compose up' "$STUB/log" | tr '\n' ' ')" = "load compose up --no-build --pull never --detach --remove-orphans --wait --wait-timeout 300 " ] \
   && grep -q "the box is running (running, healthy)" "$STUB/out" && grep -q "^BULLSEYE_CERT_ADDRESSES=secretbox.example" "$STUB/home/bullseye-lan/.env"; then
-  pass "update, healthy: new src, image loaded before up, zero"
+  pass "update, healthy: new src, earlier one removed, image loaded before up, zero"
 else fail "update, healthy" "rc=$rc commit=$(commit_there) log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
 
-# update, compose up fails and leaves the container created: non-zero with the start hint.
+# update, compose up fails and leaves the container created: non-zero, the start hint, the earlier src back, the rollback command.
 box update-created
 echo created >"$STUB/up_leaves"
 touch "$STUB/up_fails"
 run update
-if [ "$rc" -ne 0 ] && grep -q "the box is NOT running (state: created); start it with: bash deploy/lan.sh start" "$STUB/out"; then
-  pass "update, container left created: non-zero with the start hint"
-else fail "update, container left created" "rc=$rc $(cat "$STUB/out")"; fi
+if [ "$rc" -ne 0 ] && grep -q "the box is NOT running (state: created); start it with: bash deploy/lan.sh start" "$STUB/out" \
+  && [ "$(commit_there)" = "$old" ] && grep -q "rollback: bash deploy/lan.sh update $old" "$STUB/out"; then
+  pass "update, container left created: non-zero, earlier src back, rollback command"
+else fail "update, container left created" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
 # update, compose up fails although the box ends up healthy: still non-zero.
 box update-up-fails
@@ -162,11 +203,19 @@ if [ "$rc" -ne 0 ] && grep -q "the start step failed, though the box is running"
   pass "update, up failed but box healthy: non-zero"
 else fail "update, up failed but box healthy" "rc=$rc $(cat "$STUB/out")"; fi
 
+# update, the SSH connection drops on the first three polls for compose up's end: up runs on, the update succeeds.
+box update-drops
+echo 3 >"$STUB/drops"
+run update
+if [ "$rc" -eq 0 ] && [ "$(cat "$STUB/drops")" = 0 ] && [ "$(commit_there)" = "$sha" ]; then
+  pass "update, dropped polls: up detached, zero"
+else fail "update, dropped polls" "rc=$rc drops=$(cat "$STUB/drops") $(cat "$STUB/out")"; fi
+
 # update, the build here fails: the machine is never contacted, its src stays.
 box update-build-fails
 touch "$STUB/build_fails"
 run update
-if [ "$rc" -ne 0 ] && [ ! -f "$STUB/ssh.log" ] && [ "$(commit_there)" = old ] && grep -q "the build failed; nothing on the machine was changed" "$STUB/out"; then
+if [ "$rc" -ne 0 ] && [ ! -f "$STUB/ssh.log" ] && [ "$(commit_there)" = "$old" ] && grep -q "the build failed; nothing on the machine was changed" "$STUB/out"; then
   pass "update, local build fails: machine untouched"
 else fail "update, local build fails" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
@@ -174,15 +223,23 @@ else fail "update, local build fails" "rc=$rc commit=$(commit_there) $(cat "$STU
 box update-load-fails
 touch "$STUB/load_fails"
 run update
-if [ "$rc" -ne 0 ] && ! grep -q "^compose up" "$STUB/log" && [ "$(commit_there)" = old ] && grep -q "the box was not touched" "$STUB/out"; then
+if [ "$rc" -ne 0 ] && ! grep -q "^compose up" "$STUB/log" && [ "$(commit_there)" = "$old" ] && grep -q "the box was not touched" "$STUB/out"; then
   pass "update, image load fails: box untouched"
 else fail "update, image load fails" "rc=$rc commit=$(commit_there) log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+
+# update, moving src.new into place fails: src is put back, no compose up.
+box update-mv-fails
+touch "$STUB/mv_fails"
+run update
+if [ "$rc" -ne 0 ] && ! grep -q "^compose up" "$STUB/log" && [ "$(commit_there)" = "$old" ] && grep -q "putting the new compose files in place failed" "$STUB/out"; then
+  pass "update, move fails: src still there, box untouched"
+else fail "update, move fails" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
 # update built on the machine, its build fails: no compose up, the running box's src stays.
 box update-remote-build-fails
 touch "$STUB/build_fails"
 BULLSEYE_LAN_BUILD=remote run update
-if [ "$rc" -ne 0 ] && ! grep -q "^compose up" "$STUB/log" && [ "$(commit_there)" = old ] && grep -q "the build on the machine failed; the box was not touched" "$STUB/out"; then
+if [ "$rc" -ne 0 ] && ! grep -q "^compose up" "$STUB/log" && [ "$(commit_there)" = "$old" ] && grep -q "the build on the machine failed; the box was not touched" "$STUB/out"; then
   pass "update built there, build fails: box untouched"
 else fail "update built there, build fails" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
@@ -197,13 +254,25 @@ else fail "update built there, healthy" "rc=$rc commit=$(commit_there) $(cat "$S
 box status-created
 echo created >"$STUB/states"
 run status
-if [ "$rc" -eq 0 ] && grep -q "^compose ps -a" "$STUB/log" && grep -q "bullseye-lan-bullseye-1 created" "$STUB/out" && grep -q "commit: old" "$STUB/out"; then
+if [ "$rc" -eq 0 ] && grep -q "^compose ps -a" "$STUB/log" && grep -q "bullseye-lan-bullseye-1 created" "$STUB/out" && grep -q "commit: $old" "$STUB/out"; then
   pass "status: shows a created container and the commit"
 else fail "status" "rc=$rc $(cat "$STUB/out")"; fi
 
+# ssh writes the machine, the user and their home to standard error: what reaches the screen has placeholders.
+box scrub
+touch "$STUB/ssh_noise"
+run status
+if grep -q "Warning: added '<the machine>' for <user>; cd /home/<user>/bullseye-lan failed" "$STUB/out"; then
+  pass "remote standard error scrubbed"
+else fail "remote standard error scrubbed" "$(cat "$STUB/out")"; fi
+
+# The help says when start recreates the container.
+if grep -q "^#.*recreates it when" "$here/lan.sh"; then pass "start's help says when it recreates"
+else fail "start's help" "no word on recreating"; fi
+
 # Nothing printed, in any run, names the machine, its user or the key.
 if grep -q -e secretbox -e tester -e PRIVATE-KEY "$work/all-output"; then
-  fail "secrets" "the output names the machine, user or key"
+  fail "secrets" "the output names the machine, user or key: $(grep -e secretbox -e tester -e PRIVATE-KEY "$work/all-output" | head -n 3)"
 else pass "no output names the machine, its user or the key"; fi
 
 [ "$(git -C "$repo" status --porcelain 2>/dev/null || true)" = "$status_before" ] || fail "repository" "the tests changed the repository"

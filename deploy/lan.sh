@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Builds Bullseye from this checkout and runs it on a machine on the LAN, over SSH. That machine needs
-# Docker with the compose plugin, tar, gzip and bash; nothing else. This machine needs Docker to build.
+# Docker with the compose plugin, tar, gzip, bash and setsid; nothing else. This machine needs Docker to build.
 #
 #   bash deploy/lan.sh [update [REF]]   build REF (default HEAD, committed code only) here, send the image
 #                                       and the compose files over, and (re)start the box there;
 #                                       recordings, data and .env are kept. Nothing on the machine changes
 #                                       until the new image is built and loaded there. Ends by checking that
-#                                       the box runs and turns healthy (the image's healthcheck); fails if not
+#                                       the box runs and turns healthy (the image's healthcheck); if not, the
+#                                       earlier compose files are put back, the update fails, and it prints
+#                                       the command that rolls back to the earlier commit
 #   bash deploy/lan.sh start            start the box that is there (no build, no pull), then the same check:
-#                                       the recovery when an update left it stopped or only created
+#                                       the recovery when an update left it stopped or only created. Compose
+#                                       starts the existing container when it matches; it recreates it when
+#                                       the bullseye:lan image, the compose files or .env changed since the
+#                                       container was made (after a failed update, typically the new image)
 #   bash deploy/lan.sh logs [N]         the last N lines of the box's log (default 200)
 #   bash deploy/lan.sh status           the container, also when stopped or only created, and the commit
 #   bash deploy/lan.sh down             stop the box (its data and recordings stay)
@@ -17,12 +22,14 @@
 # Where it connects, read from git-ignored files next to this script and never printed:
 #   deploy/machine.secret   the machine, as host or user@host
 #   deploy/key.secret       the SSH private key
+# Errors from the machine pass through a filter that replaces its name, the user and /home/<user> first.
 # Settings from the environment:
 #   BULLSEYE_LAN_USER   the user when machine.secret has none
 #   BULLSEYE_LAN_PORT   the SSH port (22)
 #   BULLSEYE_LAN_DIR    the directory on the machine (bullseye-lan, under the user's home)
 #   BULLSEYE_LAN_SUDO=1 run docker through sudo (when the user is not in the docker group)
-#   BULLSEYE_LAN_WAIT   how long update and start wait for the box to turn healthy, in seconds (240)
+#   BULLSEYE_LAN_WAIT   seconds that update and start wait for the box to turn healthy: 300 to 1800 (300). Both
+#                       compose's --wait-timeout and the check after it use it
 #   BULLSEYE_LAN_BUILD=remote  build on the machine instead. That fails inside an unprivileged
 #                              Proxmox LXC, where BuildKit cannot mount its snapshots, hence the default
 #
@@ -45,9 +52,23 @@ if [[ "$target" != *@* ]]; then
   target="$BULLSEYE_LAN_USER@$target"
 fi
 host="${target#*@}"
+lan_user="${target%%@*}"
 dir="${BULLSEYE_LAN_DIR:-bullseye-lan}"
 docker_cmd="docker"
 [[ "${BULLSEYE_LAN_SUDO:-}" == "1" ]] && docker_cmd="sudo docker"
+
+# One wait, checked here so that nothing in it reaches a shell on the machine: digits only, 300 to 1800 seconds.
+wait_s="${BULLSEYE_LAN_WAIT:-300}"
+[[ "$wait_s" =~ ^[0-9]+$ ]] || fail "BULLSEYE_LAN_WAIT must be a number of seconds"
+wait_s=$((10#$wait_s))
+(( wait_s >= 300 )) || wait_s=300
+(( wait_s <= 1800 )) || wait_s=1800
+
+# The filter for what the machine writes to standard error: its name, the user and /home/<user> become placeholders.
+re_escape() { printf '%s' "$1" | sed 's/[][\.*^$/#]/\\&/g'; }
+scrub_host="$(re_escape "$host")"
+scrub_user="$(re_escape "$lan_user")"
+scrub() { sed -e "s#/home/$scrub_user#/home/<user>#g" -e "s#$scrub_host#<the machine>#g" -e "s#\\b$scrub_user\\b#<user>#g"; }
 
 # OpenSSH refuses a private key that others may read. Use a private copy, removed on exit.
 keydir="$(mktemp -d)"
@@ -59,45 +80,77 @@ if command -v icacls >/dev/null 2>&1; then
   icacls "$(cygpath -w "$keydir/key")" /inheritance:r /grant:r "$(whoami):F" >/dev/null 2>&1 || true
 fi
 
+# A command on the machine. Its standard output passes as it is; its standard error (ssh's and the command's) is scrubbed.
 remote() {
-  ssh -i "$keydir/key" -p "${BULLSEYE_LAN_PORT:-22}" -o IdentitiesOnly=yes -o BatchMode=yes \
-    -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR "$target" "$@"
+  local rc=0
+  { ssh -i "$keydir/key" -p "${BULLSEYE_LAN_PORT:-22}" -o IdentitiesOnly=yes -o BatchMode=yes \
+      -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR "$target" "$@" 2>&1 1>&3 3>&- \
+      | scrub >&2 || rc=${PIPESTATUS[0]}; } 3>&1
+  return "$rc"
 }
 
 # The compose command on the machine, run from the box's directory.
 compose="$docker_cmd compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 
+# compose up, detached on the machine (setsid nohup) so that a dropped SSH connection cannot stop it half-way (incident
+# 2026-11-16: the container was recreated and never started). Its output goes to up.log and its exit code to up.rc in the
+# box's directory; this side polls for up.rc, riding out failed polls. $1: more arguments for up.
+run_up() {
+  remote "cd '$dir' && rm -f up.rc && (setsid nohup bash -c '$compose up --no-build --pull never --detach $1 --wait --wait-timeout $wait_s; echo \$? > up.rc' > up.log 2>&1 < /dev/null &)" \
+    || return 1
+  local rc="" i=0 n=$(( (wait_s + 60) / 5 ))
+  while (( i < n )); do
+    rc="$(remote "cat '$dir/up.rc' 2>/dev/null || true" 2>/dev/null)" || rc=""
+    [[ -z "$rc" ]] || break
+    sleep 5
+    i=$((i + 1))
+  done
+  [[ "$rc" == 0 ]] && return 0
+  echo "lan: compose up ${rc:+exited $rc}${rc:-did not finish}; the end of its output:" >&2
+  remote "tail -n 20 '$dir/up.log' 2>/dev/null || true" 2>/dev/null | scrub >&2 || true
+  return 1
+}
+
 # The last step of update and start: the box's container exists, runs, and turns healthy (the image's healthcheck) within
-# BULLSEYE_LAN_WAIT seconds. Created, exited or gone fails at once, since nothing would start it. On failure it prints the
-# state and the command that starts the box, and exits non-zero (incident 2026-11-16: an update left the container only
-# created, and nothing said so for 11 hours).
+# the wait. Created, exited or gone fails at once, since nothing would start it; unhealthy fails once the healthcheck's start
+# period and one interval have passed. On failure it prints the state and the command that starts the box, and returns
+# non-zero (incident 2026-11-16: an update left the container only created, and nothing said so for 11 hours).
 check_running() {
   local state rc=0
-  state="$( { printf 'dir=%q wait=%q docker_cmd=%q compose=%q\n' "$dir" "${BULLSEYE_LAN_WAIT:-240}" "$docker_cmd" "$compose"
+  state="$( { printf 'dir=%q wait=%q docker_cmd=%q compose=%q\n' "$dir" "$wait_s" "$docker_cmd" "$compose"
     cat <<'EOF'
 cd "$dir" 2>/dev/null || { echo "no box on the machine"; exit 1; }
 id="$($compose ps -a -q bullseye 2>/dev/null | head -n 1)"
 [ -n "$id" ] || { echo "no container"; exit 1; }
-deadline=$((SECONDS + wait))
+# The healthcheck's start period plus one interval, in seconds (160 for the image's 40 s and 120 s when it cannot be read).
+set -- $($docker_cmd inspect -f '{{with .Config.Healthcheck}}{{json .StartPeriod}} {{json .Interval}}{{end}}' "$id" 2>/dev/null || true)
+case "${1:-x}${2:-x}" in
+  *[!0-9]*) grace=160 ;;
+  *) grace=$(( ($1 + $2) / 1000000000 )) ;;
+esac
+elapsed=0
 while :; do
   s="$($docker_cmd inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null)" || s="gone"
   case "$s" in
     "running healthy" | "running none") echo "$s"; exit 0 ;;
+    "running unhealthy") [ "$elapsed" -lt "$grace" ] || { echo "$s"; exit 2; } ;;
     running* | restarting*) ;;
     *) echo "$s"; exit 1 ;;
   esac
-  [ "$SECONDS" -lt "$deadline" ] || { echo "$s"; exit 2; }
+  [ "$elapsed" -lt "$wait" ] || { echo "$s"; exit 2; }
   sleep 3
+  elapsed=$((elapsed + 3))
 done
 EOF
   } | remote "bash -s")" || rc=$?
   state="${state##*$'\n'}"; state="${state% none}"; state="${state// /, }"
   [[ -n "$state" ]] || state="unknown, the machine did not answer"
   case "$rc" in
-    0) echo "lan: the box is running ($state)" ;;
-    2) echo "lan: the box is NOT healthy after ${BULLSEYE_LAN_WAIT:-240}s (state: $state); its log: bash deploy/lan.sh logs" >&2; exit 1 ;;
-    *) echo "lan: the box is NOT running (state: $state); start it with: bash deploy/lan.sh start" >&2; exit 1 ;;
+    0) echo "lan: the box is running ($state)"; return 0 ;;
+    2) echo "lan: the box is NOT healthy (state: $state); its log: bash deploy/lan.sh logs" >&2 ;;
+    *) echo "lan: the box is NOT running (state: $state); start it with: bash deploy/lan.sh start" >&2 ;;
   esac
+  return 1
 }
 
 update() {
@@ -154,17 +207,24 @@ update() {
       || fail "the build on the machine failed; the box was not touched"
   fi
 
+  # The commit that runs now, for the rollback command.
+  local before
+  before="$(remote "cat '$dir/src/COMMIT' 2>/dev/null || true")" || before=""
+  [[ "$before" =~ ^[0-9a-f]{40}$ ]] || before=""
+
   echo "lan: starting it there"
-  local started=1
-  remote "bash -s" <<EOF || started=0
+  # The copy replaces the src that the running box's compose files are in only now, with the new image there. The earlier
+  # one stays as src.prev until the box is healthy. When the second move fails, src is put back.
+  remote "bash -s" <<EOF || fail "putting the new compose files in place failed; the box was not touched"
 set -euo pipefail
 cd '$dir'
 command -v docker >/dev/null || { echo "Docker is not installed on the machine" >&2; exit 1; }
-# Only now, with the new image there, does the copy replace the src that the running box's compose files are in.
-rm -rf src.old
-if [[ -d src ]]; then mv src src.old; fi
-mv src.new src
-rm -rf src.old
+rm -rf src.prev
+if [[ -d src ]]; then mv src src.prev; fi
+if ! mv src.new src; then
+  if [[ -d src.prev ]]; then mv src.prev src; fi
+  exit 1
+fi
 if [[ ! -f .env ]]; then
   sed -e "s|^TZ=UTC|TZ=\$(cat /etc/timezone 2>/dev/null || echo UTC)|" \
       -e "s|^# BULLSEYE_CERT_ADDRESSES=.*|BULLSEYE_CERT_ADDRESSES=$host|" \
@@ -172,21 +232,28 @@ if [[ ! -f .env ]]; then
   chmod 600 .env
   echo "made .env (edit it on the machine for other settings)"
 fi
-$compose up --no-build --pull never --detach --remove-orphans --wait --wait-timeout 180
-# Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
-# 68 GB). Once the new one is healthy, remove only untagged images labelled as ours; never a prune.
-$docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true
 EOF
-  [[ "$started" == 1 ]] || echo "lan: the start step failed; checking the box" >&2
-  check_running
+
+  local started=1
+  run_up --remove-orphans || { started=0; echo "lan: the start step failed; checking the box" >&2; }
+  if ! check_running; then
+    remote "cd '$dir' && if [ -d src.prev ]; then rm -rf src.failed && mv src src.failed && mv src.prev src; fi" \
+      && echo "lan: the earlier compose files are back in place" >&2
+    if [[ -n "$before" ]]; then echo "lan: rollback: bash deploy/lan.sh update $before" >&2
+    else echo "lan: no earlier commit is known to roll back to" >&2; fi
+    exit 1
+  fi
   [[ "$started" == 1 ]] || fail "the start step failed, though the box is running; see: bash deploy/lan.sh status"
+  # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
+  # 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
+  remote "cd '$dir' && rm -rf src.prev src.failed; $docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true" || true
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }
 
 start() {
   echo "lan: starting the box there"
-  remote "cd '$dir' && $compose up --detach --no-build --pull never" || echo "lan: the start step failed; checking the box" >&2
-  check_running
+  run_up "" || echo "lan: the start step failed; checking the box" >&2
+  check_running || exit 1
 }
 
 case "${1:-update}" in
