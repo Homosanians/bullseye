@@ -6,13 +6,7 @@
   "signing": "bullseye",
   "licence": { "flag": "plates", "kind": "free" },
   "switch": { "setting": "analysis.plates", "scopes": ["global", "camera"] },
-  "settings": [
-    "analysis.plates",
-    "plates.min_confidence",
-    "plates.min_height",
-    "plates.formats",
-    "plates.own_formats"
-  ],
+  "settings": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats", "plates.own_formats"],
   "screens": [{ "id": "plates", "route": "/plates", "menu": "main" }],
   "searchFilters": ["plate_text", "plate_list"],
   "eventKinds": ["server_analytics.plate"],
@@ -39,7 +33,9 @@
     "text": true,
     "moments": 3,
     "cropCapMiB": 512,
-    "calibratedKey": "calibrated"
+    "calibratedKey": "calibrated",
+    "consensusKey": "consensus",
+    "unfittedKey": "unfitted"
   },
   "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },
   "userAccess": {
@@ -54,23 +50,8 @@
   "permissions": [{ "name": "footage.read", "level": "sensitive" }],
   "contributes": {
     "settings": [
-      {
-        "target": "intelligence",
-        "title": "Licence plates",
-        "order": 100,
-        "rows": [
-          "plates.min_confidence",
-          "plates.min_height",
-          "plates.formats",
-          "plates.own_formats"
-        ]
-      },
-      {
-        "target": "camera.detection",
-        "title": "Licence plates",
-        "order": 100,
-        "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"]
-      }
+      { "target": "intelligence", "title": "Licence plates", "order": 100, "rows": ["plates.min_confidence", "plates.min_height", "plates.formats", "plates.own_formats"] },
+      { "target": "camera.detection", "title": "Licence plates", "order": 100, "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"] }
     ],
     "filterConditions": ["list_match", "text_match"]
   }
