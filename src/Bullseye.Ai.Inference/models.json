@@ -24,8 +24,7 @@
 //   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
 // - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
 //   comes only as an admin's upload; "builtIn": true for the one model the image ships.
-//   yolo11n and dfine-n are our own exports with no public copy yet (the models-<date> release is private): upload only.
-//   yolo26s is our own export too, in no release yet (its record: deploy/licenses/models/yolo26s/MODEL.md): upload only.
+//   yolo11n, yolo26s and dfine-n are our own exports, mirrored on Hugging Face (Homosanians/bullseye-yolo, bullseye-dfine-n) at a pinned revision.
 // Every other file is downloaded from its "source" or uploaded, by an admin's action only, checked against "sha256" before it is
 // kept, and sent to the AI host over its link. Nothing is downloaded at start, on a setting change or on a schedule.
 // Preprocessing and output conventions: the same document, "Each family's convention".
@@ -74,7 +73,7 @@
       "sha256": "8263eba632f44aaea8f50911015ef82de509d81a566c4bb8e9d54fdda4315543",
       "task": "detect",
       "size": 38291209,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-yolo/resolve/077f01d950f3dfce8123e27bd18a24b30e68a6aa/yolo26s.onnx",
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "letterbox",
@@ -107,7 +106,7 @@
       "sha256": "0174f479b56ed842258ab846d705e504a9ba7407aede3d814377bfc0914bd6aa",
       "task": "detect",
       "size": 10741396,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-yolo/resolve/077f01d950f3dfce8123e27bd18a24b30e68a6aa/yolo11n.onnx",
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "letterbox",
@@ -140,7 +139,7 @@
       "sha256": "4a2d460edac45ab1d1e2c29214e082dae57bc4832c85d7b19715e00342d6586a",
       "task": "detect",
       "size": 15464177,
-      "source": null,
+      "source": "https://huggingface.co/Homosanians/bullseye-dfine-n/resolve/31b98e45934bc4eba016b33e16578c5fb69a51ff/dfine-n.onnx",
       "inputWidth": 640,
       "inputHeight": 640,
       "resize": "stretch",
