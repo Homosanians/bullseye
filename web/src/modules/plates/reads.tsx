@@ -6,7 +6,8 @@ import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { regionNames } from './fields';
 import manifest from './manifest.json';
-import { formatWords, readText } from './readWords';
+import { matchWords, MatchedPlate } from './matchedPlate';
+import { formatWords } from './readWords';
 import { useReadOf } from './readsOf';
 import { useAddToList } from './useAddToList';
 import styles from './plates.module.css';
@@ -23,15 +24,18 @@ const READ_LABELS: ReadonlySet<string> = new Set(manifest.tier2.labels);
  * the event's details it is a list of facts with the lists it is on and an administrator's Add to
  * list. Nothing for a track it did not read, nor while it is asked.
  */
-function PlateOfObject({ objectId, label, source, kind, place }: ReadProps) {
+function PlateOfObject({ objectId, label, source, kind, place, searched }: ReadProps) {
   const { t, i18n } = useTranslation('core');
   const regions = useMemo(() => regionNames(i18n.language), [i18n.language]);
   const ours = OWN_EVENTS.has(`${source}.${kind}`) || (label !== null && READ_LABELS.has(label));
-  const { read, reload } = useReadOf(ours ? objectId : null);
+  // A search result's read is the one its text found, with how (a part, a near match), as the Plates list says it.
+  const text = searched?.text !== undefined && searched.text !== '' ? searched.text : undefined;
+  const { read, reload } = useReadOf(ours ? objectId : null, text);
   const adding = useAddToList(reload);
   if (!read) return null;
 
   const format = formatWords(read, t, regions);
+  const match = matchWords(read, t);
   const sure =
     read.low === true ? (
       <Badge tone="warning">{t('plates.unsure')}</Badge>
@@ -44,9 +48,10 @@ function PlateOfObject({ objectId, label, source, kind, place }: ReadProps) {
       <span className={styles.resultRead} data-place={place} data-testid="module-read">
         <span className={styles.resultPlate}>
           <span className="sr-only">{t('plates.plate')} </span>
-          {readText(read)}
+          <MatchedPlate read={read} />
         </span>
         <span className={styles.resultFacts}>
+          {match !== null && <span className={styles.meta}>{match}</span>}
           {format !== null && <span className={styles.meta}>{format}</span>}
           {sure}
         </span>
@@ -61,8 +66,13 @@ function PlateOfObject({ objectId, label, source, kind, place }: ReadProps) {
           {
             key: 'plate',
             label: t('plates.plate'),
-            value: <span className={styles.resultPlate}>{readText(read)}</span>,
+            value: (
+              <span className={styles.resultPlate}>
+                <MatchedPlate read={read} />
+              </span>
+            ),
           },
+          ...(match === null ? [] : [{ key: 'match', label: t('plates.match'), value: match }]),
           ...(format === null ? [] : [{ key: 'format', label: t('plates.format'), value: format }]),
           { key: 'sure', label: t('plates.confidence'), value: sure },
           ...(read.lists.length === 0

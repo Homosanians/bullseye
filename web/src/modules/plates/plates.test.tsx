@@ -156,6 +156,39 @@ test('a search sends the text as typed and says how each read matched', async ()
   expect(within(await readsList()).queryByText('QA2002')).toBeNull();
 });
 
+test('a part of a plate finds the reads holding it and marks where', async () => {
+  const { api } = await box();
+  const user = renderPlates(api);
+  await readsList();
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search plates' }), 's5o{Enter}');
+
+  const mark = await within(await readsList()).findByText('550', { selector: 'mark' });
+  const row = mark.closest('li') as HTMLElement;
+  expect(row).toHaveTextContent('XQ5507');
+  expect(within(row).getByText('Part of the plate')).toBeInTheDocument();
+  expect(within(await readsList()).queryByText('QA2002')).toBeNull();
+});
+
+test('a part one character off is found after the parts, said to be a near match and marked', async () => {
+  const { api } = await box();
+  const user = renderPlates(api);
+  await readsList();
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search plates' }), 'q5517{Enter}');
+
+  const mark = await within(await readsList()).findByText('Q5507', { selector: 'mark' });
+  const row = mark.closest('li') as HTMLElement;
+  expect(within(row).getByText('Near match, one character off')).toBeInTheDocument();
+  expect(within(row).queryByText('Part of the plate')).toBeNull();
+});
+
+test('two characters are no part: only the whole-plate search', async () => {
+  const { api } = await box();
+  const { items } = await api.listPlateReads({ text: '55' });
+  expect(items).toEqual([]);
+});
+
 test('add to list offers existing lists and a new one', async () => {
   const { api } = await box();
   const user = renderPlates(api);

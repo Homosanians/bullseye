@@ -91,6 +91,42 @@ public sealed class ModuleSearchTests
     }
 
     [Fact]
+    public async Task Text_finds_a_part_of_a_plate_from_three_characters_with_look_alikes()
+    {
+        // Invented plates (a part of a plate finds something).
+        await using ControlHostFixture host = await StartAsync();
+        string middle = ReadEvent(host, "A123BC77", 30);
+        string start = ReadEvent(host, "123XY7", 20);
+        ReadEvent(host, "W9876", 10);
+
+        Assert.Equal([start, middle], await Found(host, "text=123"));
+        // Lower case, Cyrillic В and С, and B read as 8 are one text.
+        Assert.Equal([middle], await Found(host, "text=" + Uri.EscapeDataString("3вс7")));
+        Assert.Equal([middle], await Found(host, "text=38C"));
+        // Two characters are not looked for as a part: only a plate of about that length would match.
+        Assert.Empty(await Found(host, "text=12"));
+    }
+
+    [Fact]
+    public async Task Text_from_four_characters_finds_reads_one_edit_off_a_part_and_a_saved_filter_does_not()
+    {
+        // Invented plates (reads miss a character or swap one for a look-alike).
+        await using ControlHostFixture host = await StartAsync();
+        string swapped = ReadEvent(host, "A7234BC77", 30);   // 7 read for 1
+        string missing = ReadEvent(host, "A124BC77", 20);    // a character missing
+        string held = ReadEvent(host, "K1234XY", 10);
+        ReadEvent(host, "W9876", 5);
+
+        // Near matches are asked for (near=true); Search keeps its time order: newest first.
+        Assert.Equal([held], await Found(host, "text=1234"));
+        Assert.Equal([held, missing, swapped], await Found(host, "text=1234&near=true"));
+        // A saved filter's text_match is whole, as its alerts are: none of them is the plate 1234.
+        Assert.False(new TextMatchCondition("1234").Passes(
+            new FilterEvent("e", "gate", "server_analytics", "plate", DateTimeOffset.UnixEpoch, [], new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A7234BC77" }),
+            new FilterContext([], TimeZoneInfo.Utc)));
+    }
+
+    [Fact]
     public async Task A_result_names_the_object_it_is_about()
     {
         await using ControlHostFixture host = await StartAsync();

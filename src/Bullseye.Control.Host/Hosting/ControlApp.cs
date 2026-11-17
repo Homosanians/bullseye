@@ -921,6 +921,8 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ListCooldowns(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new TextReadStore(services.GetRequiredService<LogDatabase>()));
+        // The reads there were before the trigram index of read keys go into it after the box is open (log migration 22).
+        builder.Services.AddHostedService<TextIndexFill>();
         // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>()));

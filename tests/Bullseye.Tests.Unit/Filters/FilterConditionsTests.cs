@@ -52,6 +52,37 @@ public sealed class FilterConditionsTests
         Assert.Equal(["conditions[" + (EveryKind.All.Count - 1) + "]"], FilterConditions.Check(read).Select(problem => problem.Path));
     }
 
+    [Fact]
+    public void A_part_of_a_plate_is_Search_s_alone_never_a_saved_filter_s_or_an_alert_s()
+    {
+        // Invented plate. Search asks the text as a part; a saved text_match stays whole, so an alert never fires on a part.
+        var read = new FilterEvent("e1", "gate", AnalysisSources.ServerAnalytics, "plate", DateTimeOffset.UnixEpoch, [],
+            new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A123BC77" });
+        var view = new FilterContext([], TimeZoneInfo.Utc);
+        FilterContext alerting = view with { Alerting = true };
+        var searched = new TextMatchCondition("123") { Parts = true };
+
+        Assert.True(searched.Passes(read, view));
+        Assert.False(searched.Passes(read, alerting));
+        Assert.False(new TextMatchCondition("123").Passes(read, view));
+        Assert.False(new TextMatchCondition("123").Passes(read, alerting));
+
+        string json = new FilterConditions([searched]).ToJson();
+        Assert.Equal("""{"version":1,"all":[{"kind":"text_match","text":"123"}]}""", json);
+        TextMatchCondition saved = Assert.IsType<TextMatchCondition>(Assert.Single(FilterConditions.FromJson(json)!.All));
+        Assert.False(saved.Parts);
+        Assert.False(saved.Passes(read, view));
+
+        // One edit off a part, as Search asks it from four characters: found, never by an alert.
+        var swapped = new FilterEvent("e2", "gate", AnalysisSources.ServerAnalytics, "plate", DateTimeOffset.UnixEpoch, [],
+            new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A7234BC77", [TextMatchCondition.ReadKey] = "n2" });
+        Assert.True(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, view));
+        Assert.False(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, alerting));
+        // With the reads the index found, the event's read is looked up among them, in both forms.
+        Assert.True(new TextMatchCondition("1234") { Parts = true, Found = new HashSet<string>(StringComparer.Ordinal) { "n2" } }.Passes(swapped, view));
+        Assert.False(new TextMatchCondition("1234") { Parts = true, Found = new HashSet<string>(StringComparer.Ordinal) { "n9" } }.Passes(swapped, view));
+    }
+
     [Theory]
     [InlineData("""{"version":2,"all":[]}""")]
     [InlineData("""{"all":[]}""")]

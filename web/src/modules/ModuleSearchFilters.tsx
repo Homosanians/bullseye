@@ -1,4 +1,4 @@
-import { useMemo, type ComponentType } from 'react';
+import { useMemo, type ComponentType, createContext, useContext } from 'react';
 import type { EventHit, SavedFilter } from '../api/types';
 import {
   objectOf,
@@ -83,6 +83,7 @@ export function ModuleRead({
   kind,
   cameraName,
   place,
+  searched,
 }: {
   objectId: string | null;
   label: string | null;
@@ -90,6 +91,7 @@ export function ModuleRead({
   kind: string;
   cameraName: string;
   place: ReadPlace;
+  searched?: ModuleSearch;
 }) {
   const modules = useViewedModules();
   const reads = useMemo(() => readsOn(modules), [modules]);
@@ -105,11 +107,18 @@ export function ModuleRead({
           kind={kind}
           cameraName={cameraName}
           place={place}
+          {...(searched === undefined ? {} : { searched })}
         />
       ))}
     </>
   );
 }
+
+/**
+ * What the search shown asked of the modules (a plate's text): a result's read says how it matched
+ * it. Nothing outside a search.
+ */
+export const SearchedModules = createContext<ModuleSearch>({});
 
 /** A result's read: its object from the feed row or the search's details. */
 export function HitRead({
@@ -122,8 +131,10 @@ export function HitRead({
   place: ReadPlace;
 }) {
   const object = objectOf(hit);
+  const searched = useContext(SearchedModules);
   return (
     <ModuleRead
+      searched={searched}
       objectId={object?.objectId ?? null}
       label={object?.label ?? null}
       source={hit.event.source}

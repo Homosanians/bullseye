@@ -1,0 +1,6 @@
+/* What a search found in a text: a tint behind it, the text's own colour and weight kept. */
+.mark {
+  border-radius: 2px;
+  background: var(--color-accent-line);
+  color: inherit;
+}

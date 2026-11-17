@@ -39,6 +39,7 @@ import {
   type PlateListMember,
   type PlateRead,
   type PlateReadMatch,
+  type PlateReadPart,
   type ProblemDetails,
   type ReindexJob,
   type ReindexStale,
@@ -424,11 +425,18 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     name: vehicle.name,
     texts: [...vehicle.texts],
   });
-  const asRead = (read: (typeof reads)[number], match: PlateReadMatch | null): PlateRead => {
+  const rankOf = (match: PlateReadMatch | null | undefined) =>
+    match === 'part' ? 1 : match === 'near' ? 2 : 0;
+  const asRead = (
+    read: (typeof reads)[number],
+    match: PlateReadMatch | null,
+    part: PlateReadPart | null = null,
+  ): PlateRead => {
     const vehicle = vehicleOf(read.text);
     return {
       ...read,
       match,
+      part,
       lists: listsOf(vehicle?.id),
       vehicle: vehicle ? { id: vehicle.id, name: vehicle.name } : null,
       cropUrl: `api/v1/plates/reads/${read.id}/crop`,
@@ -439,14 +447,44 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   };
   /**
    * How a read matches a text (1f D9, Q4): `?` is one character and `*` any run; `exact` as
-   * written, `similar` only once folded. Null when it does not (the one-edit match is the server's).
+   * written, `similar` only once folded, `part` holding it from three characters without a
+   * wildcard, `near` one character changed or missing in a part from four (2026-11-17; the box
+   * also takes one extra and ranks look-alikes first). Null when it does not.
    */
   const matchOf = (pattern: string, text: string): PlateReadMatch | null =>
     globOf(normal(pattern)).test(normal(text))
       ? 'exact'
       : globOf(folded(pattern)).test(folded(text))
         ? 'similar'
-        : null;
+        : partOf(pattern, text) !== null
+          ? 'part'
+          : nearOf(pattern, text) !== null
+            ? 'near'
+            : null;
+  /** Where a text without a wildcard, of three characters or more, sits in a read, folded. */
+  const partOf = (pattern: string, text: string): PlateReadPart | null => {
+    const query = folded(pattern);
+    if (/[?*]/.test(query) || query.length < 3) return null;
+    const start = folded(text).indexOf(query);
+    return start < 0 ? null : { start, length: query.length };
+  };
+  /** Where a text of four characters or more sits in a read with one character changed or missing. */
+  const nearOf = (pattern: string, text: string): PlateReadPart | null => {
+    const query = folded(pattern);
+    const read = folded(text);
+    if (/[?*]/.test(query) || query.length < 4) return null;
+    for (let start = 0; start + query.length <= read.length; start++) {
+      let missed = 0;
+      for (let i = 0; i < query.length; i++) if (query[i] !== read[start + i]) missed++;
+      if (missed === 1) return { start, length: query.length };
+    }
+    for (let i = 0; i < query.length; i++) {
+      const shorter = query.slice(0, i) + query.slice(i + 1);
+      const start = read.indexOf(shorter);
+      if (start >= 0) return { start, length: shorter.length };
+    }
+    return null;
+  };
 
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
@@ -567,10 +605,24 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           if (text === null || normal(text).replace(/[?*]/g, '') === '')
             return [asRead(read, null)];
           const match = matchOf(text, read.text);
-          return match === null ? [] : [asRead(read, match)];
+          return match === null
+            ? []
+            : [
+                asRead(
+                  read,
+                  match,
+                  match === 'part'
+                    ? partOf(text, read.text)
+                    : match === 'near'
+                      ? nearOf(text, read.text)
+                      : null,
+                ),
+              ];
         })
         .filter((read) => list === null || read.lists.some((one) => one.id === list))
-        .toSorted((a, b) => b.at.localeCompare(a.at));
+        // The box's order: the read itself first, then a part of it, then one edit off; newest
+        // first within each.
+        .toSorted((a, b) => rankOf(a.match) - rankOf(b.match) || b.at.localeCompare(a.at));
       return ok(200, { items, next: null });
     },
 

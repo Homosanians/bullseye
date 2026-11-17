@@ -320,12 +320,6 @@
 }
 
 /* A word the search matched, in a lit row's label. */
-.hitWord {
-  border-radius: 2px;
-  background: var(--color-accent-line);
-  color: inherit;
-}
-
 /* "Showing results for: disk", when the query was typed with another keyboard layout. */
 .searchedAs {
   margin: 0;

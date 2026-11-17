@@ -8,7 +8,8 @@ import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
 import { regionNames } from './fields';
-import { formatWords, readText } from './readWords';
+import { matchWords, MatchedPlate } from './matchedPlate';
+import { formatWords } from './readWords';
 import styles from './plates.module.css';
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
@@ -24,7 +25,7 @@ export interface PlateReadRowProps {
 
 /**
  * One read of the Recent reads list (design-system/components.md › Plate reads): the plate's crop,
- * its text as read, the camera and the time, how it matched a search, the confidence in a word
+ * its text as read (a part a search found marked), the camera and the time, how it matched a search, the confidence in a word
  * (`Unsure`, marked, for a read below the confidence setting), the plate format in words (its
  * country's name, or Unknown format; nothing for a read stored before formats), and the lists and
  * the known vehicle it is on. The row is a link that plays its moment, from the box's lead-in, as an event's does.
@@ -36,12 +37,7 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
   const time = formatDateTime(atMs);
   // A vehicle made from a read has no name of its own and is shown by its plate: said once.
   const vehicle = read.vehicle !== null && read.vehicle.name !== read.text ? read.vehicle : null;
-  const match =
-    read.match === 'similar'
-      ? t('plates.matchSimilar')
-      : read.match === 'near'
-        ? t('plates.matchNear')
-        : null;
+  const match = matchWords(read, t);
   // The format in words: never a percentage, a number or a flag.
   const format = formatWords(read, t, regions);
 
@@ -61,7 +57,9 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
           />
         )}
         <span className={styles.what}>
-          <span className={styles.plateText}>{readText(read)}</span>
+          <span className={styles.plateText}>
+            <MatchedPlate read={read} />
+          </span>
           <span className={styles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
           {format !== null && <span className={styles.meta}>{format}</span>}
           {match !== null && <span className={styles.meta}>{match}</span>}

@@ -144,6 +144,7 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
       ? {}
       : { timeOfDayFrom: state.timeOfDay.from, timeOfDayTo: state.timeOfDay.to }),
     ...(state.text === undefined || state.text === '' ? {} : { text: state.text }),
+    ...(state.near === true && (state.text ?? '') !== '' ? { near: true } : {}),
     ...((state.lists ?? []).length === 0 ? {} : { lists: [...(state.lists ?? [])] }),
     limit: PAGE_SIZE,
   };
