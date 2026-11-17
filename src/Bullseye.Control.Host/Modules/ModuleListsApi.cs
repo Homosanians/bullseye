@@ -59,8 +59,8 @@ public sealed record SaveModuleIdentityRequest(string? Name, IReadOnlyList<strin
 /// pictures are on the disk: a crop taken by the cap, or a context picture only the job's best read kept, is false, and its URL answers 404.
 /// <paramref name="Low"/> is the ingest's mark of a read below the module's confidence setting (kept, never alerts; 1f D10). With a text
 /// asked for, <paramref name="Match"/> says how the read matched it: <c>exact</c> as written, <c>similar</c> only with characters an OCR
-/// confuses folded alike (Q4), <c>near</c> one character off (D9), <c>part</c> holding it from three characters on (2026-11-17), where it sits
-/// in <paramref name="Part"/>; null without a text. <paramref name="Format"/> is the format the module
+/// confuses folded alike (Q4), <c>near</c> one character off it or (from four characters) off a part of the read, <c>part</c> holding it from
+/// three characters on (2026-11-17); where a part or a near part sits in <paramref name="Part"/>; null without a text. <paramref name="Format"/> is the format the module
 /// fitted the text to, <c>unknown</c> when it fitted none, and <paramref name="Country"/> that format's country (ISO 3166-1 alpha-2); both
 /// null for a read stored before formats (add-only, 2026-11-10). <paramref name="Script"/> is its format's script when not Latin, so the
 /// text, kept as the reader gave it, is shown in it (add-only, 2026-11-15).
@@ -603,16 +603,13 @@ public static class ModuleListsApi
             patterns = [.. known.Where(each => each.Lists.Any(list => list.Id == listId)).SelectMany(each => each.Texts).Select(Like)];
         }
 
-        // A text is ranked: the read itself, one character off, then from three characters the reads that start with it and those that hold
-        // it (a part of a plate finds something), newest first within each.
-        TextReadRanking? ranking = TextReadRanking.Of(text);
-        bool widen = false;
-        if (text is not null && patterns is null)
+        // From three characters without a wildcard a text is a ranked search: the reads the trigram index finds as the
+        // text, starting with it, holding it, or one edit off it, in that order, newest first within each.
+        IReadOnlyList<TextReadFound>? found = text is not null && EnrichmentText.PartQuery(text) is not null ? reads.Search(text) : null;
+        if (text is not null && patterns is null && found is null)
         {
-            // The query's own matches: its pattern, or without a wildcard every key one edit away (D9) and any key that holds it, so the SQL
-            // finds them all at once.
+            // The query's own matches: its pattern, or without a wildcard every key one edit away (D9), so the SQL finds them all at once.
             patterns = [.. EnrichmentText.SearchPatterns(text)];
-            widen = true;
         }
 
         var items = new List<ModuleReadModel>();
@@ -622,7 +619,7 @@ public static class ModuleListsApi
         int batch = PageSize * 4;
         while (items.Count <= PageSize)
         {
-            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch, objects, tier2.ConsensusKey, ranking, widen);
+            IReadOnlyList<TextRead> rows = reads.Page(module.Id, tier2.Kind, seen, from, to, scan, patterns, length, batch, objects, tier2.ConsensusKey, found);
             foreach (TextRead row in rows)
             {
                 scan = new TextReadCursor(row.At.ToUnixTimeMilliseconds(), row.Id, row.Tier);
@@ -640,7 +637,7 @@ public static class ModuleListsApi
 
                 if (items.Count == PageSize)
                 {
-                    next = ranking is null
+                    next = found is null
                         ? string.Create(CultureInfo.InvariantCulture, $"{lastAt}.{lastId}")
                         : string.Create(CultureInfo.InvariantCulture, $"{lastTier}:{lastAt}.{lastId}");
                     break;
@@ -686,14 +683,18 @@ public static class ModuleListsApi
         : EnrichmentText.SearchMatchOf(text, read, parts: true) switch
         {
             TextSearchMatch.Exact => "similar",
-            TextSearchMatch.Near => "near",
-            _ => "part",
+            TextSearchMatch.Prefix or TextSearchMatch.Part => "part",
+            _ => "near",
         };
 
-    /// <summary>Where the text asked for sits in a read it was found as a part of; null for a whole-text match or without a text.</summary>
+    /// <summary>
+    /// Where the text asked for sits in a read found as a part of it or one edit off a part of it; null for a whole-text match or without
+    /// a text.
+    /// </summary>
     private static ModuleTextPart? PartOf(string? text, string read) =>
-        EnrichmentText.SearchMatchOf(text, read, parts: true) is TextSearchMatch.Prefix or TextSearchMatch.Part && EnrichmentText.PartAt(text, read) is var (start, length)
-            ? new ModuleTextPart(start, length)
+        text is not null && EnrichmentText.PartQuery(text) is not null && EnrichmentText.Find(text, read, parts: true) is { } hit
+            && hit.Match != TextSearchMatch.Exact && hit.Length < EnrichmentText.Normalize(read).Length
+            ? new ModuleTextPart(hit.Start, hit.Length)
             : null;
 
     /// <summary>A folded entry or pattern as a <c>GLOB</c> pattern over the search key: <c>?</c> one character, <c>*</c> any run.</summary>

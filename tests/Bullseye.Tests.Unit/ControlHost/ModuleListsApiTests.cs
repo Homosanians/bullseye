@@ -13,6 +13,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -401,28 +402,54 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
-    public async Task A_part_of_a_plate_finds_its_reads_exact_first_then_one_off_then_starting_then_holding_it()
+    public async Task A_part_of_a_plate_finds_its_reads_exact_first_then_starting_holding_and_one_edit_off()
     {
-        // Invented plates (a part of a plate finds something; I look through it myself).
+        // Invented plates (a part of a plate finds something, and reads one character off it; I look through them myself).
         await using ControlHostFixture host = await StartAsync();
-        string similar = Read(host, "gate", "IZ3", 0.9, 50);       // the text itself once folded: I as 1, Z as 2
-        string near = Read(host, "gate", "12", 0.9, 40);           // one character off
-        string prefix = Read(host, "gate", "123XY7", 0.9, 30);     // starts with it
-        string older = Read(host, "gate", "K123XY", 0.9, 20);      // holds it
-        string part = Read(host, "gate", "A123BC77", 0.9, 5);      // holds it, newest
+        string similar = Read(host, "gate", "IZ34", 0.9, 60);      // the text itself once folded: I as 1, Z as 2
+        string prefix = Read(host, "gate", "1234XY7", 0.9, 50);    // starts with it
+        string older = Read(host, "gate", "K1234XY", 0.9, 40);     // holds it
+        string part = Read(host, "gate", "A1234BC77", 0.9, 30);    // holds it, newer
+        string lookAlike = Read(host, "gate", "A7234BC77", 0.9, 20); // 7 read for 1
+        string near = Read(host, "gate", "A124BC77", 0.9, 10);     // a character missing
         Read(host, "gate", "W9876", 0.9, 1);
 
-        JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=123")).GetProperty("items").EnumerateArray()];
+        JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=1234")).GetProperty("items").EnumerateArray()];
 
-        Assert.Equal([similar, near, prefix, part, older], items.Select(item => item.GetProperty("id").GetString()));
-        Assert.Equal(["similar", "near", "part", "part", "part"], items.Select(item => item.GetProperty("match").GetString()));
-        // Where the part sits in the text as stored, so the list can mark it; nothing to mark for a whole-plate match.
+        Assert.Equal([similar, prefix, part, older, lookAlike, near], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(["similar", "part", "part", "part", "near", "near"], items.Select(item => item.GetProperty("match").GetString()));
+        // Where the part, or the part one edit off, sits in the text as stored, so the list can mark it; nothing for a whole-plate match.
+        (int, int) PartOf(JsonElement item) => (item.GetProperty("part").GetProperty("start").GetInt32(), item.GetProperty("part").GetProperty("length").GetInt32());
         Assert.Equal(JsonValueKind.Null, items[0].GetProperty("part").ValueKind);
-        Assert.Equal((0, 3), (items[2].GetProperty("part").GetProperty("start").GetInt32(), items[2].GetProperty("part").GetProperty("length").GetInt32()));
-        Assert.Equal((1, 3), (items[3].GetProperty("part").GetProperty("start").GetInt32(), items[3].GetProperty("part").GetProperty("length").GetInt32()));
+        Assert.Equal((0, 4), PartOf(items[1]));
+        Assert.Equal((1, 4), PartOf(items[2]));
+        Assert.Equal((1, 4), PartOf(items[4]));
+        Assert.Equal((1, 3), PartOf(items[5]));
 
-        // Two characters are not looked for as a part.
+        // Three characters find parts only; two are not looked for as a part.
+        Assert.DoesNotContain(lookAlike, Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=123"), "id"));
         Assert.DoesNotContain(part, Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=12"), "id"));
+    }
+
+    [Fact]
+    public async Task A_read_s_text_is_indexed_as_it_is_written_and_leaves_the_index_with_its_track()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string read = Read(host, "gate", "A1234BC77", 0.9, 10);
+        var reads = host.Services.GetRequiredService<TextReadStore>();
+        Assert.Equal([new TextReadFound(read, (int)TextSearchMatch.Part)], reads.Search("1234"));
+
+        string objectId = reads.Find("plates", "plate", read)!.ObjectId;
+        Assert.True(host.Services.GetRequiredService<EnrichmentStore>().ForObject(objectId).Count > 0);
+        using (SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect())
+        using (SqliteCommand delete = connection.CreateCommand())
+        {
+            delete.CommandText = "DELETE FROM enrichments WHERE object_id = $object;";
+            delete.Parameters.AddWithValue("$object", objectId);
+            delete.ExecuteNonQuery();
+        }
+
+        Assert.Empty(reads.Search("1234"));
     }
 
     [Fact]

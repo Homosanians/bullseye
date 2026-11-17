@@ -4728,14 +4728,15 @@ export interface PlateRead {
   /**
    * Add-only (1f Task 17): with a `text` asked for, how the read matched it: `exact` as written,
    * `similar` only with the characters an OCR confuses folded alike (Q4), `near` one character
-   * off (D9), `part` holding it (from three characters; 2026-11-17). Null without a text, absent
-   * from an older box.
+   * off (D9) or, from four characters, one edit off a part of it (a look-alike swapped, a
+   * character missing or extra; 2026-11-17), `part` holding it (from three characters). Null
+   * without a text, absent from an older box.
    */
   match?: PlateReadMatch | null;
   /**
-   * Add-only (2026-11-17): for a `part` match, where the text searched for sits in `text`: its
-   * first character and its length (the fold keeps every character in its place). Null otherwise,
-   * absent from an older box.
+   * Add-only (2026-11-17): for a `part` match, or a `near` one off a part of the read, where it
+   * sits in `text`: its first character and its length (the fold keeps every character in its
+   * place). Null otherwise, absent from an older box.
    */
   part?: PlateReadPart | null;
   /**
@@ -4764,10 +4765,11 @@ export interface PlateReadPart {
 }
 
 /**
- * `GET plates/reads`: newest first; with a `text`, the reads that are it first, then one edit off,
- * then those starting with it, then those holding it, newest first within each. Query: `camera`,
- * `from`, `to`, `text` (`?` one character, `*` any run; without a wildcard also reads within one
- * edit, 1f D9, and from three characters reads holding it, 2026-11-17), `list`, `cursor`.
+ * `GET plates/reads`: newest first; with a `text` of three characters or more and no wildcard, the
+ * reads that are it first, then those starting with it, those holding it, then (from four
+ * characters) those one edit off a part of it, look-alikes first; newest first within each.
+ * Query: `camera`, `from`, `to`, `text` (`?` one character, `*` any run; a shorter text also finds
+ * reads within one edit, 1f D9), `list`, `cursor`.
  */
 export interface PlateReadsPage {
   items: PlateRead[];

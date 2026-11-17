@@ -425,6 +425,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     name: vehicle.name,
     texts: [...vehicle.texts],
   });
+  const rankOf = (match: PlateReadMatch | null | undefined) =>
+    match === 'part' ? 1 : match === 'near' ? 2 : 0;
   const asRead = (
     read: (typeof reads)[number],
     match: PlateReadMatch | null,
@@ -446,7 +448,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   /**
    * How a read matches a text (1f D9, Q4): `?` is one character and `*` any run; `exact` as
    * written, `similar` only once folded, `part` holding it from three characters without a
-   * wildcard (2026-11-17). Null when it does not (the one-edit match is the server's).
+   * wildcard, `near` one character changed or missing in a part from four (2026-11-17; the box
+   * also takes one extra and ranks look-alikes first). Null when it does not.
    */
   const matchOf = (pattern: string, text: string): PlateReadMatch | null =>
     globOf(normal(pattern)).test(normal(text))
@@ -455,13 +458,32 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         ? 'similar'
         : partOf(pattern, text) !== null
           ? 'part'
-          : null;
+          : nearOf(pattern, text) !== null
+            ? 'near'
+            : null;
   /** Where a text without a wildcard, of three characters or more, sits in a read, folded. */
   const partOf = (pattern: string, text: string): PlateReadPart | null => {
     const query = folded(pattern);
     if (/[?*]/.test(query) || query.length < 3) return null;
     const start = folded(text).indexOf(query);
     return start < 0 ? null : { start, length: query.length };
+  };
+  /** Where a text of four characters or more sits in a read with one character changed or missing. */
+  const nearOf = (pattern: string, text: string): PlateReadPart | null => {
+    const query = folded(pattern);
+    const read = folded(text);
+    if (/[?*]/.test(query) || query.length < 4) return null;
+    for (let start = 0; start + query.length <= read.length; start++) {
+      let missed = 0;
+      for (let i = 0; i < query.length; i++) if (query[i] !== read[start + i]) missed++;
+      if (missed === 1) return { start, length: query.length };
+    }
+    for (let i = 0; i < query.length; i++) {
+      const shorter = query.slice(0, i) + query.slice(i + 1);
+      const start = read.indexOf(shorter);
+      if (start >= 0) return { start, length: shorter.length };
+    }
+    return null;
   };
 
   /**
@@ -585,14 +607,22 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           const match = matchOf(text, read.text);
           return match === null
             ? []
-            : [asRead(read, match, match === 'part' ? partOf(text, read.text) : null)];
+            : [
+                asRead(
+                  read,
+                  match,
+                  match === 'part'
+                    ? partOf(text, read.text)
+                    : match === 'near'
+                      ? nearOf(text, read.text)
+                      : null,
+                ),
+              ];
         })
         .filter((read) => list === null || read.lists.some((one) => one.id === list))
-        // The box's order: the read itself first, then a part of it; newest first within each.
-        .toSorted(
-          (a, b) =>
-            Number(a.match === 'part') - Number(b.match === 'part') || b.at.localeCompare(a.at),
-        );
+        // The box's order: the read itself first, then a part of it, then one edit off; newest
+        // first within each.
+        .toSorted((a, b) => rankOf(a.match) - rankOf(b.match) || b.at.localeCompare(a.at));
       return ok(200, { items, next: null });
     },
 

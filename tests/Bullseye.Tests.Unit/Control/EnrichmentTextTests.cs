@@ -117,55 +117,77 @@ public sealed class EnrichmentTextTests
 
         IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("A123QW45", reads, read => read.Text, read => read.At);
 
-        Assert.Equal(["A123QW4S", "A123QW45", "A123QW46", "A123QW4"], ranked.Select(read => read.Text));
+        // The last character dropped at the end is the read's commonest slip (the plates consensus spike), so it ranks before a change.
+        Assert.Equal(["A123QW4S", "A123QW45", "A123QW4", "A123QW46"], ranked.Select(read => read.Text));
         Assert.Null(EnrichmentText.Distance("A12?QW45", "A124QW46"));
         Assert.Equal(1, EnrichmentText.Distance("A123QW45", "A1230W451"));
     }
 
     [Fact]
-    public void A_search_finds_part_of_a_plate_with_look_alikes_and_ranks_exact_near_prefix_part()
+    public void A_search_finds_part_of_a_plate_with_look_alikes_and_ranks_exact_prefix_part_then_one_edit_off()
     {
-        // Invented plates (a part of a plate finds something).
+        // Invented plates (a part of a plate finds something; reads miss a character or swap a look-alike).
         DateTimeOffset at = new(2026, 11, 17, 8, 0, 0, TimeSpan.Zero);
         (string Text, DateTimeOffset At)[] reads =
         [
-            ("K123XY", at.AddMinutes(9)),     // the part in the middle, newest
-            ("123XY7", at.AddMinutes(1)),     // the part at the start
-            ("A123BC77", at.AddMinutes(5)),   // the part in the middle
-            ("12", at.AddMinutes(8)),         // one off a three-character query (a deletion)
-            ("IZ3", at),                      // exact once folded (I as 1, Z as 2)
-            ("123", at.AddMinutes(2)),        // exact
+            ("K1234XY", at.AddMinutes(9)),    // holds it, newest
+            ("1234XY7", at.AddMinutes(1)),    // starts with it
+            ("A1234BC77", at.AddMinutes(5)),  // holds it
+            ("A7234BC77", at.AddMinutes(8)),  // one look-alike off: 7 for 1
+            ("A1294BC77", at.AddMinutes(6)),  // one other character off
+            ("A124BC77", at.AddMinutes(4)),   // a character missing
+            ("IZ34", at),                     // the text itself once folded: I as 1, Z as 2
+            ("1234", at.AddMinutes(2)),       // the text itself
             ("W9876", at.AddMinutes(7)),      // far
         ];
 
-        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("123", "123", parts: true));
-        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("123", "IZ3", parts: true));
-        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("123", "12", parts: true));
-        Assert.Equal(TextSearchMatch.Prefix, EnrichmentText.SearchMatchOf("123", "123XY7", parts: true));
-        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("123", "A123BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("1234", "IZ34", parts: true));
+        Assert.Equal(TextSearchMatch.Prefix, EnrichmentText.SearchMatchOf("1234", "1234XY7", parts: true));
+        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("1234", "A1234BC77", parts: true));
+        Assert.Equal(TextSearchMatch.LookAlike, EnrichmentText.SearchMatchOf("1234", "A7234BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("1234", "A1294BC77", parts: true));
         // Case and look-alikes as everywhere else: Cyrillic В and С are B and C, 8 and B fold alike, O and 0 too.
         Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("3вс", "A123BC77", parts: true));
         Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("38C7", "A123BC77", parts: true));
         Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("x0o", "QX00Z", parts: true));
         Assert.Null(EnrichmentText.SearchMatchOf("124", "A123BC77", parts: true));
 
-        IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("123", reads, read => read.Text, read => read.At);
+        IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("1234", reads, read => read.Text, read => read.At);
 
-        Assert.Equal(["123", "IZ3", "12", "123XY7", "K123XY", "A123BC77"], ranked.Select(read => read.Text));
+        Assert.Equal(["1234", "IZ34", "1234XY7", "K1234XY", "A1234BC77", "A7234BC77", "A1294BC77", "A124BC77"], ranked.Select(read => read.Text));
     }
 
     [Fact]
-    public void A_part_is_looked_for_from_three_characters_and_never_with_a_wildcard()
+    public void One_edit_off_a_part_is_a_character_missing_extra_or_swapped_and_the_dropped_last_digit_is_a_look_alike()
+    {
+        // Invented plates. The spike's one real confusion: a three-digit region read with its last digit dropped.
+        Assert.Equal(new TextSearchHit(TextSearchMatch.LookAlike, 0, 8), EnrichmentText.Find("A123BC456", "A123BC45", parts: true));
+        // The same character missing elsewhere is an ordinary edit.
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("A123BC456", "A13BC456", parts: true));
+        // A character more inside the part, and one swapped, where it sits.
+        Assert.Equal(new TextSearchHit(TextSearchMatch.Near, 1, 6), EnrichmentText.Find("12XY7", "K12XXY7", parts: true));
+        Assert.Equal(new TextSearchHit(TextSearchMatch.Near, 2, 4), EnrichmentText.Find("12XY", "KK19XY", parts: true));
+        Assert.Equal(new TextSearchHit(TextSearchMatch.LookAlike, 2, 4), EnrichmentText.Find("12XY", "KK72XY", parts: true));
+        // Two edits are too far.
+        Assert.Null(EnrichmentText.SearchMatchOf("1234", "A1994BC77", parts: true));
+        Assert.Null(EnrichmentText.SearchMatchOf("A123BC77", "A1X3BCX7", parts: true));
+    }
+
+    [Fact]
+    public void A_part_is_looked_for_from_three_characters_one_edit_off_from_four_and_never_with_a_wildcard()
     {
         Assert.Equal(3, EnrichmentText.PartMinLength);
+        Assert.Equal(4, EnrichmentText.FuzzyMinLength);
         Assert.Equal("123", EnrichmentText.PartQuery("1-2-3"));
         Assert.Equal("A1238C", EnrichmentText.PartQuery("a123bc"));
         Assert.Null(EnrichmentText.PartQuery("12"));
-        Assert.Null(EnrichmentText.PartQuery("1"));
         Assert.Null(EnrichmentText.PartQuery("12?"));
         Assert.Null(EnrichmentText.PartQuery("*123*"));
 
-        // Two characters stay today's search: the text itself and one character off, never every plate holding them.
+        // Three characters: the part itself only, never one edit off (two characters in a row, as nearly every plate holds).
+        Assert.Null(EnrichmentText.SearchMatchOf("123", "A193BC77", parts: true));
+        Assert.Null(EnrichmentText.SearchMatchOf("123", "12", parts: true));
+        // Two characters stay today's whole-text search: the text itself and one character off.
         Assert.Null(EnrichmentText.SearchMatchOf("12", "A123BC77", parts: true));
         Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("12", "123", parts: true));
         // A wildcard is the user's own pattern: matched whole, as before.
@@ -178,21 +200,48 @@ public sealed class EnrichmentTextTests
     {
         Assert.Null(EnrichmentText.SearchMatchOf("123", "A123BC77", parts: false));
         Assert.Null(EnrichmentText.SearchMatchOf("A123", "A123BC77", parts: false));
+        Assert.Null(EnrichmentText.SearchMatchOf("A173BC77", "A123BC777", parts: false));
         Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("A123BC77", "A123BC77", parts: false));
         Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("A123BC7", "A123BC77", parts: false));
-        // Watch-lists and Distance are unchanged: a part is never a list match.
+        // Watch-lists and Distance are unchanged: a part or one look-alike off is never a list match.
         Assert.False(EnrichmentText.Matches("123", "A123BC77"));
+        Assert.False(EnrichmentText.Matches("A173BC77", "A123BC77"));
         Assert.Null(EnrichmentText.Distance("123", "A123BC77"));
     }
 
     [Fact]
-    public void The_matched_part_is_where_the_folded_query_sits_in_the_text_as_stored()
+    public void The_hit_is_where_the_folded_query_sits_in_the_text_as_stored()
     {
-        Assert.Equal((1, 3), EnrichmentText.PartAt("123", "A123BC77"));
-        Assert.Equal((3, 3), EnrichmentText.PartAt("38C", "A123BC77"));
-        Assert.Equal((0, 3), EnrichmentText.PartAt("a12", "A123BC77"));
-        Assert.Null(EnrichmentText.PartAt("12", "A123BC77"));
-        Assert.Null(EnrichmentText.PartAt("999", "A123BC77"));
+        Assert.Equal(new TextSearchHit(TextSearchMatch.Part, 1, 3), EnrichmentText.Find("123", "A123BC77", parts: true));
+        Assert.Equal(new TextSearchHit(TextSearchMatch.Part, 3, 3), EnrichmentText.Find("38C", "A123BC77", parts: true));
+        Assert.Equal(new TextSearchHit(TextSearchMatch.Prefix, 0, 3), EnrichmentText.Find("a12", "A123BC77", parts: true));
+        Assert.Null(EnrichmentText.Find("999", "A123BC77", parts: true));
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void The_index_phrases_reach_every_text_a_search_finds(int length)
+    {
+        // Invented keys in a plate's shape; every text Find finds holds one of the phrases, so an index of three-character runs answers it.
+        var random = new Random(length);
+        const string Alphabet = "0123456789ACEHKMPTXY";
+        string Key(int size) => new([.. Enumerable.Range(0, size).Select(_ => Alphabet[random.Next(Alphabet.Length)])]);
+        string[] keys = [.. Enumerable.Range(0, 4000).Select(_ => Key(random.Next(5, 10)))];
+        for (int round = 0; round < 25; round++)
+        {
+            string query = string.Concat(keys[random.Next(keys.Length)].AsSpan(0, Math.Min(length, 5)), Key(Math.Max(0, length - 5)));
+            IReadOnlyList<string> phrases = EnrichmentText.CandidatePhrases(query);
+            foreach (string key in keys)
+            {
+                if (EnrichmentText.Find(query, key, parts: true) is not null)
+                {
+                    Assert.True(phrases.Any(phrase => key.Contains(phrase, StringComparison.Ordinal)), $"{query} finds {key}, which holds no phrase");
+                }
+            }
+        }
     }
 
     [Fact]

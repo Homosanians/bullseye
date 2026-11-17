@@ -160,6 +160,7 @@ public static class SearchApi
             return unknown;
         }
 
+        asked = WithFound(asked, context.RequestServices.GetRequiredService<TextReadStore>());
         saved = WithConditions(saved, asked, Notifications.FilterEvents.Box(cameraStore, zones, settings));
 
         var query = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
@@ -183,7 +184,8 @@ public static class SearchApi
     /// <summary>
     /// The conditions a module contributes, asked of Search as their own words (1f Task 18: they are the filter's conditions,
     /// <c>text_match</c> and <c>list_match</c>, so a saved filter holds the same): <c>text</c>, a read's text (<c>?</c> one character, <c>*</c>
-    /// any run, similar characters alike, one character off without a wildcard, and from three characters a part of the plate), and <c>list</c>, the ids of lists a read is on (any of
+    /// any run, similar characters alike, one character off without a wildcard, from three characters a part of the plate, and from four one
+    /// edit off a part), and <c>list</c>, the ids of lists a read is on (any of
     /// them). Null when neither is asked; refused (the error added) when one cannot be used.
     /// </summary>
     public static Domain.Filters.FilterConditions? ModuleConditions(string? text, string[]? list, List<FieldError> errors)
@@ -215,6 +217,23 @@ public static class SearchApi
         }
 
         return errors.Count == before ? asked : null;
+    }
+
+    /// <summary>
+    /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, or one edit off it), so the
+    /// query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). Unchanged without a ranked text.
+    /// </summary>
+    private static Domain.Filters.FilterConditions? WithFound(Domain.Filters.FilterConditions? asked, TextReadStore reads)
+    {
+        if (asked is null)
+        {
+            return null;
+        }
+
+        return new Domain.Filters.FilterConditions([.. asked.All.Select(condition =>
+            condition is Domain.Filters.TextMatchCondition { Parts: true } text && Domain.Tier2.EnrichmentText.PartQuery(text.Text) is not null
+                ? text with { Found = [.. reads.Search(text.Text).Select(one => one.Id)] }
+                : condition)]);
     }
 
     /// <summary>

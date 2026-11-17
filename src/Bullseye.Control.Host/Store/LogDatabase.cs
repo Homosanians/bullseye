@@ -453,6 +453,32 @@ public sealed class LogDatabase : IDisposable
             run_id TEXT,
             PRIMARY KEY (module, camera_id)) WITHOUT ROWID;
         """,
+
+        // A search by part of a plate, and one edit off it: the folded search key of every read with a text (any module's
+        // whose value holds one, as TextReadStore reads them) in an FTS5 index of its three-character runs (the trigram tokenizer), so a
+        // part is found through the index, never by walking every read. enrichments has no rowid, so enrichment_text_rows gives each indexed
+        // read one; triggers keep both as reads are written and deleted (a read is never updated). Filled once from the reads there are.
+        """
+        CREATE TABLE enrichment_text_rows (row INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE);
+        CREATE VIRTUAL TABLE enrichment_texts USING fts5(key, tokenize = 'trigram');
+        CREATE TRIGGER enrichment_texts_add AFTER INSERT ON enrichments
+        WHEN new.search_key IS NOT NULL AND CASE WHEN json_valid(new.value) THEN json_extract(new.value, '$.text') END IS NOT NULL
+        BEGIN
+            INSERT INTO enrichment_text_rows (id) VALUES (new.id);
+            INSERT INTO enrichment_texts (rowid, key) VALUES ((SELECT row FROM enrichment_text_rows WHERE id = new.id), new.search_key);
+        END;
+        CREATE TRIGGER enrichment_texts_drop AFTER DELETE ON enrichments
+        WHEN old.search_key IS NOT NULL
+        BEGIN
+            DELETE FROM enrichment_texts WHERE rowid = (SELECT row FROM enrichment_text_rows WHERE id = old.id);
+            DELETE FROM enrichment_text_rows WHERE id = old.id;
+        END;
+        INSERT INTO enrichment_text_rows (id)
+            SELECT id FROM enrichments
+            WHERE search_key IS NOT NULL AND CASE WHEN json_valid(value) THEN json_extract(value, '$.text') END IS NOT NULL
+            ORDER BY COALESCE(at_ms, created_ms), id;
+        INSERT INTO enrichment_texts (rowid, key) SELECT r.row, n.search_key FROM enrichment_text_rows r JOIN enrichments n ON n.id = r.id;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

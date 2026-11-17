@@ -170,6 +170,19 @@ test('a part of a plate finds the reads holding it and marks where', async () =>
   expect(within(await readsList()).queryByText('QA2002')).toBeNull();
 });
 
+test('a part one character off is found after the parts, said to be a near match and marked', async () => {
+  const { api } = await box();
+  const user = renderPlates(api);
+  await readsList();
+
+  await user.type(screen.getByRole('searchbox', { name: 'Search plates' }), 'q5517{Enter}');
+
+  const mark = await within(await readsList()).findByText('Q5507', { selector: 'mark' });
+  const row = mark.closest('li') as HTMLElement;
+  expect(within(row).getByText('Near match, one character off')).toBeInTheDocument();
+  expect(within(row).queryByText('Part of the plate')).toBeNull();
+});
+
 test('two characters are no part: only the whole-plate search', async () => {
   const { api } = await box();
   const { items } = await api.listPlateReads({ text: '55' });

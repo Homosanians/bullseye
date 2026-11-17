@@ -72,6 +72,15 @@ public sealed class FilterConditionsTests
         TextMatchCondition saved = Assert.IsType<TextMatchCondition>(Assert.Single(FilterConditions.FromJson(json)!.All));
         Assert.False(saved.Parts);
         Assert.False(saved.Passes(read, view));
+
+        // One edit off a part, as Search asks it from four characters: found, never by an alert.
+        var swapped = new FilterEvent("e2", "gate", AnalysisSources.ServerAnalytics, "plate", DateTimeOffset.UnixEpoch, [],
+            new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A7234BC77", [TextMatchCondition.ReadKey] = "n2" });
+        Assert.True(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, view));
+        Assert.False(new TextMatchCondition("1234") { Parts = true }.Passes(swapped, alerting));
+        // With the reads the index found, the event's read is looked up among them, in both forms.
+        Assert.True(new TextMatchCondition("1234") { Parts = true, Found = ["n2"] }.Passes(swapped, view));
+        Assert.False(new TextMatchCondition("1234") { Parts = true, Found = ["n9"] }.Passes(swapped, view));
     }
 
     [Theory]

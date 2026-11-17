@@ -108,6 +108,24 @@ public sealed class ModuleSearchTests
     }
 
     [Fact]
+    public async Task Text_from_four_characters_finds_reads_one_edit_off_a_part_and_a_saved_filter_does_not()
+    {
+        // Invented plates (reads miss a character or swap one for a look-alike).
+        await using ControlHostFixture host = await StartAsync();
+        string swapped = ReadEvent(host, "A7234BC77", 30);   // 7 read for 1
+        string missing = ReadEvent(host, "A124BC77", 20);    // a character missing
+        string held = ReadEvent(host, "K1234XY", 10);
+        ReadEvent(host, "W9876", 5);
+
+        // Search keeps its time order: newest first.
+        Assert.Equal([held, missing, swapped], await Found(host, "text=1234"));
+        // A saved filter's text_match is whole, as its alerts are: none of them is the plate 1234.
+        Assert.False(new TextMatchCondition("1234").Passes(
+            new FilterEvent("e", "gate", "server_analytics", "plate", DateTimeOffset.UnixEpoch, [], new Dictionary<string, string> { [TextMatchCondition.DataKey] = "A7234BC77" }),
+            new FilterContext([], TimeZoneInfo.Utc)));
+    }
+
+    [Fact]
     public async Task A_result_names_the_object_it_is_about()
     {
         await using ControlHostFixture host = await StartAsync();
