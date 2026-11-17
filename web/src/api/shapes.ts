@@ -201,6 +201,7 @@ import {
   PLATE_READ_MATCHES,
   type PlateRead,
   type PlateReadMatch,
+  type PlateReadPart,
   type PlateReadsPage,
   type ReindexJob,
   type ReindexJobsResponse,
@@ -2482,8 +2483,19 @@ function isPlateRead(value: unknown): value is PlateRead {
     (value.match === undefined ||
       value.match === null ||
       PLATE_READ_MATCHES.includes(value.match as PlateReadMatch)) &&
+    (value.part === undefined || value.part === null || isPlateReadPart(value.part)) &&
     (value.format === undefined || isNullable(isString)(value.format)) &&
     (value.country === undefined || isNullable(isString)(value.country))
+  );
+}
+
+function isPlateReadPart(value: unknown): value is PlateReadPart {
+  return (
+    isRecord(value) &&
+    Number.isInteger(value.start) &&
+    Number.isInteger(value.length) &&
+    (value.start as number) >= 0 &&
+    (value.length as number) > 0
   );
 }
 

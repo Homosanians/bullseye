@@ -115,6 +115,14 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* The part of the plate a search found (2026-11-17): a tint behind those characters, the text's own
+   colour and weight kept, so the plate still reads as one. */
+.part {
+  border-radius: 2px;
+  background: var(--color-accent-line);
+  color: inherit;
+}
+
 .meta {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);

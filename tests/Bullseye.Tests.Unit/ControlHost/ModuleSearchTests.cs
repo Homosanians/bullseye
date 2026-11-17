@@ -91,6 +91,23 @@ public sealed class ModuleSearchTests
     }
 
     [Fact]
+    public async Task Text_finds_a_part_of_a_plate_from_three_characters_with_look_alikes()
+    {
+        // Invented plates (a part of a plate finds something).
+        await using ControlHostFixture host = await StartAsync();
+        string middle = ReadEvent(host, "A123BC77", 30);
+        string start = ReadEvent(host, "123XY7", 20);
+        ReadEvent(host, "W9876", 10);
+
+        Assert.Equal([start, middle], await Found(host, "text=123"));
+        // Lower case, Cyrillic В and С, and B read as 8 are one text.
+        Assert.Equal([middle], await Found(host, "text=" + Uri.EscapeDataString("3вс7")));
+        Assert.Equal([middle], await Found(host, "text=38C"));
+        // Two characters are not looked for as a part: only a plate of about that length would match.
+        Assert.Empty(await Found(host, "text=12"));
+    }
+
+    [Fact]
     public async Task A_result_names_the_object_it_is_about()
     {
         await using ControlHostFixture host = await StartAsync();

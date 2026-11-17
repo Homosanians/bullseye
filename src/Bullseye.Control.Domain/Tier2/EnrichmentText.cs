@@ -3,6 +3,19 @@ using System.Text;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
+/// How a search's query found a read's text, in the order Search ranks them (<see cref="EnrichmentText.Rank{T}"/>): the text itself (folded),
+/// one character off, then, from <see cref="EnrichmentText.PartMinLength"/> characters, a text that starts with the query, then one that holds
+/// it. One character off comes before a part: it is the whole plate typed, read with one character wrong.
+/// </summary>
+public enum TextSearchMatch
+{
+    Exact = 0,
+    Near = 1,
+    Prefix = 2,
+    Part = 3,
+}
+
+/// <summary>
 /// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates in 1f) as the box keeps, matches and
 /// logs it (1f Q4, D9):
 /// <list type="bullet">
@@ -132,8 +145,72 @@ public static class EnrichmentText
     }
 
     /// <summary>
-    /// The items whose text is within <see cref="Distance"/> of the query, exact matches first, then one edit away; newest first within
-    /// each. The one pure function Search ranks by (D9).
+    /// The shortest folded query a search looks for as a part of a text. Three: plates are six to nine characters over an alphabet the fold shrinks to about thirty, so two characters sit in
+    /// about one plate in a hundred or more (thousands of a busy box's reads), while three narrow that some thirty times; and three is what
+    /// a person remembers of a plate (its digits). Shorter queries keep the whole-text search (<see cref="Distance"/>).
+    /// </summary>
+    public const int PartMinLength = 3;
+
+    /// <summary>
+    /// The folded query a search looks for as a part of a text: null when it holds a wildcard (the user's own pattern, matched whole) or is
+    /// shorter than <see cref="PartMinLength"/>.
+    /// </summary>
+    public static string? PartQuery(string? query)
+    {
+        if (HasWildcard(query))
+        {
+            return null;
+        }
+
+        string folded = Fold(query);
+        return folded.Length >= PartMinLength ? folded : null;
+    }
+
+    /// <summary>
+    /// How a search's query found a text, best first: <see cref="TextSearchMatch.Exact"/> when it matches (<see cref="Distance"/> 0), then
+    /// <see cref="TextSearchMatch.Near"/> one edit away, then, with <paramref name="parts"/> and a <see cref="PartQuery"/>, a text that starts
+    /// with it (<see cref="TextSearchMatch.Prefix"/>) or holds it (<see cref="TextSearchMatch.Part"/>); null when it does not find it. Without
+    /// <paramref name="parts"/> it is <see cref="Distance"/>, as watch-lists and alerts match (never a part).
+    /// </summary>
+    public static TextSearchMatch? SearchMatchOf(string? query, string? text, bool parts)
+    {
+        switch (Distance(query, text))
+        {
+            case 0:
+                return TextSearchMatch.Exact;
+            case 1:
+                return TextSearchMatch.Near;
+        }
+
+        if (!parts || PartQuery(query) is not { } part)
+        {
+            return null;
+        }
+
+        string folded = Fold(text);
+        return folded.StartsWith(part, StringComparison.Ordinal) ? TextSearchMatch.Prefix
+            : folded.Contains(part, StringComparison.Ordinal) ? TextSearchMatch.Part
+            : null;
+    }
+
+    /// <summary>
+    /// Where a search's query sits in a text as a part: its first place and its length, in the text as stored (normalized; the fold keeps
+    /// every character in its place). Null when the query is no <see cref="PartQuery"/> or the text does not hold it.
+    /// </summary>
+    public static (int Start, int Length)? PartAt(string? query, string? text)
+    {
+        if (PartQuery(query) is not { } part)
+        {
+            return null;
+        }
+
+        int start = Fold(text).IndexOf(part, StringComparison.Ordinal);
+        return start < 0 ? null : (start, part.Length);
+    }
+
+    /// <summary>
+    /// The items a search's query finds (<see cref="SearchMatchOf"/>, parts included), exact matches first, then one edit away, then the
+    /// texts that start with it, then those that hold it; newest first within each. The one pure function Search ranks by (D9).
     /// </summary>
     public static IReadOnlyList<T> Rank<T>(string? query, IEnumerable<T> items, Func<T, string?> text, Func<T, DateTimeOffset> at)
     {
@@ -141,9 +218,9 @@ public static class EnrichmentText
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(at);
         return [.. items
-            .Select(item => (Item: item, Distance: Distance(query, text(item))))
-            .Where(each => each.Distance is not null)
-            .OrderBy(each => each.Distance)
+            .Select(item => (Item: item, Match: SearchMatchOf(query, text(item), parts: true)))
+            .Where(each => each.Match is not null)
+            .OrderBy(each => each.Match)
             .ThenByDescending(each => at(each.Item))
             .Select(each => each.Item)];
     }

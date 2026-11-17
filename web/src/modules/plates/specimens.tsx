@@ -47,7 +47,9 @@ function specimenReads(): PlateRead[] {
     contextUrl: `api/v1/plates/reads/${read.id}/context`,
     cropKept: true,
     low: read.low,
-    match: index === 2 ? 'similar' : null,
+    // The second as a search for "550" finds it: a part of the plate, marked (2026-11-17).
+    match: index === 2 ? 'similar' : index === 1 ? 'part' : null,
+    part: index === 1 ? { start: 2, length: 3 } : null,
     format: read.format ?? null,
     country: read.country ?? null,
   }));
@@ -82,6 +84,23 @@ function ReadsSpecimen() {
           />
         ))}
       </ul>
+      <DoDont
+        good={{
+          example: (
+            <span className={styles.what}>
+              <span className={styles.plateText}>
+                XQ<mark className={styles.part}>550</mark>7
+              </span>
+              <span className={styles.meta}>Part of the plate</span>
+            </span>
+          ),
+          why: 'the part a search found marked in the plate, the plate in its own colour and weight, and how it matched in words.',
+        }}
+        bad={{
+          example: <Said lines={['XQ5507, Matched: 550 (in red, underlined)']} />,
+          why: 'the part in another colour or underlined, or said again on a line of its own: the plate no longer reads as one.',
+        }}
+      />
       <DoDont
         good={{
           example: (
@@ -274,13 +293,13 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
     title: 'Plate reads',
-    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, One character off), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
+    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, One character off, Part of the plate, its characters marked in the plate with a tint, the text kept as it is), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from the box's lead-in.",
     draw: () => <ReadsSpecimen />,
   },
   {
     id: 'plate-search',
     title: "A module's search filters",
-    rule: "The Events page (1f Task 18): a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
+    rule: "The Events page (1f Task 18): a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard, and from three characters any plate holding it: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
     draw: () => <SearchSpecimen />,
   },
   {

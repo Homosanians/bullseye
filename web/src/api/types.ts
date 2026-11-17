@@ -4728,9 +4728,16 @@ export interface PlateRead {
   /**
    * Add-only (1f Task 17): with a `text` asked for, how the read matched it: `exact` as written,
    * `similar` only with the characters an OCR confuses folded alike (Q4), `near` one character
-   * off (D9). Null without a text, absent from an older box.
+   * off (D9), `part` holding it (from three characters; 2026-11-17). Null without a text, absent
+   * from an older box.
    */
   match?: PlateReadMatch | null;
+  /**
+   * Add-only (2026-11-17): for a `part` match, where the text searched for sits in `text`: its
+   * first character and its length (the fold keeps every character in its place). Null otherwise,
+   * absent from an older box.
+   */
+  part?: PlateReadPart | null;
   /**
    * Add-only (plate formats, 2026-11-10): the plate format the read was fitted to, an id of the
    * module's formats file (`ru-car`), or `unknown` for a read that fits no enabled format (kept,
@@ -4746,13 +4753,21 @@ export interface PlateRead {
   script?: string | null;
 }
 
-/** How a plate read matched the text searched for (1f D9, Q4). */
-export type PlateReadMatch = 'exact' | 'similar' | 'near';
-export const PLATE_READ_MATCHES: readonly PlateReadMatch[] = ['exact', 'similar', 'near'];
+/** How a plate read matched the text searched for (1f D9, Q4; `part` 2026-11-17). */
+export type PlateReadMatch = 'exact' | 'similar' | 'near' | 'part';
+export const PLATE_READ_MATCHES: readonly PlateReadMatch[] = ['exact', 'similar', 'near', 'part'];
+
+/** Where a searched text sits in a read found as a part of it: first character and length. */
+export interface PlateReadPart {
+  start: number;
+  length: number;
+}
 
 /**
- * `GET plates/reads`: newest first. Query: `camera`, `from`, `to`, `text` (`?` one character, `*`
- * any run; without a wildcard also reads within one edit, 1f D9), `list`, `cursor`.
+ * `GET plates/reads`: newest first; with a `text`, the reads that are it first, then one edit off,
+ * then those starting with it, then those holding it, newest first within each. Query: `camera`,
+ * `from`, `to`, `text` (`?` one character, `*` any run; without a wildcard also reads within one
+ * edit, 1f D9, and from three characters reads holding it, 2026-11-17), `list`, `cursor`.
  */
 export interface PlateReadsPage {
   items: PlateRead[];

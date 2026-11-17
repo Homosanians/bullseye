@@ -183,7 +183,7 @@ public static class SearchApi
     /// <summary>
     /// The conditions a module contributes, asked of Search as their own words (1f Task 18: they are the filter's conditions,
     /// <c>text_match</c> and <c>list_match</c>, so a saved filter holds the same): <c>text</c>, a read's text (<c>?</c> one character, <c>*</c>
-    /// any run, similar characters alike, one character off without a wildcard), and <c>list</c>, the ids of lists a read is on (any of
+    /// any run, similar characters alike, one character off without a wildcard, and from three characters a part of the plate), and <c>list</c>, the ids of lists a read is on (any of
     /// them). Null when neither is asked; refused (the error added) when one cannot be used.
     /// </summary>
     public static Domain.Filters.FilterConditions? ModuleConditions(string? text, string[]? list, List<FieldError> errors)
@@ -192,7 +192,8 @@ public static class SearchApi
         var conditions = new List<Domain.Filters.FilterCondition>();
         if (text is not null)
         {
-            conditions.Add(new Domain.Filters.TextMatchCondition(text.Trim()));
+            // Search's own text finds a part of a plate too; a saved filter's text_match stays whole.
+            conditions.Add(new Domain.Filters.TextMatchCondition(text.Trim()) { Parts = true });
         }
 
         string[] lists = [.. (list ?? []).Distinct(StringComparer.Ordinal)];

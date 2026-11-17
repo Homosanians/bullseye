@@ -123,6 +123,79 @@ public sealed class EnrichmentTextTests
     }
 
     [Fact]
+    public void A_search_finds_part_of_a_plate_with_look_alikes_and_ranks_exact_near_prefix_part()
+    {
+        // Invented plates (a part of a plate finds something).
+        DateTimeOffset at = new(2026, 11, 17, 8, 0, 0, TimeSpan.Zero);
+        (string Text, DateTimeOffset At)[] reads =
+        [
+            ("K123XY", at.AddMinutes(9)),     // the part in the middle, newest
+            ("123XY7", at.AddMinutes(1)),     // the part at the start
+            ("A123BC77", at.AddMinutes(5)),   // the part in the middle
+            ("12", at.AddMinutes(8)),         // one off a three-character query (a deletion)
+            ("IZ3", at),                      // exact once folded (I as 1, Z as 2)
+            ("123", at.AddMinutes(2)),        // exact
+            ("W9876", at.AddMinutes(7)),      // far
+        ];
+
+        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("123", "123", parts: true));
+        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("123", "IZ3", parts: true));
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("123", "12", parts: true));
+        Assert.Equal(TextSearchMatch.Prefix, EnrichmentText.SearchMatchOf("123", "123XY7", parts: true));
+        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("123", "A123BC77", parts: true));
+        // Case and look-alikes as everywhere else: Cyrillic В and С are B and C, 8 and B fold alike, O and 0 too.
+        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("3вс", "A123BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("38C7", "A123BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Part, EnrichmentText.SearchMatchOf("x0o", "QX00Z", parts: true));
+        Assert.Null(EnrichmentText.SearchMatchOf("124", "A123BC77", parts: true));
+
+        IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("123", reads, read => read.Text, read => read.At);
+
+        Assert.Equal(["123", "IZ3", "12", "123XY7", "K123XY", "A123BC77"], ranked.Select(read => read.Text));
+    }
+
+    [Fact]
+    public void A_part_is_looked_for_from_three_characters_and_never_with_a_wildcard()
+    {
+        Assert.Equal(3, EnrichmentText.PartMinLength);
+        Assert.Equal("123", EnrichmentText.PartQuery("1-2-3"));
+        Assert.Equal("A1238C", EnrichmentText.PartQuery("a123bc"));
+        Assert.Null(EnrichmentText.PartQuery("12"));
+        Assert.Null(EnrichmentText.PartQuery("1"));
+        Assert.Null(EnrichmentText.PartQuery("12?"));
+        Assert.Null(EnrichmentText.PartQuery("*123*"));
+
+        // Two characters stay today's search: the text itself and one character off, never every plate holding them.
+        Assert.Null(EnrichmentText.SearchMatchOf("12", "A123BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("12", "123", parts: true));
+        // A wildcard is the user's own pattern: matched whole, as before.
+        Assert.Null(EnrichmentText.SearchMatchOf("12?", "A123BC77", parts: true));
+        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("*12?B*", "A123BC77", parts: true));
+    }
+
+    [Fact]
+    public void Without_parts_a_search_match_is_the_distance_it_always_was()
+    {
+        Assert.Null(EnrichmentText.SearchMatchOf("123", "A123BC77", parts: false));
+        Assert.Null(EnrichmentText.SearchMatchOf("A123", "A123BC77", parts: false));
+        Assert.Equal(TextSearchMatch.Exact, EnrichmentText.SearchMatchOf("A123BC77", "A123BC77", parts: false));
+        Assert.Equal(TextSearchMatch.Near, EnrichmentText.SearchMatchOf("A123BC7", "A123BC77", parts: false));
+        // Watch-lists and Distance are unchanged: a part is never a list match.
+        Assert.False(EnrichmentText.Matches("123", "A123BC77"));
+        Assert.Null(EnrichmentText.Distance("123", "A123BC77"));
+    }
+
+    [Fact]
+    public void The_matched_part_is_where_the_folded_query_sits_in_the_text_as_stored()
+    {
+        Assert.Equal((1, 3), EnrichmentText.PartAt("123", "A123BC77"));
+        Assert.Equal((3, 3), EnrichmentText.PartAt("38C", "A123BC77"));
+        Assert.Equal((0, 3), EnrichmentText.PartAt("a12", "A123BC77"));
+        Assert.Null(EnrichmentText.PartAt("12", "A123BC77"));
+        Assert.Null(EnrichmentText.PartAt("999", "A123BC77"));
+    }
+
+    [Fact]
     public void A_plate_in_a_log_line_keeps_two_characters_each_end()
     {
         Assert.Equal("A1***45", EnrichmentText.Redact("A1 23 QW45"));

@@ -39,6 +39,7 @@ import {
   type PlateListMember,
   type PlateRead,
   type PlateReadMatch,
+  type PlateReadPart,
   type ProblemDetails,
   type ReindexJob,
   type ReindexStale,
@@ -424,11 +425,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     name: vehicle.name,
     texts: [...vehicle.texts],
   });
-  const asRead = (read: (typeof reads)[number], match: PlateReadMatch | null): PlateRead => {
+  const asRead = (
+    read: (typeof reads)[number],
+    match: PlateReadMatch | null,
+    part: PlateReadPart | null = null,
+  ): PlateRead => {
     const vehicle = vehicleOf(read.text);
     return {
       ...read,
       match,
+      part,
       lists: listsOf(vehicle?.id),
       vehicle: vehicle ? { id: vehicle.id, name: vehicle.name } : null,
       cropUrl: `api/v1/plates/reads/${read.id}/crop`,
@@ -439,14 +445,24 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   };
   /**
    * How a read matches a text (1f D9, Q4): `?` is one character and `*` any run; `exact` as
-   * written, `similar` only once folded. Null when it does not (the one-edit match is the server's).
+   * written, `similar` only once folded, `part` holding it from three characters without a
+   * wildcard (2026-11-17). Null when it does not (the one-edit match is the server's).
    */
   const matchOf = (pattern: string, text: string): PlateReadMatch | null =>
     globOf(normal(pattern)).test(normal(text))
       ? 'exact'
       : globOf(folded(pattern)).test(folded(text))
         ? 'similar'
-        : null;
+        : partOf(pattern, text) !== null
+          ? 'part'
+          : null;
+  /** Where a text without a wildcard, of three characters or more, sits in a read, folded. */
+  const partOf = (pattern: string, text: string): PlateReadPart | null => {
+    const query = folded(pattern);
+    if (/[?*]/.test(query) || query.length < 3) return null;
+    const start = folded(text).indexOf(query);
+    return start < 0 ? null : { start, length: query.length };
+  };
 
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
@@ -567,10 +583,16 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           if (text === null || normal(text).replace(/[?*]/g, '') === '')
             return [asRead(read, null)];
           const match = matchOf(text, read.text);
-          return match === null ? [] : [asRead(read, match)];
+          return match === null
+            ? []
+            : [asRead(read, match, match === 'part' ? partOf(text, read.text) : null)];
         })
         .filter((read) => list === null || read.lists.some((one) => one.id === list))
-        .toSorted((a, b) => b.at.localeCompare(a.at));
+        // The box's order: the read itself first, then a part of it; newest first within each.
+        .toSorted(
+          (a, b) =>
+            Number(a.match === 'part') - Number(b.match === 'part') || b.at.localeCompare(a.at),
+        );
       return ok(200, { items, next: null });
     },
 

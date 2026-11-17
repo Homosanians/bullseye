@@ -401,6 +401,48 @@ public sealed class ModuleListsApiTests
     }
 
     [Fact]
+    public async Task A_part_of_a_plate_finds_its_reads_exact_first_then_one_off_then_starting_then_holding_it()
+    {
+        // Invented plates (a part of a plate finds something; I look through it myself).
+        await using ControlHostFixture host = await StartAsync();
+        string similar = Read(host, "gate", "IZ3", 0.9, 50);       // the text itself once folded: I as 1, Z as 2
+        string near = Read(host, "gate", "12", 0.9, 40);           // one character off
+        string prefix = Read(host, "gate", "123XY7", 0.9, 30);     // starts with it
+        string older = Read(host, "gate", "K123XY", 0.9, 20);      // holds it
+        string part = Read(host, "gate", "A123BC77", 0.9, 5);      // holds it, newest
+        Read(host, "gate", "W9876", 0.9, 1);
+
+        JsonElement[] items = [.. (await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=123")).GetProperty("items").EnumerateArray()];
+
+        Assert.Equal([similar, near, prefix, part, older], items.Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(["similar", "near", "part", "part", "part"], items.Select(item => item.GetProperty("match").GetString()));
+        // Where the part sits in the text as stored, so the list can mark it; nothing to mark for a whole-plate match.
+        Assert.Equal(JsonValueKind.Null, items[0].GetProperty("part").ValueKind);
+        Assert.Equal((0, 3), (items[2].GetProperty("part").GetProperty("start").GetInt32(), items[2].GetProperty("part").GetProperty("length").GetInt32()));
+        Assert.Equal((1, 3), (items[3].GetProperty("part").GetProperty("start").GetInt32(), items[3].GetProperty("part").GetProperty("length").GetInt32()));
+
+        // Two characters are not looked for as a part.
+        Assert.DoesNotContain(part, Names(await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=12"), "id"));
+    }
+
+    [Fact]
+    public async Task Reads_holding_a_part_page_after_the_exact_ones_without_repeating_a_read()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string exact = Read(host, "gate", "X00", 0.9, 500);
+        string[] parts = [.. Enumerable.Range(0, ModuleListsApi.PageSize + 3).Select(i => Read(host, "gate", $"QX{i:0000}", 0.9, 200 - i))];
+
+        JsonElement first = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=X00");
+        string next = first.GetProperty("next").GetString()!;
+        JsonElement second = await host.Client.GetFromJsonAsync<JsonElement>($"{Reads}?text=X00&cursor={Uri.EscapeDataString(next)}");
+
+        string[] seen = [.. Names(first, "id"), .. Names(second, "id")];
+        Assert.Equal(exact, seen[0]);
+        Assert.Equal([exact, .. parts.Reverse()], seen);
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("next").ValueKind);
+    }
+
+    [Fact]
     public async Task A_read_whose_crop_went_to_the_cap_says_so_and_its_picture_answers_404()
     {
         await using ControlHostFixture host = await StartAsync();

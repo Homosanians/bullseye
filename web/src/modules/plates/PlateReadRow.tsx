@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Me, PlateRead } from '../../api/types';
+import type { Me, PlateRead, PlateReadPart } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { leadInOf, playFromMs } from '../../events/playFrom';
@@ -14,6 +14,24 @@ import styles from './plates.module.css';
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
 const CROP_ASPECT = '4 / 1';
 
+/**
+ * The plate's text with the part a search found marked: a `mark` around those
+ * characters, the rest as it is. The text is shown in its script one character for one, so the
+ * box's place in the stored text is the place here. The whole text, unmarked, without a part.
+ */
+function withPart(text: string, part: PlateReadPart | null | undefined): ReactNode {
+  const characters = Array.from(text);
+  if (!part || part.start < 0 || part.start + part.length > characters.length) return text;
+  const end = part.start + part.length;
+  return (
+    <>
+      {characters.slice(0, part.start).join('')}
+      <mark className={styles.part}>{characters.slice(part.start, end).join('')}</mark>
+      {characters.slice(end).join('')}
+    </>
+  );
+}
+
 export interface PlateReadRowProps {
   read: PlateRead;
   cameraName: string;
@@ -24,7 +42,7 @@ export interface PlateReadRowProps {
 
 /**
  * One read of the Recent reads list (design-system/components.md › Plate reads): the plate's crop,
- * its text as read, the camera and the time, how it matched a search, the confidence in a word
+ * its text as read (a part a search found marked), the camera and the time, how it matched a search, the confidence in a word
  * (`Unsure`, marked, for a read below the confidence setting), the plate format in words (its
  * country's name, or Unknown format; nothing for a read stored before formats), and the lists and
  * the known vehicle it is on. The row is a link that plays its moment, from the box's lead-in, as an event's does.
@@ -41,7 +59,9 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
       ? t('plates.matchSimilar')
       : read.match === 'near'
         ? t('plates.matchNear')
-        : null;
+        : read.match === 'part'
+          ? t('plates.matchPart')
+          : null;
   // The format in words: never a percentage, a number or a flag.
   const format = formatWords(read, t, regions);
 
@@ -61,7 +81,7 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
           />
         )}
         <span className={styles.what}>
-          <span className={styles.plateText}>{readText(read)}</span>
+          <span className={styles.plateText}>{withPart(readText(read), read.part)}</span>
           <span className={styles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
           {format !== null && <span className={styles.meta}>{format}</span>}
           {match !== null && <span className={styles.meta}>{match}</span>}
