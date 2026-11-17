@@ -629,9 +629,9 @@ public sealed class ModelLibraryTests : IDisposable
             ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text"],
             catalogue.Models.Select(model => model.Name));
         Assert.True(catalogue.Find("yolo26n")!.BuiltIn);
-        // YOLO26s is our own export with no public copy yet: an admin's upload only, never in the image.
+        // YOLO26s is our own export, mirrored on Hugging Face: downloaded on an admin's action, never in the image.
         Assert.False(catalogue.Find("yolo26s")!.BuiltIn);
-        Assert.Null(catalogue.Find("yolo26s")!.Source);
+        Assert.Equal("huggingface.co", catalogue.Find("yolo26s")!.Source!.Host);
         Assert.Single(catalogue.Models, model => model.BuiltIn);
         Assert.Equal("plate_detect", catalogue.Find("oim-v9t-384")!.Task);
         Assert.Equal("plate_ocr", catalogue.Find("fpo-cct-xs-v2")!.Task);
