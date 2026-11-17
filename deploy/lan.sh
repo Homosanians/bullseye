@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Bullseye from this checkout and runs it on a machine on the LAN, over SSH. That machine needs
-# Docker with the compose plugin, tar, gzip, bash and setsid; nothing else. This machine needs Docker to build.
+# Docker with the compose plugin, tar, gzip, bash, setsid and flock (util-linux); nothing else. This machine needs Docker
+# to build. One update or start runs on the machine at a time: another fails at once, before it changes anything.
 #
 #   bash deploy/lan.sh [update [REF]]   build REF (default HEAD, committed code only) here, send the image
 #                                       and the compose files over, and (re)start the box there;
@@ -92,12 +93,27 @@ remote() {
 # The compose command on the machine, run from the box's directory.
 compose="$docker_cmd compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml"
 
-# compose up, detached on the machine (setsid nohup) so that a dropped SSH connection cannot stop it half-way (incident
-# 2026-11-16: the container was recreated and never started). Its output goes to up.log and its exit code to up.rc in the
-# box's directory; this side polls for up.rc, riding out failed polls. $1: more arguments for up.
-run_up() {
-  remote "cd '$dir' && rm -f up.rc && (setsid nohup bash -c '$compose up --no-build --pull never --detach $1 --wait --wait-timeout $wait_s; echo \$? > up.rc' > up.log 2>&1 < /dev/null &)" \
-    || return 1
+# One update or start at a time on the machine: a flock (util-linux) on .lan.lock in the box's directory, on fd 9. Every step
+# that changes the box takes it, and fails at once when it is taken (exit 75). The detached compose up inherits the fd, so the
+# lock lives as long as compose does, also when this side was interrupted while polling. Restoring and cleaning up wait for it
+# briefly, since the detached up may still be exiting.
+lock_now="exec 9>>.lan.lock && flock -n -E 75 9"
+lock_wait="exec 9>>.lan.lock && flock -w 30 -E 75 9"
+# remote_failed <exit code> <message>: fails with the message, or with the lock's when the code is 75.
+remote_failed() {
+  [[ "$1" == 75 ]] && fail "an update is already running on the box; nothing was changed"
+  fail "$2"
+}
+
+# The command, run in the box's directory with the lock on fd 9, that starts compose up detached on the machine (setsid nohup) so
+# that a dropped SSH connection cannot stop it half-way (incident 2026-11-16: the container was recreated and never started).
+# Its output goes to up.log and its exit code to up.rc. $1: more arguments for up.
+launch_up() {
+  printf '%s' "rm -f up.rc && (setsid nohup bash -c '$compose up --no-build --pull never --detach $1 --wait --wait-timeout $wait_s; echo \$? > up.rc' > up.log 2>&1 < /dev/null &)"
+}
+
+# Polls for up.rc, riding out failed polls; returns zero when compose up exited zero.
+poll_up() {
   local rc="" i=0 n=$(( (wait_s + 60) / 5 ))
   while (( i < n )); do
     rc="$(remote "cat '$dir/up.rc' 2>/dev/null || true" 2>/dev/null)" || rc=""
@@ -190,21 +206,22 @@ update() {
   [[ "$mode" == "remote" ]] && copy=(tar -c -C "$src" .)
   "${copy[@]}" | remote "set -e
     mkdir -p '$dir'; cd '$dir'
+    $lock_now
     rm -rf src.new; mkdir src.new
     tar -x -C src.new
     echo '$sha' > src.new/COMMIT" \
-    || fail "copying to the machine failed; the box was not touched"
+    || remote_failed $? "copying to the machine failed; the box was not touched"
 
   if [[ "$mode" != "remote" ]]; then
     echo "lan: sending the image to the machine"
-    docker save bullseye:lan | gzip -1 | remote "gunzip | $docker_cmd load" \
-      || fail "sending or loading the image failed; the box was not touched"
+    docker save bullseye:lan | gzip -1 | remote "cd '$dir' && $lock_now && gunzip | $docker_cmd load" \
+      || remote_failed $? "sending or loading the image failed; the box was not touched"
     # The build this one replaced is now untagged here; only images labelled as ours are removed, never a prune.
     docker images -q -f dangling=true -f label=bullseye.commit | xargs -r docker image rm >/dev/null 2>&1 || true
   else
     echo "lan: building ${sha:0:7} there"
-    remote "cd '$dir' && $docker_cmd compose -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build" \
-      || fail "the build on the machine failed; the box was not touched"
+    remote "cd '$dir' && $lock_now && $docker_cmd compose -f src.new/deploy/docker-compose.yml -f src.new/deploy/docker-compose.lan.yml build" \
+      || remote_failed $? "the build on the machine failed; the box was not touched"
   fi
 
   # The commit that runs now, for the rollback command.
@@ -214,11 +231,13 @@ update() {
 
   echo "lan: starting it there"
   # The copy replaces the src that the running box's compose files are in only now, with the new image there. The earlier
-  # one stays as src.prev until the box is healthy. When the second move fails, src is put back.
-  remote "bash -s" <<EOF || fail "putting the new compose files in place failed; the box was not touched"
+  # one stays as src.prev until the box is healthy. When the second move fails, src is put back. Under the lock, which the
+  # detached compose up then holds until it ends.
+  remote "bash -s" <<EOF || remote_failed $? "putting the new compose files in place failed; the box was not touched"
 set -euo pipefail
 cd '$dir'
 command -v docker >/dev/null || { echo "Docker is not installed on the machine" >&2; exit 1; }
+$lock_now
 rm -rf src.prev
 if [[ -d src ]]; then mv src src.prev; fi
 if ! mv src.new src; then
@@ -232,12 +251,15 @@ if [[ ! -f .env ]]; then
   chmod 600 .env
   echo "made .env (edit it on the machine for other settings)"
 fi
+$(launch_up --remove-orphans)
 EOF
 
   local started=1
-  run_up --remove-orphans || { started=0; echo "lan: the start step failed; checking the box" >&2; }
+  poll_up || { started=0; echo "lan: the start step failed; checking the box" >&2; }
+  # Restoring and cleaning up act only while src is still this update's: another update may have followed.
+  local ours="$lock_wait && [ \"\$(cat src/COMMIT 2>/dev/null)\" = '$sha' ]"
   if ! check_running; then
-    remote "cd '$dir' && if [ -d src.prev ]; then rm -rf src.failed && mv src src.failed && mv src.prev src; fi" \
+    remote "cd '$dir' && $ours && [ -d src.prev ] && rm -rf src.failed && mv src src.failed && mv src.prev src" \
       && echo "lan: the earlier compose files are back in place" >&2
     if [[ -n "$before" ]]; then echo "lan: rollback: bash deploy/lan.sh update $before" >&2
     else echo "lan: no earlier commit is known to roll back to" >&2; fi
@@ -246,13 +268,16 @@ EOF
   [[ "$started" == 1 ]] || fail "the start step failed, though the box is running; see: bash deploy/lan.sh status"
   # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
   # 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
-  remote "cd '$dir' && rm -rf src.prev src.failed; $docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true" || true
+  remote "cd '$dir' && $ours && rm -rf src.prev src.failed && $docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true" || true
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }
 
 start() {
   echo "lan: starting the box there"
-  run_up "" || echo "lan: the start step failed; checking the box" >&2
+  local rc=0
+  remote "cd '$dir' && $lock_now && $(launch_up '')" || rc=$?
+  [[ "$rc" != 75 ]] || remote_failed 75 ""
+  { [[ "$rc" == 0 ]] && poll_up; } || echo "lan: the start step failed; checking the box" >&2
   check_running || exit 1
 }
 

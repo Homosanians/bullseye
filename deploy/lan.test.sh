@@ -71,6 +71,8 @@ case "$1" in
     echo "compose $*" >>"$STUB/log"
     case "$1" in
       up)
+        # $STUB/other: stands in for a later update that put its own commit in src meanwhile.
+        [ ! -f "$STUB/other" ] || bash "$STUB/other"
         if [ -f "$STUB/up_leaves" ]; then cp "$STUB/up_leaves" "$STUB/states"; else echo "running healthy" >"$STUB/states"; fi
         [ ! -f "$STUB/up_fails" ] ;;
       ps)
@@ -80,8 +82,23 @@ case "$1" in
     esac ;;
 esac
 EOF
-# setsid: logs, then runs the rest. mv: fails moving src.new when $STUB/mv_fails exists. sleep: a short real one.
-printf '#!/usr/bin/env bash\necho setsid >>"$STUB/log"\nexec "$@"\n' >"$work/bin/setsid"
+# setsid: logs whether it holds the lock's fd 9 (inherited from the step that took the lock), then runs the rest. flock: logs
+# its arguments; when $STUB/locked exists the lock is taken, and it exits with the code -E names, as util-linux's does.
+# mv: fails moving src.new when $STUB/mv_fails exists. sleep: a short real one.
+printf '#!/usr/bin/env bash\nif { : >&9; } 2>/dev/null; then echo "setsid fd9" >>"$STUB/log"; else echo "setsid" >>"$STUB/log"; fi\nexec "$@"\n' >"$work/bin/setsid"
+cat >"$work/bin/flock" <<'EOF'
+#!/usr/bin/env bash
+echo "flock $*" >>"$STUB/log"
+code=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -E) code="$2"; shift 2 ;;
+    -w) shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ ! -f "$STUB/locked" ] || exit "$code"
+EOF
 printf '#!/usr/bin/env bash\nif [ -f "$STUB/mv_fails" ] && [ "$1" = src.new ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_mv" >"$work/bin/mv"
 printf '#!/usr/bin/env bash\nexec "%s" 0.01\n' "$real_sleep" >"$work/bin/sleep"
 chmod +x "$work/bin/"*
@@ -249,6 +266,41 @@ BULLSEYE_LAN_BUILD=remote run update
 if [ "$rc" -eq 0 ] && [ "$(commit_there)" = "$sha" ] && grep -q "^compose build" "$STUB/log" && [ -f "$STUB/home/bullseye-lan/src/models/m.onnx" ]; then
   pass "update built there, healthy: zero"
 else fail "update built there, healthy" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
+
+# The lock: a healthy update takes it to copy, to load, to swap and start (where the detached up inherits it) and to clean up.
+box lock-healthy
+run update
+if [ "$rc" -eq 0 ] && [ "$(grep -c '^flock -n -E 75 9' "$STUB/log")" -eq 3 ] && [ "$(grep -c '^flock -w 30 -E 75 9' "$STUB/log")" -eq 1 ] \
+  && grep -q "^setsid fd9" "$STUB/log"; then
+  pass "lock: taken for each change, held by the detached up"
+else fail "lock, healthy update" "rc=$rc log=$(tr '\n' ';' <"$STUB/log")"; fi
+
+# The lock is taken (an earlier update's compose up still runs): an update fails at once, before it copies or loads anything.
+box lock-update
+touch "$STUB/locked"
+run update
+if [ "$rc" -ne 0 ] && grep -q "an update is already running on the box" "$STUB/out" && ! grep -q -e "^load" -e "^compose" -e "^setsid" "$STUB/log" \
+  && [ "$(commit_there)" = "$old" ] && [ ! -e "$STUB/home/bullseye-lan/src.new" ]; then
+  pass "lock taken: update fails at once, box untouched"
+else fail "lock taken, update" "rc=$rc log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+
+# The same for start: no second compose up.
+box lock-start
+touch "$STUB/locked"
+run start
+if [ "$rc" -ne 0 ] && grep -q "an update is already running on the box" "$STUB/out" && ! grep -q -e "^compose up" -e "^setsid" "$STUB/log"; then
+  pass "lock taken: start fails at once, no second up"
+else fail "lock taken, start" "rc=$rc log=$(tr '\n' ';' <"$STUB/log") $(cat "$STUB/out")"; fi
+
+# Restoring acts only while src is still this update's: when another update replaced it, it is left alone.
+box restore-guard
+echo created >"$STUB/up_leaves"
+printf '#!/usr/bin/env bash\necho %s >"$STUB/home/bullseye-lan/src/COMMIT"\n' 2222222222222222222222222222222222222222 >"$STUB/other"
+run update
+if [ "$rc" -ne 0 ] && [ "$(commit_there)" = 2222222222222222222222222222222222222222 ] && [ -d "$STUB/home/bullseye-lan/src.prev" ] \
+  && ! grep -q "the earlier compose files are back in place" "$STUB/out"; then
+  pass "restore: leaves another update's src alone"
+else fail "restore guard" "rc=$rc commit=$(commit_there) $(cat "$STUB/out")"; fi
 
 # status: lists stopped and created containers too (ps -a), with the commit.
 box status-created
