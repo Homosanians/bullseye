@@ -139,10 +139,13 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh
       # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
       - name: Test the model fetch script
         run: bash deploy/fetch-models.test.sh
+      # How lan.sh updates and starts the LAN box: ssh and docker stubbed, no machine. A box left created must fail the update.
+      - name: Test the LAN deploy script
+        run: bash deploy/lan.test.sh
       # How the 1f measurement script reads the box and puts its settings back: curl and docker stubbed, no box.
       - name: Test the 1f measurement script
         run: bash tools/gate/measure-1f.test.sh
